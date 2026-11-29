@@ -150,8 +150,6 @@ body {
   background: transparent;
   pointer-events: none;
 }
-body.hidden-star-visiting decent-header,
-body.hidden-star-visiting #artist-filter-bar,
 body.hidden-star-visiting #top-ten-tab,
 body.hidden-star-visiting #dmtv-tab,
 body.hidden-star-visiting #djuke-tab,
@@ -159,7 +157,8 @@ body.hidden-star-visiting #devert-tab,
 body.hidden-star-visiting #right-side-tabs,
 body.hidden-star-visiting #camera-tools,
 body.hidden-star-visiting #timeline-nav,
-body.hidden-star-visiting #rabbit-tour-launch {
+body.hidden-star-visiting #rabbit-tour-launch,
+body.hidden-star-visiting #dbusker-companion {
   visibility: hidden;
 }
 

@@ -7,9 +7,9 @@ const star = HIDDEN_STARS[0];
 test('aligned pose covers the whole screen with the page and shows the cluster through the artwork sky', () => {
   const tanV = Math.tan(Math.PI / 6);
   for (const [viewWidth, viewHeight] of [[1440, 900], [1920, 1080], [1280, 1024], [390, 844]]) {
-    for (const safeBottom of [0, 72, 140]) {
-      const label = `${viewWidth}x${viewHeight} player ${safeBottom}px`;
-      const frame = { ...star, ...hiddenStarFrame(star, { viewWidth, viewHeight, safeBottom }) };
+    for (const [safeTop, safeBottom] of [[0, 0], [0, 72], [64, 140], [96, 72]]) {
+      const label = `${viewWidth}x${viewHeight} header ${safeTop}px player ${safeBottom}px`;
+      const frame = { ...star, ...hiddenStarFrame(star, { viewWidth, viewHeight, safeTop, safeBottom }) };
       const aspect = viewWidth / viewHeight;
       const pose = hiddenStarPose(frame, { aspect, fovDeg: 60 });
       const center = projectToStarPage(frame, pose, frame.position);
@@ -19,10 +19,10 @@ test('aligned pose covers the whole screen with the page and shows the cluster t
       assert.ok(Math.abs(halfHeight - 1) < 1e-9 && Math.abs(halfWidth - 1) < 1e-9, `page covers the whole screen at ${label}`);
       const { art } = frame;
       const artBottom = art.top + star.artHeight * art.scale;
-      assert.ok(art.left >= -1e-9 && art.top >= -1e-9 && artBottom <= viewHeight - frame.safeBottom + 1e-9,
-        `artwork stays on screen above the radio player at ${label}`);
-      assert.ok(Math.abs(star.artWidth * art.scale - viewWidth) < 1e-9 || Math.abs(artBottom - art.top - (viewHeight - frame.safeBottom)) < 1e-9,
-        `artwork is as large as fits above the player at ${label}`);
+      assert.ok(art.left >= -1e-9 && art.top >= frame.safeTop - 1e-9 && artBottom <= viewHeight - frame.safeBottom + 1e-9,
+        `artwork stays between the header and the radio player at ${label}`);
+      assert.ok(Math.abs(star.artWidth * art.scale - viewWidth) < 1e-9 || Math.abs(artBottom - art.top - (viewHeight - frame.safeTop - frame.safeBottom)) < 1e-9,
+        `artwork is as large as fits between header and player at ${label}`);
       const [x, y] = projectToStarPage(frame, pose, frame.look);
       assert.ok(Math.abs(x - frame.skyPoint[0]) < 0.03 && Math.abs(y - frame.skyPoint[1]) < 0.03,
         `cluster appears at the sky point (${x.toFixed(3)}, ${y.toFixed(3)}) at ${label}`);
