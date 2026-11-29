@@ -340,6 +340,15 @@ only the Supporter v0.2 collection is allowlisted.
   before activation.
 - **Referral and other campaigns:** these get IDs only at Run, so use
   **💸 Payroll → 🔒 Escrow** afterward.
+- **Live performances:** fixed-asset (`assets-v1`) bookings already hold their
+  gift in the booking's own escrow at funding. Audio-pilot bookings name their
+  Supporter success gift in the signed additional offer; their booking card
+  shows **🔒 Escrow Supporter #N** in lot `live:<bookingId>`, with a claim
+  window ending 14 days after the slot. After the show and steward review,
+  **🎁 Release** sends it to the booked wallet under work reference
+  `decentbusking:live-gift:<bookingId>:<wallet>:<collection>:<tokenId>`. After
+  the window, or if the booking was canceled, **↩ Reclaim** returns it. The
+  card reads state directly from the chain.
 - **Releasing gifts:** **🎖 Send** uses `release(...)` from the lot when it
   holds enough copies and falls back to the admin wallet otherwise. The worker
   settles an escrow release only from an exact `Released` event (escrow ID,
