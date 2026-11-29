@@ -1,21 +1,22 @@
 // Hidden stars: tiny glowing points far from the song cluster that each hold an
-// interactive page. From the one aligned camera pose the page fills the screen,
-// its sky is transparent, and the live cluster keeps twinkling behind it.
+// interactive page. From the one aligned camera pose the page covers the whole
+// screen edge to edge, its sky is transparent, and the live cluster keeps
+// twinkling behind it.
 
 export const HIDDEN_STARS = Object.freeze([
   Object.freeze({
     id: '2026-11-28',
     title: 'I Spy · Decent Town Square · week of Nov 21–28, 2026',
-    src: './hype/2026-11-28/scene.html?embed=1',
+    src: './hype/2026-11-28/scene.html?embed=1&v=20261129-full-page',
     position: Object.freeze([-70, 46, 105]),
     look: Object.freeze([0, 0, -20]),
-    // Where the cluster should appear on the page, in page coordinates
+    // Where the cluster should appear in the artwork, in artwork coordinates
     // (-1…1, x right, y up): the open sky between the DMTv roof and the moon.
-    skyPoint: Object.freeze([0.36, 0.72]),
+    artSkyPoint: Object.freeze([0.36, 0.72]),
+    // World width of the page; its height follows the viewport's aspect.
     width: 1.6,
-    height: 1,
-    pageWidth: 1600,
-    pageHeight: 1000,
+    artWidth: 1600,
+    artHeight: 1000,
   }),
 ]);
 
@@ -37,17 +38,39 @@ const lookBasis = forward => {
   return { forward, right, up: cross(right, forward) };
 };
 
-// Camera pose that fits the star page between the site header and footer
-// (insets are fractions of viewport height) and puts the cluster (star.look)
-// behind the page's sky point. The camera is shifted off-axis so the page
-// centres in that safe band, and has no roll so OrbitControls' lookAt keeps
-// the same view.
-export function hiddenStarPose(star, { aspect, fovDeg = 60, insetTop = 0, insetBottom = 0 }) {
+// The star page is shaped like the viewport so it covers the whole screen.
+// Inside it the artwork is as large as fits above the radio player
+// (safeBottom, CSS px); the plaza continues beneath the player. Returns the
+// page size and where the artwork's sky point lands in page coordinates.
+export function hiddenStarFrame(star, { viewWidth, viewHeight, safeBottom = 0 }) {
+  const w = Math.max(1, viewWidth);
+  const h = Math.max(1, viewHeight);
+  const band = Math.max(h * 0.5, h - Math.max(0, safeBottom));
+  const scale = Math.min(w / star.artWidth, band / star.artHeight);
+  const left = (w - star.artWidth * scale) / 2;
+  const top = (band - star.artHeight * scale) / 2;
+  const [ax, ay] = star.artSkyPoint;
+  const px = left + ((ax + 1) / 2) * star.artWidth * scale;
+  const py = top + ((1 - ay) / 2) * star.artHeight * scale;
+  return {
+    width: star.width,
+    height: (star.width * h) / w,
+    pageWidth: w,
+    pageHeight: h,
+    safeBottom: h - band,
+    art: { left, top, scale },
+    skyPoint: [(px / w) * 2 - 1, 1 - (py / h) * 2],
+  };
+}
+
+// Camera pose from which the framed page (star merged with hiddenStarFrame)
+// exactly fills the viewport and the cluster (star.look) sits behind the
+// page's sky point. No roll, so OrbitControls' lookAt keeps the same view.
+export function hiddenStarPose(star, { aspect, fovDeg = 60 }) {
   const tanV = Math.tan((fovDeg * Math.PI) / 360);
   const tanH = tanV * aspect;
-  const band = Math.max(0.2, 1 - insetTop - insetBottom);
-  const distance = Math.max(star.height / 2 / tanV / band, star.width / 2 / tanH);
-  const offsetUp = (insetTop - insetBottom) * distance * tanV;
+  const distance = Math.max(star.height / 2 / tanV, star.width / 2 / tanH);
+  const offsetUp = 0;
   const toLook = norm(sub(star.look, star.position));
   let yaw = Math.atan2(toLook[0], -toLook[2]);
   let pitch = Math.asin(toLook[1]);
@@ -153,24 +176,39 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
   button.addEventListener('click', () => flyOut());
   document.body.append(button);
 
-  // Keep the page clear of the fixed site header/fund pills and footer player.
-  function chromeInsets() {
+  // The site header hides while visiting; the radio player stays so the music
+  // keeps going, and the artwork sits just above it.
+  function radioPlayerHeight() {
     const h = window.innerHeight || 1;
-    let top = 0;
     let bottom = h;
-    for (const el of document.querySelectorAll('decent-header, #artist-filter-bar')) {
-      const r = el.getBoundingClientRect();
-      if (r.height > 0 && r.bottom < h * 0.4) top = Math.max(top, r.bottom);
-    }
     for (const el of document.querySelectorAll('decent-foot, #radio-footer')) {
       const r = el.getBoundingClientRect();
       if (r.height > 0 && r.top > h * 0.5) bottom = Math.min(bottom, r.top);
     }
-    return { insetTop: top / h, insetBottom: (h - bottom) / h };
+    return h - bottom;
+  }
+
+  let frame = null;
+  let lastPlayerCheck = 0;
+  const currentFrame = () => ({ ...star, ...hiddenStarFrame(star, {
+    viewWidth: window.innerWidth, viewHeight: window.innerHeight, safeBottom: radioPlayerHeight(),
+  }) });
+  function measureFrame() {
+    frame = currentFrame();
+    return frame;
+  }
+
+  function sizePage() {
+    if (!iframe || !frame) return;
+    iframe.width = frame.pageWidth;
+    iframe.height = frame.pageHeight;
+    try {
+      iframe.contentDocument?.documentElement.style.setProperty('--safe-bottom', `${frame.safeBottom}px`);
+    } catch { /* cross-origin page: it keeps its own layout */ }
   }
 
   function pose() {
-    const p = hiddenStarPose(star, { aspect: camera.aspect, fovDeg: camera.fov, ...chromeInsets() });
+    const p = hiddenStarPose(measureFrame(), { aspect: camera.aspect, fovDeg: camera.fov });
     const back = new THREE.Vector3(...p.forward).negate();
     const quaternion = new THREE.Quaternion().setFromRotationMatrix(
       new THREE.Matrix4().makeBasis(new THREE.Vector3(...p.right), new THREE.Vector3(...p.up), back));
@@ -182,7 +220,8 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
     if (!cssObject) return;
     cssObject.position.copy(center);
     cssObject.quaternion.copy(parkedPose.quaternion);
-    cssObject.scale.setScalar(star.width / star.pageWidth);
+    sizePage();
+    cssObject.scale.setScalar(frame.width / frame.pageWidth);
   }
 
   function ensurePage() {
@@ -195,11 +234,10 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
       iframe = document.createElement('iframe');
       iframe.src = star.src;
       iframe.title = star.title;
-      iframe.width = star.pageWidth;
-      iframe.height = star.pageHeight;
       iframe.className = 'hidden-star-page';
       iframe.setAttribute('allowtransparency', 'true');
       iframe.addEventListener('load', () => {
+        sizePage();
         iframe.contentWindow?.addEventListener('keydown', event => { if (event.key === 'Escape') flyOut(); });
       });
       cssObject = new THREE.CSS3DObject(iframe);
@@ -301,6 +339,11 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
     } else if (state === 'parked' && parkedPose) {
       if (camera.position.distanceToSquared(parkedPose.position) > 1e-6) release();
       else camera.quaternion.copy(parkedPose.quaternion);
+      // The radio player grows and shrinks with its status; keep the artwork just above it.
+      if (now - lastPlayerCheck > 500) {
+        lastPlayerCheck = now;
+        if (frame && Math.abs(currentFrame().safeBottom - frame.safeBottom) > 2) resize();
+      }
     }
 
     document.body.classList.toggle('hidden-star-visiting', state === 'flying-in' || state === 'parked');
