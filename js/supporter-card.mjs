@@ -1,7 +1,7 @@
 // In-app Supporter DNFT card: opened from the Supporter tokens hidden in the
 // town square (and anywhere else via window.DecentSupporterCard.open({ project })).
 // Listing checks and the purchase flow are the About modal's reviewed code.
-import { buySupporterListing, loadVerifiedSupporterListing } from './components/about-override.js?v=20261129-town-square-tokens';
+import { buySupporterListing, loadVerifiedSupporterListing } from './components/about-override.js?v=20261129-town-square-buy';
 
 const SITE = new URL('../', import.meta.url).href;
 const BALANCE_ABI = ['function balanceOf(address account, uint256 id) view returns (uint256)'];
@@ -21,7 +21,7 @@ const CSS = `
 .supporter-card .sc-status{margin-top:10px;min-height:18px;font-size:12px;color:#aaa}
 .supporter-card .sc-hold{margin-top:14px;padding:10px 12px;border-radius:12px;background:#7ef0e612;color:#bff7f1;font-size:12px}
 .supporter-card .sc-hold[hidden]{display:none}
-.supporter-card .sc-links{margin-top:16px;display:flex;justify-content:center;gap:18px;font-size:12px}
+.supporter-card .sc-links{margin-top:16px;display:flex;justify-content:center;flex-wrap:wrap;gap:8px 18px;font-size:13px}
 .supporter-card .sc-links a{color:#7ef0e6;text-decoration:none}
 .supporter-card .sc-close{position:absolute;top:12px;right:14px;width:32px;height:32px;border:0;border-radius:50%;background:#ffffff0f;color:#f3ecd8;font-size:18px;cursor:pointer}
 @keyframes sc-in{from{opacity:0}}
@@ -39,7 +39,7 @@ function supporterEntry(project) {
   const base = window.DecentConfig?.supporterDnft || {};
   const own = { project: 'DecentBusking', name: 'DecentBusking v1.0.0 Supporter DNFT', tokenId: base.tokenId || '75',
     listingId: base.listingId || null, image: 'img/supporters/decentbusking.jpg', edition: 'edition of 100',
-    repo: 'https://github.com/TheJollyLaMa/DecentBusking' };
+    repo: 'https://github.com/TheJollyLaMa/DecentBusking', site: 'https://thejollylama.github.io/DecentBusking/' };
   if (!project || project === 'DecentBusking') return own;
   return (window.DecentConfig?.supporterListings || []).find(l => l.project === project) || own;
 }
@@ -63,8 +63,9 @@ function build() {
       <div class="sc-status" aria-live="polite"></div>
       <div class="sc-hold" hidden></div>
       <div class="sc-links">
+        <a class="sc-site" target="_blank" rel="noopener">Website ↗</a>
+        <a class="sc-repo" target="_blank" rel="noopener">Source code ↗</a>
         <a class="sc-scan" target="_blank" rel="noopener">Basescan ↗</a>
-        <a class="sc-repo" target="_blank" rel="noopener">The project ↗</a>
       </div>
     </div>`;
   overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
@@ -157,6 +158,7 @@ export function openSupporterCard({ project } = {}) {
   edition.textContent = current.edition || current.project;
   overlay.querySelector('.sc-scan').href = `https://basescan.org/token/${contract}?a=${current.tokenId}`;
   overlay.querySelector('.sc-repo').href = current.repo;
+  overlay.querySelector('.sc-site').href = current.site || current.repo;
   overlay.hidden = false;
   overlay.querySelector('.sc-close').focus();
   showListing();

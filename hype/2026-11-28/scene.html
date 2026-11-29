@@ -242,18 +242,19 @@ const gg=el('g',{transform:'rotate(-6 1400 760)'},el('g',{class:'hit'},ga));el('
 
 // supporter tokens: DecentBusking's moon plus the sister projects woven into the square
 const sp=document.getElementById('supporters');
-const SCAN='https://basescan.org/token/0xe63EC9f8228720bAAC2fD528C0A6d06B3Dc5439B?a=';
+// Outside the app each coin opens DecentHead's shared, verified Supporter checkout.
+const BUY='https://thejollylama.github.io/DecentHead/supporter/buy.html?chainId=8453&escrow=0x31b07b83e99A9bdF379bf40225b8A80d3804C89d&listingId=';
 const TOK={
- DecentBusking:{id:75,img:'art/supporter-sm.png',t:SUP.t},
- DJuke:{id:72,img:'../../img/supporters/djuke.jpg',t:'DecentJukebox v0.2.0 Supporter DNFT'},
- BigNuten:{id:76,img:'../../img/supporters/bignuten.jpg',t:'BigNuten_Vanilla v3.3.0 Supporter DNFT'},
- DMTv:{id:74,img:'../../img/supporters/dmtv.jpg',t:'DBuskRadio v0.2.0 Supporter DNFT'},
- DVert:{id:73,img:'../../img/supporters/dvert.jpg',t:'DVert v0.2.1 Supporter DNFT'},
- DCal:{id:77,img:'../../img/supporters/dcal.jpg',t:'DecentCalendar v0.1.0 Supporter DNFT'},
- DecentCanopy:{id:79,img:'../../img/supporters/canopy.jpg',t:'DecentCanopy v0.1.0 Supporter DNFT'},
- DHearse:{id:81,img:'../../img/supporters/dhearse.jpg',t:'DHearse v0.1.1 Supporter DNFT'},
+ DecentBusking:{id:75,listing:22,price:'100000000',img:'art/supporter-sm.png',t:SUP.t},
+ DJuke:{id:72,listing:2,img:'../../img/supporters/djuke.jpg',t:'DecentJukebox v0.2.0 Supporter DNFT'},
+ BigNuten:{id:76,listing:14,img:'../../img/supporters/bignuten.jpg',t:'BigNuten_Vanilla v3.3.0 Supporter DNFT'},
+ DMTv:{id:74,listing:4,img:'../../img/supporters/dmtv.jpg',t:'DBuskRadio v0.2.0 Supporter DNFT'},
+ DVert:{id:73,listing:3,img:'../../img/supporters/dvert.jpg',t:'DVert v0.2.1 Supporter DNFT'},
+ DCal:{id:77,listing:23,img:'../../img/supporters/dcal.jpg',t:'DecentCalendar v0.1.0 Supporter DNFT'},
+ DecentCanopy:{id:79,listing:17,img:'../../img/supporters/canopy.jpg',t:'DecentCanopy v0.1.0 Supporter DNFT'},
+ DHearse:{id:81,listing:21,img:'../../img/supporters/dhearse.jpg',t:'DHearse v0.1.1 Supporter DNFT'},
 };
-function supporter(cx,cy,r,label,project='DecentBusking'){const T=TOK[project];const a=el('a',{href:SCAN+T.id,target:'_blank',rel:'noopener','data-id':'supporter-'+cx,tabindex:0},sp);a.dataset.k=project+' Supporter';a.dataset.t=T.t;a.dataset.m=label;el('title',{},a).textContent=T.t;const g=el('g',{class:'hit'},a);const id='sc'+cx;const cp=el('clipPath',{id},g);el('circle',{cx,cy,r},cp);const d=(-(supporter.n=(supporter.n||0)+1)*.53).toFixed(2)+'s';
+function supporter(cx,cy,r,label,project='DecentBusking'){const T=TOK[project];const a=el('a',{href:BUY+T.listing+(T.price?'&priceUSDC='+T.price:''),target:'_blank',rel:'noopener','data-id':'supporter-'+cx,tabindex:0},sp);a.dataset.k=project+' Supporter';a.dataset.t=T.t;a.dataset.m=label+' · tap to buy one';el('title',{},a).textContent=T.t+' · tap to buy';const g=el('g',{class:'hit'},a);const id='sc'+cx;const cp=el('clipPath',{id},g);el('circle',{cx,cy,r},cp);const d=(-(supporter.n=(supporter.n||0)+1)*.53).toFixed(2)+'s';
 el('circle',{class:'aura',cx,cy,r:r+6,fill:'#ffd34d',opacity:.85,filter:'url(#glow)',style:`animation-delay:${d}`},g);
 const c=el('g',{class:'coin',style:`animation-delay:${d}`},g);el('circle',{cx,cy,r:r+3,fill:'#c8901a'},c);el('image',{href:T.img,x:cx-r,y:cy-r,width:r*2,height:r*2,'clip-path':`url(#${id})`,preserveAspectRatio:'xMidYMid slice'},c);el('circle',{cx,cy,r:r+1.5,fill:'none',stroke:'#ffe27a','stroke-width':Math.max(2.5,r*.12)},c);el('path',{d:`M${cx-r*.7} ${cy-r*.35} A${r*.8} ${r*.8} 0 0 1 ${cx-r*.1} ${cy-r*.78}`,fill:'none',stroke:'#fffbe6','stroke-width':Math.max(1.5,r*.08),'stroke-linecap':'round',opacity:.8},c);
 for(let k=0;k<3;k++){const ang=[-2.2,-.1,2.6][k],q=Math.max(4.5,r*.32),x=cx+Math.cos(ang)*(r+q*1.3),y=cy+Math.sin(ang)*(r+q*1.3);el('path',{class:'spark',d:`M${x} ${y-q}Q${x} ${y} ${x+q} ${y}Q${x} ${y} ${x} ${y+q}Q${x} ${y} ${x-q} ${y}Q${x} ${y} ${x} ${y-q}Z`,fill:'#fff6c8',style:`animation-delay:${(parseFloat(d)-k*.8).toFixed(2)}s`},g)}a.addEventListener('click',e=>{if(parent!==window&&parent.DecentSupporterCard){e.preventDefault();parent.DecentSupporterCard.open({project,source:'town-square'})}});return a}
@@ -263,7 +264,7 @@ supporter(1160,842,15,'A nut tucked in the busker’s hat','BigNuten');
 supporter(1035,212,16,'On the roof of the DMTv screen · music video on the radio','DMTv');
 el('line',{x1:1110,y1:690,x2:1110,y2:704,stroke:'#1b1622','stroke-width':2},sp);
 supporter(1110,720,15,'Hanging off the lamp post · ads that pay the square','DVert');
-supporter(140,568,20,'Behind the clock tower door · not listed yet','DCal');
+supporter(140,568,20,'Behind the clock tower door · the calendar of shows','DCal');
 el('path',{d:'M650 182 Q630 200 612 214',fill:'none',stroke:'#f3ecd855','stroke-width':1.5},sp);
 supporter(655,166,16,'Flying a kite over the bank · the agency’s project map','DecentCanopy');
 supporter(1548,904,15,'Parked at the edge of the square','DHearse');
