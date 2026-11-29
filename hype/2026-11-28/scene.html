@@ -31,7 +31,12 @@ svg a:focus{outline:none}
 html.embed,html.embed body{background:transparent}
 html.embed #L-sky>rect,html.embed #stars{display:none}
 html.embed #tilt{filter:none}html.embed svg{border-radius:0}
-html.embed #hud{top:auto;bottom:62px;right:18px}
+html.embed #hud{top:auto;bottom:calc(var(--safe-bottom,0px) + 62px);right:18px}
+/* Embedded in its star the page covers the whole screen: the artwork sits above the radio player and the plaza runs edge to edge beneath it. */
+html.embed{--band:calc(100vh - var(--safe-bottom,0px));--art-h:min(62.5vw,var(--band))}
+html.embed #stage{bottom:var(--safe-bottom,0px)}
+html.embed #tilt{width:min(100vw,calc(var(--band) * 1.6))}
+html.embed body::before{content:"";position:fixed;left:0;right:0;bottom:0;top:calc((var(--band) - var(--art-h)) / 2 + var(--art-h) * .6);background:linear-gradient(#2a2433,#14111b)}
 body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;width:1600px}body.static svg{border-radius:0}
 </style></head><body>
 <div id="stage"><div id="tilt"><svg id="scene" viewBox="0 0 1600 1000" role="img" aria-labelledby="t d" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
