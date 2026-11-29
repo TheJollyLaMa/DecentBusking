@@ -35,8 +35,11 @@ Rewards come from your own node answering our independent checks.
 
 ### Extra campaign bonuses
 
-Watch **right ankh → DCal** for a published **Pin Reward Campaign**. Open it and
-register with your wallet (clicking it on DCal also shows your progress); keep using the same approved node setup below.
+Watch **right ankh → DCal** for a published **Pin Reward Campaign**. There is
+nothing to sign up for: while a campaign is open, every approved node is in it
+automatically from the later of the campaign start and its approval, and a
+qualifying bonus claim files itself for admin review. Pinning with no campaign
+running still earns your share of the weekly fund.
 Your **Profile → ✨ For you** banner card shows your qualifying days, daily checks
 and any pending, approved or paid bonus. Campaigns have their own dates, required
 days and limited winner slots. A full New York day needs at least 20 independent
@@ -44,7 +47,7 @@ checks and 90% availability; days before joining and partial days do not count.
 
 These optional promotional ETH payments (and NFT gifts only when explicitly
 offered) are **in addition to**, not a replacement for, ordinary weekly USDC
-pinning rewards. Joining alone is not a payment; verified qualification and
+pinning rewards. Being in a campaign is not a payment; verified qualification and
 admin review/signing are still required.
 
 ## Choose your path
@@ -135,17 +138,18 @@ routers open the way automatically (UPnP). Give a freshly started node about
 ### 4. Pin the shared music
 
 The header's IPFS button opens a network dashboard first. **Network** shows real
-registered nodes, recent verification and the weekly pot; it is a schematic,
-not a geographic tracker or a live peer-to-peer connection graph. **Keep a copy**
-contains the pinning controls. **My node & rewards** contains enrollment,
-approval status, check availability, estimates and closed-week awards.
+registered nodes, recent verification and the weekly pot (tap ⓘ for the rules
+and verifier snapshot time); it is a schematic, not a geographic tracker or a
+live peer-to-peer connection graph. Tap a node to inspect it. **📡 My node**
+holds a wallet/Discord/node checklist, joining, your checks and awards, the
+pinning controls (**Keep a copy**) and the cost estimate.
 The optional electricity/hosting calculator is a rough cost estimate, not a
 profit promise. Network size and participants' costs are not inferred.
 
 Pick one:
 
 - **Easy:** open [DecentBusking](https://thejollylama.github.io/DecentBusking/),
-  press the **IPFS** button on the left of the header → **Keep a copy**, choose **IPFS Desktop**
+  press the **IPFS** button on the left of the header → **📡 My node** → **Keep a copy**, choose **IPFS Desktop**
   and press **Pin to IPFS Desktop**. Keep the tab open. The first run downloads
   about 2.2 GB and can take an hour or more; later runs only fetch what's new.
   Press it again about **once a week** to pick up new songs.
@@ -156,8 +160,10 @@ Pinning never deletes anything. You can stop and resume at any time.
 
 ### 5. Join and get approved
 
-1. Connect your Base wallet in the header and link Discord in **Profile**.
-2. Open the **IPFS** button → **My node & rewards** → **Join pinner rewards** and sign. It's free, with
+1. Connect your Base wallet (MetaMask or similar) in the header. The **📡 My node**
+   checklist shows whether Discord is linked; **Connect Discord** opens Profile at the
+   link step (sign, then send the `/creator-link` command in Discord).
+2. Open the **IPFS** button → **📡 My node** → **Join with this node** and sign. It's free, with
    no gas. Your node pins a small, random *ownership marker* that never leaves
    your computer.
 3. Tell an admin in the DecentBusking Discord that you've joined. When they

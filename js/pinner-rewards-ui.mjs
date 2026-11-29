@@ -4,6 +4,7 @@ import { promotionWallet } from './promotions-ui.mjs?v=20261126-eth-gifts';
 import { isAdminWallet } from './admin-access.mjs';
 import { formatUsdcUnits } from './usdc-format.mjs';
 import { SETTLEMENT_ROUTER_ADDRESS } from './fund-admin.mjs';
+import { infoTip } from './pinner-tip.mjs?v=20261129-pinner-auto';
 
 const service = () => {
   const value = window.DecentConfig?.ipfsUploadServiceUrl;
@@ -55,7 +56,7 @@ export async function settlePinnerReceipt({ record, router, signer, owner, hashR
 
 export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = fetch, getWallet = promotionWallet,
   isBusy = () => false, setBusy = () => {} }) {
-  let state, busy = false, line;
+  let state, busy = false, line, discord = { wallet: '', linked: false, checked: false };
   const doc = root.ownerDocument;
   const element = (tag, text = '', className = '') => {
     const node = doc.createElement(tag); node.textContent = text; node.className = className; return node;
@@ -70,8 +71,112 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
     node.type = 'button'; node.disabled = busy || isBusy() || !state?.ready || state.rewardStatus !== 'active';
     node.addEventListener('click', () => run(action)); parent.append(node); return node;
   };
+  const discordStatus = async () => {
+    const wallet = window._wallet?.address?.toLowerCase() || '';
+    if (!wallet) { discord = { wallet: '', linked: false, checked: true }; return; }
+    if (discord.wallet === wallet && discord.linked) return;
+    try {
+      const response = await fetchImpl(`${service()}/api/creator/profile?${new URLSearchParams({ address: wallet })}`,
+        { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      const profile = response.ok ? await response.json() : null;
+      discord = { wallet, linked: !!profile?.discord, name: profile?.discord?.displayName || profile?.discord?.username || '', checked: !!profile };
+    } catch { discord = { wallet, linked: false, checked: false }; }
+  };
+  const image = (src, alt = '') => {
+    const node = doc.createElement('img'); node.src = src; node.alt = alt; node.loading = 'lazy'; node.decoding = 'async'; return node;
+  };
+  function processStrip() {
+    const strip = element('ol', '', 'pinner-flow');
+    strip.setAttribute('aria-label', 'Your computer plus IPFS plus your wallet plus DBusk checks equals a share of the weekly fund');
+    const steps = [['💻', 'your computer'], ['img/IPFS_Logo.png', 'IPFS Desktop'], ['img/MetaMaskFox.png', 'your wallet'],
+      ['img/D_Busker.jpeg', 'DBusk checks'], ['img/Ens_Eth_Breathe.png', 'weekly share']];
+    steps.forEach(([icon, label], index) => {
+      const item = element('li', '', `pinner-flow-step${index === steps.length - 1 ? ' is-payout' : ''}`);
+      item.style.setProperty('--i', String(index));
+      const badge = element('span', icon.startsWith('img/') ? '' : icon, 'pinner-flow-icon');
+      if (icon.startsWith('img/')) badge.append(image(icon));
+      item.append(badge, element('small', label));
+      strip.append(item);
+      if (index < steps.length - 1) strip.append(element('li', index === steps.length - 2 ? '=' : '+', 'pinner-flow-op'));
+    });
+    return strip;
+  }
+  function checklist(mine) {
+    const wallet = window._wallet?.address?.toLowerCase();
+    const list = element('ul', '', 'pinner-checklist');
+    const item = (done, icon, text, extra) => {
+      const row = element('li', '', done ? 'is-done' : '');
+      row.append(element('span', done ? '✓' : icon, 'pinner-check-mark'), element('span', text));
+      if (extra) row.append(extra);
+      list.append(row);
+    };
+    item(!!wallet, '🦊', wallet ? `Wallet ${short(wallet)}` : 'Connect your wallet in the header');
+    if (!wallet) item(false, '💬', 'Discord');
+    else if (discord.wallet !== wallet) item(false, '💬', 'Checking Discord…');
+    else if (discord.linked) item(true, '💬', `Discord ${discord.name || 'linked'}`);
+    else {
+      const connect = element('button', 'Connect Discord', 'pinner-pill');
+      connect.type = 'button';
+      connect.addEventListener('click', () => doc.dispatchEvent(new CustomEvent('open-discord-link')));
+      item(false, '💬', discord.checked ? 'Discord not linked' : 'Discord status unavailable', connect);
+    }
+    item(mine?.status === 'active', '📡', mine ? `Node ${mine.status === 'active' ? 'approved' : mine.status}` : 'Node not joined yet',
+      mine ? null : infoTip(doc, 'Join signs a free message and pins a private node-ownership marker in IPFS Desktop. An admin then verifies and approves the node.'));
+    return list;
+  }
+  function renderEnrollment() {
+    const wallet = window._wallet?.address?.toLowerCase();
+    const mine = state.participants.find(pinner => pinner.wallet === wallet);
+    const close = new Date(state.nextCloseAt).toLocaleString('en-US', { timeZone: 'America/New_York', timeZoneName: 'short' });
+    const head = element('div', '', 'pinner-mine-head');
+    head.append(element('h4', 'My node'), infoTip(doc, [
+      `Qualify each week with at least 20 checks, 90% availability and a verified check within 24 hours of the cutoff. Next close: ${close}.`,
+      'Pinning earns a share of the weekly fund with or without a campaign. While a pinning campaign runs, approved online nodes are in it automatically and qualifying bonuses file themselves.',
+      'Shared Pinata stays primary; your node is an independent community copy.',
+    ], 'How pinner rewards work'));
+    root.append(head, processStrip(), checklist(mine));
+    if (mine) {
+      const card = element('div', '', 'pinner-personal');
+      card.append(element('strong', `${mine.successfulChecks} ✓ · ${mine.failedChecks} ✕ · ${(mine.availabilityBps / 100).toFixed(1)}%`),
+        element('span', mine.qualified ? `≈ ${formatUsdcUnits(mine.estimatedUnits)} USDC this week` : 'not qualified yet this week'));
+      if (mine.lastCheck?.reason) card.append(infoTip(doc, `Last check: ${mine.lastCheck.reason}`, 'Last check'));
+      root.append(card);
+      for (const record of state.receipts) {
+        const entry = record.allocation.entries.find(entry => entry.wallet === wallet);
+        if (entry) root.append(element('p', `${record.allocation.week} · ${formatUsdcUnits(entry.amountUnits)} USDC · ${record.paidWorkReferences?.includes(entry.workReferenceText) ? 'paid on Base' : 'awaiting payroll'}`, 'pinner-personal'));
+      }
+    }
+    const actions = element('div', '', 'pinner-actions');
+    const join = button(mine?.status === 'active' ? 'Reset lost node marker' : mine ? 'Retry node setup' : '📡 Join with this node', async () => {
+      if (mine?.status === 'active' && !window.confirm('Resetting your marker returns this node to pending approval. Existing awards are kept, but new weekly eligibility pauses until reapproved. Continue?')) {
+        status('Reset canceled. Your existing node approval is unchanged.'); return;
+      }
+      const w = await getWallet();
+      const ipfsApiUrl = window.DecentConfig?.ipfsApiUrl || 'http://127.0.0.1:5001';
+      status('Detecting your IPFS Desktop peer...');
+      const peerId = await readLocalPinnerPeer({ ipfsApiUrl, fetchImpl });
+      state = await signedPinnerCommand({ action: 'enroll', wallet: w.address, peerId, fetchImpl, getWallet });
+      status('Pinning your private node-ownership marker locally...');
+      await pinPinnerOwnership({ ownership: state.ownership, ipfsApiUrl, fetchImpl });
+      status('Node joined. An admin can now verify and approve it. Keep IPFS Desktop running.');
+    }, actions);
+    join.classList.add('is-primary');
+    if (!mine && (!wallet || discord.checked && !discord.linked)) join.disabled = true;
+    const guide = element('a', '📖 Pinner guide', 'pinner-pill');
+    guide.href = 'https://github.com/TheJollyLaMa/DecentBusking/blob/main/wiki/Earn-by-Pinning.md';
+    guide.target = '_blank'; guide.rel = 'noopener';
+    actions.append(guide);
+    root.append(actions);
+  }
   function render() {
-    root.replaceChildren(element('h4', enrollment ? 'Keep the music. Share the weekly rewards.' : 'Community pinner rewards'),
+    if (enrollment && state?.ready && state.rewardStatus === 'active') {
+      root.replaceChildren();
+      renderEnrollment();
+      if (admin()) renderAdmin();
+      line = element('p', '', 'pinner-status'); line.setAttribute('role', 'status'); line.setAttribute('aria-live', 'polite'); root.append(line);
+      return;
+    }
+    root.replaceChildren(element('h4', enrollment ? 'My node' : 'Community pinner rewards'),
       element('p', 'Admin-approved musicians and listeners earn Base USDC for independently serving our shared IPFS content. Shared Pinata stays primary.', 'pinner-help'));
     if (!state?.ready || state.rewardStatus !== 'active') {
       line = element('p', state?.lastError || 'Pinner rewards are restoring or temporarily unavailable.', 'pinner-status is-error');
@@ -83,41 +188,11 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
     root.append(element('p', `At least 20 checks, 90% availability, and a verified check within 24 hours of the cutoff. Next close: ${close}.`, 'pinner-help'),
       element('p', `${formatUsdcUnits(state.fund.availableUnits)} USDC available for this week; ${formatUsdcUnits(state.fund.reservedUnits)} USDC protected for unpaid awards. 100% of the unreserved closing pot is shared by qualifying pinners.`, 'pinner-fund'));
     if (state.fund.warning) root.append(element('p', state.fund.warning, 'pinner-help'));
-    if (enrollment) {
-      const wallet = window._wallet?.address?.toLowerCase();
-      const mine = state.participants.find(pinner => pinner.wallet === wallet);
-      const steps = element('ol', '', 'pinner-steps');
-      for (const text of ['Open Keep a copy to pin the shared data.', 'Join with your linked Discord wallet; we pin a private node-ownership marker locally.', 'After admin approval, keep IPFS Desktop running and publicly reachable.']) {
-        steps.append(element('li', text));
-      }
-      root.append(steps);
-      if (mine) {
-        root.append(element('p', `${mine.status} | ${mine.successfulChecks} successful / ${mine.failedChecks} failed checks this week | ${(mine.availabilityBps / 100).toFixed(1)}% availability.`, 'pinner-personal'),
-          element('p', mine.qualified ? `Current estimate: ${formatUsdcUnits(mine.estimatedUnits)} USDC. Estimates can change; only the closed-week receipt fixes an award.`
-            : 'Not yet qualified for this week. Approval or a pin alone does not earn a payment.', 'pinner-help'));
-        if (mine.lastCheck?.reason) root.append(element('p', `Last check: ${mine.lastCheck.reason}`, 'pinner-help'));
-        for (const record of state.receipts) {
-          const entry = record.allocation.entries.find(entry => entry.wallet === wallet);
-          if (entry) root.append(element('p', `${record.allocation.week}: ${formatUsdcUnits(entry.amountUnits)} USDC awarded; ${record.paidWorkReferences?.includes(entry.workReferenceText) ? 'paid on Base' : 'awaiting owner-signed payroll'}.`, 'pinner-personal'));
-        }
-      } else root.append(element('p', wallet ? 'Link your Discord account in Profile before joining. One wallet and one Discord member per pinner.' : 'Connect your Base wallet in the header, then link Discord in Profile.', 'pinner-help'));
-      button(mine?.status === 'active' ? 'Reset lost node marker' : mine ? 'Retry node setup' : 'Join pinner rewards', async () => {
-        if (mine?.status === 'active' && !window.confirm('Resetting your marker returns this node to pending approval. Existing awards are kept, but new weekly eligibility pauses until reapproved. Continue?')) {
-          status('Reset canceled. Your existing node approval is unchanged.'); return;
-        }
-        const w = await getWallet();
-        const ipfsApiUrl = window.DecentConfig?.ipfsApiUrl || 'http://127.0.0.1:5001';
-        status('Detecting your IPFS Desktop peer...');
-        const peerId = await readLocalPinnerPeer({ ipfsApiUrl, fetchImpl });
-        state = await signedPinnerCommand({ action: 'enroll', wallet: w.address, peerId, fetchImpl, getWallet });
-        status('Pinning your private node-ownership marker locally...');
-        await pinPinnerOwnership({ ownership: state.ownership, ipfsApiUrl, fetchImpl });
-        status('Node setup complete. An admin can now verify and approve it. Keep IPFS Desktop running and pin the shared content.');
-      });
-      const guide = element('a', 'Step-by-step pinner guide: setup, reachability and payouts');
-      guide.href = 'https://github.com/TheJollyLaMa/DecentBusking/blob/main/wiki/Earn-by-Pinning.md';
-      guide.target = '_blank'; guide.rel = 'noopener'; root.append(guide);
-    }
+    renderAdmin();
+    button('Refresh status', load).disabled = busy;
+    line = element('p', '', 'pinner-status'); line.setAttribute('role', 'status'); line.setAttribute('aria-live', 'polite'); root.append(line);
+  }
+  function renderAdmin() {
     if (admin()) {
       const approvals = element('section', '', 'pinner-approvals');
       approvals.append(element('h5', 'Admin-approved nodes'));
@@ -133,7 +208,7 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
         }, row);
         approvals.append(row);
       }
-      if (!state.participants.length) approvals.append(element('p', 'No pinners have enrolled yet.'));
+      if (!state.participants.length) approvals.append(element('p', 'No nodes are waiting for approval.', 'pinner-help'));
       root.append(approvals);
       if (!enrollment) {
         for (const record of [...state.receipts].reverse()) {
@@ -159,8 +234,6 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
         if (!state.receipts.length) root.append(element('p', 'No closed-week pinner receipts yet. Verified checks begin after node approval.'));
       }
     }
-    button('Refresh status', load).disabled = busy;
-    line = element('p', '', 'pinner-status'); line.setAttribute('role', 'status'); line.setAttribute('aria-live', 'polite'); root.append(line);
   }
   async function run(action) {
     if (busy || isBusy()) return;
@@ -181,7 +254,10 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
   }
   async function load() {
     if (busy) return;
-    try { state = await fetchPinnerState({ fetchImpl }); render(); }
+    try {
+      if (enrollment) void discordStatus().then(() => { if (!busy && state) render(); });
+      state = await fetchPinnerState({ fetchImpl }); render();
+    }
     catch (error) { root.textContent = `Pinner rewards unavailable: ${error.message}`; }
   }
   return { load };

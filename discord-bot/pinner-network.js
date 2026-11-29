@@ -172,9 +172,15 @@ export function createPinnerNetwork({ restore, save, upload, router, ownerWallet
         paidWorkReferences: record.allocation.entries.filter(entry => paidReferences.has(entry.workReferenceText))
           .map(entry => entry.workReferenceText) })), lastCheckedAt, lastError });
   }
+  function listPinners() {
+    requireReady();
+    return (state.pinners || []).map(pinner => ({ wallet: pinner.wallet, status: statusAt(pinner, now()),
+      activeSince: [...pinner.statusEvents].reverse().find(event => event.status === 'active')?.at || '' }));
+  }
   return {
     getState,
     campaignProgress,
+    listPinners,
     initialize: () => guarded(async () => {
       if (!ready) {
         await probe.initialize();

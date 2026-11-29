@@ -40,8 +40,9 @@ reward proofs never use any of those secrets and do not trust mirror acks.
    enrolling a second wallet after relinking Discord. To change wallets, ask
    the admin to suspend the old node first; old frozen awards remain owed to
    their original wallet.
-3. Open the header **IPFS** button → **Keep a copy**, choose **IPFS Desktop** and pin shared data.
-   In **My node & rewards**, choose **Join pinner rewards**. Sign the enrollment message (no gas or
+3. Open the header **IPFS** button → **📡 My node**. Its checklist detects the wallet and
+   Discord link (**Connect Discord** opens Profile's link step). Under **Keep a copy**, choose
+   **IPFS Desktop** and pin shared data, then choose **Join with this node**. Sign the enrollment message (no gas or
    transfer); the browser detects the local peer ID and pins a random ownership
    marker on that node. Marker bytes are not uploaded to shared Pinata.
 4. Ask the admin to select **Verify node & approve** in the IPFS panel or
@@ -72,8 +73,10 @@ reward proofs never use any of those secrets and do not trust mirror acks.
 
 The IPFS landing page shows registered membership, recent verification, weekly
 qualification and the available/reserved pot. Its lines are not measured swarm
-connections or geography. **Keep a copy** holds the existing pin controls;
-**My node & rewards** holds enrollment and personal evidence/earnings.
+connections or geography; nodes and the archive core are tappable cards, and
+rules/snapshot times sit behind ⓘ tips. **📡 My node** holds the process strip,
+the wallet/Discord/node checklist, enrollment, personal evidence/earnings, the
+**Keep a copy** pin controls and the cost estimate.
 An optional cost calculator uses your incremental electricity and hosting
 estimates; neither byte coverage nor profitability is inferred.
 
@@ -145,8 +148,11 @@ explicit review. Keep an original root pinned until its replacement is verified.
 
 Pinning **promotional campaigns** are separate from the weekly allocation above.
 Admin DCal can schedule extra capped ETH bonuses and optional NFT gifts; public
-DCal shows how to qualify, links to joining and node enrollment, and shows joined
-wallets a progress bar; verified campaign stats appear as a Profile **✨ For you** card.
+DCal shows how to qualify and links to node enrollment. Enrollment is automatic
+(`features.autoEnrollment: "auto-enroll-v1"`): after each pinner tick the worker
+adds every approved node to each open pinning campaign with
+`joinedAt = max(startsAt, approval time)` and files a `submitted` claim once its
+standing is eligible. Verified campaign stats appear as a Profile **✨ For you** card.
 Completed New York daily check summaries are stored as additive `campaignDays`
 records in the same strict-restored pinner checkpoint before weekly checks are
 pruned. They use campaign-scoped identity hashes when qualifying a claim; marker

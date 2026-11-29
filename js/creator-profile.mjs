@@ -792,7 +792,10 @@ export function initCreatorProfile() {
   const renderDiscordLinkFlow = () => {
     if (!discordCode || !discordCopy || !discordSteps || !discordExpiry) return;
     const active = discordLinkExpiryAt > Date.now() && !!discordCode.textContent;
-    discordSteps.hidden = !active;
+    const linkButton = dialog.querySelector('[data-discord-link]');
+    if (linkButton) linkButton.textContent = profile.discord
+      ? `✓ Linked as ${profile.discord.displayName || 'Discord member'} · relink` : active ? 'Get a new code' : 'Link Discord · free signature';
+    discordSteps.hidden = !!profile.discord && !active;
     discordCode.hidden = !active;
     discordCopy.hidden = !active;
     if (!active) {
@@ -822,7 +825,7 @@ export function initCreatorProfile() {
         discordLinkExpiryAt = 0;
         clearDiscordLinkTimers();
         renderDiscordLinkFlow();
-        if (profile.discord) message('Discord linked');
+        if (profile.discord) { message('Discord linked'); document.dispatchEvent(new CustomEvent('creator-discord-linked', { detail: { address } })); }
         return;
       }
       try {
@@ -831,6 +834,7 @@ export function initCreatorProfile() {
           clearDiscordLinkTimers();
           renderDiscordLinkFlow();
           message('Discord linked');
+          document.dispatchEvent(new CustomEvent('creator-discord-linked', { detail: { address } }));
         }
       } catch {}
     }, 10_000);
@@ -907,7 +911,9 @@ export function initCreatorProfile() {
     renderWallet(dialog.querySelector('[data-profile-wallet]'), address);
     const altName = profile.displayName && profile.displayName !== heading ? profile.displayName : '';
     dialog.querySelector('[data-profile-ens]').textContent = altName;
-    dialog.querySelector('[data-profile-discord]').textContent = profile.discord ? `Discord ${profile.discord.displayName}` : 'Discord not linked';
+    const discordChip = dialog.querySelector('[data-profile-discord]');
+    discordChip.textContent = profile.discord ? `Discord ${profile.discord.displayName}` : 'Discord not linked';
+    discordChip.classList.toggle('is-unlinked', !profile.discord);
     const ensChip = dialog.querySelector('[data-profile-ens-chip]');
     if (ensChip) {
       ensChip.hidden = !ens?.name;
@@ -1781,6 +1787,15 @@ export function initCreatorProfile() {
     await loadAlbum();
   }));
   document.addEventListener('open-creator-profile', event => { run(() => open(event.detail)); });
+  document.addEventListener('open-discord-link', () => run(async () => {
+    await open({});
+    if (!editable()) return;
+    openEditor();
+    const section = dialog.querySelector('.creator-profile-discord');
+    section?.scrollIntoView({ block: 'center' });
+    section?.classList.add('is-highlighted');
+    dialog.querySelector('[data-discord-link]')?.focus({ preventScroll: true });
+  }));
   document.addEventListener('musician-care-updated', event => {
     if (!address || event.detail.address !== address.toLowerCase()) return;
     careRevision++;
