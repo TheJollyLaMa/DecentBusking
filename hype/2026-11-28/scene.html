@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>I Spy · Decent Town Square · Nov 21–28, 2026</title>
-<meta property="og:title" content="I Spy in Decent Town Square: the week of Nov 21–28">
+<title>Decent Town Square · somewhere north of South America · Nov 21–28, 2026</title>
+<meta property="og:title" content="Decent Town Square: the week of Nov 21–28">
 <meta property="og:description" content="63 merges, 6 bugs squashed and 14 new ideas hidden around DecentBusking’s town square. Can you find them all?">
 <script>if(new URLSearchParams(location.search).get('embed')==='1')document.documentElement.classList.add('embed')</script>
 <style>
@@ -11,6 +11,7 @@ html,body{margin:0;height:100%;background:#05060c;color:var(--ink);font:14px/1.3
 #tilt{width:min(100vw,160vh);aspect-ratio:16/10;transform-style:preserve-3d;transition:transform .25s ease-out;filter:drop-shadow(0 30px 60px #000c)}
 svg{width:100%;height:100%;display:block;border-radius:18px}
 svg a{cursor:pointer}
+.critters{pointer-events:none}
 svg a .hit{transition:transform .2s;transform-box:fill-box;transform-origin:center}
 svg a:hover .hit,svg a:focus .hit{transform:scale(1.28)}
 svg a.found .hit{filter:drop-shadow(0 0 6px #ffe9a8)}
@@ -32,15 +33,15 @@ html.embed,html.embed body{background:transparent}
 html.embed #L-sky>rect,html.embed #stars{display:none}
 html.embed #tilt{filter:none}html.embed svg{border-radius:0}
 html.embed #hud{top:auto;bottom:calc(var(--safe-bottom,0px) + 62px);right:18px}
-/* Embedded in its star the page covers the whole screen: the artwork sits above the radio player and the plaza runs edge to edge beneath it. */
-html.embed{--band:calc(100vh - var(--safe-bottom,0px));--art-h:min(62.5vw,var(--band))}
-html.embed #stage{bottom:var(--safe-bottom,0px)}
+/* Embedded in its star the page covers the whole screen: the artwork sits between the site header and the radio player and the plaza runs edge to edge beneath it. */
+html.embed{--band:calc(100vh - var(--safe-top,0px) - var(--safe-bottom,0px));--art-h:min(62.5vw,var(--band))}
+html.embed #stage{top:var(--safe-top,0px);bottom:var(--safe-bottom,0px)}
 html.embed #tilt{width:min(100vw,calc(var(--band) * 1.6))}
-html.embed body::before{content:"";position:fixed;left:0;right:0;bottom:0;top:calc((var(--band) - var(--art-h)) / 2 + var(--art-h) * .6);background:linear-gradient(#2a2433,#14111b)}
+html.embed body::before{content:"";position:fixed;left:0;right:0;bottom:0;top:calc(var(--safe-top,0px) + (var(--band) - var(--art-h)) / 2 + var(--art-h) * .6);background:linear-gradient(#2a2433,#14111b)}
 body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;width:1600px}body.static svg{border-radius:0}
 </style></head><body>
 <div id="stage"><div id="tilt"><svg id="scene" viewBox="0 0 1600 1000" role="img" aria-labelledby="t d" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<title id="t">I Spy in Decent Town Square</title><desc id="d">An illustrated night town square where each issue and pull request from DecentBusking’s week of Nov 21–28, 2026 is a hidden object linked to GitHub.</desc>
+<title id="t">Decent Town Square, somewhere north of South America</title><desc id="d">An illustrated night town square where each issue and pull request from DecentBusking’s week of Nov 21–28, 2026 is a hidden object linked to GitHub.</desc>
 <defs>
 <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#090b1f"/><stop offset=".55" stop-color="#1c1840"/><stop offset="1" stop-color="#3d2348"/></linearGradient>
 <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2433"/><stop offset="1" stop-color="#14111b"/></linearGradient>
@@ -66,6 +67,7 @@ body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;wid
 <g id="L-far" data-depth="12">
 <path d="M0 600 L0 470 L60 470 L60 430 L120 430 L120 480 L210 480 L210 440 L260 400 L310 440 L310 470 L420 470 L420 420 L470 420 L470 470 L1600 470 L1600 600Z" fill="#14122a" opacity=".85"/>
 <path d="M600 470 L600 410 L700 410 L700 380 L760 380 L760 430 L880 430 L880 400 L1000 400 L1000 450 L1180 450 L1180 420 L1260 420 L1260 460 L1600 460 L1600 600 L600 600Z" fill="#191634" opacity=".9"/>
+<g id="crit-sky" class="critters" aria-hidden="true"></g>
 </g>
 
 <g id="L-town" data-depth="22">
@@ -126,6 +128,7 @@ body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;wid
 <g id="L-plaza" data-depth="34">
 <path d="M0 600 H1600 V1000 H0Z" fill="url(#ground)"/><path d="M0 600 H1600 V1000 H0Z" fill="url(#cobble)"/>
 <g stroke="#ffffff0a" stroke-width="2"><line x1="800" y1="600" x2="-200" y2="1000"/><line x1="800" y1="600" x2="300" y2="1000"/><line x1="800" y1="600" x2="800" y2="1000"/><line x1="800" y1="600" x2="1300" y2="1000"/><line x1="800" y1="600" x2="1800" y2="1000"/></g>
+<g id="crit-back" class="critters" aria-hidden="true"></g>
 <!-- lamps -->
 <g><circle cx="262" cy="640" r="90" fill="url(#lamp)"/><rect x="258" y="640" width="8" height="200" fill="#1b1622"/><path d="M246 626 h32 l-6 22 h-20z" fill="#ffd98a" filter="url(#glow)"/></g>
 <g><circle cx="1110" cy="640" r="90" fill="url(#lamp)"/><rect x="1106" y="640" width="8" height="200" fill="#1b1622"/><path d="M1094 626 h32 l-6 22 h-20z" fill="#ffd98a" filter="url(#glow)"/></g>
@@ -137,8 +140,8 @@ body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;wid
 <g id="cones"></g>
 <circle cx="560" cy="742" r="66" fill="#ff6b6b"/><image href="art/dbusker-sm.jpeg" x="498" y="680" width="124" height="124" clip-path="url(#busker)"/>
 <text x="560" y="880" text-anchor="middle" font-size="12" letter-spacing="4" fill="#ff9c9c">LIVE STAGE</text>
-<g class="bob" transform="translate(10 52)"><path d="M640 646 h220 a14 14 0 0 1 14 14 v44 a14 14 0 0 1 -14 14 h-170 l-22 20 v-20 h-28 a14 14 0 0 1 -14 -14 v-44 a14 14 0 0 1 14 -14z" fill="#fffaf0"/>
-<text x="750" y="674" text-anchor="middle" font-size="15" font-weight="800" fill="#1d1420">63 merges this week!</text><text x="750" y="696" text-anchor="middle" font-size="13" fill="#4b3d48">Spy ’em all, tap ’em all 🎸</text></g>
+<g transform="translate(10 52)"><g class="bob"><path d="M640 646 h220 a14 14 0 0 1 14 14 v44 a14 14 0 0 1 -14 14 h-170 l-22 20 v-20 h-28 a14 14 0 0 1 -14 -14 v-44 a14 14 0 0 1 14 -14z" fill="#fffaf0"/>
+<text x="750" y="674" text-anchor="middle" font-size="15" font-weight="800" fill="#1d1420">63 merges this week!</text><text x="750" y="696" text-anchor="middle" font-size="13" fill="#4b3d48">Spy ’em all, tap ’em all 🎸</text></g></g>
 </g>
 <!-- busker case + hat: tips -->
 <g id="b-tip">
@@ -156,15 +159,17 @@ body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;wid
 <g class="bob" style="animation-delay:1.1s"><path d="M1160 620 h200 a12 12 0 0 1 12 12 v30 a12 12 0 0 1 -12 12 h-60 l-14 16 l-2 -16 h-124 a12 12 0 0 1 -12 -12 v-30 a12 12 0 0 1 12 -12z" fill="#fffaf0"/>
 <text x="1260" y="642" text-anchor="middle" font-size="12" font-style="italic" font-family="Georgia" fill="#2a2025">“Six of us got out of prod.</text><text x="1260" y="660" text-anchor="middle" font-size="12" font-style="italic" font-family="Georgia" fill="#2a2025">Nobody else will.”</text></g>
 </g>
+<g id="crit-front" class="critters" aria-hidden="true"></g>
 </g>
 
 <g id="L-front" data-depth="46">
 <g id="gazette"></g>
 <g id="supporters"></g>
 <g id="banner">
-<path d="M40 30 h560 l-18 40 l18 40 h-560 l18 -40z" fill="#e8b74a"/><path d="M58 38 h524 l-14 32 l14 32 h-524 l14 -32z" fill="none" stroke="#5a3d08" stroke-width="1.5" stroke-dasharray="4 4"/>
-<text x="320" y="66" text-anchor="middle" font-family="Georgia,serif" font-size="30" font-weight="700" fill="#2a1a03">I SPY · DECENT TOWN SQUARE</text>
-<text x="320" y="92" text-anchor="middle" font-size="13" letter-spacing="4" fill="#4a3208">DECENTBUSKING · WEEK OF NOV 21 – 28, 2026</text>
+<path d="M40 26 h560 l-18 46 l18 46 h-560 l18 -46z" fill="#e8b74a"/><path d="M58 34 h524 l-14 38 l14 38 h-524 l14 -38z" fill="none" stroke="#5a3d08" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="320" y="64" text-anchor="middle" font-family="Georgia,serif" font-size="32" font-weight="700" fill="#2a1a03">DECENT TOWN SQUARE</text>
+<text x="320" y="86" text-anchor="middle" font-family="Georgia,serif" font-size="15" font-style="italic" fill="#3d2806">somewhere north of South America</text>
+<text x="320" y="104" text-anchor="middle" font-size="10" letter-spacing="4" fill="#5a3d08">DECENTBUSKING · WEEK OF NOV 21 – 28, 2026</text>
 </g>
 <g id="checklist"></g>
 </g>
@@ -228,11 +233,11 @@ G.bug.items.forEach((it,i)=>{const x=1252+(i%3)*28,y=722+Math.floor(i/3)*40+(i%2
 
 // newspaper on the bench
 const gz=document.getElementById('gazette');const ga=el('a',{href:`${R}pulls?q=is%3Apr+is%3Amerged+merged%3A2026-11-21..2026-11-28`,target:'_blank',rel:'noopener','data-id':'gazette',tabindex:0},gz);ga.dataset.k='The Decent Gazette';ga.dataset.t='All 63 merges this week';ga.dataset.m='Opens the full merged-PR list on GitHub';el('title',{},ga).textContent='The Decent Gazette: all 63 merges';
-const gg=el('g',{class:'hit',transform:'rotate(-6 1400 760)'},ga);el('rect',{x:1350,y:706,width:130,height:96,fill:'#efe6cf',filter:'url(#paper)'},gg);tx(gg,1415,724,'THE DECENT GAZETTE',{'font-size':9,'font-weight':800,'font-family':'Georgia',fill:'#1d1810','letter-spacing':.5});el('line',{x1:1358,y1:729,x2:1472,y2:729,stroke:'#1d1810'},gg);tx(gg,1415,752,'63 MERGES!',{'font-size':19,'font-weight':900,'font-family':'Georgia',fill:'#1d1810'});tx(gg,1415,766,'Busker builds all week',{'font-size':8,'font-style':'italic','font-family':'Georgia',fill:'#3b3426'});for(let r=0;r<4;r++){el('line',{x1:1360,y1:776+r*6,x2:1410,y2:776+r*6,stroke:'#8a826e','stroke-width':2},gg);el('line',{x1:1420,y1:776+r*6,x2:1470,y2:776+r*6,stroke:'#8a826e','stroke-width':2},gg)}
+const gg=el('g',{transform:'rotate(-6 1400 760)'},el('g',{class:'hit'},ga));el('rect',{x:1350,y:706,width:130,height:96,fill:'#efe6cf',filter:'url(#paper)'},gg);tx(gg,1415,724,'THE DECENT GAZETTE',{'font-size':9,'font-weight':800,'font-family':'Georgia',fill:'#1d1810','letter-spacing':.5});el('line',{x1:1358,y1:729,x2:1472,y2:729,stroke:'#1d1810'},gg);tx(gg,1415,752,'63 MERGES!',{'font-size':19,'font-weight':900,'font-family':'Georgia',fill:'#1d1810'});tx(gg,1415,766,'Busker builds all week',{'font-size':8,'font-style':'italic','font-family':'Georgia',fill:'#3b3426'});for(let r=0;r<4;r++){el('line',{x1:1360,y1:776+r*6,x2:1410,y2:776+r*6,stroke:'#8a826e','stroke-width':2},gg);el('line',{x1:1420,y1:776+r*6,x2:1470,y2:776+r*6,stroke:'#8a826e','stroke-width':2},gg)}
 
 // supporter tokens: the moon, in the hat, in the vault, on the stage
 const sp=document.getElementById('supporters');
-function supporter(cx,cy,r,label){const a=el('a',{href:SUP.href,target:'_blank',rel:'noopener','data-id':'supporter-'+cx,tabindex:0},sp);a.dataset.k=SUP.k;a.dataset.t=SUP.t;a.dataset.m=label;el('title',{},a).textContent=SUP.t;const g=el('g',{class:'hit'},a);const id='sc'+cx;const cp=el('clipPath',{id},g);el('circle',{cx,cy,r},cp);el('circle',{cx,cy,r:r+3,fill:'#7ef0e6',filter:'url(#glow)'},g);el('image',{href:'art/supporter-sm.png',x:cx-r,y:cy-r,width:r*2,height:r*2,'clip-path':`url(#${id})`,preserveAspectRatio:'xMidYMid slice'},g);return a}
+function supporter(cx,cy,r,label){const a=el('a',{href:SUP.href,target:'_blank',rel:'noopener','data-id':'supporter-'+cx,tabindex:0},sp);a.dataset.k=SUP.k;a.dataset.t=SUP.t;a.dataset.m=label;el('title',{},a).textContent=SUP.t;const g=el('g',{class:'hit'},a);const id='sc'+cx;const cp=el('clipPath',{id},g);el('circle',{cx,cy,r},cp);el('circle',{cx,cy,r:r+3,fill:'#7ef0e6',filter:'url(#glow)'},g);el('image',{href:'art/supporter-sm.png',x:cx-r,y:cy-r,width:r*2,height:r*2,'clip-path':`url(#${id})`,preserveAspectRatio:'xMidYMid slice'},g);a.addEventListener('click',e=>{if(parent!==window&&parent.DecentSupporterCard){e.preventDefault();parent.DecentSupporterCard.open({source:'town-square'})}});return a}
 supporter(1440,110,66,SUP.m+' · rising over the square');
 supporter(1160,842,15,'Tucked in the busker’s hat');
 supporter(450,520,13,'Sitting in the Fund Bunny vault · referral basket gift');
@@ -245,6 +250,46 @@ const cl=document.getElementById('checklist');el('rect',{x:0,y:948,width:1600,he
 tx(cl,140,980,'CAN YOU SPY…',{'font-size':15,'font-weight':800,'font-family':'Georgia',fill:'#e8b74a','letter-spacing':2});
 const spy=[['🐞',6,'squashed bugs'],['💡',9,'stage lights'],['🪙',8,'tip coins'],['🗄️',16,'vault drawers'],['📅',7,'calendar pages'],['💿',7,'records'],['📌',11,'pinned notes'],['📮',5,'P.O. boxes'],['🧱',14,'new bricks'],['🌕',4,'Supporter tokens'],['📰',1,'Gazette']];
 spy.forEach(([e,n,l],i)=>{const x=282+i*119;tx(cl,x,981,`${e} ${n} ${l}`,{'font-size':12,fill:'#f3ecd8'})});
+
+// the living square: townsfolk wander in perspective, slipping behind and in front of things
+(()=>{
+const S={sky:document.getElementById('crit-sky'),back:document.getElementById('crit-back'),front:document.getElementById('crit-front')};
+const depth=y=>Math.max(.14,Math.min(1.2,(y-586)/290));
+const ease=t=>t*t*(3-2*t);
+// path keys: [x, y, t] across one loop; facing follows the direction of travel
+const cast=[
+ {e:'🐇',size:40,gait:'hop',dur:72,lag:0,path:[[-70,938,0],[230,932,.2],[236,930,.26],[520,765,.4],[740,628,.52],[772,610,.56],[772,610,.64],[840,614,.68],[1160,890,.84],[1700,944,1]]},
+ {e:'🦙',size:62,gait:'walk',dur:104,lag:.35,path:[[1720,690,0],[1180,694,.24],[980,700,.36],[960,702,.5],[1020,940,.68],[1080,944,.72],[1720,946,1]]},
+ {e:'🐈‍⬛',size:72,gait:'walk',dur:84,lag:.1,path:[[-50,646,0],[200,648,.34],[204,648,.56],[-50,646,.9],[-50,646,1]]},
+ {e:'🚶',size:48,gait:'walk',dur:118,lag:.6,path:[[1700,760,0],[-90,786,1]]},
+ {e:'🕺',size:44,gait:'walk',dur:126,lag:.2,path:[[-80,944,0],[420,940,.18],[440,940,.62],[-80,944,.84],[-80,944,1]],dance:[.18,.62]},
+ {e:'🐦',size:20,gait:'peck',dur:46,lag:0,path:[[1290,920,0],[1322,914,.3],[1306,924,.55],[1350,918,.8],[1290,920,1]]},
+ {e:'🐦',size:18,gait:'peck',dur:52,lag:.5,path:[[1392,926,0],[1366,918,.35],[1414,916,.7],[1392,926,1]]},
+ {e:'🕊️',size:26,gait:'fly',dur:80,lag:.3,sky:true,path:[[-80,190,0],[1680,120,.6],[1680,120,1]]},
+];
+const NS='http://www.w3.org/2000/svg';
+cast.forEach(c=>{c.g=document.createElementNS(NS,'g');c.shadow=document.createElementNS(NS,'ellipse');c.body=document.createElementNS(NS,'g');c.t=document.createElementNS(NS,'text');
+ c.shadow.setAttribute('rx',c.size*.42);c.shadow.setAttribute('ry',c.size*.1);c.shadow.setAttribute('fill','#000');c.shadow.setAttribute('opacity',c.sky?0:.35);
+ c.t.setAttribute('font-size',c.size);c.t.setAttribute('text-anchor','middle');c.t.setAttribute('y',-c.size*.08);c.t.textContent=c.e;
+ c.body.appendChild(c.t);c.g.append(c.shadow,c.body);(c.sky?S.sky:S.back).appendChild(c.g);c.face=1;c.slot=null});
+function at(c,u){const p=c.path;let i=0;while(i<p.length-2&&u>p[i+1][2])i++;const a=p[i],b=p[i+1],k=b[2]>a[2]?ease(Math.min(1,Math.max(0,(u-a[2])/(b[2]-a[2])))):1;return{x:a[0]+(b[0]-a[0])*k,y:a[1]+(b[1]-a[1])*k,dx:b[0]-a[0],moving:k>0&&k<1&&(b[0]!==a[0]||b[1]!==a[1])}}
+function frame(now,dt){const s=now/1000;cast.forEach(c=>{const u=((s/c.dur)+c.lag)%1,p=at(c,u),sc=c.sky?1:depth(p.y);
+ if(p.moving&&Math.abs(p.dx)>2)c.want=p.dx>0?-1:1;c.face+=((c.want??c.face)-c.face)*Math.min(1,dt*1.6);
+ const ph=s*(c.gait==='hop'?2.4:c.gait==='peck'?.9:c.gait==='fly'?3:2.2)*Math.PI*2;let lift=0,tilt=0,squash=1;
+ if(c.gait==='hop'&&p.moving){lift=Math.abs(Math.sin(ph/2))*c.size*.55;squash=1+.06*Math.cos(ph)}
+ else if(c.gait==='walk'&&p.moving){lift=Math.abs(Math.sin(ph))*c.size*.06;tilt=Math.sin(ph)*3}
+ else if(c.gait==='peck'){tilt=Math.max(0,Math.sin(ph))**6*28*c.face}
+ else if(c.gait==='fly'){lift=Math.sin(ph/3)*10;squash=1+.08*Math.sin(ph)}
+ if(c.dance&&u>c.dance[0]&&u<c.dance[1]){lift=Math.abs(Math.sin(s*Math.PI*1.6))*c.size*.12;tilt=Math.sin(s*Math.PI*.8)*8}
+ const fade=c.sky?1:Math.max(0,Math.min(1,(p.y-604)/16));
+ const slot=c.sky?S.sky:(p.y>893?S.front:S.back);if(slot!==c.slot){slot.appendChild(c.g);c.slot=slot}
+ c.g.setAttribute('transform',`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${sc.toFixed(3)})`);c.g.setAttribute('opacity',fade.toFixed(2));
+ c.body.setAttribute('transform',`translate(0 ${(-lift).toFixed(1)}) rotate(${tilt.toFixed(1)}) scale(${(c.face).toFixed(3)} ${squash.toFixed(3)})`);
+ c.shadow.setAttribute('transform',`scale(${(1-Math.min(.5,lift/c.size)).toFixed(2)} 1)`)})}
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches||location.search.includes('static');
+if(still){frame(10000,9);return}
+let last=performance.now();(function tick(now){frame(now,Math.min(.1,(now-last)/1000));last=now;requestAnimationFrame(tick)})(last);
+})();
 
 // HUD, tooltip, found tracking, parallax tilt
 const store='ispy-2026-11-21-v2';let found=new Set(JSON.parse(localStorage.getItem(store)||'[]'));

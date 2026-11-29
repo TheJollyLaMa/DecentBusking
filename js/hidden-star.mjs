@@ -7,7 +7,7 @@ export const HIDDEN_STARS = Object.freeze([
   Object.freeze({
     id: '2026-11-28',
     title: 'I Spy · Decent Town Square · week of Nov 21–28, 2026',
-    src: './hype/2026-11-28/scene.html?embed=1&v=20261129-full-page',
+    src: './hype/2026-11-28/scene.html?embed=1&v=20261129-town-square-alive',
     position: Object.freeze([-70, 46, 105]),
     look: Object.freeze([0, 0, -20]),
     // Where the cluster should appear in the artwork, in artwork coordinates
@@ -39,16 +39,18 @@ const lookBasis = forward => {
 };
 
 // The star page is shaped like the viewport so it covers the whole screen.
-// Inside it the artwork is as large as fits above the radio player
-// (safeBottom, CSS px); the plaza continues beneath the player. Returns the
+// Inside it the artwork is as large as fits between the site header
+// (safeTop, CSS px) and the radio player (safeBottom); the plaza continues
+// beneath the player. Returns the
 // page size and where the artwork's sky point lands in page coordinates.
-export function hiddenStarFrame(star, { viewWidth, viewHeight, safeBottom = 0 }) {
+export function hiddenStarFrame(star, { viewWidth, viewHeight, safeTop = 0, safeBottom = 0 }) {
   const w = Math.max(1, viewWidth);
   const h = Math.max(1, viewHeight);
-  const band = Math.max(h * 0.5, h - Math.max(0, safeBottom));
+  const above = Math.min(Math.max(0, safeTop), h * 0.25);
+  const band = Math.max(h * 0.5, h - above - Math.max(0, safeBottom));
   const scale = Math.min(w / star.artWidth, band / star.artHeight);
   const left = (w - star.artWidth * scale) / 2;
-  const top = (band - star.artHeight * scale) / 2;
+  const top = above + (band - star.artHeight * scale) / 2;
   const [ax, ay] = star.artSkyPoint;
   const px = left + ((ax + 1) / 2) * star.artWidth * scale;
   const py = top + ((1 - ay) / 2) * star.artHeight * scale;
@@ -57,7 +59,8 @@ export function hiddenStarFrame(star, { viewWidth, viewHeight, safeBottom = 0 })
     height: (star.width * h) / w,
     pageWidth: w,
     pageHeight: h,
-    safeBottom: h - band,
+    safeTop: above,
+    safeBottom: h - above - band,
     art: { left, top, scale },
     skyPoint: [(px / w) * 2 - 1, 1 - (py / h) * 2],
   };
@@ -176,8 +179,17 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
   button.addEventListener('click', () => flyOut());
   document.body.append(button);
 
-  // The site header hides while visiting; the radio player stays so the music
-  // keeps going, and the artwork sits just above it.
+  // The site header and radio player stay while visiting; the artwork sits
+  // between them and the plaza runs on beneath both.
+  function headerHeight() {
+    const h = window.innerHeight || 1;
+    let bottom = 0;
+    for (const el of document.querySelectorAll('decent-header, #artist-filter-bar')) {
+      const r = el.getBoundingClientRect();
+      if (r.height > 0 && r.bottom < h * 0.5) bottom = Math.max(bottom, r.bottom);
+    }
+    return bottom;
+  }
   function radioPlayerHeight() {
     const h = window.innerHeight || 1;
     let bottom = h;
@@ -191,7 +203,7 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
   let frame = null;
   let lastPlayerCheck = 0;
   const currentFrame = () => ({ ...star, ...hiddenStarFrame(star, {
-    viewWidth: window.innerWidth, viewHeight: window.innerHeight, safeBottom: radioPlayerHeight(),
+    viewWidth: window.innerWidth, viewHeight: window.innerHeight, safeTop: headerHeight(), safeBottom: radioPlayerHeight(),
   }) });
   function measureFrame() {
     frame = currentFrame();
@@ -202,7 +214,9 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
     if (!iframe || !frame) return;
     iframe.width = frame.pageWidth;
     iframe.height = frame.pageHeight;
+    button.style.top = `${Math.round(frame.safeTop) + 12}px`;
     try {
+      iframe.contentDocument?.documentElement.style.setProperty('--safe-top', `${frame.safeTop}px`);
       iframe.contentDocument?.documentElement.style.setProperty('--safe-bottom', `${frame.safeBottom}px`);
     } catch { /* cross-origin page: it keeps its own layout */ }
   }
@@ -339,10 +353,11 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
     } else if (state === 'parked' && parkedPose) {
       if (camera.position.distanceToSquared(parkedPose.position) > 1e-6) release();
       else camera.quaternion.copy(parkedPose.quaternion);
-      // The radio player grows and shrinks with its status; keep the artwork just above it.
+      // The radio player and header change height; keep the artwork between them.
       if (now - lastPlayerCheck > 500) {
         lastPlayerCheck = now;
-        if (frame && Math.abs(currentFrame().safeBottom - frame.safeBottom) > 2) resize();
+        const next = frame && currentFrame();
+        if (next && (Math.abs(next.safeBottom - frame.safeBottom) > 2 || Math.abs(next.safeTop - frame.safeTop) > 2)) resize();
       }
     }
 
