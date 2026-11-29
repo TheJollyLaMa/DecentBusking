@@ -1423,6 +1423,8 @@ function _selectNFT(nft, mesh, listItem, showCard = true, options = {}) {
 
 function _focusNowPlaying(mesh) {
   if (!_controls || !_camera || !mesh) return;
+  // A new radio song must not pull visitors out of a hidden star.
+  if (_hiddenStar?.state === 'flying-in' || _hiddenStar?.state === 'parked') return;
   _controls.target.copy(mesh.position);
   _camera.position.copy(mesh.position).add(new THREE.Vector3(0, 2, 10));
   _controls.update();
