@@ -29,7 +29,7 @@ import { setNowPlaying } from './stage.js?v=20261030-ad-cutoff';
 import { fetchIpfsJson, buildIpfsGatewayUrls } from './ipfs-gateway.js?v=20261003-coins-radio-votes';
 import { loadMintedToken, nftArtistKey, fetchNftCatalogPage, configuredNftCollections, parseNftIdentitySearch, isMusicNft, nftMatchesQuery, nftArtistLabel, matchCatalogArtists, autoHighlightArtist, latestSongs } from './nft-loader.js?v=20261028-main-search';
 import { createRadioPlaylistEffects } from './radio-playlist-effects.mjs?v=20261030-ad-cutoff';
-import { createHiddenStar, hiddenStarFromSearch, HIDDEN_STARS } from './hidden-star.mjs?v=20261129-town-square-alive';
+import { createHiddenStar, hiddenStarFromSearch, HIDDEN_STARS } from './hidden-star.mjs?v=20261129-town-square-tokens';
 
 // ── Timeline constants ────────────────────────────────────────────────────
 const UNITS_PER_DAY   = 5;          // 3-D units per day on the Z-axis

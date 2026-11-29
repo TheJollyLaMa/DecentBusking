@@ -66,6 +66,20 @@ window.DecentConfig = {
     }
   },
 
+  // Sister-project Supporter DNFTs DecentBusking integrates, sold through the
+  // same Base escrow and contract as supporterDnft. Each entry was checked
+  // on-chain (active, USDC price, escrow stock) on 2026-11-29.
+  supporterListings: [
+    { project: "DMTv", image: "img/supporters/dmtv.jpg", name: "DBuskRadio v0.2.0 Supporter DNFT", tokenId: "74", listingId: "4", expectedPriceAmount: "10000000", repo: "https://github.com/TheJollyLaMa/DecentBusking" },
+    { project: "DVert", image: "img/supporters/dvert.jpg", name: "DVert v0.2.1 Supporter DNFT", tokenId: "73", listingId: "3", expectedPriceAmount: "10000000", repo: "https://github.com/TheJollyLaMa/DecentMarket" },
+    { project: "DJuke", image: "img/supporters/djuke.jpg", name: "DecentJukebox v0.2.0 Supporter DNFT", tokenId: "72", listingId: "2", expectedPriceAmount: "10000000", repo: "https://github.com/A-Decent-Agency/DecentJukebox" },
+    { project: "DecentCanopy", image: "img/supporters/canopy.jpg", name: "DecentCanopy v0.1.0 Supporter DNFT", tokenId: "79", listingId: "17", expectedPriceAmount: "10000000", repo: "https://github.com/TheJollyLaMa/DecentCanopy" },
+    { project: "BigNuten", image: "img/supporters/bignuten.jpg", name: "BigNuten_Vanilla v3.3.0 Supporter DNFT", tokenId: "76", listingId: "14", expectedPriceAmount: "10000000", repo: "https://github.com/TheJollyLaMa/BigNuten_Vanilla" },
+    { project: "DHearse", image: "img/supporters/dhearse.jpg", name: "DHearse v0.1.1 Supporter DNFT", tokenId: "81", listingId: "21", expectedPriceAmount: "10000000", repo: "https://github.com/A-Decent-Agency/DHearse" },
+    // DCal's Supporter (#77) has no active listing yet: shown, not sold.
+    { project: "DCal", image: "img/supporters/dcal.jpg", name: "DecentCalendar v0.1.0 Supporter DNFT", tokenId: "77", listingId: null, repo: "https://github.com/TheJollyLaMa/DecentCalendar" }
+  ],
+
   // IPFS uploads. This public URL never contains the server-side Pinata JWT.
   ipfsUploadProvider: "pinata",
   ipfsUploadServiceUrl: "https://decentbusking.onrender.com",
