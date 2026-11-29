@@ -1,7 +1,7 @@
 // In-app Supporter DNFT card: opened from the Supporter tokens hidden in the
 // town square (and anywhere else via window.DecentSupporterCard.open({ project })).
 // Listing checks and the purchase flow are the About modal's reviewed code.
-import { buySupporterListing, loadVerifiedSupporterListing } from './components/about-override.js?v=20261129-town-square-tokens';
+import { buySupporterListing, loadVerifiedSupporterListing } from './components/about-override.js?v=20261129-town-square-buy';
 
 const SITE = new URL('../', import.meta.url).href;
 const BALANCE_ABI = ['function balanceOf(address account, uint256 id) view returns (uint256)'];
