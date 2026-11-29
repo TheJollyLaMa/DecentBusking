@@ -139,8 +139,12 @@ routers open the way automatically (UPnP). Give a freshly started node about
 
 The header's IPFS button opens a network dashboard first. **Network** shows real
 registered nodes, recent verification and the weekly pot (tap ⓘ for the rules
-and verifier snapshot time); it is a schematic, not a geographic tracker or a
-live peer-to-peer connection graph. Tap a node to inspect it. **📡 My node**
+and verifier snapshot time) as a DecentCanopy-style constellation: the DBusk
+archive at the centre, shared Pinata on the inner orbit and one star per
+registered node. It is a schematic, not a geographic tracker or a live
+peer-to-peer connection graph. Tap a star to inspect it. When your node is
+verified, a pin run finishes or you join, IPFS logos burst into the header.
+**📡 My node**
 holds a wallet/Discord/node checklist, joining, your checks and awards, the
 pinning controls (**Keep a copy**) and the cost estimate.
 The optional electricity/hosting calculator is a rough cost estimate, not a

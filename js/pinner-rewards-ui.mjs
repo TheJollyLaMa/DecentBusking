@@ -159,6 +159,7 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       status('Pinning your private node-ownership marker locally...');
       await pinPinnerOwnership({ ownership: state.ownership, ipfsApiUrl, fetchImpl });
       status('Node joined. An admin can now verify and approve it. Keep IPFS Desktop running.');
+      doc.dispatchEvent(new CustomEvent('pinner-node-joined', { detail: { wallet: w.address } }));
     }, actions);
     join.classList.add('is-primary');
     if (!mine && (!wallet || discord.checked && !discord.linked)) join.disabled = true;

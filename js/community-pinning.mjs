@@ -1,6 +1,7 @@
 import { pinCommunityManifest } from './pinner-rewards.mjs';
-import { createPinnerRewardsView } from './pinner-rewards-ui.mjs?v=20261129-pinner-auto';
-import { createPinnerNetworkView, monthlyPinnerCost } from './pinner-network-view.mjs?v=20261129-pinner-auto';
+import { createPinnerRewardsView } from './pinner-rewards-ui.mjs?v=20261204-ipfs-canopy';
+import { createPinnerNetworkView, monthlyPinnerCost } from './pinner-network-view.mjs?v=20261204-ipfs-canopy';
+import { initPinnerBanner } from './pinner-canopy-banner.mjs?v=20261204-ipfs-canopy';
 import { infoTip } from './pinner-tip.mjs?v=20261129-pinner-auto';
 
 export function initCommunityPinning({ fetchImpl = fetch } = {}) {
@@ -16,7 +17,16 @@ export function initCommunityPinning({ fetchImpl = fetch } = {}) {
   let busy = false;
   const rewardsRoot = document.getElementById('community-pinner-rewards');
   const networkRoot = document.getElementById('community-pinner-network');
-  const network = networkRoot ? createPinnerNetworkView({ root: networkRoot, fetchImpl }) : null;
+  const banner = initPinnerBanner(dialog.querySelector('.pinner-canopy-head'));
+  const celebrated = new Set();
+  const fuel = () => { if (dialog.open) void banner.fuel(dialog); };
+  const network = networkRoot ? createPinnerNetworkView({ root: networkRoot, fetchImpl, onLoad: ({ mineHealth }) => {
+    const verified = mineHealth === 'verified';
+    banner.setConnected(verified);
+    const key = window._wallet?.address?.toLowerCase();
+    if (verified && key && !celebrated.has(key)) { celebrated.add(key); fuel(); }
+  } }) : null;
+  document.addEventListener('pinner-node-joined', fuel);
   const pages = [...dialog.querySelectorAll('[data-pinner-page]')];
   const showPage = name => {
     pages.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.pinnerPage === name)));
@@ -96,6 +106,7 @@ export function initCommunityPinning({ fetchImpl = fetch } = {}) {
         ipfsApiUrl: window.DecentConfig?.ipfsApiUrl || 'http://127.0.0.1:5001', fetchImpl,
         onProgress: ({ completed, total }) => { progress.textContent = `Pinned ${completed} of ${total} CIDs…`; } });
       progress.textContent = `Pinned ${result.successes.length} of ${manifest.entryCount}. ${result.failures.length ? `${result.failures.length} could not be pinned; try again later.` : 'All selected CIDs are pinned.'}`;
+      if (result.successes.length && !result.failures.length) fuel();
       rewardStatus.textContent = 'Your pins add a community copy. Only joined, approved nodes with qualifying independent checks earn weekly awards.';
     } catch (error) { progress.textContent = error.message; }
     finally { key.value = ''; busy = false; updateProvider(); }

@@ -13,6 +13,7 @@ import { audioCid, isMusicNft } from './nft-loader.js?v=20261025-song-identity';
 import { createSplitEditor } from './creator-split-editor.mjs?v=20261025-song-splits';
 import { renderCreatorSplitPie } from './creator-split-pie.mjs?v=20261123-split-admin-pies';
 import { PENCIL_ICON } from './artwork-edit-badge.mjs';
+import { confetti, replayClass } from './celebrate.mjs?v=20261204-ipfs-canopy';
 import { supportsDjukeAlbumsAndGas, DJUKE_SIGNING_DOMAIN_VERSION } from './djuke-version.mjs';
 import { getCreatorWatchlistState, removeCreatorWatchlist, syncCreatorWatchlist } from './watchlist.mjs?v=20261030-ad-cutoff';
 import { groupWatchlistByArtist } from './djuke-playlists.mjs?v=20261030-ad-cutoff';
@@ -1796,6 +1797,13 @@ export function initCreatorProfile() {
     section?.classList.add('is-highlighted');
     dialog.querySelector('[data-discord-link]')?.focus({ preventScroll: true });
   }));
+  document.addEventListener('creator-discord-linked', () => {
+    const editor = dialog.querySelector('[data-profile-edit-dialog]');
+    const host = editor?.open ? editor : dialog;
+    replayClass(host, 'is-celebrating', 1400);
+    replayClass(host.querySelector('.creator-profile-discord') || host, 'is-linked-burst', 1600);
+    void confetti(host, { items: ['🎉', '💬', '✨', '🎵', '🎶', '💜'], count: 22 });
+  });
   document.addEventListener('musician-care-updated', event => {
     if (!address || event.detail.address !== address.toLowerCase()) return;
     careRevision++;
