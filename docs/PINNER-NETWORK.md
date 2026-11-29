@@ -104,12 +104,15 @@ previous frozen awards remain intact.
 
 ### Album roots blocked by a gateway
 
-The AW album root currently receives Pinata's `ERR_ID:00023` HTML-content
-restriction when requesting its CAR. Extra HTML/index content can trigger this
-gateway policy; it does not demonstrate corrupt audio. Do not remove files or
-rewrite minted references. A dedicated gateway or separately published
-music-only derivative requires explicit review; removing a file changes the
-root CID. Keep the original root and pins until a replacement is verified.
+The original AW album root (`bafybeicubius…yii44`) carried legacy player files
+(`index.html`, `jukebox.js`, `playlist.json`, `.DS_Store`) and received Pinata's
+`ERR_ID:00023` HTML-content restriction when requesting its CAR. In November
+2026 the owner approved a media-only AW root,
+`bafybeiavoeewmmtgfubzks3t2zquipa7sswuflvo3wqmkylxwgaupjkuqq`, built from the
+same 12 song CIDs, so individual song references are unchanged. The community
+manifest lists the media-only root. Other album roots still contain the legacy
+player files; replacing any of them changes its root CID and requires the same
+explicit review. Keep an original root pinned until its replacement is verified.
 
 ### Weekly terms and evidence
 
