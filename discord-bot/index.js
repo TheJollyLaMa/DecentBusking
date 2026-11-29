@@ -187,6 +187,7 @@ import {
   deserializeLiveSchedule,
   defaultRadioSchedule,
 } from '../js/radio-schedule.mjs';
+import { RADIO_ANNOUNCEMENTS_VERSION } from '../js/radio-calendar.mjs';
 
 const _jukeLoopRestartTimers = new Map();
 const _jukeLoopRestartAttempts = new Map();
@@ -1837,6 +1838,7 @@ async function main() {
     ],
   }) : null;
   if (alchemyWebhook) console.log(`[alchemy-webhook] Enabled; chain pollers relaxed to every ${WEBHOOK_SAFETY_POLL_MS / 1000}s as a safety net.`);
+  let promotions;
   const announcementStore = config.pinataJwt ? createPinataStateStore({
     ...config.checkpointStorage, pinataJwt: config.pinataJwt, uploadUrl: config.pinataApiUrl,
     filesApiUrl: config.pinataFilesApiUrl, gateway: config.ipfsGateway,
@@ -1851,7 +1853,19 @@ async function main() {
     defaultMention: config.announceDefaultMention, voiceChannelId: config.jukeLoopVoiceChannelId,
     listenUrl: config.siteUrl,
     canAnnounce: () => discordDiagnostics.bot('dbusker').notBefore() <= Date.now(),
-    getSchedule: () => ({ ready: liveScheduleReady, schedule: defaultRadioSchedule(liveWeeklySchedule), events: livePerformanceEvents }),
+    getSchedule: async ({ includePromotions = false } = {}) => {
+      const snapshot = { ready: liveScheduleReady, schedule: defaultRadioSchedule(liveWeeklySchedule),
+        weeklySchedule: liveWeeklySchedule, events: livePerformanceEvents };
+      if (includePromotions) {
+        try {
+          if (!promotions) throw new Error('Promotions service is unavailable');
+          snapshot.promotionEvents = await promotions.calendarEvents();
+        } catch (error) {
+          snapshot.promotionEventsError = error.message;
+        }
+      }
+      return snapshot;
+    },
   });
   setInterval(() => { void radioAnnouncements.tick(); }, 15_000).unref();
   const communityReminderStore = config.pinataJwt ? createPinataStateStore({
@@ -2072,7 +2086,6 @@ async function main() {
     void tick();
     setInterval(() => { void tick(); }, 1000).unref();
   }
-  let promotions;
   if (process.env.PROMOTIONS_STORAGE_PATH) {
     try {
       const checkpoint = createPinataStateStore({ ...config.checkpointStorage,
@@ -2218,6 +2231,7 @@ async function main() {
     },
     getRadioSchedule: () => ({
       timeZone: PAYROLL_TIME_ZONE,
+      features: { calendarAnnouncements: RADIO_ANNOUNCEMENTS_VERSION },
       playlistDefinitions: [...RADIO_PLAYLISTS, ...(liveWeeklySchedule.presets || [])].map(definition => playlistReady
         ? previewRadioPlaylist(definition.id, getPlaybackPlaylist(), { definition: RADIO_PLAYLISTS.includes(definition) ? undefined : definition })
         : { ...definition, count: null, unknownCount: null, estimatedDurationMs: null, tracks: [] }),

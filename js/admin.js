@@ -16,8 +16,8 @@ import { completeCreatorSplitProposal, fetchCreatorSplitProposal, rejectCreatorS
 import { isAdminWallet } from './admin-access.mjs';
 import { buildRadioScheduleAuthorizationMessage, newYorkInputToUtc, utcToNewYorkInput } from './radio-schedule-ui.mjs?v=20261025-community-reminder';
 import { defaultRadioSchedule, upsertLivePerformanceEvent, validateWeeklyScheduleOverrides, cancelLivePerformanceEvent } from './radio-schedule.mjs?v=20261116-longform';
-import { mountRadioProgrammingCalendar } from './radio-programming-calendar.mjs?v=20261130-pinner-gifts';
-import { renderAdminRadioAnnouncements, requestRadioAnnouncement } from './admin-radio-announcements.mjs';
+import { mountRadioProgrammingCalendar } from './radio-programming-calendar.mjs?v=20261201-cal-announce';
+import { renderAdminRadioAnnouncements, requestRadioAnnouncement } from './admin-radio-announcements.mjs?v=20261201-cal-announce';
 import { removeDevertCampaign } from './devert-campaigns.mjs';
 import { renderWallet } from './wallet-label.mjs';
 import { renderCreatorSplitPie } from './creator-split-pie.mjs?v=20261123-split-admin-pies';
@@ -57,6 +57,7 @@ let _adminOpen = false;
 let _radioOpen = false;
 let _radioSchedule = null;
 let _programmingCalendar = null;
+let _openRadioAnnouncement = null;
 let _walletCheckId = 0;
 const _artworkPreviewUrls = new Map();
 const _artworkPreviewGenerations = new Map();
@@ -275,6 +276,7 @@ function _resetAdminWallet() {
   _radioSchedule = null;
   _programmingCalendar?.destroy();
   _programmingCalendar = null;
+  _openRadioAnnouncement = null;
   document.getElementById('admin-programming-calendar')?.replaceChildren();
   document.getElementById('admin-devert-campaigns')?.classList.add('hidden');
   document.getElementById('admin-devert-list')?.replaceChildren();
@@ -403,19 +405,11 @@ function _populateRadioWeeklyForm(schedule) {
 
 function _renderRadioScheduleEvents() {
   const calendarRoot = document.getElementById('admin-programming-calendar');
-  if (calendarRoot && _radioSchedule) {
-    if (!_programmingCalendar) _programmingCalendar = mountRadioProgrammingCalendar(calendarRoot, {
-      getSchedule: () => _radioSchedule,
-      save: _saveRadioSchedule,
-      isCurrent: () => !!_adminSigner && !!_adminAddress,
-    });
-    else _programmingCalendar.refresh();
-  }
   if (!_radioScheduleEventsEl) return;
   const signer = _adminSigner;
   const address = _adminAddress;
   const checkId = _walletCheckId;
-  if (signer && address && _radioSchedule) renderAdminRadioAnnouncements({
+  _openRadioAnnouncement = signer && address && _radioSchedule ? renderAdminRadioAnnouncements({
     anchor: _radioScheduleEventsEl, schedule: _radioSchedule,
     isCurrent: () => checkId === _walletCheckId && signer === _adminSigner,
     request: async (action, payload) => {
@@ -425,7 +419,19 @@ function _renderRadioScheduleEvents() {
       if (checkId !== _walletCheckId || signer !== _adminSigner) throw new Error('Wallet changed; reopen the admin calendar');
       return result;
     },
-  });
+  }) : null;
+  if (calendarRoot && _radioSchedule) {
+    if (!_programmingCalendar) _programmingCalendar = mountRadioProgrammingCalendar(calendarRoot, {
+      getSchedule: () => _radioSchedule,
+      save: _saveRadioSchedule,
+      isCurrent: () => !!_adminSigner && !!_adminAddress,
+      announceNow: event => {
+        if (!_openRadioAnnouncement) throw new Error('Discord announcements are unavailable; refresh the calendar.');
+        return _openRadioAnnouncement(event);
+      },
+    });
+    else _programmingCalendar.refresh();
+  }
   const now = Date.now();
   const events = (_radioSchedule?.events || []).filter(event => Date.parse(event.endUtc) > now)
     .sort((first, second) => Date.parse(first.startUtc) - Date.parse(second.startUtc));
@@ -543,7 +549,9 @@ async function _saveRadioSchedule(events, weeklySchedule = _radioSchedule?.weekl
   const payload = await response.json();
   if (!response.ok) throw new Error(payload.error || `Schedule update failed (${response.status})`);
   if (checkId !== _walletCheckId) throw new Error('Calendar saved, but wallet changed. Refresh with the owner wallet to view it.');
-  _radioSchedule = payload;
+  _radioSchedule = { ...payload,
+    promotionEvents: payload.promotionEvents ?? _radioSchedule?.promotionEvents,
+    promotionEventsError: payload.promotionEventsError ?? _radioSchedule?.promotionEventsError };
   _populateRadioWeeklyForm(payload.schedule || defaultRadioSchedule(payload.weeklySchedule));
   _renderRadioScheduleEvents();
   _setRadioScheduleStatus('Calendar saved to the shared schedule.');

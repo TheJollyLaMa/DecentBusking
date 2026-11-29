@@ -87,7 +87,10 @@ export function createLiveBookings({ provider, ownerWallet, escrowAddress = '', 
     try {
       const schedule = await getSchedule();
       if (schedule.ready === false) throw new Error('Schedule is restoring');
-      const event = eventFor(b);
+      const previous = (schedule.events || []).find(item => item.id === b.eventId);
+      const event = { ...eventFor(b),
+        ...(previous?.announce !== undefined ? { announce: previous.announce } : {}),
+        ...(previous?.announceLeadMinutes !== undefined ? { announceLeadMinutes: previous.announceLeadMinutes } : {}) };
       const events = b.cancelled ? cancelLivePerformanceEvent(schedule.events || [], event, b.cancellationReason)
         : upsertLivePerformanceEvent(schedule.events || [], event, { now: now() });
       await saveSchedule({ events, weeklySchedule: schedule.weeklySchedule || {} });

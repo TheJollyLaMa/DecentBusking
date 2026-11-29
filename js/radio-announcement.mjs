@@ -14,6 +14,7 @@ export function announcementAuthorization({ address, origin, action, occurrenceI
 
 export function defaultAnnouncementReason(event, show = {}) {
   const type = event.type || show.type;
+  if (type === 'promotion_campaign') return 'Explore this campaign and check the offer page for participation steps and rewards.';
   if (type === 'weekly_top10') return 'Tune in to the community Top 10, discover your favorites, and get your votes in before the weekly turnover!';
   if (type === 'live_performance') return 'Join the community for a live performance and support our independent artists!';
   if (type === 'playlist_show' && (event.playlistId || show.playlistId) === 'songs-awaiting-your-vote') return 'These songs have never received a single vote. Tune in and give each one a 👍 or 👎 — every honest vote helps shape regular rotation!';
@@ -27,6 +28,12 @@ export function announcementContent({ event, reason, mentions, voiceUrl, listenU
   // Schedule titles and editable copy are plain text, never an alternate source of mentions.
   const plain = value => String(value).replace(/@/g, '@\u200b').replace(/[\\*_~`|<>]/g, '\\$&');
   const targets = [mentions.everyone ? '@everyone' : '', ...mentions.roles.map(id => `<@&${id}>`)].filter(Boolean).join(' ');
+  if (event.type === 'promotion_campaign') {
+    const end = new Intl.DateTimeFormat('en-US', { timeZone: RADIO_TIME_ZONE, dateStyle: 'full' }).format(new Date(event.endUtc));
+    return [targets, `🎪 **${plain(event.title)}**`, `Runs through ${end} (${RADIO_TIME_ZONE}).`,
+      `<t:${unix}:F> · <t:${unix}:R>`, plain(reason), `Campaign details: ${event.campaignLink || listenUrl}`]
+      .filter(Boolean).join('\n\n');
+  }
   return [targets, `📻 **${plain(event.title)}**`, `${date} (${RADIO_TIME_ZONE})`, `<t:${unix}:F> · <t:${unix}:R>`,
     plain(reason), `Listen on the website: ${listenUrl}`, `Join voice: ${voiceUrl}`].filter(Boolean).join('\n\n');
 }

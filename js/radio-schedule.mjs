@@ -1,5 +1,5 @@
 import { RADIO_PLAYLISTS, radioPlaylistDefinition, validateRadioPreset } from './radio-playlists.mjs?v=20261116-longform';
-import { radioCalendarOccurrences } from './radio-calendar.mjs?v=20261024-programming-calendar';
+import { radioCalendarOccurrences, ANNOUNCE_LEAD_MINUTES } from './radio-calendar.mjs?v=20261201-cal-announce';
 import { currentPayrollPeriod, PAYROLL_TIME_ZONE } from './payroll-week.mjs';
 
 const USDC = 1_000_000n;
@@ -11,10 +11,17 @@ export const MAX_LIVE_EVENT_DURATION_MS = 4 * 60 * 60 * 1000;
 export const MAX_LIVE_EVENT_HORIZON_MS = 60 * 24 * 60 * 60 * 1000;
 export const MAX_LIVE_SCHEDULE_EVENTS = 100;
 const WEEKLY_SLOT_IDS = ['friday-top10-hype', 'friday-live-performance'];
+export const MAX_CAMPAIGN_REMINDERS = 100;
+
+function validLeadMinutes(value, label) {
+  if (value !== undefined && !ANNOUNCE_LEAD_MINUTES.includes(value)) throw new Error(`Invalid ${label} announcement lead time`);
+  return value;
+}
 
 function normalizeLivePerformanceEvent(event) {
   if (!event || typeof event !== 'object') throw new Error('Invalid live performance event');
   if (event.announce !== undefined && typeof event.announce !== 'boolean') throw new Error('Announcement preference must be true or false');
+  validLeadMinutes(event.announceLeadMinutes, 'event');
   const id = String(event.id || '').trim();
   const title = String(event.title || '').trim();
   const startUtc = String(event.startUtc || '');
@@ -47,6 +54,7 @@ function normalizeLivePerformanceEvent(event) {
   return { id, type, ...(playlist ? { playlistId: playlist.id,
     ...(event.playlistDefinition ? { playlistDefinition: playlist } : {}) } : {}),
     ...(event.announce !== undefined ? { announce: event.announce !== false } : {}),
+    ...(event.announceLeadMinutes !== undefined ? { announceLeadMinutes: event.announceLeadMinutes } : {}),
     title, startUtc: new Date(start).toISOString(), endUtc: new Date(end).toISOString(), priority, ...cancellation };
 }
 
@@ -106,6 +114,7 @@ export function validateWeeklyScheduleOverrides(overrides = {}) {
       result.programs = slot.map(program => {
         if (!program || typeof program !== 'object' ||
           program.announce !== undefined && typeof program.announce !== 'boolean') throw new Error('Invalid weekly program announcement preference');
+        validLeadMinutes(program.announceLeadMinutes, 'weekly program');
         const definition = radioPlaylistDefinition(program.playlistId, program.playlistDefinition);
         if (!/^[a-z0-9-]{1,100}$/.test(program.id || '') || !program.id.startsWith('program-') ||
           typeof program.title !== 'string' || !program.title.trim() || program.title.length > 100 ||
@@ -121,7 +130,8 @@ export function validateWeeklyScheduleOverrides(overrides = {}) {
         return { id: program.id, title: program.title.trim(), weekday: program.weekday,
           startMinuteLocal: program.startMinuteLocal, playlistId: definition.id,
           ...(program.startDateLocal ? { startDateLocal: program.startDateLocal } : {}),
-          ...(program.playlistDefinition ? { playlistDefinition: definition } : {}), announce: program.announce !== false };
+          ...(program.playlistDefinition ? { playlistDefinition: definition } : {}), announce: program.announce !== false,
+          ...(program.announceLeadMinutes !== undefined ? { announceLeadMinutes: program.announceLeadMinutes } : {}) };
       });
       if (new Set(result.programs.map(item => item.id)).size !== slot.length) throw new Error('Weekly radio hours cannot share an ID');
       continue;
@@ -132,6 +142,23 @@ export function validateWeeklyScheduleOverrides(overrides = {}) {
         throw new Error('Invalid default reminder settings');
       }
       result.reminders = { ...slot };
+      continue;
+    }
+    if (id === 'reminderLeadMinutes') {
+      if (!slot || typeof slot !== 'object' || Array.isArray(slot) ||
+        Object.entries(slot).some(([key, value]) => ![...WEEKLY_SLOT_IDS, 'weekly-top10-final-listen'].includes(key) || !ANNOUNCE_LEAD_MINUTES.includes(value))) {
+        throw new Error('Invalid default reminder lead times');
+      }
+      result.reminderLeadMinutes = { ...slot };
+      continue;
+    }
+    // Promotion campaign Discord reminders, keyed by campaign ID. Campaign details are always read server-side.
+    if (id === 'campaignReminders') {
+      if (!slot || typeof slot !== 'object' || Array.isArray(slot) || Object.keys(slot).length > MAX_CAMPAIGN_REMINDERS ||
+        Object.entries(slot).some(([key, value]) => !/^[a-zA-Z0-9_-]{1,128}$/.test(key) || !ANNOUNCE_LEAD_MINUTES.includes(value))) {
+        throw new Error('Invalid campaign announcement settings');
+      }
+      result.campaignReminders = { ...slot };
       continue;
     }
     if (!WEEKLY_SLOT_IDS.includes(id) || !slot || typeof slot !== 'object' ||
@@ -225,7 +252,8 @@ export function defaultRadioSchedule(weeklySchedule = {}) {
     { id: 'weekly-top10-final-listen', type: 'weekly_top10', label: 'Sunday Top 10 Final Listen', priority: 90, window: 'final-payroll-hour' },
     ...(overrides.programs || []).map(program => ({ ...program, label: program.title, type: 'playlist_show',
       endMinuteLocal: program.startMinuteLocal + 60, timeZone: PAYROLL_TIME_ZONE, priority: 50 })),
-  ].map(show => ({ ...show, ...(overrides.reminders?.[show.id] !== undefined ? { announce: overrides.reminders[show.id] } : {}) }));
+  ].map(show => ({ ...show, ...(overrides.reminders?.[show.id] !== undefined ? { announce: overrides.reminders[show.id] } : {}),
+    ...(overrides.reminderLeadMinutes?.[show.id] !== undefined ? { announceLeadMinutes: overrides.reminderLeadMinutes[show.id] } : {}) }));
 }
 
 function compareByRotationScore(first, second) {
