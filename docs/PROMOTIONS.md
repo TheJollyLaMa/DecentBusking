@@ -293,6 +293,13 @@ Supporter-token goal, and an avatar for each referred musician (ENS avatar or
 👽) with a vote-progress ring. **🔗 Copy invite** copies the referral link
 without a signature. Cards disappear when their action is complete.
 
+Referral enrollment is automatic (`features.autoEnrollment: "auto-enroll-v1"`).
+A musician whose recorded inviter is a curated referrer (or a campaign member),
+and who is not yet in any campaign, is enrolled at their first signed radio
+vote with their minted playlist track; the curated referrer is enrolled too.
+Until then, the referrer's card shows them **📡 on radar** (blue ring). When a
+conversion qualifies, the worker files the referrer's claim for admin review.
+
 Campaign rewards and money gifts use Base USDC or ETH. Other ERC-20 gifts are
 not yet supported. Supporter tokens are not escrowed: the v2.1 router cannot
 hold ERC-1155 tokens, so they are owed and sent as described below.

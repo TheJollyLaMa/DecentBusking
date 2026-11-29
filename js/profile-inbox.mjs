@@ -146,9 +146,9 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
   const referred = (stats.referred || []).filter(item => !item.self && item.referrer?.toLowerCase() === wallet.toLowerCase());
   for (const person of referred) {
     const done = person.trackState === 'minted' && person.voteProgress >= (stats.requiredVotes ?? 10);
-    const avatar = el(doc, 'span', `inbox-alien${done ? ' is-done' : ''}`);
+    const avatar = el(doc, 'span', `inbox-alien${done ? ' is-done' : ''}${person.radar ? ' is-radar' : ''}`);
     avatar.style.setProperty('--p', String(Math.min(1, person.voteProgress / (stats.requiredVotes || 10))));
-    avatar.title = `${short(person.wallet)} · 🗳 ${person.voteProgress}/${stats.requiredVotes ?? 10} · ${person.trackState === 'minted' ? '🎵 minted' : '🎵 not yet'}`;
+    avatar.title = `${short(person.wallet)} · ${person.radar ? '📡 on radar · joins automatically at their first signed vote · ' : ''}🗳 ${person.voteProgress}/${stats.requiredVotes ?? 10} · ${person.trackState === 'minted' ? '🎵 minted' : '🎵 not yet'}`;
     const face = el(doc, 'span', 'inbox-alien-face', '👽');
     avatar.append(face);
     void resolveAvatar(person.wallet).then(found => {

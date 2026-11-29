@@ -1525,7 +1525,7 @@ body.djuke-open #djuke-tab { left: var(--djuke-width); }
 .pinner-cost-form label { display: grid; gap: 6px; font-size: .8rem; }
 .pinner-cost-form input { box-sizing: border-box; width: 100%; min-width: 0; background: #101d24; color: #e0fff3; border: 1px solid #55746d; border-radius: 8px; padding: 8px; }
 .pinner-cost-form output { font-size: .8rem; line-height: 1.5; color: #bfeede; }
-@media (max-width: 480px) { .pinner-network-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pinner-page-nav button { flex: 1 1 100%; } }
+@media (max-width: 480px) { .pinner-network-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pinner-page-nav button { flex: 1 1 0; } }
 #community-pin-dialog::backdrop { background: #0009; }
 #community-pin-dialog h3 { margin: 0 0 8px; color: #b9f49b; }
 #community-pin-dialog p { font-size: .76rem; line-height: 1.45; }
@@ -1546,6 +1546,102 @@ body.djuke-open #djuke-tab { left: var(--djuke-width); }
 .pinner-rewards a { display: inline-block; color: #8ae8d0; margin: 8px 0; overflow-wrap: anywhere; }
 .pinner-status { min-height: 1.5em; line-height: 1.5; }
 .pinner-status.is-error { color: #ffb9a9; }
+/* IPFS pinning panel: title glyphs, 3D pot, tips, flow strip and pills. */
+#community-pin-dialog { padding: 22px 24px 28px; }
+#community-pin-dialog a { color: #d3fff2; text-decoration: none; }
+.pinner-network-head { align-items: flex-start; }
+.pinner-title-block { min-width: 0; }
+.pinner-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+#community-pin-dialog .pinner-title-row h3 { margin: 0; font-size: 1.15rem; line-height: 1.5; letter-spacing: .02em; }
+.pinner-title-glyphs { white-space: nowrap; color: #e9d7ff; }
+.pinner-title-ipfs { width: 1.05em; height: 1.05em; vertical-align: -.18em; filter: drop-shadow(0 0 4px #65c2cb88); animation: pinner-bob 3.2s ease-in-out infinite; }
+.pinner-title-ipfs:nth-of-type(2) { animation-delay: .4s; }
+.pinner-title-ipfs:nth-of-type(3) { animation-delay: .8s; }
+.pinner-subtitle { margin: 6px 0 0; color: #9fd9c5; font: 600 .95rem system-ui; letter-spacing: .04em; }
+#community-pin-dialog .pinner-refresh { width: 32px; height: 32px; min-height: 0; padding: 0; border-radius: 50%; font-size: 1.1rem; line-height: 1; }
+.pinner-refresh.is-spinning { animation: pinner-spin .9s linear infinite; }
+.pinner-page-nav { margin: 22px 0 26px; }
+#pinner-page-network, #pinner-page-mine { display: grid; gap: 26px; }
+#pinner-page-network[hidden], #pinner-page-mine[hidden] { display: none; }
+#community-pinner-network { display: grid; gap: 22px; }
+.pinner-pot { display: grid; justify-items: center; gap: 4px; padding: 22px 12px 26px; border-radius: 22px; background: radial-gradient(ellipse at 50% 0%, #245a52, #10201f 75%); box-shadow: inset 0 1px 0 #ffffff22, 0 14px 30px #0007; }
+#community-pin-dialog .pinner-pot-label { display: flex; align-items: center; gap: 8px; margin: 0; color: #b9e8d9; font-size: .82rem; letter-spacing: .08em; text-transform: uppercase; }
+.pinner-pot-amount { display: flex; align-items: baseline; gap: 10px; font: 900 clamp(2.6rem, 9vw, 4.4rem)/1 system-ui; color: #e9fff6; letter-spacing: -.02em;
+  text-shadow: 0 1px 0 #9ef1d6, 0 2px 0 #6fcfb2, 0 3px 0 #4aa88e, 0 4px 0 #2f8070, 0 5px 0 #1e5c51, 0 8px 14px #000a, 0 0 28px #50edca55; transform: perspective(500px) rotateX(12deg); animation: pinner-glow 4s ease-in-out infinite; }
+.pinner-pot-amount small { font-size: .32em; letter-spacing: .1em; text-shadow: 0 2px 0 #2f8070; }
+.pinner-network-stats { margin: 0; }
+.pinner-network-stats > div { border-radius: 16px; }
+.pinner-network-map { margin: 0; }
+.pinner-network-map svg.is-solo { max-height: 220px; min-height: 0; }
+.pinner-map-node, .pinner-map-core-group { cursor: pointer; outline: none; }
+.pinner-map-node:focus-visible circle, .pinner-map-core-group:focus-visible .pinner-map-core { stroke: #a0e0ff; stroke-width: 4; }
+.pinner-map-node:hover circle { transform-box: fill-box; transform-origin: center; transform: scale(1.18); }
+.pinner-map-core-group.is-selected .pinner-map-core { stroke: white; stroke-width: 4; }
+.pinner-map-pulse { fill: none; stroke: #50edca55; stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: pinner-pulse 3s ease-out infinite; }
+.pinner-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; margin-top: -10px; font-size: .75rem; color: #c3ddd4; }
+.pinner-legend-chip { display: inline-flex; align-items: center; gap: 6px; }
+.pinner-legend-chip i { width: 10px; height: 10px; border-radius: 50%; background: #f2b84b; }
+.pinner-legend-chip.is-verified i { background: #50edca; box-shadow: 0 0 6px #50edca; }
+.pinner-legend-chip.is-suspended i { background: #9b9ba8; }
+.pinner-node-card { position: relative; display: grid; gap: 10px; padding: 16px 18px; border-radius: 18px; background: #14292a; border: 1px solid #50edca55; animation: pinner-rise .3s ease-out both; }
+.pinner-node-card.is-archive { border-color: #e9d7ff66; background: linear-gradient(150deg, #1f2a40, #14292a); }
+.pinner-node-card p { margin: 0; color: #c8ddd5; }
+.pinner-node-card meter { width: 100%; }
+.pinner-node-card > .pin-tip { position: absolute; top: 12px; right: 12px; }
+.pinner-node-facts { display: flex; flex-wrap: wrap; gap: 8px; font-size: .78rem; }
+.pinner-node-facts span, .pinner-chip { padding: 4px 10px; border-radius: 999px; background: #ffffff12; font-size: .75rem; color: #d3f5ea; }
+#community-pin-dialog .pin-tip { position: relative; display: inline-grid; place-items: center; width: 22px; height: 22px; min-height: 0; padding: 0; border-radius: 50%; font-size: .85rem; line-height: 1; color: #bfeede; background: #ffffff10; border: 1px solid #ffffff30; text-transform: none; letter-spacing: 0; }
+.pin-tip-body { position: absolute; z-index: 5; top: calc(100% + 8px); right: -8px; display: none; gap: 8px; width: min(300px, 76vw); padding: 12px 14px; border-radius: 14px; background: #0d1a1aee; border: 1px solid #50edca66; box-shadow: 0 12px 28px #000a; color: #dcefe8; font: 400 .76rem/1.5 system-ui; text-align: left; white-space: normal; }
+.pin-tip:hover .pin-tip-body, .pin-tip:focus-visible .pin-tip-body, .pin-tip[aria-expanded=true] .pin-tip-body { display: grid; }
+.pinner-mine-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+#community-pin-dialog .pinner-mine-head h4 { margin: 0; color: #b9f49b; font-size: 1rem; }
+#community-pin-dialog .pinner-rewards { display: grid; gap: 22px; margin: 0; padding: 0; border: 0; }
+.pinner-flow { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 4px; margin: 0; padding: 18px 8px; list-style: none; border-radius: 20px; background: radial-gradient(ellipse at 50% 100%, #1d3e3a, transparent 70%); }
+.pinner-flow-step { display: grid; justify-items: center; gap: 6px; width: 74px; animation: pinner-bob 3.2s ease-in-out infinite; animation-delay: calc(var(--i) * .35s); }
+.pinner-flow-step small { font-size: .68rem; color: #b9d8cf; text-align: center; }
+.pinner-flow-icon { display: grid; place-items: center; width: 52px; height: 52px; overflow: hidden; border-radius: 50%; font-size: 1.7rem; background: #ffffff10; border: 1px solid #ffffff2a; box-shadow: 0 6px 14px #0006; }
+.pinner-flow-icon img { width: 100%; height: 100%; object-fit: cover; }
+.pinner-flow-step.is-payout .pinner-flow-icon { width: 60px; height: 60px; border-color: #50edca; box-shadow: 0 0 18px #50edca88; animation: pinner-glow 2.6s ease-in-out infinite; }
+.pinner-flow-op { color: #50edca; font: 800 1.2rem system-ui; animation: pinner-fade 2.4s ease-in-out infinite; }
+.pinner-checklist { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.pinner-checklist li { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 14px; border-radius: 14px; background: #ffffff08; border: 1px solid #ffffff1a; font-size: .85rem; }
+.pinner-checklist li.is-done { border-color: #50edca55; }
+.pinner-check-mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #ffffff12; }
+.pinner-checklist li.is-done .pinner-check-mark { color: #10201f; background: #50edca; font-weight: 800; }
+.pinner-checklist li > .pinner-pill, .pinner-checklist li > .pin-tip { margin-left: auto; }
+.pinner-personal { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.pinner-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+#community-pin-dialog .pinner-actions button { margin: 0; }
+#community-pin-dialog button.is-primary, #community-pin-start { color: #0f2420; background: linear-gradient(#9ff5dc, #50edca); border-color: #50edca; font-weight: 700; }
+#community-pin-dialog .pinner-pill, .pinner-rewards a { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 6px 14px; border-radius: 999px; color: #d3fff2; background: #ffffff10; border: 1px solid #5b998d; text-decoration: none; font-size: .8rem; }
+.pinner-copy { display: grid; gap: 14px; padding-top: 22px; border-top: 1px solid #ffffff1a; }
+#community-pin-dialog .community-pin-providers { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; border: 0; }
+.community-pin-providers label { padding: 8px 14px; border-radius: 999px; background: #ffffff0a; border: 1px solid #ffffff22; }
+.community-pin-providers img { width: 18px; height: 18px; }
+#community-pin-dialog .community-pin-actions { align-items: center; margin: 0; }
+#community-pin-dialog .community-pin-actions .pin-tip { flex: 0 0 auto; }
+#community-pin-dialog .pinner-cost-form { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; padding-top: 22px; border-top: 1px solid #ffffff1a; }
+.pinner-cost-form .pinner-mine-head, .pinner-cost-form button, .pinner-cost-form output { grid-column: 1 / -1; }
+#community-pin-dialog .pinner-cost-form button { justify-self: start; }
+@media (max-width: 600px) {
+  #community-pin-dialog { padding: 18px 14px 24px; }
+  #community-pin-dialog .pinner-cost-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pinner-flow { flex-wrap: nowrap; gap: 2px; padding: 14px 2px; }
+  .pinner-flow-step { width: 52px; }
+  .pinner-flow-step small { font-size: .6rem; }
+  .pinner-flow-icon { width: 38px; height: 38px; font-size: 1.15rem; }
+  .pinner-flow-step.is-payout .pinner-flow-icon { width: 44px; height: 44px; }
+  .pinner-flow-op { font-size: .95rem; }
+}
+@keyframes pinner-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes pinner-spin { to { transform: rotate(360deg); } }
+@keyframes pinner-pulse { from { opacity: .9; transform: scale(.75); } to { opacity: 0; transform: scale(1.35); } }
+@keyframes pinner-glow { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.15); } }
+@keyframes pinner-fade { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+@keyframes pinner-rise { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .pinner-title-ipfs, .pinner-refresh.is-spinning, .pinner-map-pulse, .pinner-pot-amount, .pinner-flow-step, .pinner-flow-step.is-payout .pinner-flow-icon, .pinner-flow-op, .pinner-node-card { animation: none; }
+}
 @media (max-width: 600px) {
   :root { --djuke-width: min(340px, var(--left-drawer-space)); }
   :root { --devert-width: min(340px, var(--left-drawer-space)); }
@@ -3068,6 +3164,11 @@ decent-foot {
 .creator-profile-identity p { margin: 0; font-size: .85rem; }
 .creator-profile-discord-chip { display: inline-flex; align-items: center; width: fit-content; padding: 4px 10px; border-radius: 999px; background: rgba(24, 62, 46, .9); border: 1px solid rgba(118, 205, 155, .5); color: #d9f5e6; }
 .creator-profile-discord-chip::before { content: '✓'; margin-right: 6px; color: #93ffbb; }
+.creator-profile-discord-chip.is-unlinked { background: rgba(60, 48, 30, .85); border-color: rgba(242, 184, 75, .5); color: #f5e6c8; }
+.creator-profile-discord-chip.is-unlinked::before { content: '○'; color: #f2b84b; }
+.creator-profile-discord h4 { margin: 0; }
+.creator-profile-discord.is-highlighted { animation: creator-discord-flash 1.6s ease-out 2; }
+@keyframes creator-discord-flash { 0% { box-shadow: 0 0 0 0 #7d8cff99; } 100% { box-shadow: 0 0 0 14px #7d8cff00; } }
 .creator-profile-name-row button, .creator-profile-toolbar button, .creator-profile-discord button, .creator-profile-bubble { cursor: pointer; }
 .creator-profile-name-row button { min-height: 30px; padding: 4px 10px; border-radius: 999px; }
 #creator-profile details { border-top: 1px solid var(--panel-border); padding-top: 10px; }

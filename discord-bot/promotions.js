@@ -40,6 +40,7 @@ const timestamp = (value, label) => {
 };
 const statuses = new Set(['draft', 'published', 'paused', 'closed', 'archived']);
 const held = claim => ['approved', 'payment-pending', 'paid'].includes(claim.status);
+export const AUTO_ENROLLMENT_VERSION = 'auto-enroll-v1';
 const unpaidReservedUnits = claim => claim.legs
   ? claim.legs.filter(leg => leg.match ? leg.match.source.status !== 'paid' : leg.status !== 'paid')
     .reduce((total, leg) => total + BigInt(leg.amountUnits), 0n)
@@ -464,12 +465,13 @@ export function validatePromotionCheckpoint(value) {
 const validateCheckpoint = validatePromotionCheckpoint;
 
 export function createPromotions({ restore, save, getCheckpointUri = () => '', provider, routerAddress, ownerWallet,
-  voteOnRadio, readPlaylist = () => [], readFunding, readSupporterInventory, readPinnerProgress, announcements, siteUrl, devertContractAddress = '', now = Date.now, verifySignature = verifyMessage,
+  voteOnRadio, readPlaylist = () => [], readFunding, readSupporterInventory, readPinnerProgress, listPinners, announcements, siteUrl, devertContractAddress = '', now = Date.now, verifySignature = verifyMessage,
   nftEscrow = NFT_ESCROW, readEscrowHeld }) {
   const owner = address(ownerWallet);
   const escrowAddress = nftEscrow?.address ? lower(nftEscrow.address) : '';
   const features = () => ({ referralSettlement: REFERRAL_SETTLEMENT_VERSION, pinnerCampaign: PINNER_CAMPAIGN_VERSION,
     pinnerCampaignAssets: ['eth', 'usdc'], pinnerExtraRewards: ['eth', 'usdc', 'ommm'],
+    autoEnrollment: AUTO_ENROLLMENT_VERSION,
     ...(escrowAddress ? { nftEscrow: nftEscrow.version, nftEscrowAddress: escrowAddress } : {}) });
   // Supporter copies already locked for this campaign in the shared RewardNftEscrow sidecar.
   const escrowHeld = async (campaignId, reward) => {
@@ -801,6 +803,80 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     return { participantKey: progress.participantKey, completedAt: progress.completedAt,
       days: progress.days.filter(day => day.qualified).slice(0, campaign.qualifyingDays) };
   }
+  // Active pinner nodes join every open pinning campaign; joining never shortens counted days before activation.
+  function autoEnrollPinners(next, at) {
+    if (!listPinners) return 0;
+    let joined = 0;
+    const pinners = listPinners().filter(pinner => pinner.status === 'active' && validPinnerSince(pinner.activeSince));
+    for (const campaign of next.campaigns.filter(c => c.template === 'pinner' &&
+      c.qualificationVersion === PINNER_CAMPAIGN_VERSION && open(c))) {
+      for (const pinner of pinners) {
+        const wallet = lower(pinner.wallet);
+        if (next.members.some(m => m.wallet === wallet && m.campaignId === campaign.id) || next.members.length >= 10000) continue;
+        const joinedAt = new Date(Math.min(now(), Math.max(Date.parse(campaign.startsAt), Date.parse(pinner.activeSince)))).toISOString();
+        next.members.push({ wallet, campaignId: campaign.id, referrer: '', joinedAt, termsVersion: campaign.version,
+          acceptedAt: at, attributionHistory: [], uploadTrackIds: [], enrollment: 'pinner-node' });
+        joined++;
+      }
+    }
+    return joined;
+  }
+  function validPinnerSince(value) {
+    return typeof value === 'string' && Number.isFinite(Date.parse(value)) && Date.parse(value) <= now();
+  }
+  // A musician whose recorded inviter is a whitelisted (or registered) referrer joins on their first signed vote.
+  function autoEnrollInvited(next, campaign, wallet, at) {
+    if (!isMusicianReferralCampaign(campaign) || !open(campaign) ||
+      next.members.some(m => m.wallet === wallet)) return false;
+    const referrer = next.inviters?.find(i => i.wallet === wallet)?.referrer;
+    if (!referrer || referrer === wallet) return false;
+    const curated = campaign.curatedReferrers?.includes(referrer);
+    if (!curated && !next.members.some(m => m.wallet === referrer && m.campaignId === campaign.id)) return false;
+    if (next.members.length >= 9999) return false;
+    if (curated && !next.members.some(m => m.wallet === referrer && m.campaignId === campaign.id)) {
+      next.members.push({ wallet: referrer, campaignId: campaign.id, referrer: '', joinedAt: at, termsVersion: campaign.version,
+        acceptedAt: at, attributionHistory: [], uploadTrackIds: [], enrollment: 'whitelisted-referrer' });
+    }
+    next.members.push({ wallet, campaignId: campaign.id, referrer, joinedAt: at, termsVersion: campaign.version,
+      acceptedAt: at, attributionHistory: [], uploadTrackIds: ownMintedTrack(wallet), enrollment: 'invited-musician' });
+    return true;
+  }
+  function ownMintedTrack(wallet) {
+    try { return [mintedTrackEvidence(wallet).trackId]; } catch { return []; }
+  }
+  // Files claims for participants who already meet the published rules; the owner still reviews and pays them.
+  function autoClaims(next, at) {
+    let claimed = 0;
+    for (const campaign of next.campaigns.filter(c => ['published', 'paused', 'closed'].includes(c.status) &&
+      now() <= Date.parse(c.claimDeadline))) {
+      const base = wallet => ({ id: randomUUID(), campaignId: campaign.id, wallet, fund: campaign.fund,
+        amountUnits: campaign.rewardUnits, status: 'submitted', createdAt: at, termsVersion: campaign.version, history: [] });
+      if (campaign.template === 'pinner' && campaign.qualificationVersion === PINNER_CAMPAIGN_VERSION) {
+        let rows;
+        try { rows = pinnerStandings(next, campaign); } catch { continue; }
+        for (const row of rows.filter(r => r.eligible && !next.claims.some(c => c.campaignId === campaign.id && c.wallet === r.wallet))) {
+          const claim = { ...base(row.wallet), evidence: 'Independently verified pinning days inside the campaign timebox' };
+          try { claim.qualification = pinnerEvidence(next, claim, campaign); } catch { continue; }
+          next.claims.push(claim); claimed++;
+        }
+      } else if (isMusicianReferralCampaign(campaign)) {
+        for (const member of next.members.filter(m => m.campaignId === campaign.id && m.referrer)) {
+          if (next.claims.filter(c => c.campaignId === campaign.id && c.status !== 'rejected').length >= campaign.maxAwards) break;
+          if (!next.members.some(m => m.campaignId === campaign.id && m.wallet === member.referrer) ||
+            next.claims.some(c => c.campaignId === campaign.id && c.subjectWallet === member.wallet)) continue;
+          if (member.enrollment === 'invited-musician' && !member.uploadTrackIds?.length) member.uploadTrackIds = ownMintedTrack(member.wallet);
+          const claim = { ...base(member.referrer), subjectWallet: member.wallet,
+            evidence: 'Automatic: the invited musician has a minted track and cast the required signed votes' };
+          try {
+            claim.qualification = musicianReferralEvidence(next, claim, campaign);
+            claim.legs = musicianReferralLegs(claim.wallet, claim.subjectWallet, campaign);
+          } catch { continue; }
+          next.claims.push(claim); claimed++;
+        }
+      }
+    }
+    return claimed;
+  }
   function participantStats(wallet, pinning = new Map()) {
     const campaigns = state.campaigns.filter(c => isMusicianReferralCampaign(c));
     const result = [];
@@ -833,6 +909,14 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           referrer: member.referrer, voteProgress: Math.min(config.requiredVotes, progress.size),
           track: track ? { trackId: track.trackId, tokenId: track.tokenId } : null, trackState: track ? 'minted' : 'missing-minted-track' };
       });
+      const radar = (state.inviters || []).filter(i => i.referrer === wallet &&
+        !state.members.some(m => m.campaignId === campaign.id && m.wallet === i.wallet)).map(i => {
+        const track = (() => { try { return mintedTrackEvidence(i.wallet); } catch { return null; } })();
+        return { wallet: i.wallet, self: false, referrer: wallet, voteProgress: 0, radar: true,
+          joinable: !state.members.some(m => m.wallet === i.wallet),
+          track: track ? { trackId: track.trackId, tokenId: track.tokenId } : null, trackState: track ? 'minted' : 'missing-minted-track' };
+      });
+      if (!memberWallets.includes(wallet) && !invited && !radar.length) continue;
       result.push({ campaignId: campaign.id, title: campaign.title, status: campaign.status,
         startsAt: campaign.startsAt, endsAt: campaign.endsAt, claimDeadline: campaign.claimDeadline,
         invited, registered: memberWallets.includes(wallet), requiredVotes: config.requiredVotes,
@@ -844,7 +928,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           (ownConversion && !claims.some(claim => claim.subjectWallet === wallet) ? BigInt(config.amounts.musician) : 0n)).toString(),
         referrers: campaign.curatedReferrers,
         attributedMusicians: state.members.filter(m => m.campaignId === campaign.id && m.referrer === wallet).map(m => m.wallet),
-        referred, curated: campaign.curatedReferrers.includes(wallet),
+        referred: [...referred, ...radar], curated: campaign.curatedReferrers.includes(wallet),
         asset: campaignAsset(campaign).id, gifts: campaign.gifts || [],
         giftAwards: (campaign.giftAwards || []).filter(award => award.wallet === wallet),
         supporterToken: { status: campaign.supporterToken?.status || 'eligibility-only', eligible: supporterEligible,
@@ -1153,6 +1237,19 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           notice: 'All promotion records, including drafts, evidence, referral links, activity and review notes, are public and checkpointed to IPFS. Do not submit secrets or personal information about others. Drafts are not live offers. Rewards require admin approval; budgets are earmarked, not escrowed.' });
       });
     },
+    // Periodic sweep: enroll active pinner nodes into open pinning campaigns and file claims that already qualify.
+    async syncCampaigns() {
+      return run(async () => {
+        await refresh();
+        if (fault) throw new Error(fault);
+        const next = structuredClone(state);
+        const at = new Date(now()).toISOString();
+        const joined = autoEnrollPinners(next, at);
+        const claimed = autoClaims(next, at);
+        if (joined || claimed) await persist(next);
+        return { joined, claimed };
+      });
+    },
     // Counts a wallet-pass radio vote (already accepted by the radio) toward every open campaign the wallet joined.
     async recordRadioVote({ wallet, voterId, playId, duplicate = false }) {
       return run(async () => {
@@ -1162,11 +1259,14 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
         if (!/^[a-zA-Z0-9_-]{16,128}$/.test(voterId || '')) throw new Error('Invalid radio listener');
         const play = text(playId, 'Play ID', 200);
         const next = structuredClone(state);
+        const at = new Date(now()).toISOString();
+        const enrolled = next.campaigns.filter(campaign => autoEnrollInvited(next, campaign, member, at)).length;
         const results = next.campaigns.filter(campaign => open(campaign) &&
           campaign.template !== 'pinner' &&
           next.members.some(m => m.wallet === member && m.campaignId === campaign.id))
           .map(campaign => ({ campaign, outcome: qualifyCampaignVote(next, campaign, { wallet: member, voterId, playId: play, duplicate }) }));
-        if (results.some(item => item.outcome === 'counted')) await persist(next);
+        const claimed = results.some(item => item.outcome === 'counted') ? autoClaims(next, at) : 0;
+        if (enrolled || claimed || results.some(item => item.outcome === 'counted')) await persist(next);
         return results.map(({ campaign, outcome }) => {
           const entry = { campaignId: campaign.id, title: campaign.title, outcome };
           if (isMusicianReferralCampaign(campaign)) {

@@ -308,3 +308,40 @@ test('pinner payroll validates frozen amounts and skips completed references on 
   await assert.rejects(settlePinnerReceipt({ ...options, record: tampered }), /Invalid pinner receipt/);
   await assert.rejects(settlePinnerReceipt({ ...options, now: Date.parse('2026-11-30T04:59:59Z') }), /Only a closed/);
 });
+
+test('active pinner nodes join open pinning campaigns automatically and qualified claims are filed for review', async () => {
+  const h = await harness();
+  const { newYorkDayPeriod } = await load('js/payroll-week.mjs');
+  await h.command('enroll'); await h.command('approve', h.owner);
+  const { createPromotions } = await load('discord-bot/promotions.js');
+  const { PINNER_CAMPAIGN_VERSION, pinnerEthAmounts, promotionAuthorization } = await load('js/promotions.mjs');
+  let campaignCheckpoint;
+  const promotional = createPromotions({ ownerWallet: h.owner.address, routerAddress: h.router.target, provider: {},
+    restore: async () => campaignCheckpoint, save: async value => { campaignCheckpoint = structuredClone(value); return `ipfs://${cid}`; },
+    readFunding: async () => 100000000000000000n, readPinnerProgress: h.network.campaignProgress,
+    listPinners: h.network.listPinners, now: h.options.now });
+  const execute = async (command, signer = h.owner) => {
+    const body = { command: { revision: campaignCheckpoint?.revision || 0, ...command }, address: signer.address,
+      origin, issuedAt: new Date(h.options.now()).toISOString() };
+    body.signature = await signer.signMessage(promotionAuthorization(body));
+    return promotional.execute(body, origin);
+  };
+  const draft = (await execute({ action: 'save', campaign: { template: 'pinner',
+    qualificationVersion: PINNER_CAMPAIGN_VERSION, asset: 'eth', title: 'Node bonus', criteria: 'Pin community music',
+    terms: 'Generated fixed terms', maxAwards: 5, qualifyingDays: 1,
+    supporterRewards: [], ...pinnerEthAmounts('1250000000000000', 5),
+    startsAt: '2026-11-23T12:00:00Z', endsAt: '2026-12-04T05:00:00Z', claimDeadline: '2026-12-11T05:00:00Z' } })).campaigns[0];
+  assert.deepEqual(await promotional.syncCampaigns(), { joined: 0, claimed: 0 }, 'drafts never enroll anyone');
+  await execute({ action: 'status', campaignId: draft.id, status: 'published' });
+  assert.deepEqual(await promotional.syncCampaigns(), { joined: 1, claimed: 0 });
+  const member = campaignCheckpoint.members.find(m => m.campaignId === draft.id);
+  assert.equal(member.wallet, h.member.address.toLowerCase());
+  assert.equal(member.enrollment, 'pinner-node');
+  assert.deepEqual(await promotional.syncCampaigns(), { joined: 0, claimed: 0 }, 'enrollment is idempotent');
+  const day = newYorkDayPeriod('2026-11-24');
+  for (let hour = 0; hour < 20; hour++) { h.setClock(Date.parse(day.startAt) + hour * 3600000); await h.network.tick(); }
+  h.setClock(Date.parse(day.endAt)); await h.network.tick();
+  assert.deepEqual(await promotional.syncCampaigns(), { joined: 0, claimed: 1 });
+  assert.equal(campaignCheckpoint.claims[0].status, 'submitted', 'the owner still reviews and pays');
+  assert.equal(campaignCheckpoint.claims[0].qualification.days.length, 1);
+});

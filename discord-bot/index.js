@@ -1281,6 +1281,11 @@ async function main() {
         .then(() => {
           if (!pinnerReady) console.info('[pinner-rewards] Enrollment and independently verified weekly rewards are active');
           pinnerReady = true;
+          let campaigns = null;
+          try { campaigns = promotions; } catch { /* promotions not initialised yet */ }
+          return campaigns?.syncCampaigns().then(result => {
+            if (result.joined || result.claimed) console.info('[promotions] Auto-enrolled %d pinner(s), filed %d qualified claim(s)', result.joined, result.claimed);
+          }).catch(error => console.warn('[promotions] Campaign sync skipped:', error.message));
         })
         .catch(error => console.error('[pinner-rewards]', error.message))
         .finally(() => { pinnerTask = null; });
@@ -2107,6 +2112,7 @@ async function main() {
           if (!pinnerNetwork) throw new Error('Independent pinner rewards are not enabled');
           return pinnerNetwork.campaignProgress(input);
         },
+        listPinners: () => pinnerNetwork ? pinnerNetwork.listPinners() : [],
         announcements: createPromotionAnnouncements({ channelId: config.announceChannelId,
           getClient: () => config.getDiscordClient?.() || client,
           canAnnounce: () => discordDiagnostics.bot('dbusker').notBefore() <= Date.now() }),

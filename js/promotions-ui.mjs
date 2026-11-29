@@ -123,7 +123,7 @@ const termsNotice = 'All promotion records are public, including drafts, wallet/
 function campaignCard(c) {
   return `<h3>${escape(c.title)}</h3><p><strong>${reward(c.rewardUnits, campaignAsset(c))}</strong> per approved award · ${escape(c.status)} · ${c.remainingAwards} awards available</p>
     ${c.template === 'pinner' ? c.qualificationVersion === PINNER_CAMPAIGN_VERSION
-      ? `<p>📌 Pin ${c.qualifyingDays} qualifying days → <strong>${reward(c.rewardUnits, campaignAsset(c))}</strong> · first ${c.maxAwards} finishers · bonus budget ${reward(c.budgetUnits, campaignAsset(c))} from ${escape(c.fund)}. Ordinary weekly USDC pinning rewards remain separate.</p>`
+      ? `<p>📌 Pin ${c.qualifyingDays} qualifying days → <strong>${reward(c.rewardUnits, campaignAsset(c))}</strong> · first ${c.maxAwards} finishers · bonus budget ${reward(c.budgetUnits, campaignAsset(c))} from ${escape(c.fund)}. Approved online nodes join automatically; ordinary weekly USDC pinning rewards continue with or without a campaign.</p>`
       : '<p>Legacy draft · edit and save the timebox and bonus terms before publication.</p>' : ''}
     <p>${c.template === 'sponsor-match' ? `Match destination: ${escape(c.matchTargetFund || '')}; draft only.` : 'Reward recipient: claimant wallet.'}
     Funding: ${escape(c.fund)}; one award per wallet.</p>
@@ -155,7 +155,7 @@ export function pinnerCampaignStatsCard(stats) {
     ${(stats.extraRewards || []).filter(x => rewardAsset(x.asset)).map(x => `<p>${escape(rewardAsset(x.asset).icon)} Plus ${escape(promotionMoney(x.rewardUnits, rewardAsset(x.asset)))} · ${escape(x.status)}${x.txHash ? ` · <a href="https://basescan.org/tx/${escape(x.txHash)}" target="_blank" rel="noopener">receipt</a>` : ''}</p>`).join('')}
     ${(stats.nftGifts || []).map(token => `<p>🎖 NFT #${escape(token.tokenId)} · ${escape(token.status)}</p>`).join('')}
     ${stats.txHash ? `<a href="https://basescan.org/tx/${escape(stats.txHash)}" target="_blank" rel="noopener">Payment proof</a>` : ''}
-    <a href="?promotion=${encodeURIComponent(stats.campaignId)}">Open campaign · join / claim</a>
+    <a href="?promotion=${encodeURIComponent(stats.campaignId)}">Open campaign · auto-enrolled while your node is approved</a>
     <details><summary>Independent daily checks</summary>${(stats.days || []).map(day => {
       const total = day.successfulChecks + day.failedChecks;
       return `<p>${escape(day.day)} · ${day.successfulChecks}/${total} passed · ${total ? Math.floor(day.successfulChecks * 100 / total) : 0}% · ${day.qualified ? '✓ qualifying' : 'not qualifying'}</p>`;
@@ -1253,8 +1253,8 @@ export function mountPublicPromotion() {
     holder.replaceChildren();
     if (campaign.template === 'pinner') {
       overlay.querySelector('[data-promo-activity]').textContent = member
-        ? 'Registered for this pinning bonus campaign. Weekly USDC pinning rewards remain separate.'
-        : 'Register for this campaign, then enroll your IPFS node and obtain admin approval.';
+        ? '📌 You\'re in automatically while your approved node stays online. Qualifying claims file themselves; weekly USDC pinning rewards continue separately.'
+        : '📌 No sign-up needed: every approved, online pinner node joins open pinning campaigns automatically. Set up your node to take part.';
       if (stats) holder.innerHTML = pinnerCampaignStatsCard(stats);
     } else if (stats) {
       overlay.querySelector('[data-promo-activity]').textContent += ` · Qualified ${stats.qualifiedCount}; pending ${money(stats.pendingUnits)}; approved ${money(stats.approvedUnits)}; paid ${money(stats.paidUnits)}; maximum referrer earnings ${money(stats.maxEarningsUnits)}. ${stats.attributedMusicians.length} attributed musicians; curated referrers: ${stats.referrers.join(', ') || 'none'}. Supporter token: ${stats.supporterToken.eligible ? (stats.supporterToken.delivery === 'delivered' ? 'delivered' : 'earned; queued for delivery') : 'not yet earned'}.`;
@@ -1274,6 +1274,8 @@ export function mountPublicPromotion() {
     overlay.querySelector('[data-promo-claim] button').disabled = pinner && (!stats?.eligible || stats.claimStatus !== 'not-submitted');
     overlay.querySelector('[data-promo-ref]').disabled = !!member && campaign.template !== 'musician-referral';
     overlay.querySelector('[data-promo-join]').disabled = !!member;
+    overlay.querySelector('[data-promo-join]').hidden = pinner;
+    overlay.querySelector('[data-promo-accept]').parentElement.hidden = pinner;
     const sponsor = overlay.querySelector('[data-promo-sponsor]');
     sponsor.hidden = campaign.template !== 'sponsor';
     sponsor.querySelectorAll('input').forEach(el => { el.required = !sponsor.hidden; el.disabled = sponsor.hidden; });
@@ -1319,7 +1321,7 @@ export function mountPublicPromotion() {
       if (target.matches('[data-promo-mine]')) return command({ action: 'view' });
       if (target.matches('[data-promo-node]')) {
         overlay.close();
-        window.dispatchEvent(new Event('open-community-pinning'));
+        window.dispatchEvent(new CustomEvent('open-community-pinning', { detail: { page: 'mine' } }));
         return;
       }
       if (target.matches('[data-promo-join]')) {

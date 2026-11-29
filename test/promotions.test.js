@@ -1337,6 +1337,31 @@ test('wallet-pass radio votes count toward joined musician campaigns with the si
   assert.deepEqual(f.stored().votes.map(v => [v.wallet, v.subjectWallet, v.playId]), [[musician.address.toLowerCase(), musician.address.toLowerCase(), 'song-1']]);
 });
 
+test('a whitelisted referrer sees invited musicians on radar; their first signed vote enrolls them and qualification files the claim', async () => {
+  const musician = Wallet.createRandom();
+  const f = await fixture({ readPlaylist: () => [{ trackId: 'track', title: 'Minted', mintStatus: 'minted', tokenId: '1', mintRecipient: musician.address }] });
+  const c = await f.create(input({ template: 'musician-referral', rewardUnits: '25000000', budgetUnits: '150000000', maxAwards: 6,
+    curatedReferrers: [alice.address] }));
+  f.setBalance(150000000n); await f.publish(c);
+  await f.exec({ action: 'set-inviter', referrer: alice.address, source: 'link' }, musician);
+  const radar = (await f.service.publicState()).participantProfiles.find(p => p.wallet === alice.address.toLowerCase());
+  assert.deepEqual(radar.referred.map(r => [r.wallet, r.radar, r.trackState]),
+    [[musician.address.toLowerCase(), true, 'minted']]);
+  const voterId = 'browser-musician-0000';
+  for (let vote = 0; vote < 10; vote++) {
+    const [result] = await f.service.recordRadioVote({ wallet: musician.address, voterId, playId: `song-${vote}` });
+    assert.equal(result.outcome, 'counted');
+  }
+  const stored = f.stored();
+  assert.deepEqual(stored.members.map(m => [m.wallet, m.referrer, m.enrollment]), [
+    [alice.address.toLowerCase(), '', 'whitelisted-referrer'],
+    [musician.address.toLowerCase(), alice.address.toLowerCase(), 'invited-musician']]);
+  assert.deepEqual(stored.claims.map(claim => [claim.wallet, claim.subjectWallet, claim.status]),
+    [[alice.address.toLowerCase(), musician.address.toLowerCase(), 'submitted']]);
+  const card = (await f.service.publicState()).participantProfiles.find(p => p.wallet === alice.address.toLowerCase());
+  assert.deepEqual(card.referred.filter(r => !r.self).map(r => [r.wallet, r.voteProgress, !!r.radar]), [[musician.address.toLowerCase(), 10, false]]);
+});
+
 test('ETH campaigns fund, reserve gifts and reconcile native gift payouts separately from USDC', async () => {
   const musician = Wallet.createRandom();
   const playlist = [{ trackId: 'eth-track', title: 'Minted', mintStatus: 'minted', tokenId: '9', mintRecipient: musician.address }];
