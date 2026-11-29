@@ -2092,6 +2092,7 @@ async function main() {
         ommmAddress: process.env.OMMM_V1_ADDRESS || OMMM_V1_BASE,
         readFirstProject: createFirstProjectVerifier({ provider: paymentProvider,
           collectionAddress: process.env.SUPPORTER_CREATOR_COLLECTION_ADDRESS,
+          minterAddress: process.env.SUPPORTER_CREATOR_MINTER_ADDRESS,
           listingsAddress: process.env.SUPPORTER_SELLER_LISTINGS_ADDRESS }),
         devertContractAddress: process.env.DEVERT_CONTRACT_ADDRESS,
         siteUrl: config.siteUrl,

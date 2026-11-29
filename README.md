@@ -780,7 +780,7 @@ Canopy First Project reuses this worker's durable promotion journal, with a dist
 signed authorization domain, `decentcanopy-promotionals` allocation and once-per-wallet
 work reference across campaigns. Twelve registrations maximum; up to twelve reviewed
 five-USDC rewards. Qualification checks the current signed Canopy publication, actual
-post-registration v0.4 mint, current creator/project approvals and active seller listing
+post-registration v0.2 collection mint via its creator sidecar, current creator/project approvals and active seller listing
 at claim, review and payment preparation. A human-review acknowledgment is mandatory;
 wallets do not establish unique people. Canopy offers are excluded from Busking's
 normal calendar and promotional templates.
@@ -791,9 +791,11 @@ engine and extracted `routerPayout` from this uncommitted branch, base `1c3a7a6`
 Current local receiving tests include the twelve/thirteenth registration boundary,
 exact Ommm rewards/gifts and cross-app mint/list/five-USDC settlement.
 
-Deploy/configure the new collection/listings first; upgrade this worker while
-preserving its journal, set `SUPPORTER_CREATOR_COLLECTION_ADDRESS` and
-`SUPPORTER_SELLER_LISTINGS_ADDRESS`, allow the actual Canopy/Market ENS or IPFS origins
+Deploy/configure the sidecar and listings first; the collection remains the existing
+Base v0.2 Supporter contract. Grant the sidecar `DEFAULT_ADMIN_ROLE` on that collection
+and configure it as the listings `creatorSource`; then upgrade this worker while
+preserving its journal, set `SUPPORTER_CREATOR_COLLECTION_ADDRESS`,
+`SUPPORTER_CREATOR_MINTER_ADDRESS` and `SUPPORTER_SELLER_LISTINGS_ADDRESS`, allow the actual Canopy/Market ENS or IPFS origins
 through `IPFS_ALLOWED_ORIGINS`, then configure matching frontend addresses. The shared
 GitHub Pages origin is already permitted. Radio-only origins do not authorize
 promotion mutations. Funding and publication remain explicit later actions.

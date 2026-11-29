@@ -10,15 +10,22 @@ const REPOSITORY = 'TheJollyLaMa/DecentCanopy';
 const transactionHash = /^0x[0-9a-f]{64}$/i;
 const validAddress = value => isAddress(value) && !/^0x0{40}$/i.test(value);
 const equal = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
-const NFT_ABI = [
+const MINTER_ABI = [
+  'function collection() view returns(address)',
   'function productCreator(uint256) view returns(address)',
   'function productProject(uint256) view returns(bytes32)',
   'function isCreatorProjectApproved(address,bytes32) view returns(bool)',
   'function hasRole(bytes32,address) view returns(bool)',
+  'event CreatorProjectLinked(uint256 indexed tokenId,address indexed creator,bytes32 indexed projectHash)',
+];
+const COLLECTION_ABI = [
+  'function hasRole(bytes32,address) view returns(bool)',
+  'function creatorOf(uint256) view returns(address)',
+  'function maxSupply(uint256) view returns(uint256)',
   'function uri(uint256) view returns(string)',
   'function supportsInterface(bytes4) view returns(bool)',
-  'event CreatorProjectLinked(uint256 indexed tokenId,address indexed creator,bytes32 indexed projectHash)',
   'event TransferSingle(address indexed operator,address indexed from,address indexed to,uint256 id,uint256 value)',
+  'event TokenRegistered(uint256 indexed tokenId,address indexed creator,uint256 maxSupply,uint8 kind,string uri)',
 ];
 const LISTINGS_ABI = [
   'function getListing(uint256) view returns(tuple(address seller,address creator,address collection,uint256 tokenId,address payToken,uint256 unitPrice,uint256 quantity,uint16 feeBps,uint16 royaltyBps,bool active))',
@@ -27,6 +34,7 @@ const LISTINGS_ABI = [
   'function paused() view returns(bool)',
   'function feesConfigured() view returns(bool)',
   'function useProductCreator(address) view returns(bool)',
+  'function creatorSource(address) view returns(address)',
 ];
 
 export function validateFirstProjectCampaign(campaign) {
@@ -59,12 +67,16 @@ async function publicJson(url, fetchImpl) {
   return JSON.parse(text);
 }
 
-export function createFirstProjectVerifier({ provider, collectionAddress, listingsAddress, fetchImpl = fetch }) {
-  if (!collectionAddress && !listingsAddress) return null;
-  if (!validAddress(collectionAddress) || !validAddress(listingsAddress)) throw new Error('Both First Project deployment addresses must be valid nonzero Base contracts');
-  const nft = new Contract(collectionAddress, NFT_ABI, provider);
+export function createFirstProjectVerifier({ provider, collectionAddress, minterAddress, listingsAddress, fetchImpl = fetch }) {
+  if (!collectionAddress && !minterAddress && !listingsAddress) return null;
+  if (![collectionAddress, minterAddress, listingsAddress].every(validAddress)) {
+    throw new Error('First Project requires valid nonzero Base collection, creator minter and listings addresses');
+  }
+  const collection = new Contract(collectionAddress, COLLECTION_ABI, provider);
+  const minter = new Contract(minterAddress, MINTER_ABI, provider);
   const listings = new Contract(listingsAddress, LISTINGS_ABI, provider);
-  const events = new Interface(NFT_ABI);
+  const minterEvents = new Interface(MINTER_ABI);
+  const collectionEvents = new Interface(COLLECTION_ABI);
   async function verifyFirstProject({ wallet, projectKey, mintTxHash, listingId, campaign, joinedAt }) {
     validateFirstProjectCampaign(campaign);
     if (!transactionHash.test(mintTxHash || '') || !/^(0|[1-9]\d{0,77})$/.test(String(listingId)) ||
@@ -78,34 +90,44 @@ export function createFirstProjectVerifier({ provider, collectionAddress, listin
     const receipt = await provider.getTransactionReceipt(mintTxHash);
     const block = await provider.getBlockNumber();
     if (!receipt || Number(receipt.status) !== 1 || block - receipt.blockNumber + 1 < 2 ||
-        !equal(receipt.to, collectionAddress)) throw new Error('Mint needs two successful Base confirmations on the configured creator collection');
+        !equal(receipt.to, minterAddress)) throw new Error('Mint needs two successful Base confirmations on the configured creator minter');
     const mintBlock = await provider.getBlock(receipt.blockNumber);
     if (!Number.isFinite(Date.parse(joinedAt)) || mintBlock?.hash !== receipt.blockHash ||
         mintBlock.timestamp * 1000 < Math.max(Date.parse(joinedAt), Date.parse(campaign.startsAt)) ||
         mintBlock.timestamp * 1000 >= Date.parse(campaign.endsAt)) throw new Error('Mint must be canonical and occur after joining, inside this campaign');
-    const parsed = receipt.logs.filter(log => equal(log.address, collectionAddress))
-      .map(log => events.parseLog(log)).filter(Boolean);
-    const linked = parsed.find(event => event.name === 'CreatorProjectLinked' &&
+    const minterLogs = receipt.logs.filter(log => equal(log.address, minterAddress))
+      .map(log => minterEvents.parseLog(log)).filter(Boolean);
+    const collectionLogs = receipt.logs.filter(log => equal(log.address, collectionAddress))
+      .map(log => collectionEvents.parseLog(log)).filter(Boolean);
+    const linked = minterLogs.find(event => event.name === 'CreatorProjectLinked' &&
       equal(event.args.creator, wallet) && event.args.projectHash === projectHash);
     const tokenId = linked?.args.tokenId;
-    if (tokenId === undefined || !parsed.some(event => event.name === 'TransferSingle' &&
+    const registered = collectionLogs.find(event => event.name === 'TokenRegistered' &&
+      event.args.tokenId === tokenId && equal(event.args.creator, minterAddress) && event.args.kind === 0n);
+    if (tokenId === undefined || !registered || !collectionLogs.some(event => event.name === 'TransferSingle' &&
+        equal(event.args.operator, minterAddress) &&
         equal(event.args.from, '0x0000000000000000000000000000000000000000') &&
         equal(event.args.to, wallet) && event.args.id === tokenId && event.args.value > 0n)) {
       throw new Error("Mint receipt does not register and mint this creator's approved Canopy project");
     }
     const overrides = { blockTag: block };
-    const [creator, boundProject, approved, authorized, listing, allowed, paused, metadataURI] = await Promise.all([
-      nft.productCreator(tokenId, overrides), nft.productProject(tokenId, overrides),
-      nft.isCreatorProjectApproved(wallet, projectHash, overrides), nft.hasRole(id('CREATOR_ROLE'), wallet, overrides),
+    const [creator, collectionMinter, collectionCreator, maxSupply, boundProject, approved, authorized, listing, allowed, paused, metadataURI] = await Promise.all([
+      minter.productCreator(tokenId, overrides), minter.collection(),
+      collection.creatorOf(tokenId, overrides), collection.maxSupply(tokenId, overrides),
+      minter.productProject(tokenId, overrides),
+      minter.isCreatorProjectApproved(wallet, projectHash, overrides), minter.hasRole(id('CREATOR_ROLE'), wallet, overrides),
       listings.getListing(listingId, overrides), listings.allowedCollection(collectionAddress, overrides),
-      listings.paused(overrides), nft.uri(tokenId, overrides),
+      listings.paused(overrides), collection.uri(tokenId, overrides),
     ]);
-    if (!equal(creator, wallet) || boundProject !== projectHash || !approved || !authorized) {
+    if (!equal(collectionMinter, collectionAddress) || !equal(collectionCreator, minterAddress) ||
+        !equal(creator, wallet) || maxSupply !== registered.args.maxSupply ||
+        boundProject !== projectHash || !approved || !authorized) {
       throw new Error('Creator or project approval is missing or revoked');
     }
     if (!allowed || paused || !listing.active || listing.quantity < 1n || listing.unitPrice < 1n ||
         !equal(listing.seller, wallet) || !equal(listing.creator, wallet) ||
         !equal(listing.collection, collectionAddress) || listing.tokenId !== tokenId ||
+        !equal(await listings.creatorSource(collectionAddress, overrides), minterAddress) ||
         !await listings.allowedPayToken(listing.payToken, overrides)) throw new Error("A currently active, approved sale listing for this creator's minted series is required");
     const latestHead = await publicJson(`https://api.github.com/repos/${REPOSITORY}/commits/main`, fetchImpl);
     if (latestHead.sha !== head.sha) throw new Error('Public Canopy source changed during verification; retry with its current publication');
@@ -113,20 +135,25 @@ export function createFirstProjectVerifier({ provider, collectionAddress, listin
       version: FIRST_PROJECT_VERSION, wallet: wallet.toLowerCase(), projectKey, projectId, projectHash,
       sourceRevision: head.sha, profileCid: entry.cid, profileRevision: entry.record.revision,
       mintTxHash: mintTxHash.toLowerCase(), mintBlockNumber: receipt.blockNumber, mintBlockHash: receipt.blockHash,
-      collection: collectionAddress.toLowerCase(), tokenId: tokenId.toString(), listings: listingsAddress.toLowerCase(),
+      collection: collectionAddress.toLowerCase(), minter: minterAddress.toLowerCase(),
+      tokenId: tokenId.toString(), listings: listingsAddress.toLowerCase(),
       listingId: String(listingId), metadataURI, checkedBlock: block,
     };
   }
   verifyFirstProject.ready = async () => {
     if ((await provider.getNetwork()).chainId !== 8453n ||
-        await provider.getCode(collectionAddress) === '0x' || await provider.getCode(listingsAddress) === '0x' ||
-        !await nft.supportsInterface('0xd9b67a26') ||
+        await provider.getCode(collectionAddress) === '0x' || await provider.getCode(minterAddress) === '0x' ||
+        await provider.getCode(listingsAddress) === '0x' ||
+        !await collection.supportsInterface('0xd9b67a26') ||
+        !equal(await minter.collection(), collectionAddress) ||
+        !await collection.hasRole('0x' + '0'.repeat(64), minterAddress) ||
         !await listings.allowedCollection(collectionAddress) || !await listings.useProductCreator(collectionAddress) ||
+        !equal(await listings.creatorSource(collectionAddress), minterAddress) ||
         !await listings.feesConfigured() || await listings.paused()) {
-      throw new Error('First Project requires deployed Base creator contracts and configured, unpaused seller listings');
+      throw new Error('First Project requires the sidecar role on the Base v0.2 collection and configured, unpaused seller listings');
     }
   };
   verifyFirstProject.deployment = { chainId: 8453, collectionAddress: collectionAddress.toLowerCase(),
-    listingsAddress: listingsAddress.toLowerCase() };
+    minterAddress: minterAddress.toLowerCase(), listingsAddress: listingsAddress.toLowerCase() };
   return verifyFirstProject;
 }
