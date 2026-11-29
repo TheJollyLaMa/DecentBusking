@@ -29,6 +29,7 @@ import { setNowPlaying } from './stage.js?v=20261030-ad-cutoff';
 import { fetchIpfsJson, buildIpfsGatewayUrls } from './ipfs-gateway.js?v=20261003-coins-radio-votes';
 import { loadMintedToken, nftArtistKey, fetchNftCatalogPage, configuredNftCollections, parseNftIdentitySearch, isMusicNft, nftMatchesQuery, nftArtistLabel, matchCatalogArtists, autoHighlightArtist, latestSongs } from './nft-loader.js?v=20261028-main-search';
 import { createRadioPlaylistEffects } from './radio-playlist-effects.mjs?v=20261030-ad-cutoff';
+import { createHiddenStar, hiddenStarFromSearch, HIDDEN_STARS } from './hidden-star.mjs?v=20261129-ispy-band3';
 
 // ── Timeline constants ────────────────────────────────────────────────────
 const UNITS_PER_DAY   = 5;          // 3-D units per day on the Z-axis
@@ -43,6 +44,7 @@ const CAM_Z_OFFSET = 28;
 // ── Global state ──────────────────────────────────────────────────────────
 let _renderer, _scene, _camera, _controls;
 let _playlistEffects;
+let _hiddenStar;
 let _nftMeshes = [];
 let _raycaster, _mouse;
 
@@ -121,6 +123,9 @@ export function initSpace() {
   _playlistEffects?.dispose();
   _playlistEffects = createRadioPlaylistEffects({ scene: _scene, camera: _camera, readSpectrum: readNowPlayingSpectrum });
   _buildControls();
+  _hiddenStar = createHiddenStar({ THREE, scene: _scene, camera: _camera, controls: _controls, renderer: _renderer,
+    star: hiddenStarFromSearch(window.location?.search) || HIDDEN_STARS[0] });
+  if (hiddenStarFromSearch(window.location?.search)) setTimeout(() => _hiddenStar.flyIn(), 1400);
   if (_pendingNowPlaying) _applyNowPlaying(_pendingNowPlaying);
   _addTimelineLine();
   _bindArtistFilters();
@@ -1920,6 +1925,7 @@ function _animate() {
   if (_controls) {
     _controls.update();
   }
+  _hiddenStar?.update();
 
   _renderer.render(_scene, _camera);
 }
@@ -2000,6 +2006,7 @@ function _onResize() {
   _camera.aspect = _aspect();
   _camera.updateProjectionMatrix();
   _renderer.setSize(window.innerWidth, window.innerHeight);
+  _hiddenStar?.resize();
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
