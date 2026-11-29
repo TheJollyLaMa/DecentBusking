@@ -312,7 +312,11 @@ test('admin section order and identity stay scoped; worker gas lives on the cale
   assert.doesNotMatch(admin, /id="admin-promotions"/);
   const calendar = html.slice(html.indexOf('id="radio-programming-modal"'), html.indexOf('id="admin-modal"'));
   const header = calendar.slice(0, calendar.indexOf('id="radio-programming-status"'));
-  assert.ok(header.indexOf('id="worker-gas-gauge"') > header.indexOf('id="radio-programming-close-btn"'));
+  assert.ok(header.indexOf('id="radio-programming-title"') < header.indexOf('id="admin-radio-schedule-refresh"'));
+  assert.ok(header.indexOf('id="admin-radio-schedule-refresh"') < header.indexOf('id="worker-gas-gauge"'));
+  assert.ok(header.indexOf('id="worker-gas-gauge"') < header.indexOf('id="radio-programming-close-btn"'));
+  assert.match(header, /Build your week\. Drop a radio hour or promotional campaign onto the calendar\./);
+  assert.doesNotMatch(calendar, /Advanced scheduling and announce-now controls/);
   assert.ok(calendar.indexOf('id="worker-gas-dialog"') > calendar.indexOf('</dialog>'), 'top-up dialog sits outside the calendar dialog');
   const live = fs.readFileSync(path.join(__dirname, '../js/live-performance-admin.mjs'), 'utf8');
   assert.match(live, /getElementById\('admin-live-performance-slot'\)/);

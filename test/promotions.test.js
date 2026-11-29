@@ -90,6 +90,19 @@ test('custom campaign drafts reuse the promotion checkpoint and are publicly bro
   assert.equal(duplicate.paidUnits, '0');
   await assert.rejects(f.exec({ action: 'save', campaign: input({ template: 'custom' }) }, alice), /owner|admin/i);
 });
+
+test('calendar campaign projection exposes only lightweight dates, status, link and announcement state', async () => {
+  const f = await fixture({ siteUrl: origin });
+  const campaign = await f.create(input({ template: 'custom', title: 'Calendar campaign' }));
+  const { createPromotions } = await import('../discord-bot/promotions.js');
+  const restarted = createPromotions({ ...f.cfg, restore: async () => f.stored() });
+  const event = (await restarted.calendarEvents()).find(item => item.id === campaign.id);
+  assert.deepEqual(event, {
+    id: campaign.id, title: campaign.title, status: 'draft',
+    startUtc: campaign.startsAt, endUtc: campaign.endsAt, announcementStatus: '',
+    campaignLink: `${origin}/?promotion=${campaign.id}`,
+  });
+});
 test('pinning campaigns publish funded fixed bonuses with editable timeboxes, no implicit NFT and immutable terms', async () => {
   const f = await fixture({ readPinnerProgress: () => ({ status: 'not-enrolled', days: [], completedDays: 0 }) });
   const campaignInput = input({ template: 'pinner', qualificationVersion: f.shared.PINNER_CAMPAIGN_VERSION,

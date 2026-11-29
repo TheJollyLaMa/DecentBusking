@@ -85,8 +85,12 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
     const { mountRadioProgrammingCalendar } = await import('/js/radio-programming-calendar.mjs');
     const event = { id: source.id, title: source.title, status: source.status, startUtc: source.startsAt,
       endUtc: source.endsAt, remainingAwards: 6, campaign: source };
-    mountRadioProgrammingCalendar(document.querySelector('#calendar'), {
-      getSchedule: () => ({ ready: true, events: [], weeklySchedule: {}, promotionEvents: [event] }), save: async () => {},
+    window.calendarData = { ready: true, features: { calendarAnnouncements: 'event-announcements-v1' },
+      events: [], weeklySchedule: {}, promotionEvents: [event] };
+    window.calendar = mountRadioProgrammingCalendar(document.querySelector('#calendar'), {
+      getSchedule: () => window.calendarData,
+      save: async (events, weeklySchedule) => { window.calendarData = { ...window.calendarData, events, weeklySchedule }; },
+      announceNow: event => { window.announcedEvent = event; },
     });
   });
   await page.getByRole('button', { name: 'Next week' }).click();
@@ -219,7 +223,93 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
   assert.equal(musician.supporterRewards[0].tokenId, '75');
   assert.equal(musician.curatedReferrerNames['0x1234567890123456789012345678901234567890'], 'Tester');
   await close();
+  await page.evaluate(async () => {
+    const [{ programmingWeek }, { newYorkInputToUtc }] = await Promise.all([
+      import('/js/radio-programming-calendar.mjs?v=20261201-cal-announce'),
+      import('/js/radio-calendar.mjs?v=20261201-cal-announce'),
+    ]);
+    const week = programmingWeek(Date.now(), 1);
+    window.testWeek = week;
+    const startsAt = newYorkInputToUtc(`${week[0]}T12:00`);
+    const endsAt = newYorkInputToUtc(`${week[6]}T23:59`);
+    const campaign = { id: 'active-campaign', title: 'Active campaign', template: 'custom',
+      status: 'published', startsAt, endsAt };
+    window.mockState.campaigns.push(campaign);
+    window.calendarData.promotionEvents.push({ id: campaign.id, title: campaign.title, status: campaign.status,
+      startUtc: startsAt, endUtc: endsAt, campaign });
+    const later = { id: 'later-campaign', title: 'Later campaign', template: 'custom', status: 'published',
+      startsAt: newYorkInputToUtc(`${week[4]}T12:00`), endsAt, announcement: { status: 'sent' } };
+    window.calendarData.promotionEvents.push({ id: later.id, title: later.title, status: later.status,
+      startUtc: later.startsAt, endUtc: later.endsAt, campaign: later });
+    window.calendarData.events.push({ id: 'live-test', title: 'Pilot live', type: 'live_performance',
+      startUtc: newYorkInputToUtc(`${week[0]}T17:00`), endUtc: newYorkInputToUtc(`${week[0]}T18:00`) });
+    window.calendar.refresh();
+  });
+  const campaignBar = page.getByRole('button', { name: /Active campaign/ }).first();
+  assert.equal(await campaignBar.evaluate(el => getComputedStyle(el).height), '22px');
+  const headingBox = await page.locator('.radio-calendar-day-heading').first().boundingBox();
+  const barBox = await campaignBar.boundingBox();
+  assert.ok(barBox.y >= headingBox.y + headingBox.height, 'campaigns appear below the weekday headings');
+  const laterBar = page.locator('.radio-calendar-campaign-bar').filter({ hasText: 'Later campaign' });
+  assert.equal(await laterBar.isVisible(), true, 'desktop shows campaigns on later days of the week');
+  const laterRow = page.locator('.radio-calendar-campaign-row').filter({ has: laterBar });
+  assert.equal(await laterRow.getByRole('button', { name: 'Announce Later campaign in Discord now' }).isEnabled(), true);
+  const campaignRow = page.locator('.radio-calendar-campaign-row').filter({ has: campaignBar });
+  await page.evaluate(() => { window.calendarData.features = {}; window.calendar.refresh(); });
+  assert.equal(await campaignRow.locator('.radio-calendar-campaign-reminder').isDisabled(), true);
+  assert.equal(await campaignRow.locator('.radio-calendar-campaign-announce').isDisabled(), true);
+  await page.getByRole('button', { name: /Edit Pilot live/ }).click();
+  assert.equal(await page.locator('dialog[open]').getByLabel('Announcement timing').isDisabled(), true);
+  await page.locator('dialog[open]').getByRole('button', { name: 'Close', exact: true }).click();
+  await page.evaluate(() => {
+    window.calendarData.features = { calendarAnnouncements: 'event-announcements-v1' };
+    window.calendar.refresh();
+  });
+  await campaignRow.getByRole('button', { name: 'Choose whether and when to announce this campaign in Discord' }).click();
+  const reminderDialog = page.locator('dialog[open]');
+  await reminderDialog.getByLabel('Announce in Discord').check();
+  await reminderDialog.locator('select').selectOption('15');
+  await reminderDialog.getByRole('button', { name: 'Save announcement setting' }).click();
+  await page.waitForFunction(() => window.calendarData.weeklySchedule.campaignReminders['active-campaign'] === 15);
+  await campaignRow.getByRole('button', { name: 'Announce Active campaign in Discord now' }).click();
+  assert.equal(await page.evaluate(() => window.announcedEvent.id), 'promotion:active-campaign');
+  await page.evaluate(async () => {
+    const anchor = document.createElement('div');
+    document.body.append(anchor);
+    const { renderAdminRadioAnnouncements } = await import('/js/admin-radio-announcements.mjs?v=20261201-cal-announce');
+    window.announcementCalls = [];
+    const open = renderAdminRadioAnnouncements({ anchor, schedule: window.calendarData, isCurrent: () => true,
+      request: async (action, payload) => {
+        window.announcementCalls.push({ action, payload });
+        if (action === 'options') return { channelName: 'community', channelId: '123', roles: [],
+          defaultMentions: { everyone: false, roles: [] }, deliveries: {} };
+        if (action === 'preview') return { channelName: 'community', content: `Active campaign\n${payload.reason}`,
+          draft: { ...payload, channelId: '123', requestId: 'test-request' } };
+        return { delivery: { announcedAt: new Date().toISOString(), messageUrl: 'https://discord.com/channels/1/2/3' } };
+      } });
+    open(window.announcedEvent);
+  });
+  const announcement = page.getByRole('dialog', { name: 'Announce this event in Discord' });
+  await announcement.getByLabel('Message').fill('Extra details for the community');
+  assert.deepEqual(await page.evaluate(() => window.announcementCalls.map(call => call.action)), ['options']);
+  await announcement.getByRole('button', { name: 'Preview announcement' }).click();
+  assert.match(await announcement.locator('pre').textContent(), /Active campaign\nExtra details/);
+  assert.deepEqual(await page.evaluate(() => window.announcementCalls.map(call => call.action)), ['options', 'preview']);
+  await announcement.getByRole('button', { name: 'Confirm — send to Discord' }).click();
+  await announcement.getByText('Announcement sent successfully.').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.announcementCalls.map(call => call.action)), ['options', 'preview', 'send']);
+  await announcement.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: /Edit Pilot live/ }).click();
+  const liveDialog = page.locator('dialog[open]');
+  assert.equal(await liveDialog.getByLabel('Show name').isDisabled(), true);
+  await liveDialog.getByLabel('Announcement timing').selectOption('180');
+  await liveDialog.getByRole('button', { name: 'Save announcement setting' }).click();
+  await page.waitForFunction(() => window.calendarData.events.find(event => event.id === 'live-test')?.announceLeadMinutes === 180);
+  assert.equal(await page.evaluate(() => window.calendarData.events.find(event => event.id === 'live-test').title), 'Pilot live');
   await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await laterBar.isVisible(), false, 'mobile hides campaigns outside the selected day');
+  await page.getByLabel('Day to view').selectOption(await page.evaluate(() => window.testWeek[4]));
+  assert.equal(await laterBar.isVisible(), true, 'mobile shows campaigns for the selected day');
   await drop('Pin Reward Campaign');
   const bounds = await page.locator('dialog[open]').boundingBox();
   assert.ok(bounds.width <= 390 && bounds.height <= 844);

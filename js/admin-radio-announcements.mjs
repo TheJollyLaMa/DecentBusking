@@ -1,4 +1,3 @@
-import { radioCalendarOccurrences } from './radio-calendar.mjs';
 import { announcementAuthorization, announcementHash, defaultAnnouncementReason } from './radio-announcement.mjs';
 
 export async function requestRadioAnnouncement({ serviceUrl, signer, address, action, payload, fetchImpl = fetch, origin = window.location.origin, isCurrent = () => true }) {
@@ -39,40 +38,22 @@ function receipt(container, delivery) {
 export function renderAdminRadioAnnouncements({ anchor, schedule, request, isCurrent }) {
   let root = anchor.parentElement.querySelector('[data-radio-announcements]');
   if (root) root.remove();
-  root = node('section');
+  root = node('dialog');
+  root.className = 'radio-announcement-dialog';
+  root.setAttribute('aria-label', 'Announce this event in Discord');
   root.dataset.radioAnnouncements = '';
   anchor.after(root);
-  root.append(node('h4', 'Promote a radio-hour occurrence'), node('p', 'Select one dated occurrence, preview, then explicitly confirm. Checking a box never sends.'));
-  if (schedule.ready !== true) { root.append(node('p', 'Promotion is unavailable until the shared calendar is ready.')); return; }
-  const list = node('div');
-  list.style.maxHeight = '18rem';
-  list.style.overflowY = 'auto';
+  const header = node('div');
+  const close = button('Close');
+  close.addEventListener('click', () => root.close());
+  header.append(node('h4', 'Announce this event in Discord'), close);
+  root.append(header, node('p', 'Review the event details, add context, preview, then explicitly confirm. Nothing is sent until you confirm.'));
   const editor = node('div');
-  root.append(list, editor);
-  let selected;
+  root.append(editor);
   let options;
   let busy = false;
   let generation = 0;
-  const occurrences = radioCalendarOccurrences(schedule, { days: 60, pastDays: 0 })
-    .filter(event => event.status !== 'cancelled' && Date.parse(event.endUtc) > Date.now());
-  for (const event of occurrences) {
-    const label = node('label');
-    label.style.display = 'block';
-    const checkbox = node('input');
-    checkbox.type = 'checkbox';
-    checkbox.dataset.occurrenceId = event.id;
-    const date = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', dateStyle: 'full', timeStyle: 'short' }).format(new Date(event.startUtc));
-    label.append(checkbox, document.createTextNode(` ${event.title} — ${date} (America/New_York)`));
-    list.append(label);
-    checkbox.addEventListener('change', () => {
-      if (busy) { checkbox.checked = selected?.id === event.id; return; }
-      generation++;
-      selected = checkbox.checked ? event : null;
-      for (const input of list.querySelectorAll('input')) input.checked = input === checkbox && checkbox.checked;
-      editor.replaceChildren();
-      if (selected) edit(selected, generation);
-    });
-  }
+  root.addEventListener('close', () => { generation++; editor.replaceChildren(); });
   async function edit(event, version) {
     const status = node('p', 'Loading authorized Discord destination and mentionable roles…');
     status.setAttribute('role', 'status');
@@ -81,8 +62,11 @@ export function renderAdminRadioAnnouncements({ anchor, schedule, request, isCur
       options ||= await request('options', {});
       if (!isCurrent() || generation !== version) return;
       editor.replaceChildren();
+      const date = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', dateStyle: 'full', timeStyle: 'short' }).format(new Date(event.startUtc));
+      editor.append(node('h5', event.title), node('p', `${date} (America/New_York)`));
+      if (event.announcementStatus === 'sent') editor.append(node('p', 'This campaign was previously announced. Select re-announce below to send another message.'));
       editor.append(node('p', `Destination: #${options.channelName} (${options.channelId})`));
-      const reasonLabel = node('label', 'Reason to tune in ');
+      const reasonLabel = node('label', 'Message ');
       const reason = node('textarea');
       reason.maxLength = 600;
       reason.style.width = '100%';
@@ -118,7 +102,6 @@ export function renderAdminRadioAnnouncements({ anchor, schedule, request, isCur
       previewButton.addEventListener('click', async () => {
         busy = true;
         previewButton.disabled = true;
-        for (const input of list.querySelectorAll('input')) input.disabled = true;
         reason.disabled = repeat.disabled = targets.disabled = true;
         previewArea.replaceChildren();
         status.textContent = 'Preparing current-schedule preview; authorize with your owner wallet…';
@@ -140,7 +123,6 @@ export function renderAdminRadioAnnouncements({ anchor, schedule, request, isCur
             busy = true;
             confirm.disabled = previewButton.disabled = true;
             reason.disabled = repeat.disabled = targets.disabled = true;
-            for (const input of list.querySelectorAll('input')) input.disabled = true;
             status.textContent = 'Sending… authorize this exact preview with your owner wallet.';
             try {
               const result = await request('send', preview.draft);
@@ -156,7 +138,6 @@ export function renderAdminRadioAnnouncements({ anchor, schedule, request, isCur
               busy = false;
               confirm.disabled = previewButton.disabled = false;
               reason.disabled = repeat.disabled = targets.disabled = false;
-              for (const input of list.querySelectorAll('input')) input.disabled = false;
             }
           });
         } catch (error) { status.textContent = `Could not preview: ${error.message}. Refresh the calendar or adjust the selection and try again.`; }
@@ -164,9 +145,17 @@ export function renderAdminRadioAnnouncements({ anchor, schedule, request, isCur
           busy = false;
           previewButton.disabled = false;
           reason.disabled = repeat.disabled = targets.disabled = false;
-          for (const input of list.querySelectorAll('input')) input.disabled = false;
         }
       });
-    } catch (error) { status.textContent = `Cannot load announcement options: ${error.message}. Uncheck/reselect to retry.`; }
+    } catch (error) { status.textContent = `Cannot load announcement options: ${error.message}. Close and try again.`; }
   }
+  return event => {
+    if (busy) throw new Error('An announcement request is still in progress.');
+    if (schedule.ready !== true) throw new Error('Announcements are unavailable until the shared calendar is ready.');
+    if (!event?.id || !Number.isFinite(Date.parse(event.startUtc))) throw new Error('This event is no longer available; refresh the calendar.');
+    generation++;
+    editor.replaceChildren();
+    if (!root.open) root.showModal();
+    edit(event, generation);
+  };
 }

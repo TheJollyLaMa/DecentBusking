@@ -1,11 +1,14 @@
 #radio-programming-modal { box-sizing: border-box; width: min(1500px, 97vw); max-width: 97vw; max-height: 96dvh; padding: clamp(12px, 2vw, 28px); overflow: auto; color: var(--text-primary); background: #090d18; border: 1px solid #a0e0ff; border-radius: var(--stage-radius); box-shadow: 0 0 40px #a0e0ff33; }
 #radio-programming-modal::backdrop { background: #030711b3; }
-.radio-programming-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; border-bottom: 1px solid #a0e0ff33; padding-bottom: 10px; }
+.radio-programming-header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 4px 16px; border-bottom: 1px solid #a0e0ff33; padding-bottom: 10px; }
+.radio-programming-title-block { min-width: 0; }
+.radio-programming-title-actions { display: flex; align-items: center; gap: 10px; }
 .radio-programming-header h2 { margin: 0; color: #a0e0ff; font: 1.4rem var(--font-display); }
+.radio-programming-title-block > p { margin: 5px 0 0; color: #c3d0df; font-size: .85rem; line-height: 1.4; }
 #radio-programming-close-btn { justify-self: end; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text-primary); font-size: 1.1rem; cursor: pointer; }
 #radio-programming-close-btn:hover { background: #ffffff14; }
 #radio-programming-close-btn:focus-visible { outline: 2px solid #a0e0ff; outline-offset: 2px; }
-.radio-programming-wallet { min-width: 0; font-size: .85rem; }
+.radio-programming-wallet { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; font-size: .85rem; }
 
 /* Worker gas gauge (under the calendar's ✕) and its top-up dialog */
 .worker-gas-gauge, .worker-gas-preview { --wg-color: #7d8aa5; --wg-after-color: #7d8aa5; }
@@ -15,7 +18,7 @@
 .worker-gas-preview[data-after-level=low] { --wg-after-color: #ff4d5e; }
 .worker-gas-preview[data-after-level=reserve] { --wg-after-color: #f2b84b; }
 .worker-gas-preview[data-after-level=full] { --wg-after-color: #50edca; }
-.worker-gas-gauge { justify-self: end; width: 96px; padding: 4px 6px 2px; border: 1px solid #ffffff1f; border-radius: 14px; background: linear-gradient(145deg, #ffffff18, #ffffff03 55%, #50edca0a); color: #e8f1fb; line-height: 0; cursor: pointer; transition: background .2s, border-color .2s; }
+.worker-gas-gauge { justify-self: center; width: 96px; padding: 4px 6px 2px; border: 1px solid #ffffff1f; border-radius: 14px; background: linear-gradient(145deg, #ffffff18, #ffffff03 55%, #50edca0a); color: #e8f1fb; line-height: 0; cursor: pointer; transition: background .2s, border-color .2s; }
 .worker-gas-gauge[hidden] { display: none; }
 .worker-gas-gauge:hover { background: #ffffff14; border-color: var(--wg-color); }
 .worker-gas-gauge:focus-visible { outline: 2px solid #a0e0ff; outline-offset: 2px; }
@@ -90,11 +93,13 @@
 .radio-calendar-status.error { color: #ffb5ae; }
 .radio-calendar-scroll { overflow-y: auto; overflow-x: hidden; max-height: clamp(200px, calc(96dvh - 500px), 620px); border: 1px solid var(--calendar-line); border-radius: 16px; background: #182435; }
 .radio-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); width: 100%; min-width: 0; }
+.radio-calendar-day-headers { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--calendar-line); border-radius: 12px; background: #26354a; }
+.radio-calendar-day-heading { min-width: 0; margin: 0; padding: 12px 8px; border-right: 1px solid var(--calendar-line); text-align: center; font-size: .9rem; }
+.radio-calendar-day-heading:last-child { border-right: 0; }
+.radio-calendar-day-heading.is-today { background: #315e5a; color: #e3fff2; }
 .radio-calendar-day-picker { display: none; }
 .radio-calendar-day { min-width: 0; border-right: 1px solid var(--calendar-line); }
 .radio-calendar-day:last-child { border: 0; }
-.radio-calendar-day h4 { position: sticky; top: 0; z-index: 4; margin: 0; padding: 12px 8px; background: #26354a; text-align: center; font-size: .9rem; border-bottom: 1px solid var(--calendar-line); }
-.radio-calendar-day.is-today h4 { background: #315e5a; color: #e3fff2; }
 .radio-calendar-day.is-today { background: #20443b33; }
 .radio-programming-calendar .radio-calendar-slot.is-current { background: #b9924438; color: #ffe19a; box-shadow: inset 0 0 0 2px #f4ce73; }
 .radio-calendar-now { position: absolute; left: 0; right: 0; z-index: 3; border-top: 2px solid #ffdb80; color: #17202b; font-size: .65rem; font-weight: 750; pointer-events: none; line-height: 1.4; }
@@ -103,21 +108,26 @@
 .radio-calendar-timeline { position: relative; }
 .radio-programming-calendar .radio-calendar-slot { display: block; width: 100%; height: 42px; box-sizing: border-box; padding: 2px 6px; border: 0; border-bottom: 1px solid #29384c; border-radius: 0; background: transparent; color: #a8b8cb; font-size: .65rem; text-align: left; }
 .radio-programming-calendar .radio-calendar-slot:hover { background: #2b4159; }
-.radio-programming-calendar .radio-calendar-event { position: absolute; left: 34px; right: 3px; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; box-sizing: border-box; background: #31585e; border: 1px solid #72bbb4; border-left: 4px solid #91e0d4; border-radius: 12px; padding: 6px; text-align: left; font-size: .7rem; box-shadow: 0 3px 10px #0004; cursor: grab; }
+.radio-programming-calendar .radio-calendar-event { position: absolute; left: 34px; right: 3px; z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; box-sizing: border-box; background: #31585e; border: 1px solid #72bbb4; border-left: 4px solid #91e0d4; border-radius: 12px; padding: 4px; text-align: left; font-size: .7rem; box-shadow: 0 3px 10px #0004; cursor: grab; }
+.radio-programming-calendar .radio-calendar-event-main { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; min-width: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 7px; background: transparent; color: inherit; text-align: left; font: inherit; }
+.radio-programming-calendar .radio-calendar-event-announce { min-width: 25px; width: 25px; height: 25px; padding: 2px; border-radius: 50%; background: #172a33; border-color: #9ce8d8; font-size: .75rem; line-height: 1; }
 .radio-calendar-event strong { line-height: 1.2; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .radio-calendar-event span, .radio-calendar-event small { font-size: .63rem; }
-.radio-calendar-event.is-partial span, .radio-calendar-event.is-partial small { display: none; }
+.radio-calendar-event.is-partial .radio-calendar-event-main span, .radio-calendar-event.is-partial .radio-calendar-event-main small { display: none; }
 .radio-programming-calendar .radio-calendar-event.is-once { background: #4b3b67; border-color: #baa1eb; }
 .radio-programming-calendar .radio-calendar-event.is-live { background: #654633; border-color: #edbd85; }
-.radio-calendar-allday { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px 0; margin: 0 0 8px; padding: 0 1px; }
+.radio-calendar-allday { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px 0; margin: 6px 0; padding: 0 1px; }
 .radio-calendar-allday[hidden] { display: none; }
-.radio-calendar-campaign-bar { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 4px; padding: 6px 14px; overflow: hidden; color: #f6ecff; text-align: left; font: inherit; font-size: .8rem; cursor: pointer; border: 1px solid #d5a8ffaa; border-radius: 999px; background: linear-gradient(90deg, #5a3a80, #3a3f78 55%, #24606a); box-shadow: 0 4px 16px #0006, inset 0 1px #ffffff22; animation: rc-bar-in .35s ease-out both; }
+.radio-calendar-campaign-row { display: flex; align-items: center; gap: 3px; min-width: 0; height: 22px; margin: 0 4px; }
+.radio-programming-calendar .radio-calendar-campaign-bar { position: relative; display: flex; flex: 1 1 auto; align-items: center; gap: 5px; min-width: 0; height: 22px; box-sizing: border-box; margin: 0; padding: 1px 8px; overflow: hidden; color: #f6ecff; text-align: left; font: inherit; font-size: .72rem; cursor: pointer; border: 1px solid #d5a8ffaa; border-radius: 999px; background: linear-gradient(90deg, #5a3a80, #3a3f78 55%, #24606a); box-shadow: 0 2px 8px #0006, inset 0 1px #ffffff22; animation: rc-bar-in .35s ease-out both; }
+.radio-programming-calendar :is(.radio-calendar-campaign-announce, .radio-calendar-campaign-reminder) { flex: 0 0 22px; width: 22px; height: 22px; padding: 1px; border-radius: 50%; border-color: #d5a8ffaa; background: #352a50; font-size: .7rem; line-height: 1; }
+.radio-programming-calendar .radio-calendar-campaign-reminder { border-color: #80c4c0aa; background: #1d4547; }
 .radio-calendar-campaign-bar::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, #ffffff1f 50%, transparent 70%); transform: translateX(-100%); animation: rc-bar-shine 6s ease-in-out infinite; pointer-events: none; }
 .radio-calendar-campaign-bar:hover { filter: brightness(1.15); }
 .radio-calendar-campaign-bar.continues-before { border-top-left-radius: 6px; border-bottom-left-radius: 6px; margin-left: 0; border-left-style: dashed; }
 .radio-calendar-campaign-bar.continues-after { border-top-right-radius: 6px; border-bottom-right-radius: 6px; margin-right: 0; border-right-style: dashed; }
 .radio-calendar-campaign-bar strong { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.radio-calendar-campaign-bar small { flex: none; padding: 2px 8px; border-radius: 999px; background: #00000033; font-size: .72rem; }
+.radio-calendar-campaign-bar small { flex: none; padding: 1px 6px; border-radius: 999px; background: #00000033; font-size: .65rem; }
 @keyframes rc-bar-in { from { opacity: 0; transform: scaleX(.92); } }
 @keyframes rc-bar-shine { 0%, 70% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
 @media (prefers-reduced-motion: reduce) { .radio-calendar-campaign-bar, .radio-calendar-campaign-bar::after { animation: none; } }
@@ -129,17 +139,25 @@
 .radio-calendar-editor label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: #e2eaf3; font-size: .9rem; }
 .radio-calendar-editor input:not([type="checkbox"]), .radio-calendar-editor select { flex: 1 1 230px; min-width: 0; padding: 10px; border: 1px solid #6d7e94; border-radius: 10px; background: #121e2e; color: white; font: inherit; }
 .radio-calendar-editor input[type="checkbox"] { width: 19px; height: 19px; accent-color: #74d0bc; }
-.radio-calendar-advanced { margin: 18px 0; }
-.radio-calendar-advanced > summary { cursor: pointer; padding: 10px; color: #bccbdd; }
+.radio-announcement-dialog { box-sizing: border-box; width: min(620px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 20px; overflow: auto; border: 1px solid #a0e0ff88; border-radius: 20px; background: #131d2c; color: #eef4fb; }
+.radio-announcement-dialog::backdrop { background: #030711b3; }
+.radio-announcement-dialog > div:first-child { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.radio-announcement-dialog h4, .radio-announcement-dialog h5 { margin: 0; }
+.radio-announcement-dialog label { display: block; margin: 10px 0; }
+.radio-announcement-dialog textarea { box-sizing: border-box; padding: 10px; border: 1px solid #6d7e94; border-radius: 10px; background: #121e2e; color: #eef4fb; font: inherit; }
+.radio-announcement-dialog pre { padding: 12px; border-radius: 10px; background: #0c1522; overflow-wrap: anywhere; font: inherit; }
 @media(max-width: 1100px) {
   .radio-programming-calendar { padding: 10px; }
-  .radio-calendar-day h4 { padding: 10px 2px; font-size: .75rem; }
-  .radio-programming-calendar .radio-calendar-event { left: 3px; padding: 4px; }
+  .radio-calendar-day-heading { padding: 10px 2px; font-size: .75rem; }
+  .radio-programming-calendar .radio-calendar-event { left: 3px; padding: 2px; }
   .radio-calendar-event small { display: none; }
 }
 @media(max-width: 700px) {
-  #admin-radio-schedule > .admin-section-header p { display: none; }
-  #admin-radio-schedule > .admin-section-header { justify-content: flex-end; }
+  .radio-programming-header { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 4px 8px; }
+  .radio-programming-header h2 { font-size: 1rem; }
+  .radio-programming-title-block > p { font-size: .72rem; }
+  .radio-programming-wallet .admin-addr { display: none; }
+  .radio-programming-title-actions .admin-btn { padding: 6px 9px; }
   .radio-programming-calendar { padding: 8px; border-radius: 16px; }
   .radio-calendar-toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .radio-calendar-title { grid-column: 1 / -1; font-size: 1rem; }
@@ -149,10 +167,12 @@
   .radio-calendar-presets button { font-size: .8rem; padding: 8px 3px; }
   .radio-calendar-scroll { max-height: clamp(200px, calc(96dvh - 650px), 620px); }
   .radio-calendar-grid { grid-template-columns: minmax(0, 1fr); }
+  .radio-calendar-day-headers { grid-template-columns: minmax(0, 1fr); padding-right: 0 !important; }
+  .radio-calendar-day-heading:not(.is-selected) { display: none; }
   .radio-calendar-day:not(.is-selected) { display: none; }
   .radio-calendar-allday { grid-template-columns: minmax(0, 1fr); padding-right: 1px !important; }
-  .radio-calendar-campaign-bar { grid-column: 1 / -1 !important; grid-row: auto !important; }
-  .radio-calendar-campaign-bar.is-off-day { display: none; }
+  .radio-calendar-campaign-row { grid-column: 1 / -1 !important; grid-row: auto !important; }
+  .radio-calendar-campaign-row.is-off-day { display: none; }
   .radio-calendar-day-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
   .radio-calendar-day-picker select { flex: 1; min-width: 0; padding: 8px; border-radius: 8px; background: #26354a; color: white; font: inherit; }
   .radio-programming-calendar .radio-calendar-event { left: 44px; }

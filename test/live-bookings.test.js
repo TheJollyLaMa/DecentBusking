@@ -474,6 +474,15 @@ test('schedule failure persists separate financial/schedule state and supports s
  assert.equal(cancelled.bookings[0].scheduleStatus,'failed'); assert.ok(cancelled.bookings[0].cancelled);
  fail=false; assert.equal((await f.exec({action:'schedule',id:b.id})).bookings[0].scheduleStatus,'synced');
 });
+test('resyncing a live booking preserves its calendar announcement preference',async()=>{
+const f=await fixture();
+await f.create(); const b=(await f.service.getState()).bookings[0];
+await f.exec({action:'schedule',id:b.id});
+Object.assign(f.schedule().events[0],{announce:false,announceLeadMinutes:1440});
+await f.exec({action:'schedule',id:b.id});
+assert.equal(f.schedule().events[0].announce,false);
+assert.equal(f.schedule().events[0].announceLeadMinutes,1440);
+});
 test('failed checkpoint never publishes an undurable booking',async()=>{
  const f=await fixture({save:async()=>{throw Error('durability unavailable');}});
  await assert.rejects(f.create(),/durability/);

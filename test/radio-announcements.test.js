@@ -102,6 +102,163 @@ test('automatic reminder opens exactly five minutes before, serializes concurren
   assert.equal(f.status().error, null);
 });
 
+test('per-show lead time controls the automatic Discord reminder window', async () => {
+  const f = await fixture();
+  const start = Date.parse(f.input.startUtc);
+  f.schedule.schedule.find(show => show.id === 'friday-top10-hype').announceLeadMinutes = 15;
+  f.setTime(start - 15 * 60_000 - 1);
+  await f.tick();
+  assert.equal(f.posted.length, 0);
+  f.setTime(start - 15 * 60_000);
+  await f.tick();
+  assert.equal(f.posted.length, 1);
+  assert.match(f.posted[0].content, /Starting soon!/);
+});
+
+test('one-week lead times fire on time for weekly shows and campaigns', async () => {
+  const f = await fixture();
+  const start = Date.parse(f.input.startUtc);
+  f.schedule.schedule = f.schedule.schedule.filter(show => show.id === 'friday-top10-hype');
+  Object.assign(f.schedule.schedule[0], { announceLeadMinutes: 10080, startDateLocal: '2026-10-23' });
+  f.schedule.promotionEvents = [{ id: 'week-ahead', title: 'Week-ahead campaign', status: 'published',
+    startUtc: f.input.startUtc, endUtc: '2026-10-31T00:00:00.000Z' }];
+  f.schedule.weeklySchedule = { campaignReminders: { 'week-ahead': 10080 } };
+  f.setTime(start - 7 * 86400_000 - 1);
+  await f.tick();
+  assert.equal(f.posted.length, 0);
+  f.setTime(start - 7 * 86400_000);
+  await f.tick();
+  assert.equal(f.posted.length, 2);
+  assert.ok(f.posted.some(message => message.content.includes('Week-ahead campaign')));
+  assert.ok(f.posted.some(message => message.content.includes('Top 10')));
+  await f.tick();
+  assert.equal(f.posted.length, 2);
+});
+
+test('at-start reminders have a bounded catch-up window', async () => {
+  const f = await fixture();
+  const start = Date.parse(f.input.startUtc);
+  f.schedule.schedule = f.schedule.schedule.filter(show => show.id === 'friday-top10-hype');
+  f.schedule.schedule[0].announceLeadMinutes = 0;
+  f.setTime(start - 1);
+  await f.tick();
+  assert.equal(f.posted.length, 0);
+  f.setTime(start);
+  await f.tick();
+  assert.equal(f.posted.length, 1);
+  const late = await fixture();
+  late.schedule.schedule = late.schedule.schedule.filter(show => show.id === 'friday-top10-hype');
+  late.schedule.schedule[0].announceLeadMinutes = 0;
+  late.setTime(start + 10 * 60_000);
+  await late.tick();
+  assert.equal(late.posted.length, 0);
+  assert.equal(late.status().error, null);
+});
+
+test('paused and uncertain campaign announcements do not block other reminders', async () => {
+  const f = await fixture();
+  f.schedule.promotionEvents = [
+    { id: 'paused', title: 'Paused campaign', status: 'paused', startUtc: f.input.startUtc, endUtc: '2026-10-31T00:00:00.000Z' },
+    { id: 'pending', title: 'Uncertain delivery', status: 'published', announcementStatus: 'pending',
+      startUtc: f.input.startUtc, endUtc: '2026-10-31T00:00:00.000Z' },
+  ];
+  f.schedule.weeklySchedule = { campaignReminders: { paused: 5, pending: 5 } };
+  f.setTime(Date.parse(f.input.startUtc) - 300000);
+  await f.tick();
+  assert.equal(f.posted.length, 1);
+  assert.match(f.posted[0].content, /Top 10/);
+  assert.equal(f.status().error, null);
+});
+
+test('campaign storage failures are reported without blocking radio reminders', async () => {
+  const f = await fixture();
+  f.schedule.weeklySchedule = { campaignReminders: { unavailable: 5 } };
+  f.config.getSchedule = ({ includePromotions } = {}) => includePromotions
+    ? { ...f.schedule, promotionEventsError: 'checkpoint offline' } : f.schedule;
+  f.restart();
+  f.setTime(Date.parse(f.input.startUtc) - 300000);
+  await f.tick();
+  assert.equal(f.posted.length, 1);
+  assert.match(f.status().error, /Campaign reminders unavailable: checkpoint offline/);
+  await assert.rejects(f.call('preview', { occurrenceId: 'promotion:unavailable', startUtc: f.input.startUtc,
+    mentions: { everyone: false, roles: [] } }), /Campaign announcements unavailable: checkpoint offline/);
+});
+
+test('campaign discovery avoids polling storage every tick and refreshes changed settings', async () => {
+  const f = await fixture();
+  f.schedule.schedule = [];
+  f.schedule.promotionEvents = [{ id: 'later', title: 'Later', status: 'published',
+    startUtc: f.input.startUtc, endUtc: '2026-10-31T00:00:00.000Z' }];
+  f.schedule.weeklySchedule = { campaignReminders: { later: 5 } };
+  let restores = 0;
+  f.config.getSchedule = ({ includePromotions } = {}) => {
+    if (includePromotions) restores++;
+    return f.schedule;
+  };
+  f.restart();
+  await f.tick();
+  f.advance(15000);
+  await f.tick();
+  assert.equal(restores, 1);
+  f.advance(45000);
+  await f.tick();
+  assert.equal(restores, 2);
+  f.schedule.weeklySchedule.campaignReminders.later = 15;
+  await f.tick();
+  assert.equal(restores, 3);
+});
+
+test('campaign discovery rechecks a due reminder so a newly paused campaign cannot block radio', async () => {
+  const f = await fixture();
+  f.schedule.promotionEvents = [{ id: 'pause-soon', title: 'Pause soon', status: 'published',
+    startUtc: f.input.startUtc, endUtc: '2026-10-31T00:00:00.000Z' }];
+  f.schedule.weeklySchedule = { campaignReminders: { 'pause-soon': 5 } };
+  f.setTime(Date.parse(f.input.startUtc) - 315000);
+  await f.tick();
+  f.schedule.promotionEvents[0].status = 'paused';
+  f.advance(15000);
+  await f.tick();
+  assert.equal(f.posted.length, 1);
+  assert.match(f.posted[0].content, /Top 10/);
+  assert.equal(f.status().error, null);
+});
+
+test('campaign announcements include event details and respect their configured reminder time', async () => {
+  const f = await fixture();
+  const startUtc = '2026-10-24T00:00:00.000Z';
+  f.schedule.promotionEvents = [{ id: 'pin-rewards', title: 'Pin Reward Test', status: 'published',
+    startUtc, endUtc: '2026-10-31T00:00:00.000Z', campaignLink: 'https://example.org/?promotion=pin-rewards' }];
+  f.schedule.weeklySchedule = { campaignReminders: { 'pin-rewards': 30 } };
+  const payload = { occurrenceId: 'promotion:pin-rewards', startUtc, mentions: { everyone: true, roles: [] } };
+  const preview = await f.call('preview', payload);
+  assert.match(preview.content, /Pin Reward Test/);
+  assert.match(preview.content, /Campaign details: https:\/\/example\.org\/\?promotion=pin-rewards/);
+  assert.doesNotMatch(preview.content, /Join voice/);
+  f.setTime(Date.parse(startUtc) - 30 * 60_000 - 1);
+  await f.tick();
+  const before = f.posted.length;
+  f.setTime(Date.parse(startUtc) - 30 * 60_000);
+  await f.tick();
+  assert.equal(f.posted.length, before + 1);
+  assert.match(f.posted.at(-1).content, /Pin Reward Test/);
+});
+
+test('a previously announced campaign needs explicit re-announcement but may still send its scheduled reminder', async () => {
+  const f = await fixture();
+  f.schedule.schedule = [];
+  f.schedule.promotionEvents = [{ id: 'previously-sent', title: 'Campaign', status: 'published', announcementStatus: 'sent',
+    startUtc: f.input.startUtc, endUtc: '2026-10-31T00:00:00.000Z' }];
+  f.schedule.weeklySchedule = { campaignReminders: { 'previously-sent': 5 } };
+  const payload = { occurrenceId: 'promotion:previously-sent', startUtc: f.input.startUtc, mentions: { everyone: false, roles: [] } };
+  await assert.rejects(f.call('preview', payload), /explicitly select re-announce/);
+  const preview = await f.call('preview', { ...payload, reannounce: true });
+  await f.call('send', preview.draft);
+  f.setTime(Date.parse(f.input.startUtc) - 300000);
+  await f.tick();
+  await f.tick();
+  assert.equal(f.posted.length, 2);
+});
+
 test('each built-in weekly show gets a reminder, including Sunday payroll finish line', async () => {
   const f = await fixture();
   for (const start of ['2026-10-24T00:00:00Z', '2026-10-24T01:00:00Z', '2026-10-26T03:00:00Z']) {
@@ -377,14 +534,15 @@ test('worker rejects unauthorized origins and uses owner authorization for role 
   assert.equal((await route('https://example.org')).status, 200);
 });
 
-test('admin-only checkbox UI selects without sending and invalidates edited previews', () => {
+test('admin-only announcement UI previews before sending and invalidates edited previews', () => {
   const ui = readFileSync('js/admin-radio-announcements.mjs', 'utf8');
   const publicUi = readFileSync('js/radio-schedule-ui.mjs', 'utf8');
   const admin = readFileSync('js/admin.js', 'utf8');
-  assert.match(ui, /checkbox\.addEventListener\('change'/);
+  assert.match(ui, /root\.showModal\(\)/);
   assert.match(ui, /Confirm — send to Discord/);
   assert.match(ui, /reason\.addEventListener\('input', invalidate\)/);
-  assert.match(admin, /if \(signer && address && _radioSchedule\) renderAdminRadioAnnouncements/);
+  assert.match(admin, /_openRadioAnnouncement = signer && address && _radioSchedule \? renderAdminRadioAnnouncements/);
+  assert.match(admin, /return _openRadioAnnouncement\(event\)/);
   assert.ok(!publicUi.includes('renderAdminRadioAnnouncements'));
 });
 
@@ -453,10 +611,12 @@ class TestElement {
   querySelector(selector) { return this.querySelectorAll(selector)[0]; }
   addEventListener(name, listener) { (this.listeners[name] ||= []).push(listener); }
   setAttribute(name, value) { this[name] = value; }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
   async emit(name) { await Promise.all((this.listeners[name] || []).map(listener => listener({ target: this }))); await new Promise(resolve => setImmediate(resolve)); }
 }
 
-test('checkbox-to-preview-to-confirm UI never sends on selection, invalidates edits and retries the same confirmation', async () => {
+test('calendar blip announcement opens a draft, previews, confirms and retries safely', async () => {
   const { renderAdminRadioAnnouncements } = await import('../js/admin-radio-announcements.mjs');
   const f = await fixture();
   const document = global.document;
@@ -469,18 +629,19 @@ test('checkbox-to-preview-to-confirm UI never sends on selection, invalidates ed
     parent.append(anchor);
     const calls = [];
     let fail = true;
-    renderAdminRadioAnnouncements({ anchor, schedule: f.schedule, isCurrent: () => true,
+    const announce = renderAdminRadioAnnouncements({ anchor, schedule: f.schedule, isCurrent: () => true,
       request: async (action, payload) => {
         calls.push({ action, payload });
         if (action === 'send' && fail) { fail = false; throw new Error('network down'); }
         return f.call(action, payload);
       } });
     const root = parent.querySelector('[data-radio-announcements]');
-    const checkbox = root.querySelectorAll('input').find(input => input.dataset.occurrenceId === f.input.occurrenceId);
-    checkbox.checked = true;
-    await checkbox.emit('change');
+    const { radioCalendarOccurrences } = await import('../js/radio-calendar.mjs');
+    const event = radioCalendarOccurrences(f.schedule, { now: Date.now() }).find(item => item.id === f.input.occurrenceId);
+    announce(event);
     // Wait for the signed options request's asynchronous signature/verification.
     while (!root.querySelector('textarea')) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(root.open, true);
     assert.deepEqual(calls.map(call => call.action), ['options']);
     const preview = root.querySelectorAll('button').find(button => button.textContent === 'Preview announcement');
     await preview.emit('click');

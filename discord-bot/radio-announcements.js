@@ -1,10 +1,12 @@
 import { randomBytes, randomUUID, webcrypto } from 'node:crypto';
 import { verifyMessage } from 'ethers';
 import { PermissionFlagsBits } from 'discord.js';
-import { radioCalendarOccurrences } from '../js/radio-calendar.mjs';
+import { radioCalendarOccurrences, promotionCalendarOccurrences, announcementLeadMinutes, announcementReminderWindow, ANNOUNCE_LEAD_MINUTES } from '../js/radio-calendar.mjs';
 import { announcementHash as sharedHash, announcementAuthorization, announcementContent, defaultAnnouncementReason } from '../js/radio-announcement.mjs';
 
 const announcementHash = value => sharedHash(value, webcrypto);
+const reminderHorizonDays = Math.ceil(Math.max(...ANNOUNCE_LEAD_MINUTES) / 1440) + 1;
+const campaignDiscoveryIntervalMs = 60_000;
 
 export function deserializeAnnouncements(snapshot) {
   const object = value => value && typeof value === 'object' && !Array.isArray(value);
@@ -42,6 +44,8 @@ export function createRadioAnnouncements({ store, getSchedule, getClient, ownerW
   let reminderTask = null;
   let reminderRetryAt = 0;
   let reminderError = null;
+  let campaignReminderError = null;
+  let campaignDiscovery = null;
   let lastReminder = null;
   const ready = (async () => {
     try {
@@ -68,18 +72,37 @@ export function createRadioAnnouncements({ store, getSchedule, getClient, ownerW
     }
     const voiceId = voiceChannelId;
     const voice = voiceId && channel.guild.channels.cache.get(voiceId);
-    if (!voice?.isVoiceBased()) throw new Error('Configure JUKE_LOOP_VOICE_CHANNEL_ID to a voice channel in the announcement guild');
-    return { channel, permissions, voiceUrl: `https://discord.com/channels/${channel.guild.id}/${voiceId}` };
+    return { channel, permissions, voiceUrl: voice?.isVoiceBased() ? `https://discord.com/channels/${channel.guild.id}/${voiceId}` : null };
   }
 
   async function draftFor(payload, dest, automatic = false) {
-    const schedule = await getSchedule();
+    const isCampaign = payload.occurrenceId?.startsWith('promotion:');
+    const schedule = await getSchedule({ includePromotions: isCampaign });
     if (schedule.ready !== true) throw new Error('Shared calendar is restoring; refresh before announcing');
-    const event = radioCalendarOccurrences(schedule, { now: now(), days: 90, pastDays: 0 }).find(item => item.id === payload.occurrenceId);
+    if (isCampaign && schedule.promotionEventsError) throw new Error(`Campaign announcements unavailable: ${schedule.promotionEventsError}`);
+    const event = [...radioCalendarOccurrences(schedule, { now: now(), days: 90, pastDays: 0 }),
+      ...promotionCalendarOccurrences(schedule, { now: now(), days: Infinity, pastDays: 0 })]
+      .find(item => item.id === payload.occurrenceId);
     if (!event || event.startUtc !== payload.startUtc) throw new Error('Occurrence changed or removed; refresh the calendar and preview again');
     if (event.status === 'cancelled' || Date.parse(event.endUtc) <= now()) throw new Error('Cannot announce a canceled or ended occurrence');
-    if (automatic && (event.announce === false || Date.parse(event.startUtc) <= now() ||
-      Date.parse(event.startUtc) - now() > 5 * 60_000)) throw new Error('Reminder is disabled or outside its five-minute window');
+    if (event.type === 'promotion_campaign' && (event.status !== 'published' || event.announcementStatus === 'pending')) {
+      throw new Error('Campaign is not available for a Discord announcement');
+    }
+    if (event.type === 'promotion_campaign' && event.announcementStatus === 'sent' && !automatic && payload.reannounce !== true) {
+      throw new Error('This campaign was already announced; explicitly select re-announce to send another message');
+    }
+    if (event.type !== 'promotion_campaign' && !dest.voiceUrl) {
+      throw new Error('Configure JUKE_LOOP_VOICE_CHANNEL_ID to a voice channel in the announcement guild');
+    }
+    if (automatic) {
+      const leadMinutes = announcementLeadMinutes(event);
+      if (leadMinutes === null) throw new Error('Reminder is disabled');
+      const { sendAt, until } = announcementReminderWindow(event.startUtc, leadMinutes);
+      const currentTime = now();
+      if (currentTime < sendAt || currentTime >= until) {
+        throw new Error('Reminder is outside its configured announcement window');
+      }
+    }
     const show = schedule.schedule?.find(item => item.id === event.showId);
     const revision = await announcementHash({ event, show: show || null });
     if (payload.revision && payload.revision !== revision) throw new Error('Stale preview: occurrence changed; refresh and reconfirm');
@@ -91,6 +114,7 @@ export function createRadioAnnouncements({ store, getSchedule, getClient, ownerW
     }
     if (payload.requestId !== undefined && !/^[a-f\d-]{36}$/i.test(payload.requestId)) throw new Error('Invalid confirmation ID');
     const draft = { requestId: payload.requestId || randomUUID(), occurrenceId: event.id, startUtc: event.startUtc, revision, reason: reason.trim(), mentions,
+      ...(event.campaignLink ? { campaignLink: event.campaignLink } : {}),
       reannounce: payload.reannounce === true, channelId, voiceUrl: dest.voiceUrl, listenUrl };
     const content = announcementContent({ event, ...draft });
     if (content.length > 2000) throw new Error('Announcement exceeds Discord’s 2000-character limit; shorten the reason or reduce roles');
@@ -171,27 +195,61 @@ export function createRadioAnnouncements({ store, getSchedule, getClient, ownerW
   }
 
   return { ready,
-    reminderStatus: () => ({ retryAt: reminderRetryAt || null, error: reminderError, lastDelivery: lastReminder }),
+    reminderStatus: () => ({ retryAt: reminderRetryAt || null, error: reminderError || campaignReminderError, lastDelivery: lastReminder }),
     tick() {
       if (reminderTask) return reminderTask;
       reminderTask = (async () => {
         await ready;
         if (restoreError) throw new Error(`Announcements disabled: ${restoreError.message}`);
         if (now() < reminderRetryAt || !canAnnounce() || !getClient()?.isReady()) return;
-        const schedule = await getSchedule();
+        let schedule = await getSchedule({ includePromotions: false });
         if (schedule.ready !== true) return;
-        const due = radioCalendarOccurrences(schedule, { now: now(), days: 1, pastDays: 0 }).filter(event =>
-          event.status !== 'cancelled' && event.announce !== false &&
-          Date.parse(event.startUtc) > now() && Date.parse(event.startUtc) <= now() + 5 * 60_000 &&
-          !lastDelivery(reminderId(event.id, event.startUtc)));
+        const dueForReminder = event => {
+          if (event.status === 'cancelled' ||
+              (event.type === 'promotion_campaign' && (event.status !== 'published' || event.announcementStatus === 'pending'))) return false;
+          const leadMinutes = announcementLeadMinutes(event);
+          if (leadMinutes === null) return false;
+          const { sendAt, until } = announcementReminderWindow(event.startUtc, leadMinutes);
+          return now() >= sendAt && now() < until &&
+            !lastDelivery(reminderId(event.id, event.startUtc));
+        };
+        const settings = Object.entries(schedule.weeklySchedule?.campaignReminders || {}).sort(([a], [b]) => a.localeCompare(b));
+        if (settings.length) {
+          const key = JSON.stringify(settings);
+          const refreshCampaigns = async () => {
+            const latest = await getSchedule({ includePromotions: true });
+            if (latest.ready !== true) return false;
+            campaignDiscovery = { key, checkedAt: now(), events: structuredClone(latest.promotionEvents || []),
+              error: latest.promotionEventsError || null };
+            return true;
+          };
+          let refreshed = false;
+          if (!campaignDiscovery || campaignDiscovery.key !== key || now() < campaignDiscovery.checkedAt ||
+              now() - campaignDiscovery.checkedAt >= campaignDiscoveryIntervalMs) {
+            if (!await refreshCampaigns()) return;
+            refreshed = true;
+          }
+          schedule = { ...schedule, promotionEvents: campaignDiscovery.events, promotionEventsError: campaignDiscovery.error };
+          if (!refreshed && promotionCalendarOccurrences(schedule, { now: now(), days: reminderHorizonDays, pastDays: 0 }).some(dueForReminder)) {
+            if (!await refreshCampaigns()) return;
+            schedule = { ...schedule, promotionEvents: campaignDiscovery.events, promotionEventsError: campaignDiscovery.error };
+          }
+          const error = campaignDiscovery.error ? `Campaign reminders unavailable: ${campaignDiscovery.error}` : null;
+          if (error && error !== campaignReminderError) log.error(`[radio-reminder] ${error}`);
+          campaignReminderError = error;
+        } else { campaignDiscovery = null; campaignReminderError = null; }
+        const due = [...radioCalendarOccurrences(schedule, { now: now(), days: reminderHorizonDays, pastDays: 0 }),
+          ...promotionCalendarOccurrences(schedule, { now: now(), days: reminderHorizonDays, pastDays: 0 })].filter(dueForReminder);
         for (const event of due) {
           const operation = queue.then(async () => {
             if (lastDelivery(reminderId(event.id, event.startUtc))) return;
             const dest = await destination();
+            const opening = announcementLeadMinutes(event) > 60 ? 'Coming up!' : 'Starting soon!';
             const built = await draftFor({ occurrenceId: event.id, startUtc: event.startUtc,
-              mentions: { everyone: true, roles: [] }, reason: `Starting soon! ${defaultAnnouncementReason(event)}` }, dest, true);
+              mentions: { everyone: true, roles: [] }, reason: `${opening} ${defaultAnnouncementReason(event)}` }, dest, true);
+            const { until } = announcementReminderWindow(event.startUtc, announcementLeadMinutes(event));
             const result = await send({ automatic: true, payload: built.draft, nonce: built.draft.requestId,
-              contentHash: await announcementHash(built.draft), expiresAt: event.startUtc }, dest);
+              contentHash: await announcementHash(built.draft), expiresAt: new Date(until).toISOString() }, dest);
             lastReminder = result.delivery;
             reminderError = null;
             reminderRetryAt = 0;

@@ -1,5 +1,30 @@
 export const RADIO_TIME_ZONE = 'America/New_York';
 export const RADIO_LISTEN_URL = 'https://thejollylama.github.io/DecentBusking/';
+export const RADIO_ANNOUNCEMENTS_VERSION = 'event-announcements-v1';
+export const ANNOUNCE_LEAD_OPTIONS = Object.freeze([[0, 'At start'], [5, '5 minutes before'], [15, '15 minutes before'],
+  [30, '30 minutes before'], [60, '1 hour before'], [180, '3 hours before'], [1440, '1 day before'],
+  [4320, '3 days before'], [10080, '1 week before']]);
+export const ANNOUNCE_LEAD_MINUTES = Object.freeze(ANNOUNCE_LEAD_OPTIONS.map(([minutes]) => minutes));
+export const DEFAULT_ANNOUNCE_LEAD_MINUTES = 5;
+
+// Legacy `announce: true` (or unset) keeps the original five-minute reminder; `announce: false` disables it.
+export function announcementLeadMinutes(item = {}) {
+  if (item.announce === false) return null;
+  return ANNOUNCE_LEAD_MINUTES.includes(item.announceLeadMinutes) ? item.announceLeadMinutes : DEFAULT_ANNOUNCE_LEAD_MINUTES;
+}
+
+export function announcementLeadLabel(minutes) {
+  if (minutes === null || minutes === undefined) return 'No announcement';
+  return ANNOUNCE_LEAD_OPTIONS.find(([value]) => value === minutes)?.[1] || `${minutes} minutes before`;
+}
+
+// A reminder may be sent from (start - lead) until start; "at start" gets a short catch-up window instead.
+export const ANNOUNCE_AT_START_GRACE_MS = 10 * 60_000;
+export function announcementReminderWindow(startUtc, leadMinutes) {
+  const start = Date.parse(startUtc);
+  const sendAt = start - leadMinutes * 60_000;
+  return { sendAt, until: leadMinutes === 0 ? start + ANNOUNCE_AT_START_GRACE_MS : start };
+}
 
 function zonedParts(epoch, timeZone = RADIO_TIME_ZONE) {
   return Object.fromEntries(new Intl.DateTimeFormat('en-US', {
@@ -75,6 +100,7 @@ export function radioCalendarOccurrences(payload, { now = Date.now(), days = 90,
       events.set(id, { id, showId: show.id, title: show.label, type: show.type,
         ...(show.playlistId ? { playlistId: show.playlistId, playlistDefinition: show.playlistDefinition } : {}),
         announce: show.announce !== false,
+        ...(Number.isInteger(show.announceLeadMinutes) ? { announceLeadMinutes: show.announceLeadMinutes } : {}),
         ...(timeAdjustment ? { timeAdjustment } : {}),
         startUtc, endUtc: new Date(Date.parse(startUtc) + (endMinute - startMinute) * 60000).toISOString() });
     }
@@ -82,6 +108,28 @@ export function radioCalendarOccurrences(payload, { now = Date.now(), days = 90,
   return [...events.values()]
     .filter(event => Date.parse(event.endUtc) > now - pastDays * 86400_000)
     .sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc));
+}
+
+export function promotionCalendarOccurrences(payload, { now = Date.now(), days = 90, pastDays = 7 } = {}) {
+  const reminders = payload.weeklySchedule?.campaignReminders || {};
+  const earliest = now - pastDays * 86400_000;
+  const latest = now + days * 86400_000;
+  return (payload.promotionEvents || []).flatMap(campaign => {
+    const id = campaign.id || campaign.campaignId;
+    const startUtc = campaign.startUtc || campaign.startsAt;
+    const endUtc = campaign.endUtc || campaign.endsAt;
+    const start = Date.parse(startUtc);
+    const end = Date.parse(endUtc);
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id || '') || !Number.isFinite(start) || !Number.isFinite(end) ||
+        start > latest || end <= earliest) return [];
+    const leadMinutes = reminders[id];
+    return [{ id: `promotion:${id}`, campaignId: id, title: campaign.title, type: 'promotion_campaign',
+      status: campaign.status, startUtc, endUtc, announce: Number.isInteger(leadMinutes),
+      ...(Number.isInteger(leadMinutes) ? { announceLeadMinutes: leadMinutes } : {}),
+      ...((campaign.announcementStatus || campaign.campaign?.announcement?.status)
+        ? { announcementStatus: campaign.announcementStatus || campaign.campaign.announcement.status } : {}),
+      ...(campaign.campaignLink ? { campaignLink: campaign.campaignLink } : {}) }];
+  }).sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc));
 }
 
 function timestamp(value) {

@@ -65,12 +65,14 @@
       "./js/dbusk-calendar.mjs":"./js/dbusk-calendar.mjs?v=20261128-pinner-eth",
       "./js/dbusk-calendar-core.mjs":"./js/dbusk-calendar-core.mjs?v=20261130-pinner-gifts",
       "./js/payroll-week.mjs":"./js/payroll-week.mjs?v=20261127-pinner-campaign",
-      "./js/radio-schedule.mjs":"./js/radio-schedule.mjs?v=20261127-admin-dcal",
-      "./js/radio-schedule.mjs?v=20261116-longform":"./js/radio-schedule.mjs?v=20261127-admin-dcal",
+      "./js/radio-schedule.mjs":"./js/radio-schedule.mjs?v=20261201-cal-announce",
+      "./js/radio-schedule.mjs?v=20261116-longform":"./js/radio-schedule.mjs?v=20261201-cal-announce",
       "./js/promotions-ui.mjs?v=20261126-pinner-dashboard":"./js/promotions-ui.mjs?v=20261130-pinner-gifts",
       "./js/promotions.mjs?v=20261126-pinner-dashboard":"./js/promotions.mjs?v=20261130-pinner-gifts",
       "./js/live-performance-admin.mjs?v=20261121-typed-review":"./js/live-performance-admin.mjs?v=20261127-admin-dcal",
-      "./js/radio-calendar.mjs?v=20261024-programming-calendar":"./js/radio-calendar.mjs?v=20261127-dcal",
+      "./js/radio-calendar.mjs":"./js/radio-calendar.mjs?v=20261201-cal-announce",
+      "./js/radio-calendar.mjs?v=20261024-programming-calendar":"./js/radio-calendar.mjs?v=20261201-cal-announce",
+      "./js/radio-announcement.mjs":"./js/radio-announcement.mjs?v=20261201-cal-announce",
       "./js/tutorial.js?v=20261123-split-admin-pies":"./js/tutorial.js?v=20261127-dcal",
       "./js/promotions-ui.mjs?v=20261116-promotions":"./js/promotions-ui.mjs?v=20261130-pinner-gifts",
       "./js/promotions-ui.mjs?v=20261122-musician-referral":"./js/promotions-ui.mjs?v=20261130-pinner-gifts",
@@ -109,7 +111,7 @@
       "./js/eth-usd-quote.mjs":"./js/eth-usd-quote.mjs?v=20261128-pinner-eth"
     }}
   </script>
-  <link rel="stylesheet" href="css/radio-programming.css?v=20261130-pinner-gifts" />
+  <link rel="stylesheet" href="css/radio-programming.css?v=20261201-cal-announce" />
   <link rel="stylesheet" href="css/dbusk-calendar.css?v=20261127-for-you" />
   <link rel="stylesheet" href="css/fund-admin.css?v=20261129-pinner-fund-load" />
   <link rel="stylesheet" href="css/profile-inbox.css?v=20261127-for-you" />
@@ -1066,42 +1068,24 @@
 
   <dialog id="radio-programming-modal" aria-labelledby="radio-programming-title">
     <div class="radio-programming-header">
-      <h2 id="radio-programming-title">☿ Admin Community Calendar</h2>
-      <button id="radio-programming-close-btn" type="button" aria-label="Close Admin Community Calendar" autofocus>✕</button>
-      <div class="radio-programming-wallet">
-        <span id="radio-programming-connected-addr" class="admin-addr"></span>
+      <div class="radio-programming-title-block">
+        <div class="radio-programming-title-actions">
+          <h2 id="radio-programming-title">☿ Admin Community Calendar</h2>
+          <button id="admin-radio-schedule-refresh" class="admin-btn admin-btn-secondary" type="button" aria-label="Refresh radio schedule" title="Refresh schedule">↻</button>
+        </div>
+        <p>Build your week. Drop a radio hour or promotional campaign onto the calendar.</p>
       </div>
       <button id="worker-gas-gauge" class="worker-gas-gauge" type="button" aria-haspopup="dialog" aria-controls="worker-gas-dialog" aria-label="Worker gas — open top-up" data-level="unknown" hidden></button>
+      <div class="radio-programming-wallet">
+        <span id="radio-programming-connected-addr" class="admin-addr"></span>
+        <button id="radio-programming-close-btn" type="button" aria-label="Close Admin Community Calendar" autofocus>✕</button>
+      </div>
     </div>
     <div id="radio-programming-status" class="admin-status" role="status"></div>
     <section id="admin-radio-schedule" class="hidden" aria-label="Radio programming calendar">
-        <div class="admin-section-header">
-          <p>Build your week. Drop a radio hour or promotional campaign onto the calendar.</p>
-          <button id="admin-radio-schedule-refresh" class="admin-btn admin-btn-secondary" type="button" aria-label="Refresh radio schedule" title="Refresh schedule">↻</button>
-        </div>
         <div id="admin-programming-calendar"></div>
         <p id="admin-radio-schedule-status" class="admin-status" role="status"></p>
-        <details class="radio-calendar-advanced">
-        <summary>Advanced scheduling and announce-now controls</summary>
-        <form id="admin-radio-weekly-form" class="admin-schedule-form admin-weekly-form">
-          <label>Friday Top 10 starts (New York time)<select id="admin-radio-top10-start"></select></label>
-          <label>Friday Top 10 ends (New York time)<select id="admin-radio-top10-end"></select></label>
-          <label>Friday Live Performance starts<select id="admin-radio-live-start"></select></label>
-          <label>Friday Live Performance ends<select id="admin-radio-live-end"></select></label>
-          <div class="admin-actions"><button id="admin-radio-weekly-save" class="admin-btn admin-btn-secondary" type="submit">Save weekly hours</button><span class="admin-schedule-fixed">Sunday Top 10 final listen stays fixed to the New York payroll cutoff.</span></div>
-        </form>
-        <form id="admin-radio-schedule-form" class="admin-schedule-form">
-          <input id="admin-radio-event-id" type="hidden" />
-          <label>Event type<select id="admin-radio-event-type"><option value="live_performance">Live performance</option><option value="playlist_show">Playlist show</option></select></label>
-          <label>Playlist definition<select id="admin-radio-event-playlist"><option value="songs-awaiting-your-vote">Songs Awaiting Your Vote — no votes ever</option></select></label>
-          <p id="admin-radio-playlist-preview" role="status"></p>
-          <label>Performer or show<input id="admin-radio-event-title" type="text" maxlength="100" required /></label>
-          <label>Starts (New York time)<input id="admin-radio-event-start" type="datetime-local" required /></label>
-          <label>Ends (New York time)<input id="admin-radio-event-end" type="datetime-local" required /></label>
-          <div class="admin-actions"><button id="admin-radio-event-save" class="admin-btn admin-btn-primary" type="submit">Schedule event</button><button id="admin-radio-event-reset" class="admin-btn admin-btn-secondary" type="button">Clear form</button></div>
-        </form>
-        <ul id="admin-radio-schedule-events" class="admin-schedule-events"></ul>
-        </details>
+        <div id="admin-radio-schedule-events" class="radio-calendar-announcement-anchor" hidden></div>
     </section>
   </dialog>
 
@@ -1429,7 +1413,7 @@
   <script type="module" src="js/live-booking-notifications.mjs?v=20261126-worker-gas-gauge"></script>
   <script type="module" src="js/live-performance-admin.mjs?v=20261127-admin-dcal"></script>
   <link rel="stylesheet" href="css/promotions.css?v=20261127-pinner-campaign">
-  <script type="module" src="js/admin.js?v=20261130-pinner-gifts"></script>
+  <script type="module" src="js/admin.js?v=20261201-cal-announce"></script>
   <link rel="stylesheet" href="css/content-review.css?v=20261107-flags">
   <script type="module" src="js/content-review-ui.mjs?v=20261107-flags"></script>
 
