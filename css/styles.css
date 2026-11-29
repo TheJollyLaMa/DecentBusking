@@ -138,6 +138,50 @@ body {
   cursor: default;
 }
 
+/* Hidden star pages: a CSS3D layer just above the canvas, below the UI. */
+.hidden-star-layer {
+  position: fixed !important;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.hidden-star-page {
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+body.hidden-star-visiting decent-header,
+body.hidden-star-visiting #artist-filter-bar,
+body.hidden-star-visiting #top-ten-tab,
+body.hidden-star-visiting #dmtv-tab,
+body.hidden-star-visiting #djuke-tab,
+body.hidden-star-visiting #devert-tab,
+body.hidden-star-visiting #right-side-tabs,
+body.hidden-star-visiting #camera-tools,
+body.hidden-star-visiting #timeline-nav,
+body.hidden-star-visiting #rabbit-tour-launch {
+  visibility: hidden;
+}
+
+.hidden-star-exit {
+  position: fixed;
+  left: 50%;
+  top: 12px;
+  z-index: 120;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border: 1px solid rgba(232, 183, 74, 0.5);
+  border-radius: 999px;
+  background: rgba(10, 8, 20, 0.82);
+  color: #f3ecd8;
+  font: 600 13px/1 var(--font-body, system-ui);
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+.hidden-star-exit:hover,
+.hidden-star-exit:focus-visible { border-color: #e8b74a; color: #ffe9a8; }
+
 /* ── Header ──────────────────────────────────────────────────────────────── */
 decent-header {
   display: block;

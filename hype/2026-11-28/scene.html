@@ -1,0 +1,261 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>I Spy · Decent Town Square · Nov 21–28, 2026</title>
+<meta property="og:title" content="I Spy in Decent Town Square: the week of Nov 21–28">
+<meta property="og:description" content="63 merges, 6 bugs squashed and 14 new ideas hidden around DecentBusking’s town square. Can you find them all?">
+<script>if(new URLSearchParams(location.search).get('embed')==='1')document.documentElement.classList.add('embed')</script>
+<style>
+:root{--ink:#f3ecd8;--dim:#9a937f;--gold:#e8b74a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#05060c;color:var(--ink);font:14px/1.35 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0;display:grid;place-items:center;perspective:1600px}
+#tilt{width:min(100vw,160vh);aspect-ratio:16/10;transform-style:preserve-3d;transition:transform .25s ease-out;filter:drop-shadow(0 30px 60px #000c)}
+svg{width:100%;height:100%;display:block;border-radius:18px}
+svg a{cursor:pointer}
+svg a .hit{transition:transform .2s;transform-box:fill-box;transform-origin:center}
+svg a:hover .hit,svg a:focus .hit{transform:scale(1.28)}
+svg a.found .hit{filter:drop-shadow(0 0 6px #ffe9a8)}
+svg a:focus{outline:none}
+.tw{animation:tw 3s ease-in-out infinite}@keyframes tw{50%{opacity:.25}}
+.blink{animation:tw 1.4s steps(2) infinite}
+.sway{animation:sway 5s ease-in-out infinite;transform-box:fill-box;transform-origin:top center}@keyframes sway{50%{transform:rotate(3deg)}}
+.bob{animation:bob 2.6s ease-in-out infinite;transform-box:fill-box}@keyframes bob{50%{transform:translateY(-6px)}}
+.beam{animation:beam 4s ease-in-out infinite;transform-box:fill-box;transform-origin:top center}@keyframes beam{50%{opacity:.35}}
+#tip{position:fixed;pointer-events:none;z-index:9;max-width:300px;padding:12px 14px 11px;background:#f4ecd6;color:#231d12;border-radius:2px;box-shadow:0 10px 30px #000a;font:13px/1.35 Georgia,serif;transform:rotate(-1.5deg);opacity:0;transition:opacity .12s;clip-path:polygon(0 3%,6% 0,14% 2%,27% 0,40% 3%,55% 0,70% 2%,84% 0,100% 3%,98% 50%,100% 97%,85% 100%,68% 97%,50% 100%,33% 97%,16% 100%,0 97%,2% 50%)}
+#tip .k{font:700 10px ui-monospace,Menlo,monospace;letter-spacing:2px;text-transform:uppercase;color:#8a3b1f}
+#tip b{display:block;font-size:16px;margin:3px 0 4px}
+#tip .m{font-size:11px;color:#6b604b}
+#hud{position:fixed;right:18px;top:18px;z-index:5;background:#0d0f1ad9;border:1px solid #ffffff1a;border-radius:14px;padding:10px 14px;font-size:12px;backdrop-filter:blur(6px)}
+#hud b{color:var(--gold);font-size:18px}
+#hud button{margin-left:8px;background:none;border:1px solid #ffffff33;color:var(--ink);border-radius:999px;padding:3px 10px;font:inherit;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+html.embed,html.embed body{background:transparent}
+html.embed #L-sky>rect,html.embed #stars{display:none}
+html.embed #tilt{filter:none}html.embed svg{border-radius:0}
+html.embed #hud{top:auto;bottom:calc(var(--safe-bottom,0px) + 62px);right:18px}
+/* Embedded in its star the page covers the whole screen: the artwork sits above the radio player and the plaza runs edge to edge beneath it. */
+html.embed{--band:calc(100vh - var(--safe-bottom,0px));--art-h:min(62.5vw,var(--band))}
+html.embed #stage{bottom:var(--safe-bottom,0px)}
+html.embed #tilt{width:min(100vw,calc(var(--band) * 1.6))}
+html.embed body::before{content:"";position:fixed;left:0;right:0;bottom:0;top:calc((var(--band) - var(--art-h)) / 2 + var(--art-h) * .6);background:linear-gradient(#2a2433,#14111b)}
+body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;width:1600px}body.static svg{border-radius:0}
+</style></head><body>
+<div id="stage"><div id="tilt"><svg id="scene" viewBox="0 0 1600 1000" role="img" aria-labelledby="t d" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<title id="t">I Spy in Decent Town Square</title><desc id="d">An illustrated night town square where each issue and pull request from DecentBusking’s week of Nov 21–28, 2026 is a hidden object linked to GitHub.</desc>
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#090b1f"/><stop offset=".55" stop-color="#1c1840"/><stop offset="1" stop-color="#3d2348"/></linearGradient>
+<linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2433"/><stop offset="1" stop-color="#14111b"/></linearGradient>
+<radialGradient id="lamp" r=".5"><stop offset="0" stop-color="#ffd98a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd98a" stop-opacity="0"/></radialGradient>
+<radialGradient id="moonglow" r=".5"><stop offset=".55" stop-color="#7ef0e6" stop-opacity=".35"/><stop offset="1" stop-color="#7ef0e6" stop-opacity="0"/></radialGradient>
+<linearGradient id="cone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff2b8" stop-opacity=".55"/><stop offset="1" stop-color="#fff2b8" stop-opacity="0"/></linearGradient>
+<linearGradient id="stone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a4f5e"/><stop offset="1" stop-color="#3a3240"/></linearGradient>
+<linearGradient id="brick" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6b3a36"/><stop offset="1" stop-color="#43252a"/></linearGradient>
+<clipPath id="moonclip"><circle cx="1440" cy="110" r="66"/></clipPath>
+<clipPath id="busker"><circle cx="560" cy="742" r="62"/></clipPath>
+<clipPath id="pobust"><circle cx="1290" cy="330" r="34"/></clipPath>
+<pattern id="cobble" width="44" height="22" patternUnits="userSpaceOnUse"><path d="M0 11h44M22 0v11M0 11v11M44 11v11" stroke="#ffffff0d" stroke-width="2" fill="none"/></pattern>
+<filter id="glow"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="paper"><feTurbulence baseFrequency=".9" numOctaves="2" result="n"/><feColorMatrix in="n" type="saturate" values="0"/><feComponentTransfer><feFuncA type="table" tableValues="0 .06"/></feComponentTransfer><feBlend in="SourceGraphic" mode="multiply"/></filter>
+</defs>
+
+<g id="L-sky" data-depth="6">
+<rect width="1600" height="1000" fill="url(#sky)"/>
+<g id="stars" fill="#fff"></g>
+<circle cx="1440" cy="110" r="100" fill="url(#moonglow)"/>
+</g>
+
+<g id="L-far" data-depth="12">
+<path d="M0 600 L0 470 L60 470 L60 430 L120 430 L120 480 L210 480 L210 440 L260 400 L310 440 L310 470 L420 470 L420 420 L470 420 L470 470 L1600 470 L1600 600Z" fill="#14122a" opacity=".85"/>
+<path d="M600 470 L600 410 L700 410 L700 380 L760 380 L760 430 L880 430 L880 400 L1000 400 L1000 450 L1180 450 L1180 420 L1260 420 L1260 460 L1600 460 L1600 600 L600 600Z" fill="#191634" opacity=".9"/>
+</g>
+
+<g id="L-town" data-depth="22">
+<!-- Clock tower: DecentCalendar -->
+<g id="b-cal">
+<rect x="40" y="150" width="200" height="450" fill="url(#stone)"/><path d="M30 150 L140 70 L250 150Z" fill="#2e2638"/><rect x="132" y="38" width="16" height="36" fill="#2e2638"/>
+<circle cx="140" cy="225" r="58" fill="#f2e6c4" stroke="#c792ff" stroke-width="6"/><g stroke="#2a2033" stroke-linecap="round"><line x1="140" y1="225" x2="140" y2="186" stroke-width="5"/><line x1="140" y1="225" x2="168" y2="238" stroke-width="4"/></g>
+<text x="140" y="200" text-anchor="middle" font-size="12" fill="#5a4670" font-family="Georgia">XII</text>
+<rect x="52" y="292" width="176" height="20" rx="3" fill="#c792ff"/><text x="140" y="307" text-anchor="middle" font-size="12" font-weight="700" fill="#1b1230" letter-spacing="2">DECENT CALENDAR</text>
+<rect x="104" y="540" width="72" height="60" rx="36" fill="#1b1626"/>
+</g>
+<!-- Bank: Funds & Referrals -->
+<g id="b-fund">
+<rect x="270" y="210" width="360" height="390" fill="#d8cdb4"/><path d="M255 210 L450 140 L645 210Z" fill="#c4b799"/><path d="M290 200 L450 152 L610 200Z" fill="#b5a682"/>
+<text x="450" y="192" text-anchor="middle" font-size="15" font-weight="700" fill="#3c3424" letter-spacing="3" font-family="Georgia">FUND BUNNY BANK</text>
+<rect x="270" y="210" width="360" height="14" fill="#b5a682"/>
+<g fill="#c9bd9e"><rect x="282" y="232" width="16" height="350"/><rect x="602" y="232" width="16" height="350"/></g>
+<rect x="306" y="240" width="288" height="290" rx="6" fill="#4b4232"/><rect x="314" y="248" width="272" height="274" rx="4" fill="#5f5440"/>
+<rect x="400" y="540" width="100" height="60" fill="#2c2618"/><text x="450" y="576" text-anchor="middle" font-size="26">🐇</text>
+</g>
+<!-- Radio / record shop: Playback -->
+<g id="b-play">
+<g stroke="#9aa0b8" stroke-width="3" fill="none"><path d="M760 260 L745 80 L775 80Z"/><path d="M748 120 H772 M751 160 H769 M755 200 H765"/></g>
+<circle cx="760" cy="76" r="7" fill="#ff5b5b" class="blink"/>
+<g stroke="#ffd166" stroke-width="2" fill="none" opacity=".7" class="tw"><path d="M735 70 a32 32 0 0 0 0 20"/><path d="M785 70 a32 32 0 0 1 0 20"/><path d="M722 62 a50 50 0 0 0 0 36"/><path d="M798 62 a50 50 0 0 1 0 36"/></g>
+<rect x="650" y="260" width="220" height="340" fill="url(#brick)"/><rect x="640" y="250" width="240" height="18" fill="#2d1c22"/>
+<rect x="664" y="278" width="192" height="28" rx="4" fill="#ffd166"/><text x="760" y="298" text-anchor="middle" font-size="14" font-weight="800" fill="#2b1a07" letter-spacing="2">PLAYBACK RADIO</text>
+<rect x="666" y="318" width="188" height="190" rx="4" fill="#1b1424" stroke="#ffd16655" stroke-width="2"/>
+<rect x="730" y="530" width="60" height="70" fill="#1b1424"/>
+</g>
+<!-- DMTv & pinners -->
+<g id="b-pin">
+<rect x="890" y="230" width="290" height="370" fill="#2f3a46"/><rect x="880" y="220" width="310" height="16" fill="#1d252e"/>
+<rect x="904" y="250" width="262" height="150" rx="14" fill="#0b0f14" stroke="#7ef0e6" stroke-width="3"/>
+<image href="art/dmtv-sm.png" x="914" y="260" width="242" height="130" preserveAspectRatio="xMidYMid slice" opacity=".92"/>
+<rect x="904" y="414" width="262" height="176" rx="4" fill="#a0764b"/><rect x="910" y="420" width="250" height="164" fill="#b98b5c"/>
+<image href="art/ipfs-sm.png" x="1126" y="545" width="34" height="38" opacity=".9"/>
+<text x="1035" y="613" text-anchor="middle" font-size="11" fill="#7ef0e6" letter-spacing="3">DMTV · PINNERS’ BOARD</text>
+</g>
+<!-- Post office: DBusker & submissions -->
+<g id="b-post">
+<rect x="1200" y="280" width="180" height="320" fill="#3b4a6b"/><path d="M1190 280 L1290 230 L1390 280Z" fill="#283452"/>
+<circle cx="1290" cy="330" r="38" fill="#e8b74a"/><image href="art/dbusker-sm.jpeg" x="1256" y="296" width="68" height="68" clip-path="url(#pobust)"/>
+<rect x="1214" y="376" width="152" height="22" rx="3" fill="#e8b74a"/><text x="1290" y="392" text-anchor="middle" font-size="12" font-weight="800" fill="#2a1d05" letter-spacing="2">DBUSKER POST</text>
+<rect x="1214" y="408" width="152" height="140" rx="4" fill="#26314a"/>
+<rect x="1262" y="556" width="56" height="44" fill="#1a2236"/>
+</g>
+<!-- Construction: opened this week -->
+<g id="b-new">
+<rect x="1400" y="250" width="180" height="350" fill="#2a2a2f" opacity=".6"/>
+<g stroke="#e8a94a" stroke-width="5"><line x1="1398" y1="240" x2="1398" y2="600"/><line x1="1582" y1="240" x2="1582" y2="600"/></g>
+<g stroke="#e8a94a88" stroke-width="3"><line x1="1398" y1="300" x2="1582" y2="300"/><line x1="1398" y1="380" x2="1582" y2="380"/><line x1="1398" y1="460" x2="1582" y2="460"/><line x1="1398" y1="540" x2="1582" y2="540"/><line x1="1398" y1="300" x2="1582" y2="380"/><line x1="1582" y1="380" x2="1398" y2="460"/><line x1="1398" y1="460" x2="1582" y2="540"/></g>
+<rect x="1420" y="226" width="140" height="24" rx="3" fill="#f4c542"/><text x="1490" y="243" text-anchor="middle" font-size="12" font-weight="800" fill="#2a1d05" letter-spacing="2">COMING SOON</text>
+<g class="sway"><line x1="1575" y1="150" x2="1575" y2="226" stroke="#f4c542" stroke-width="2"/><text x="1575" y="168" text-anchor="middle" font-size="22">🏗️</text></g>
+</g>
+</g>
+
+<g id="L-plaza" data-depth="34">
+<path d="M0 600 H1600 V1000 H0Z" fill="url(#ground)"/><path d="M0 600 H1600 V1000 H0Z" fill="url(#cobble)"/>
+<g stroke="#ffffff0a" stroke-width="2"><line x1="800" y1="600" x2="-200" y2="1000"/><line x1="800" y1="600" x2="300" y2="1000"/><line x1="800" y1="600" x2="800" y2="1000"/><line x1="800" y1="600" x2="1300" y2="1000"/><line x1="800" y1="600" x2="1800" y2="1000"/></g>
+<!-- lamps -->
+<g><circle cx="262" cy="640" r="90" fill="url(#lamp)"/><rect x="258" y="640" width="8" height="200" fill="#1b1622"/><path d="M246 626 h32 l-6 22 h-20z" fill="#ffd98a" filter="url(#glow)"/></g>
+<g><circle cx="1110" cy="640" r="90" fill="url(#lamp)"/><rect x="1106" y="640" width="8" height="200" fill="#1b1622"/><path d="M1094 626 h32 l-6 22 h-20z" fill="#ffd98a" filter="url(#glow)"/></g>
+<!-- stage -->
+<g id="b-live">
+<g stroke="#3d3550" stroke-width="10" stroke-linecap="round"><line x1="350" y1="640" x2="350" y2="820"/><line x1="770" y1="640" x2="770" y2="820"/><line x1="340" y1="640" x2="780" y2="640"/></g>
+<ellipse cx="560" cy="830" rx="250" ry="56" fill="#3a2230"/><ellipse cx="560" cy="818" rx="250" ry="56" fill="#5b3344"/><ellipse cx="560" cy="818" rx="230" ry="46" fill="#6e3f52"/>
+<path d="M430 818 Q560 760 690 818" fill="none" stroke="#ff6b6b55" stroke-width="2"/>
+<g id="cones"></g>
+<circle cx="560" cy="742" r="66" fill="#ff6b6b"/><image href="art/dbusker-sm.jpeg" x="498" y="680" width="124" height="124" clip-path="url(#busker)"/>
+<text x="560" y="880" text-anchor="middle" font-size="12" letter-spacing="4" fill="#ff9c9c">LIVE STAGE</text>
+<g class="bob" transform="translate(10 52)"><path d="M640 646 h220 a14 14 0 0 1 14 14 v44 a14 14 0 0 1 -14 14 h-170 l-22 20 v-20 h-28 a14 14 0 0 1 -14 -14 v-44 a14 14 0 0 1 14 -14z" fill="#fffaf0"/>
+<text x="750" y="674" text-anchor="middle" font-size="15" font-weight="800" fill="#1d1420">63 merges this week!</text><text x="750" y="696" text-anchor="middle" font-size="13" fill="#4b3d48">Spy ’em all, tap ’em all 🎸</text></g>
+</g>
+<!-- busker case + hat: tips -->
+<g id="b-tip">
+<ellipse cx="950" cy="905" rx="170" ry="26" fill="#0008"/>
+<path d="M800 880 C800 830 860 820 900 840 C930 820 960 820 990 840 C1040 820 1100 830 1100 880 C1100 915 800 915 800 880Z" fill="#141018" stroke="#2c2430" stroke-width="4"/>
+<path d="M818 878 C818 846 866 840 900 856 C930 840 960 840 990 856 C1030 840 1082 846 1082 878 C1082 900 818 900 818 878Z" fill="#6b1f3a"/>
+<text x="950" y="935" text-anchor="middle" font-size="12" letter-spacing="4" fill="#8ff0c0">SPLITS &amp; TIPS</text>
+<text x="1160" y="922" text-anchor="middle" font-size="86">🎩</text>
+</g>
+<!-- bench, bug jar, newspaper -->
+<g id="b-bug">
+<rect x="1200" y="800" width="300" height="22" rx="6" fill="#8a8191"/><rect x="1220" y="822" width="30" height="70" fill="#6a6272"/><rect x="1450" y="822" width="30" height="70" fill="#6a6272"/>
+<path d="M1232 690 h96 v8 h-6 v96 a10 10 0 0 1 -10 10 h-64 a10 10 0 0 1 -10 -10 v-96 h-6z" fill="#bfe9ff22" stroke="#d9f3ff88" stroke-width="3"/><rect x="1228" y="680" width="104" height="14" rx="4" fill="#a3a0a8"/>
+<text x="1280" y="850" text-anchor="middle" font-size="12" letter-spacing="3" fill="#f4f1e8">BUGS SQUASHED</text>
+<g class="bob" style="animation-delay:1.1s"><path d="M1160 620 h200 a12 12 0 0 1 12 12 v30 a12 12 0 0 1 -12 12 h-60 l-14 16 l-2 -16 h-124 a12 12 0 0 1 -12 -12 v-30 a12 12 0 0 1 12 -12z" fill="#fffaf0"/>
+<text x="1260" y="642" text-anchor="middle" font-size="12" font-style="italic" font-family="Georgia" fill="#2a2025">“Six of us got out of prod.</text><text x="1260" y="660" text-anchor="middle" font-size="12" font-style="italic" font-family="Georgia" fill="#2a2025">Nobody else will.”</text></g>
+</g>
+</g>
+
+<g id="L-front" data-depth="46">
+<g id="gazette"></g>
+<g id="supporters"></g>
+<g id="banner">
+<path d="M40 30 h560 l-18 40 l18 40 h-560 l18 -40z" fill="#e8b74a"/><path d="M58 38 h524 l-14 32 l14 32 h-524 l14 -32z" fill="none" stroke="#5a3d08" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="320" y="66" text-anchor="middle" font-family="Georgia,serif" font-size="30" font-weight="700" fill="#2a1a03">I SPY · DECENT TOWN SQUARE</text>
+<text x="320" y="92" text-anchor="middle" font-size="13" letter-spacing="4" fill="#4a3208">DECENTBUSKING · WEEK OF NOV 21 – 28, 2026</text>
+</g>
+<g id="checklist"></g>
+</g>
+</svg></div></div>
+<div id="hud">Found <b id="fc">0</b> / <span id="ft">0</span><button id="reset" type="button">reset</button></div>
+<div id="tip" role="status"></div>
+<script>
+const NS='http://www.w3.org/2000/svg',R='https://github.com/TheJollyLaMa/DecentBusking/';
+const SUP={href:'https://basescan.org/token/0xe63EC9f8228720bAAC2fD528C0A6d06B3Dc5439B?a=75',k:'Supporter DNFT',t:'DecentBusking v1.0.0 Supporter DNFT',m:'Base token #75 · edition of 100 · the gift we hand performers and referrers'};
+const G={
+bug:{k:'Squashed bug',c:'#f4f1e8',items:[['i',457,'Weekly Top 10 stuck on loading','11/21'],['i',460,'Discord NFT request stuck on “thinking”','11/22'],['i',461,'Fresh mint skipped its prepared radio slot','11/22'],['i',464,'Tips & votes follow what listeners actually hear','11/22'],['i',463,'Radio & archive tips split by creator shares','11/23'],['i',496,'DMTv radio verifier moved to Render','11/25']]},
+live:{k:'Live stage light',c:'#ff6b6b',items:[['p',443,'Recover pre-show rooms after escrow index outage','11/21'],['p',444,'Recover closed stages with a delayed full-length start','11/21'],['p',446,'Backstage no longer times out before wallet','11/21'],['p',447,'Centered-mono voice + instrument','11/21'],['p',448,'Recover declined private preflight','11/21'],['p',450,'Performer payment access during slow loads','11/21'],['p',451,'Current performance fee first in Profile','11/21'],['p',452,'Approve-performance reviews saved to IPFS','11/21'],['p',520,'Ended live shows hand back to scheduled radio','11/27']]},
+tip:{k:'Coin in the case',c:'#5ee0a0',items:[['p',465,'Fix buffered radio tips and votes','11/22'],['p',467,'Fix HLS tip NFT matching','11/22'],['p',468,'Tip quotes & copy-wallet controls','11/22'],['p',469,'Song split editor with payout charts','11/22'],['p',472,'Split payouts + USDC/NFT tips (router v0.2)','11/23'],['p',473,'Enable split tip router v0.2','11/23'],['p',474,'Better split requests, fewer paid RPC probes','11/23'],['p',475,'DMTv pays split songs via split wallet','11/23']]},
+fund:{k:'Vault drawer',c:'#6fb6ff',items:[['p',470,'$150 musician referral pilot','11/22'],['p',471,'Referral campaigns on radio calendar','11/22'],['p',476,'Calendar referrals, For-You inbox, inviter badge','11/23'],['p',480,'Wallet-pass radio votes count toward campaigns','11/23'],['p',482,'ETH referral campaigns & gift rewards','11/24'],['p',484,'Queue earned referral Supporter tokens','11/24'],['p',485,'Bounded fund views & lazy income proofs','11/24'],['p',486,'Instant fund panels + Fund Us popup','11/24'],['p',487,'Expanded pending payments, trimmed history','11/24'],['p',489,'Verify & visualize Fund Us contributions','11/24'],['p',490,'Fund bunny guide & verified discovery','11/24'],['p',491,'Fund guide keyboard priority','11/24'],['p',492,'Calendar fund allocation workspace','11/24'],['p',493,'Verified referral matching & Supporter baskets','11/25'],['p',494,'Referral guidance, DNFT baskets, matched Payroll','11/25'],['p',500,'Jukebox Hero in weekly payroll report','11/25']]},
+cal:{k:'Calendar page',c:'#c792ff',items:[['p',495,'Public & personal DBusk DCal','11/25'],['p',508,'Calendar gas gauge replaces worker funding','11/26'],['p',518,'Polish the public calendar widget','11/27'],['p',519,'Upgrade admin DCal workflows','11/27'],['p',521,'Pinning bonus campaigns & profile stats','11/27'],['p',522,'Campaign & live stats as For-You cards','11/27'],['p',523,'Compact calendar campaign editors','11/28']]},
+play:{k:'Record in the window',c:'#ffd166',items:[['p',458,'Fix Weekly Top 10 loading state','11/21'],['p',462,'Fix Discord mint request & radio handoff','11/22'],['p',488,'Fix public radio upload clock skew','11/24'],['p',505,'Preserve song endings at the gong','11/25'],['p',513,'Airplay charts & Playback Fund explainer','11/26'],['p',516,'Weekly airplay & receipts first','11/27'],['p',517,'Recover daily airplay, keep verified receipts','11/27']]},
+pin:{k:'Note on the pinners’ board',c:'#7ef0e6',items:[['p',477,'Remove DMTv refund form, log verifier outcomes','11/23'],['p',478,'Keep feeding radio state to DMTv verifier','11/23'],['p',479,'Reload verifier video after media errors','11/23'],['p',481,'CORS radio video avoids Chrome ORB','11/23'],['p',483,'DMTv, DJuke & DeVert contract sigils','11/24'],['p',498,'Design the community pinner network','11/25'],['p',501,'Run DMTv verifier inside Render','11/25'],['p',503,'Mirror Base tip-ledger checkpoints','11/25'],['p',504,'Activate verified pinner rewards','11/25'],['p',506,'Pinner wiki & gateway CAR fallback','11/26'],['p',510,'Fuel gauge, pinner dashboard, pilot drafts','11/26']]},
+post:{k:'DBusker P.O. box',c:'#e8b74a',items:[['p',509,'Batch song & album submissions','11/26'],['p',511,'Simpler DBusker chat + shared budget','11/26'],['p',512,'DBusker quick pathways & composer','11/26'],['p',514,'DBusker knowledge + live music context','11/27'],['p',515,'Refresh DBusker snapshot','11/27']]},
+new:{k:'Brick for next week (open)',c:'#f4c542',items:[['i',441,'One room: rehearsal, soundcheck, live'],['i',442,'Missing Top 10 & choppy Friday Hype'],['i',445,'Announce shows only after accept + soundcheck'],['i',449,'Nov 20 live AAR & rehearsal gates'],['i',453,'Mined bookings falsely reported failed'],['i',454,'Unified performer claims'],['i',455,'ENS name for live escrow'],['i',456,'Nov 20 recording preview failure'],['i',459,'Briefcase recorder & multitrack studio'],['i',466,'Simple funded referral campaign'],['i',497,'Pinner-rewards network'],['i',499,'Checkpoint mirror retention'],['i',502,'E2E tests: shared tips & NFT gifts'],['i',507,'Batch submissions from Discord & briefcase']]}};
+const el=(n,a={},p)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);p&&p.append(e);return e};
+const tx=(p,x,y,s,a={})=>{const t=el('text',{x,y,'text-anchor':'middle',...a},p);t.textContent=s;return t};
+const all=[];
+function link(parent,item,group,draw){const[kind,n,title,date]=item;const a=el('a',{href:`${R}${kind=='p'?'pull':'issues'}/${n}`,target:'_blank',rel:'noopener','data-id':`${kind}${n}`,tabindex:0},parent);
+a.dataset.k=group.k;a.dataset.t=title;a.dataset.m=`#${n} · ${kind=='p'?'pull request merged':(group===G.new?'issue still open':'issue closed')}${date?' · '+date:''}`;
+el('title',{},a).textContent=`#${n} ${title}`;const g=el('g',{class:'hit'},a);draw(g);all.push(a);return a}
+const jit=i=>((i*7919)%13-6)/2;
+
+// stars
+const st=document.getElementById('stars');for(let i=0;i<120;i++){el('circle',{cx:(i*137.5)%1600,cy:(i*61.7)%430,r:(i%5?0.9:1.7),class:i%3?'':'tw',style:`animation-delay:${(i%9)/3}s`},st)}
+
+// calendar pages in tower windows
+G.cal.items.forEach((it,i)=>{const x=62+(i%2)*88,y=330+Math.floor(i/2)*52+(i==6?0:0);const X=i==6?106:x;link(document.getElementById('b-cal'),it,G.cal,g=>{el('rect',{x:X,y,width:68,height:44,rx:3,fill:'#fbf6ea',transform:`rotate(${jit(i)} ${X+34} ${y+22})`},g);el('rect',{x:X,y,width:68,height:12,rx:3,fill:'#c792ff',transform:`rotate(${jit(i)} ${X+34} ${y+22})`},g);tx(g,X+34,y+36,it[3],{'font-size':17,'font-weight':800,fill:'#2b1f3d',transform:`rotate(${jit(i)} ${X+34} ${y+22})`})})});
+
+// vault drawers
+G.fund.items.forEach((it,i)=>{const x=322+(i%4)*66,y=256+Math.floor(i/4)*66;link(document.getElementById('b-fund'),it,G.fund,g=>{el('rect',{x,y,width:60,height:60,rx:4,fill:'#9b8c6a',stroke:'#3a3222','stroke-width':2},g);el('rect',{x:x+6,y:y+6,width:48,height:48,rx:3,fill:'#b8a985'},g);el('rect',{x:x+20,y:y+34,width:20,height:6,rx:3,fill:'#6fb6ff'},g);tx(g,x+30,y+26,'#'+it[1],{'font-size':12,'font-family':'ui-monospace,Menlo,monospace','font-weight':700,fill:'#3a3222'})})});
+
+// records
+G.play.items.forEach((it,i)=>{const r=i<4?0:1,x=696+(r?i-4:i)*42+(r?21:0),y=362+r*90;link(document.getElementById('b-play'),it,G.play,g=>{el('circle',{cx:x+8,cy:y+20,r:26,fill:'#0b0a0f',stroke:'#2d2a33','stroke-width':1},g);el('circle',{cx:x+8,cy:y+20,r:18,fill:'none',stroke:'#2a2733','stroke-width':1},g);el('circle',{cx:x+8,cy:y+20,r:9,fill:'#ffd166'},g);el('circle',{cx:x+8,cy:y+20,r:2,fill:'#0b0a0f'},g)})});
+tx(document.getElementById('b-play'),760,500,'♫ on air 24/7 ♫',{'font-size':11,fill:'#ffd166',class:'tw'});
+
+// pinners board notes
+const noteC=['#fff7a8','#bff7f1','#ffd1e8','#d8f5c0','#fde2b8'];
+G.pin.items.forEach((it,i)=>{const x=920+(i%4)*60+(Math.floor(i/4)%2?20:0),y=428+Math.floor(i/4)*50;link(document.getElementById('b-pin'),it,G.pin,g=>{const T=`rotate(${jit(i+3)*2} ${x+24} ${y+20})`;el('rect',{x,y,width:50,height:40,fill:noteC[i%5],transform:T},g);tx(g,x+25,y+28,'#'+it[1],{'font-size':12,'font-family':'ui-monospace,Menlo,monospace','font-weight':700,fill:'#2a2a2a',transform:T});el('circle',{cx:x+25,cy:y+4,r:4,fill:'#e14b4b'},g)})});
+
+// PO boxes
+G.post.items.forEach((it,i)=>{const x=1222+(i%3)*48+(i>2?24:0),y=418+Math.floor(i/3)*64;link(document.getElementById('b-post'),it,G.post,g=>{el('rect',{x,y,width:42,height:56,rx:3,fill:'#c99a3a',stroke:'#6f4f14','stroke-width':2},g);el('rect',{x:x+8,y:y+30,width:26,height:5,rx:2,fill:'#3a2a0a'},g);tx(g,x+21,y+20,'#'+it[1],{'font-size':10,'font-family':'ui-monospace,Menlo,monospace','font-weight':700,fill:'#2a1d05'});tx(g,x+21,y+51,'📮',{'font-size':11})})});
+
+// bricks for next week
+G.new.items.forEach((it,i)=>{const x=1408+(i%2)*86,y=262+Math.floor(i/2)*46;link(document.getElementById('b-new'),it,G.new,g=>{el('rect',{x,y,width:80,height:36,rx:3,fill:'#8a4a32',stroke:'#f4c54288','stroke-width':1.5,'stroke-dasharray':'4 3'},g);tx(g,x+40,y+16,'#'+it[1],{'font-size':12,'font-family':'ui-monospace,Menlo,monospace','font-weight':700,fill:'#ffe9c2'});tx(g,x+40,y+30,'🌱 open',{'font-size':9,fill:'#ffd98a'})})});
+
+// stage lights on the truss
+const cones=document.getElementById('cones');
+G.live.items.forEach((it,i)=>{const x=372+i*48.5,y=640;el('path',{d:`M${x-6} ${y+14} L${x-40} ${y+178} L${x+40} ${y+178} L${x+6} ${y+14}Z`,fill:'url(#cone)',class:'beam',style:`animation-delay:${i*.4}s`},cones);
+link(document.getElementById('b-live'),it,G.live,g=>{el('rect',{x:x-12,y:y-4,width:24,height:22,rx:5,fill:'#1d1826',stroke:'#ff6b6b','stroke-width':2},g);el('circle',{cx:x,cy:y+16,r:7,fill:'#fff2b8',filter:'url(#glow)'},g);tx(g,x,y-10,'#'+it[1],{'font-size':10,'font-family':'ui-monospace,Menlo,monospace',fill:'#ffb3b3'})})});
+
+// coins in the case
+G.tip.items.forEach((it,i)=>{const x=846+i*30+(i%2?0:0),y=868+((i%3)-1)*8;link(document.getElementById('b-tip'),it,G.tip,g=>{el('circle',{cx:x,cy:y,r:15,fill:'#2775ca',stroke:'#cfe2ff','stroke-width':2},g);el('image',{href:'art/usdc.svg',x:x-11,y:y-11,width:22,height:22},g)})});
+
+// bugs in the jar
+G.bug.items.forEach((it,i)=>{const x=1252+(i%3)*28,y=722+Math.floor(i/3)*40+(i%2)*8;link(document.getElementById('b-bug'),it,G.bug,g=>{tx(g,x,y,'🐞',{'font-size':24,transform:`rotate(${jit(i)*25} ${x} ${y-8})`});})});
+
+// newspaper on the bench
+const gz=document.getElementById('gazette');const ga=el('a',{href:`${R}pulls?q=is%3Apr+is%3Amerged+merged%3A2026-11-21..2026-11-28`,target:'_blank',rel:'noopener','data-id':'gazette',tabindex:0},gz);ga.dataset.k='The Decent Gazette';ga.dataset.t='All 63 merges this week';ga.dataset.m='Opens the full merged-PR list on GitHub';el('title',{},ga).textContent='The Decent Gazette: all 63 merges';
+const gg=el('g',{class:'hit',transform:'rotate(-6 1400 760)'},ga);el('rect',{x:1350,y:706,width:130,height:96,fill:'#efe6cf',filter:'url(#paper)'},gg);tx(gg,1415,724,'THE DECENT GAZETTE',{'font-size':9,'font-weight':800,'font-family':'Georgia',fill:'#1d1810','letter-spacing':.5});el('line',{x1:1358,y1:729,x2:1472,y2:729,stroke:'#1d1810'},gg);tx(gg,1415,752,'63 MERGES!',{'font-size':19,'font-weight':900,'font-family':'Georgia',fill:'#1d1810'});tx(gg,1415,766,'Busker builds all week',{'font-size':8,'font-style':'italic','font-family':'Georgia',fill:'#3b3426'});for(let r=0;r<4;r++){el('line',{x1:1360,y1:776+r*6,x2:1410,y2:776+r*6,stroke:'#8a826e','stroke-width':2},gg);el('line',{x1:1420,y1:776+r*6,x2:1470,y2:776+r*6,stroke:'#8a826e','stroke-width':2},gg)}
+
+// supporter tokens: the moon, in the hat, in the vault, on the stage
+const sp=document.getElementById('supporters');
+function supporter(cx,cy,r,label){const a=el('a',{href:SUP.href,target:'_blank',rel:'noopener','data-id':'supporter-'+cx,tabindex:0},sp);a.dataset.k=SUP.k;a.dataset.t=SUP.t;a.dataset.m=label;el('title',{},a).textContent=SUP.t;const g=el('g',{class:'hit'},a);const id='sc'+cx;const cp=el('clipPath',{id},g);el('circle',{cx,cy,r},cp);el('circle',{cx,cy,r:r+3,fill:'#7ef0e6',filter:'url(#glow)'},g);el('image',{href:'art/supporter-sm.png',x:cx-r,y:cy-r,width:r*2,height:r*2,'clip-path':`url(#${id})`,preserveAspectRatio:'xMidYMid slice'},g);return a}
+supporter(1440,110,66,SUP.m+' · rising over the square');
+supporter(1160,842,15,'Tucked in the busker’s hat');
+supporter(450,520,13,'Sitting in the Fund Bunny vault · referral basket gift');
+supporter(668,812,13,'Waiting on stage · the first live performer’s gift');
+el('circle',{cx:1440,cy:196,r:0},sp);tx(sp,1440,200,'SUPPORTER MOON',{'font-size':10,'letter-spacing':3,fill:'#7ef0e6'});
+const ens=el('image',{href:'art/ens-sm.png',x:1356,y:58,width:30,height:30,opacity:.85},sp);
+
+// checklist ribbon
+const cl=document.getElementById('checklist');el('rect',{x:0,y:948,width:1600,height:52,fill:'#0b0a12e6'},cl);
+tx(cl,140,980,'CAN YOU SPY…',{'font-size':15,'font-weight':800,'font-family':'Georgia',fill:'#e8b74a','letter-spacing':2});
+const spy=[['🐞',6,'squashed bugs'],['💡',9,'stage lights'],['🪙',8,'tip coins'],['🗄️',16,'vault drawers'],['📅',7,'calendar pages'],['💿',7,'records'],['📌',11,'pinned notes'],['📮',5,'P.O. boxes'],['🧱',14,'new bricks'],['🌕',4,'Supporter tokens'],['📰',1,'Gazette']];
+spy.forEach(([e,n,l],i)=>{const x=282+i*119;tx(cl,x,981,`${e} ${n} ${l}`,{'font-size':12,fill:'#f3ecd8'})});
+
+// HUD, tooltip, found tracking, parallax tilt
+const store='ispy-2026-11-21-v2';let found=new Set(JSON.parse(localStorage.getItem(store)||'[]'));
+const links=[...document.querySelectorAll('svg a[data-id]')];document.getElementById('ft').textContent=links.length;
+const key=a=>a.dataset.id;const paint=()=>{links.forEach(a=>a.classList.toggle('found',found.has(key(a))));document.getElementById('fc').textContent=found.size};paint();
+document.getElementById('reset').onclick=()=>{found.clear();localStorage.removeItem(store);paint()};
+const tip=document.getElementById('tip');
+links.forEach(a=>{const show=e=>{tip.innerHTML=`<div class="k">${a.dataset.k}</div><b></b><div class="m"></div>`;tip.querySelector('b').textContent=a.dataset.t;tip.querySelector('.m').textContent=a.dataset.m;tip.style.opacity=1;const r=a.getBoundingClientRect();const x=e.clientX??r.right,y=e.clientY??r.top;tip.style.left=Math.min(innerWidth-320,x+16)+'px';tip.style.top=Math.max(8,y-80)+'px'};
+a.addEventListener('pointermove',show);a.addEventListener('focus',show);a.addEventListener('pointerleave',()=>tip.style.opacity=0);a.addEventListener('blur',()=>tip.style.opacity=0);
+a.addEventListener('click',()=>{found.add(key(a));localStorage.setItem(store,JSON.stringify([...found]));paint()})});
+const tilt=document.getElementById('tilt'),layers=[...document.querySelectorAll('[data-depth]')];
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&!location.search.includes('static'))addEventListener('pointermove',e=>{const dx=e.clientX/innerWidth-.5,dy=e.clientY/innerHeight-.5;tilt.style.transform=`rotateY(${dx*7}deg) rotateX(${-dy*5}deg)`;layers.forEach(l=>l.setAttribute('transform',`translate(${-dx*l.dataset.depth} ${-dy*l.dataset.depth*.5})`))});
+if(location.search.includes('static'))document.body.classList.add('static');
+</script></body></html>
