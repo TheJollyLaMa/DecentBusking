@@ -11,6 +11,7 @@ import { PROMOTIONS_FUND, REFERRALS_FUND, referralCampaignTitle, PROMOTIONS_USDC
   PINNER_CAMPAIGN_FUND, campaignFundFor,
   promotionSupporterRewards, pinnerCampaignFullDays } from '../js/promotions.mjs';
 import { newYorkDayPeriod } from '../js/payroll-week.mjs';
+import { NFT_ESCROW, NFT_ESCROW_ABI, nftEscrowLabel, supporterWorkLabel } from '../js/nft-escrow.mjs';
 
 const address = value => {
   if (!isAddress(value) || /^0x0{40}$/i.test(value)) throw new Error('A valid nonzero wallet is required');
@@ -82,6 +83,7 @@ const paymentInterface = new Interface([
 ]);
 const routerInterface = new Interface(PROMOTIONS_ROUTER_ABI);
 const supporterInterface = new Interface(SUPPORTER_REWARD_ABI);
+const escrowInterface = new Interface(NFT_ESCROW_ABI);
 const fundInterface = new Interface([
   'event FundFunded(bytes32 indexed fundId,address indexed asset,address indexed funder,uint256 amount)',
 ]);
@@ -462,8 +464,22 @@ export function validatePromotionCheckpoint(value) {
 const validateCheckpoint = validatePromotionCheckpoint;
 
 export function createPromotions({ restore, save, getCheckpointUri = () => '', provider, routerAddress, ownerWallet,
-  voteOnRadio, readPlaylist = () => [], readFunding, readSupporterInventory, readPinnerProgress, announcements, siteUrl, devertContractAddress = '', now = Date.now, verifySignature = verifyMessage }) {
+  voteOnRadio, readPlaylist = () => [], readFunding, readSupporterInventory, readPinnerProgress, announcements, siteUrl, devertContractAddress = '', now = Date.now, verifySignature = verifyMessage,
+  nftEscrow = NFT_ESCROW, readEscrowHeld }) {
   const owner = address(ownerWallet);
+  const escrowAddress = nftEscrow?.address ? lower(nftEscrow.address) : '';
+  const features = () => ({ referralSettlement: REFERRAL_SETTLEMENT_VERSION, pinnerCampaign: PINNER_CAMPAIGN_VERSION,
+    pinnerCampaignAssets: ['eth', 'usdc'], pinnerExtraRewards: ['eth', 'usdc', 'ommm'],
+    ...(escrowAddress ? { nftEscrow: nftEscrow.version, nftEscrowAddress: escrowAddress } : {}) });
+  // Supporter copies already locked for this campaign in the shared RewardNftEscrow sidecar.
+  const escrowHeld = async (campaignId, reward) => {
+    if (!escrowAddress) return 0n;
+    const escrowId = id(nftEscrowLabel('campaign', campaignId));
+    if (readEscrowHeld) return BigInt(await readEscrowHeld({ escrowId, campaignId, reward }));
+    // An unreadable escrow counts as empty so the wallet-inventory check stays strict.
+    try { return BigInt(await new Contract(escrowAddress, NFT_ESCROW_ABI, provider).held(escrowId, reward.contract, reward.tokenId)); }
+    catch { return 0n; }
+  };
   const router = new Contract(routerAddress, PROMOTIONS_ROUTER_ABI, provider);
   let state = { schemaVersion: 1, revision: 0, campaigns: [], claims: [], members: [], votes: [] };
   let initialization;
@@ -608,15 +624,17 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
         const stock = readSupporterInventory ? await readSupporterInventory(reward, owner) : {
           erc1155: await token.supportsInterface('0xd9b67a26'), balanceUnits: await token.balanceOf(owner, reward.tokenId) };
         const key = supporterRewardKey(reward);
-        const obligations = next.campaigns.filter(c => c.id === campaign.id ||
-          ['published', 'paused', 'closed'].includes(c.status)).reduce((sum, c) => {
-          if (!promotionSupporterRewards(c)?.some(t => supporterRewardKey(t) === key)) return sum;
+        let obligations = 0n;
+        for (const c of next.campaigns.filter(c => c.id === campaign.id || ['published', 'paused', 'closed'].includes(c.status))) {
+          if (!promotionSupporterRewards(c)?.some(t => supporterRewardKey(t) === key)) continue;
           const delivered = (c.supporterToken?.deliveries || []).filter(d =>
             (d.tokenKey || supporterRewardKey()) === key && d.status === 'delivered').length;
-          return sum + Math.max(0, (c.template === 'pinner' ? c.maxAwards : supporterEarners(next, c).length) - delivered);
-        }, 0);
-        if (!stock.erc1155 || BigInt(stock.balanceUnits) < BigInt(obligations)) {
-          throw new Error(`Admin inventory cannot cover ${obligations} promised Base ERC-1155 #${reward.tokenId} gifts`);
+          const open = BigInt(Math.max(0, (c.template === 'pinner' ? c.maxAwards : supporterEarners(next, c).length) - delivered));
+          const locked = await escrowHeld(c.id, reward);
+          obligations += open > locked ? open - locked : 0n;
+        }
+        if (!stock.erc1155 || BigInt(stock.balanceUnits) < obligations) {
+          throw new Error(`Admin inventory cannot cover ${obligations} promised Base ERC-1155 #${reward.tokenId} gifts beyond escrowed copies`);
         }
       }
     }
@@ -837,7 +855,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             return deliveries.every(status => status === 'delivered') ? 'delivered' :
               deliveries.some(status => status === 'transfer-pending') ? 'transfer-pending' : 'owed';
           })() : '',
-          note: 'Earned Supporter tokens join the dev payroll queue and are sent from the admin wallet.' } });
+          note: 'Earned Supporter tokens join the dev payroll queue and are released from the campaign NFT escrow when it holds them, otherwise sent from the admin wallet.' } });
     }
     for (const campaign of state.campaigns.filter(c => c.template === 'pinner' &&
       c.qualificationVersion === PINNER_CAMPAIGN_VERSION && !['draft', 'archived'].includes(c.status))) {
@@ -913,7 +931,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       catch (error) { return { slug, balanceUnits: null, error: error.message }; }
     }));
     const defaultFund = funds.find(fund => fund.slug === PROMOTIONS_FUND);
-    return structuredClone({ revision: state.revision, features: { referralSettlement: REFERRAL_SETTLEMENT_VERSION, pinnerCampaign: PINNER_CAMPAIGN_VERSION, pinnerCampaignAssets: ['eth', 'usdc'], pinnerExtraRewards: ['eth', 'usdc', 'ommm'] }, viewerWallet: wallet, campaigns, fundSlug: PROMOTIONS_FUND, routerAddress,
+    return structuredClone({ revision: state.revision, features: features(), viewerWallet: wallet, campaigns, fundSlug: PROMOTIONS_FUND, routerAddress,
       funds, fundBalanceUnits: defaultFund?.balanceUnits ?? null, fundingError: defaultFund?.error || '', storageError: fault,
       checkpointUri: getCheckpointUri(),
       claims: state.claims,
@@ -937,7 +955,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       throw new Error('Cannot prove this replaces the original wallet transaction; do not send again');
     }
   }
-  async function reconcileSupporter(next, delivery, hash, reward) {
+  async function reconcileSupporter(next, delivery, hash, reward, campaignId) {
     if (Number((await provider.getNetwork()).chainId) !== SUPPORTER_REWARD.chainId) throw new Error('Supporter reconciliation requires Base');
     if (!/^0x[0-9a-f]{64}$/i.test(hash || '')) throw new Error('Enter a valid Base transaction hash');
     const txHash = lower(hash);
@@ -954,16 +972,24 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     }
     if ((await provider.getBlock(receipt.blockNumber))?.hash !== receipt.blockHash) throw new Error('Transfer is not in the canonical Base block');
     if (delivery.txHash && delivery.txHash !== txHash && Number(receipt.status) === 1) await assertWalletReplacement(delivery.txHash, txHash);
-    if (lower(receipt.to) !== lower(reward.contract)) throw new Error('Wrong Supporter transfer target');
+    const viaEscrow = Boolean(escrowAddress) && lower(receipt.to) === escrowAddress;
+    if (!viaEscrow && lower(receipt.to) !== lower(reward.contract)) throw new Error('Wrong Supporter transfer target');
     const tokenId = BigInt(reward.tokenId), quantity = BigInt(reward.quantity);
+    const escrowId = id(nftEscrowLabel('campaign', campaignId));
+    const workRef = id(supporterWorkLabel(campaignId, delivery.wallet, supporterRewardKey(reward)));
+    const exactRelease = args => lower(args[0]) === escrowId && lower(args[1]) === lower(reward.contract) &&
+      BigInt(args[2]) === tokenId && lower(args[3]) === delivery.wallet && BigInt(args[4]) === quantity && lower(args[5]) === workRef;
     if (Number(receipt.status) !== 1) {
       if (delivery.txHash && delivery.txHash !== txHash) throw new Error('Check the originally recorded transfer before another hash');
       const tx = await provider.getTransaction(txHash);
       let parsed;
-      try { parsed = tx && supporterInterface.parseTransaction({ data: tx.data, value: tx.value || 0 }); } catch {}
+      try { parsed = tx && (viaEscrow ? escrowInterface : supporterInterface).parseTransaction({ data: tx.data, value: tx.value || 0 }); } catch {}
       const args = parsed?.args;
-      if (!tx || lower(tx.to) !== lower(reward.contract) || lower(tx.from) !== owner || parsed?.name !== 'safeTransferFrom' ||
-          lower(args[0]) !== owner || lower(args[1]) !== delivery.wallet || args[2] !== tokenId || args[3] !== quantity) {
+      const exact = viaEscrow
+        ? tx && lower(tx.to) === escrowAddress && lower(tx.from) === owner && parsed?.name === 'release' && exactRelease(args)
+        : tx && lower(tx.to) === lower(reward.contract) && lower(tx.from) === owner && parsed?.name === 'safeTransferFrom' &&
+          lower(args[0]) === owner && lower(args[1]) === delivery.wallet && args[2] === tokenId && args[3] === quantity;
+      if (!exact) {
         throw new Error('Reverted transaction does not prove this exact admin Supporter transfer attempt');
       }
       delivery.txHash = '';
@@ -971,14 +997,21 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       delivery.lastRevertedHash = txHash;
       return;
     }
+    const sender = viaEscrow ? escrowAddress : owner;
     const match = receipt.logs.some(log => {
       if (lower(log.address) !== lower(reward.contract)) return false;
       let e;
       try { e = supporterInterface.parseLog(log); } catch { return false; }
-      return e?.name === 'TransferSingle' && lower(e.args.from) === owner && lower(e.args.to) === delivery.wallet &&
+      return e?.name === 'TransferSingle' && lower(e.args.from) === sender && lower(e.args.to) === delivery.wallet &&
         e.args.id === tokenId && e.args.value === quantity;
     });
-    if (!match) throw new Error(`Missing a transfer of exactly ${quantity} Supporter #${tokenId} from the admin wallet to this recipient`);
+    const released = !viaEscrow || receipt.logs.some(log => {
+      if (lower(log.address) !== escrowAddress) return false;
+      let e;
+      try { e = escrowInterface.parseLog(log); } catch { return false; }
+      return e?.name === 'Released' && exactRelease(e.args);
+    });
+    if (!match || !released) throw new Error(`Missing a transfer of exactly ${quantity} Supporter #${tokenId} from the ${viaEscrow ? 'campaign escrow' : 'admin wallet'} to this recipient`);
     Object.assign(delivery, { status: 'delivered', txHash, blockNumber: receipt.blockNumber,
       blockHash: receipt.blockHash, deliveredAt: new Date(now()).toISOString() });
   }
@@ -1115,7 +1148,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             .flatMap(c => c.curatedReferrers || []),
           ...state.campaigns.flatMap(c => supporterEarners(state, c))])].flatMap(wallet =>
           participantStats(wallet, pinning).map(stats => ({ wallet, ...stats })));
-        return structuredClone({ ...state, features: { referralSettlement: REFERRAL_SETTLEMENT_VERSION, pinnerCampaign: PINNER_CAMPAIGN_VERSION, pinnerCampaignAssets: ['eth', 'usdc'], pinnerExtraRewards: ['eth', 'usdc', 'ommm'] }, routerAddress, inviters: state.inviters || [], campaigns: state.campaigns.map(c => summary(c, true)),
+        return structuredClone({ ...state, features: features(), routerAddress, inviters: state.inviters || [], campaigns: state.campaigns.map(c => summary(c, true)),
           checkpointUri: getCheckpointUri(), participantProfiles,
           notice: 'All promotion records, including drafts, evidence, referral links, activity and review notes, are public and checkpointed to IPFS. Do not submit secrets or personal information about others. Drafts are not live offers. Rewards require admin approval; budgets are earmarked, not escrowed.' });
       });
@@ -1318,7 +1351,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
               legAmounts: config.amounts, baseBudgetUnits: config.baseBudgetUnits, requiredVotes: config.requiredVotes,
               curatedReferrerNames, curatedReferrers, amendments: campaign?.amendments || [],
               supporterToken: campaign?.supporterToken || { status: 'payroll-queue', eligibleWallets: [],
-                note: 'Earned Supporter tokens join the dev payroll queue and are sent from the admin wallet.' } };
+                note: 'Earned Supporter tokens join the dev payroll queue and are released from the campaign NFT escrow when it holds them, otherwise sent from the admin wallet.' } };
           } else if (input.template === 'sponsor') {
             qualification = { minPurchaseUnits: units(input.minPurchaseUnits) };
           } else if (input.template === 'sponsor-match') {
@@ -1798,7 +1831,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             delivery.status = 'owed';
           } else {
             if (delivery?.status !== 'transfer-pending') throw new Error('Supporter token does not need transfer reconciliation');
-            await reconcileSupporter(next, delivery, command.txHash, reward);
+            await reconcileSupporter(next, delivery, command.txHash, reward, campaign.id);
           }
           campaign.updatedAt = at;
         } else if (command.action === 'evidence') {

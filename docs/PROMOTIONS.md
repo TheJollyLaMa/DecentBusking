@@ -324,6 +324,44 @@ nothing is minted. Recipients see **🎖 Supporter
 🎁** in **✨ For you** until delivery, including after the campaign closes.
 An active invite shows **🎖 Supporter ✅** after delivery; a closed invite clears.
 
+#### 🔒 Shared NFT escrow (Base `0x7a3C…6b91`)
+
+The settlement router handles only ETH and ERC-20, so campaign Supporter gifts
+can be locked in the shared ArtFi `RewardNftEscrow` sidecar
+([`0x7a3C23dcAaa4cF3e87a41bEF113aCFb490E86b91`](https://basescan.org/address/0x7a3C23dcAaa4cF3e87a41bEF113aCFb490E86b91#code),
+verified on BaseScan and Sourcify; ArtFi PR #66). The sidecar serves every
+campaign type. Each lot is keyed by `keccak256("decentbusking:<scope>:<id>")`:
+campaigns use `campaign:<campaignId>`, and live bookings reserve
+`live:<bookingId>`. The admin wallet is the admin, depositor and releaser, and
+only the Supporter v0.2 collection is allowlisted.
+
+- **Pinner campaigns:** the progressive activation button includes
+  **Escrow N 🎖**, which deposits any shortfall with the claims deadline
+  before activation.
+- **Referral and other campaigns:** these get IDs only at Run, so use
+  **💸 Payroll → 🔒 Escrow** afterward.
+- **Releasing gifts:** **🎖 Send** uses `release(...)` from the lot when it
+  holds enough copies and falls back to the admin wallet otherwise. The worker
+  settles an escrow release only from an exact `Released` event (escrow ID,
+  token, ID, recipient, quantity and work reference) plus the escrow's
+  `TransferSingle`.
+- **Reclaiming leftovers:** after the claims deadline, **↩ Reclaim N** returns
+  them to the admin.
+- **Publication checks:** obligations already covered by escrow do not count
+  against the wallet inventory. An unreadable escrow counts as empty.
+- **Capability check:** the frontend uses the escrow only when `/api/promotions`
+  reports `features.nftEscrow === "reward-nft-escrow-v1"`.
+- **Deployment order:** contract, then worker, then frontend.
+- **Recovery:** prototype admin recovery remains enabled.
+
+Reuse decision:
+- DecentEscrowV1 was rejected because it supports only native and ERC-20
+  assets and has a single payee.
+- The Ommm settlement adapter's AccessControl, recovery and deployment
+  patterns were adapted.
+- The result is a new contract because no NFT escrow for multiple winners
+  existed.
+
 Open **Admin → Invites & Promotions → Unlock / refresh promotions** and sign the
 origin-bound read authorization. Missing storage, RPC, roles, active fund, or
 funding produces an explicit error. Draft editing does not require money.

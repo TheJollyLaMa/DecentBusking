@@ -1478,6 +1478,47 @@ test('earned Supporter tokens queue for admin delivery and settle only on an exa
   assert.equal(supporterRewardQueue((await restarted.publicState()).campaigns)[0].status, 'delivered');
 });
 
+test('Supporter deliveries released from the shared NFT escrow settle only with the exact Released event', async () => {
+  const escrowAddress = '0x' + '5e'.repeat(20);
+  const musician = Wallet.createRandom();
+  const playlist = [{ trackId: 'esc-track', title: 'Minted', mintStatus: 'minted', tokenId: '9', mintRecipient: musician.address }];
+  const f = await fixture({ readPlaylist: () => playlist, nftEscrow: { address: escrowAddress, version: 'reward-nft-escrow-v1' } });
+  const { SUPPORTER_REWARD, SUPPORTER_REWARD_ABI, supporterRewardQueue } = f.shared;
+  const { NFT_ESCROW_ABI, nftEscrowLabel, supporterWorkLabel } = await import('../js/nft-escrow.mjs');
+  assert.equal((await f.service.publicState()).features.nftEscrow, 'reward-nft-escrow-v1');
+  const legAmounts = { referrer: '1000000', musician: '1000000', 'dbusk-top10': '0', 'dbusk-playback': '0' };
+  const campaign = await f.create(input({ template: 'musician-referral', title: 'Escrowed', legAmounts, requiredVotes: 1,
+    rewardUnits: '2000000', budgetUnits: '2000000', maxAwards: 1,
+    gifts: [{ trigger: 'top', amountUnits: '0', supporter: true }], curatedReferrers: [alice.address] }));
+  await f.publish(campaign);
+  await f.join(campaign, alice);
+  await f.exec({ action: 'join', campaignId: campaign.id, referrer: alice.address, trackId: 'esc-track',
+    acceptTerms: true, termsVersion: campaign.version }, musician);
+  await f.exec({ action: 'vote', campaignId: campaign.id, playId: 'esc-song', subjectWallet: musician.address,
+    voterId: 'browser-esc-000000000', vote: 1 }, musician);
+  const conversion = (await f.exec({ action: 'claim', campaignId: campaign.id, musicianWallet: musician.address,
+    evidence: 'Minted playlist evidence' }, alice)).claims[0];
+  await f.exec({ action: 'review', claimId: conversion.id, decision: 'approved', reason: 'Verified' });
+  await f.exec({ action: 'award-gifts', campaignId: campaign.id });
+  const target = { campaignId: campaign.id, wallet: alice.address };
+  await f.exec({ action: 'prepare-supporter', ...target });
+
+  const token = new Interface(SUPPORTER_REWARD_ABI), escrow = new Interface(NFT_ESCROW_ABI);
+  const escrowId = id(nftEscrowLabel('campaign', campaign.id));
+  const workRef = id(supporterWorkLabel(campaign.id, alice.address, `${SUPPORTER_REWARD.contract}:75`));
+  const moved = { address: SUPPORTER_REWARD.contract,
+    ...token.encodeEventLog('TransferSingle', [escrowAddress, escrowAddress, alice.address, 75n, 1n]) };
+  const released = ref => ({ address: escrowAddress,
+    ...escrow.encodeEventLog('Released', [escrowId, SUPPORTER_REWARD.contract, 75n, alice.address, 1n, ref]) });
+  for (const logs of [[moved], [moved, released(id('other-work'))], [released(workRef)]]) {
+    f.setReceipt({ status: 1, to: escrowAddress, blockNumber: 99, logs });
+    await assert.rejects(f.exec({ action: 'reconcile-supporter', ...target, txHash }), /from the campaign escrow/);
+  }
+  f.setReceipt({ status: 1, to: escrowAddress, blockNumber: 99, logs: [moved, released(workRef)] });
+  const delivered = (await f.exec({ action: 'reconcile-supporter', ...target, txHash })).campaigns[0];
+  assert.equal(supporterRewardQueue([delivered])[0].status, 'delivered');
+});
+
 test('approved Supporter gifts enter payroll immediately, deduplicate, and survive preparation', async () => {
   const musicians = [Wallet.createRandom(), Wallet.createRandom(), Wallet.createRandom()];
   const playlist = musicians.map((musician, index) => ({ trackId: `early-${index}`, title: 'Minted',
