@@ -1,5 +1,8 @@
 // Earned referral Supporter tokens, listed in the dev payroll queue and sent directly from the admin wallet.
-import { SUPPORTER_REWARD, SUPPORTER_REWARD_ABI, supporterRewardQueue, supporterRewardKey } from './promotions.mjs?v=20261123-supporter-queue';
+import { SUPPORTER_REWARD, SUPPORTER_REWARD_ABI, supporterRewardQueue, supporterRewardKey, promotionSupporterRewards } from './promotions.mjs?v=20261123-supporter-queue';
+import { NFT_ESCROW, NFT_ESCROW_ABI, nftEscrowId, nftEscrowReady, supporterWorkLabel, readEscrowLot, depositEscrowLot,
+  reclaimEscrowLot } from './nft-escrow.mjs?v=20261201-nft-escrow';
+import { getBaseReadProvider } from './base-chain.mjs?v=20261018-shared-provider';
 import { fetchPromotionsState, signedPromotionCommand, promotionWallet } from './promotions-ui.mjs?v=20261126-eth-gifts';
 import { isAdminWallet } from './admin-access.mjs';
 
@@ -11,8 +14,11 @@ const delivered = (state, item) => supporterRewardQueue(state.campaigns || [])
 
 export function createSupporterPayroll({ root, fetchState = fetchPromotionsState, sign = signedPromotionCommand,
   getWallet = promotionWallet, storage = globalThis.localStorage, ask = globalThis.prompt, confirmAction = globalThis.confirm,
-  isBusy = () => false, setBusy = () => {} } = {}) {
+  isBusy = () => false, setBusy = () => {}, now = Date.now,
+  readLot = ({ campaign, token }) => readEscrowLot({ ethers: globalThis.ethers, provider: getBaseReadProvider(), id: campaign.id, token }) } = {}) {
   let state = null;
+  let lots = new Map();
+  let lotRead = 0;
   let busy = false;
   let line = null;
   const status = (text, error = false) => {
@@ -27,6 +33,36 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
     catch { throw new Error('Supporter transfer journal is invalid; inspect wallet history before proceeding'); }
   };
 
+  const lotKey = (campaignId, token) => `${campaignId}|${supporterRewardKey(token)}`;
+  const escrowCampaigns = () => nftEscrowReady(state?.features) ? (state.campaigns || [])
+    .filter(c => ['published', 'paused', 'closed'].includes(c.status) && promotionSupporterRewards(c)?.length) : [];
+  // Copies still promised: pinner caps at maxAwards; referral baskets follow earned wallets.
+  const stillOwed = (campaign, token) => {
+    const key = supporterRewardKey(token);
+    const deliveries = campaign.supporterToken?.deliveries || [];
+    const delivered = deliveries.filter(d => (d.tokenKey || supporterRewardKey()) === key && d.status === 'delivered').length;
+    if (campaign.template === 'pinner') return Math.max(0, Number(campaign.maxAwards || 0) - delivered);
+    return (campaign.supporterToken?.eligibleWallets || []).length - delivered;
+  };
+  async function readLots() {
+    const read = ++lotRead;
+    const next = new Map();
+    await Promise.all(escrowCampaigns().flatMap(campaign => promotionSupporterRewards(campaign).map(async token => {
+      try { next.set(lotKey(campaign.id, token), await readLot({ campaign, token })); }
+      catch (error) { next.set(lotKey(campaign.id, token), { error: error.shortMessage || error.message }); }
+    })));
+    if (read === lotRead) lots = next;
+  }
+
+  async function sendFromEscrow(item, w, reward, tokenId, quantity) {
+    const escrow = new w.ethers.Contract(NFT_ESCROW.address, NFT_ESCROW_ABI, w.signer);
+    const escrowId = nftEscrowId(w.ethers, 'campaign', item.campaignId);
+    const args = [escrowId, reward.contract, tokenId, item.wallet, quantity,
+      w.ethers.id(supporterWorkLabel(item.campaignId, item.wallet, rewardKey(item)))];
+    await escrow.release.staticCall(...args);
+    return { contract: escrow, method: 'release', args };
+  }
+
   async function send(item) {
     const w = await getWallet();
     if (!isAdminWallet(w.address)) throw new Error('Connect the admin wallet');
@@ -34,21 +70,26 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
     const reward = item.token || SUPPORTER_REWARD;
     const token = new w.ethers.Contract(reward.contract, SUPPORTER_REWARD_ABI, w.signer);
     const tokenId = BigInt(reward.tokenId), quantity = BigInt(reward.quantity);
-    if (await token.balanceOf(w.address, tokenId) < quantity) throw new Error(`Admin wallet holds no Supporter #${tokenId}`);
-    const args = [w.address, item.wallet, tokenId, quantity, '0x'];
-    await token.safeTransferFrom.staticCall(...args);
+    const lot = nftEscrowReady(state?.features) ? lots.get(lotKey(item.campaignId, reward)) : null;
+    let route;
+    if (lot?.held >= quantity) route = await sendFromEscrow(item, w, reward, tokenId, quantity);
+    else {
+      if (await token.balanceOf(w.address, tokenId) < quantity) throw new Error(`Admin wallet holds no Supporter #${tokenId}`);
+      route = { contract: token, method: 'safeTransferFrom', args: [w.address, item.wallet, tokenId, quantity, '0x'] };
+      await token.safeTransferFrom.staticCall(...route.args);
+    }
     state = await fetchState();
     await command({ action: 'prepare-supporter', campaignId: item.campaignId, wallet: item.wallet, tokenKey: rewardKey(item) });
     await w.check();
     storage.setItem(journalKey(item), JSON.stringify({ status: 'awaiting-wallet' }));
     let tx;
-    try { tx = await token.safeTransferFrom(...args); } catch (error) {
+    try { tx = await route.contract[route.method](...route.args); } catch (error) {
       if (error.code === 'ACTION_REJECTED' || error.code === 4001) storage.removeItem(journalKey(item));
       throw error;
     }
     try { storage.setItem(journalKey(item), JSON.stringify({ hash: tx.hash })); }
     catch (error) { throw new Error(`Sent as ${tx.hash}, but the browser journal failed: ${error.message}. Check this hash; do not send again.`); }
-    status(`🎖 Sending… ${tx.hash.slice(0, 10)}… Do not send again.`);
+    status(`🎖 ${route.method === 'release' ? 'Releasing from escrow' : 'Sending'}… ${tx.hash.slice(0, 10)}… Do not send again.`);
     const firstCheck = await command({ action: 'reconcile-supporter', campaignId: item.campaignId, wallet: item.wallet, tokenKey: rewardKey(item), txHash: tx.hash });
     if (delivered(firstCheck, item)) {
       storage.removeItem(journalKey(item));
@@ -77,6 +118,23 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
     }
   }
 
+  async function escrowMore(lot) {
+    const w = await getWallet();
+    if (!isAdminWallet(w.address)) throw new Error('Connect the admin wallet');
+    const suggested = Math.max(1, lot.owed - Number(lot.held || 0n));
+    const answer = String(ask?.(`How many ${lot.token.name || `Supporter #${lot.token.tokenId}`} copies to lock in escrow for “${lot.campaign.title}”? They return to you after claims close.`, String(suggested)) || '').trim();
+    if (!answer) return;
+    if (!/^[1-9]\d{0,4}$/.test(answer)) throw new Error('Enter a whole number of copies');
+    await depositEscrowLot({ w, id: lot.campaign.id, token: lot.token, quantity: answer,
+      claimDeadline: lot.campaign.claimDeadline, onStep: status });
+  }
+  async function reclaim(lot) {
+    const w = await getWallet();
+    if (!isAdminWallet(w.address)) throw new Error('Connect the admin wallet');
+    if (!confirmAction?.(`Return ${lot.held} escrowed copies of ${lot.token.name || `Supporter #${lot.token.tokenId}`} from “${lot.campaign.title}” to the admin wallet?`)) return;
+    await reclaimEscrowLot({ w, id: lot.campaign.id, token: lot.token, quantity: lot.held, onStep: status });
+  }
+
   async function release(item) {
     if (!confirmAction?.('Only release if wallet history shows no Supporter transfer was broadcast. Continue?')) return;
     const reason = String(ask?.('What did wallet history show?') || '').trim();
@@ -102,7 +160,7 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
     };
     const head = el('header', 'supporter-payroll-head');
     const info = el('span', 'supporter-payroll-info', 'ⓘ');
-    info.title = 'Earned in referral campaigns. One of each selected Base Supporter DNFT per eligible wallet, from the admin wallet. Delivered after 2 confirmations.';
+    info.title = 'Earned in referral and pinner campaigns. One of each selected Base Supporter DNFT per eligible wallet, released from the campaign escrow when copies are locked there, otherwise sent from the admin wallet. Delivered after 2 confirmations.';
     head.append(el('h4', '', '🎖 Supporter tokens owed'),
       el('span', 'supporter-payroll-count', `${open.length} owed${done ? ` · ${done} ✅` : ''}`), info);
     const list = el('ul', 'supporter-payroll-list');
@@ -130,8 +188,39 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
       row.append(who, what, actions);
       list.append(row);
     }
+    const escrowRows = [];
+    for (const campaign of escrowCampaigns()) {
+      for (const token of promotionSupporterRewards(campaign)) {
+        const lot = lots.get(lotKey(campaign.id, token));
+        const owed = stillOwed(campaign, token);
+        const row = el('li', 'supporter-payroll-row supporter-escrow-row');
+        const label = token.name || `Supporter #${token.tokenId}`;
+        const held = lot?.held ?? null;
+        const closed = lot?.claimDeadline ? now() >= lot.claimDeadline : false;
+        row.append(el('span', 'supporter-payroll-who', `🔒 ${campaign.title}`),
+          el('span', 'supporter-payroll-what', lot?.error ? `🎖 ${label} · escrow unreadable (${lot.error})`
+            : held === null ? `🎖 ${label} · reading escrow…`
+            : `🎖 ${label} · ${held} locked · ${owed} still promised${closed ? ' · claims closed' : ''}`));
+        const actions = el('span', 'supporter-payroll-actions');
+        const button = (text, title, fn) => {
+          const b = el('button', 'payroll-btn payroll-btn-secondary supporter-payroll-btn', text);
+          b.type = 'button'; b.title = title;
+          b.disabled = !admin || busy || isBusy() || held === null;
+          b.addEventListener('click', () => run(fn, { campaign, token, owed, held }));
+          actions.append(b);
+        };
+        if (!closed && ['published', 'paused'].includes(campaign.status) && Date.parse(campaign.claimDeadline) > now()) {
+          button('🔒 Escrow', 'Lock copies in the shared NFT escrow until claims close; winners are released from there', escrowMore);
+        }
+        if (held > 0n && closed) button(`↩ Reclaim ${held}`, 'Return unclaimed escrowed copies to the admin wallet', reclaim);
+        row.append(actions);
+        escrowRows.push(row);
+      }
+    }
     line = el('p', 'payroll-status supporter-payroll-status');
-    root.append(head, ...(open.length ? [list] : []), line);
+    const escrowList = el('ul', 'supporter-payroll-list supporter-escrow-list');
+    escrowList.append(...escrowRows);
+    root.append(head, ...(open.length ? [list] : []), ...(escrowRows.length ? [escrowList] : []), line);
     if (!open.length) status(items.length ? '✅ All earned Supporters delivered' : 'No Supporter tokens owed yet');
   }
 
@@ -156,6 +245,7 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
     }
     busy = false;
     setBusy(false);
+    try { state = await fetchState(); await readLots(); } catch {}
     render();
     status(outcome === 'transfer-pending' ? '⏳ Transfer still confirming' : '✨ Updated');
   }
@@ -163,7 +253,7 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
   return {
     async load() {
       if (busy) return;
-      try { state = await fetchState(); render(); }
+      try { state = await fetchState(); render(); await readLots(); if (!busy) render(); }
       catch (error) { state = null; render(); status(`⚠️ Supporter queue unavailable: ${error.message}`, true); }
     },
   };

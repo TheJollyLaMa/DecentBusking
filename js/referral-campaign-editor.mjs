@@ -470,7 +470,7 @@ export function openReferralCampaignEditor({ startsAt, template = null, campaign
   });
   function basketEditor() {
     const box = el('section', 'rc-basket');
-    box.append(el('p', 'rc-help', 'Supporter basket · one of each DNFT per eligible referrer, sent from the admin wallet. No cash gifts or token escrow.'));
+    box.append(el('p', 'rc-help', 'Supporter basket · one of each DNFT per eligible referrer. After Run, lock copies in the shared NFT escrow from Payroll → 🔒 Escrow; winners are released from there and leftovers return after claims close. Without escrow they are sent from the admin wallet.'));
     for (const token of values.supporterRewards || []) {
       const line = el('div', 'rc-inline');
       const link = el('a', 'rc-chip', token.name || (supporterRewardKey(token) === supporterRewardKey()

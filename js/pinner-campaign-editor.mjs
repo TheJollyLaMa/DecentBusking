@@ -7,6 +7,7 @@ import { isAdminWallet } from './admin-access.mjs';
 import { getBaseReadProvider } from './base-chain.mjs';
 import { depositSettlementUsdc } from './settlement-funds.mjs';
 import { loadSupporterInventory } from './supporter-inventory.mjs?v=20261129-pinner-fund-load';
+import { nftEscrowReady, readEscrowLot, depositEscrowLot } from './nft-escrow.mjs?v=20261201-nft-escrow';
 import { fetchPromotionsState, signedPromotionCommand, promotionWallet, readCampaignFund,
   prepareSettlementFund } from './promotions-ui.mjs?v=20261130-pinner-gifts';
 
@@ -336,7 +337,7 @@ export function openPinnerCampaignEditor({ campaign = null, source = null, start
       stock.textContent = !supporters ? '🎖 Reading Supporter NFTs in the admin wallet…'
         : supporters.error ? `🎖 Wallet inventory unavailable (${supporters.error}); use another ERC-1155 token below.`
         : held && BigInt(held.balance) < BigInt(values.maxAwards || 0) ? `⚠️ ${held.balance} held for ${values.maxAwards} awards. Activation needs one per award; lower the cap or top up.`
-        : held ? `🎖 ${held.balance} held · one per finisher, sent from the admin wallet after approval (not escrowed).`
+        : held ? `🎖 ${held.balance} held · one per finisher, ${nftEscrowReady(features) ? 'locked in the campaign escrow on activation and released to finishers; leftovers return after claims close' : 'sent from the admin wallet after approval (not escrowed)'}.`
         : values.supporter ? '🎖 Not found in the admin wallet inventory; activation checks it on Base.'
         : supporters.tokens.length ? 'Optional NFT, one per finisher.' : 'No Supporter NFTs found in the admin wallet; use another ERC-1155 token below.';
     };
@@ -378,6 +379,15 @@ export function openPinnerCampaignEditor({ campaign = null, source = null, start
 
   const dirty = () => !values.id || JSON.stringify(safePayload()) !== savedSnapshot;
   let step = { step: 'blocked' };
+  let escrowLot = null;
+  const escrowShort = () => !values.supporter || !nftEscrowReady(features) ? 0n
+    : BigInt(values.maxAwards || 0) - (values.id && escrowLot?.key === `${values.id}:${supporterKey(values.supporter)}` ? escrowLot.held : 0n);
+  async function readEscrow() {
+    if (!values.id || !values.supporter || !nftEscrowReady(features) || !window.ethers) return;
+    const key = `${values.id}:${supporterKey(values.supporter)}`;
+    try { escrowLot = { key, ...await readEscrowLot({ ethers: window.ethers, provider: getBaseReadProvider(), id: values.id, token: values.supporter }) }; }
+    catch { escrowLot = null; }
+  }
   function check() {
     const payload = (() => { try { return pinnerCampaignPayload(values); } catch (error) { return error; } })();
     const valid = !(payload instanceof Error);
@@ -389,6 +399,10 @@ export function openPinnerCampaignEditor({ campaign = null, source = null, start
     const short = shortfalls();
     step = pinnerNextStep({ valid: valid && !ommmBlocked, workerReady, fund: fundReady() ? fund : null,
       shortfallText: short.map(x => moneyIn(x.units, x.id)).join(' + '), money });
+    const lock = escrowShort();
+    if (lock > 0n && ['fund', 'activate'].includes(step.step)) {
+      step = { ...step, label: step.step === 'fund' ? step.label.replace(' & Activate', `, Escrow ${lock} 🎖 & Activate`) : `▶ Escrow ${lock} 🎖 & Activate` };
+    }
     let message, tone = 'info';
     if (!valid) { message = `⚠️ ${payload.message}`; tone = 'error'; }
     else if (!features) message = '⏳ Loading campaign service…';
@@ -404,6 +418,7 @@ export function openPinnerCampaignEditor({ campaign = null, source = null, start
         const need = budgetIn(g.id);
         return `Reserving ${g.id === 'eth' ? `${moneyIn(need, 'eth')}${usdIn(need, 'eth') ? ` (${usdIn(need, 'eth')})` : ''}` : moneyIn(need, g.id)} of ${moneyIn(avail?.free ?? 0n, g.id)} free${avail?.others ? ` (${moneyIn(avail.others, g.id)} held by other pinner campaigns)` : ''}`;
       }).join(' · ') + (step.step === 'fund' ? ` · ${short.map(x => moneyIn(x.units, x.id)).join(' + ')} more will be deposited from your wallet.` : ' · fund covers it.');
+      if (lock > 0n) message += ` · 🔒 ${lock} × Supporter #${values.supporter.tokenId} move into the campaign escrow until claims close.`;
       if (dirty()) message += values.id ? ' Your edits are saved first.' : ' The draft is saved first.';
     }
     allocation.textContent = message;
@@ -436,6 +451,8 @@ export function openPinnerCampaignEditor({ campaign = null, source = null, start
       features = state.value.features || {};
       campaigns = state.value.campaigns || [];
     }
+    await readEscrow();
+    if (read !== fundRead || !dialog.isConnected) return fund;
     const failure = onchain.find(r => r.status === 'rejected')?.reason || (state.status === 'rejected' ? state.reason : null);
     fund = failure ? { key, error: failure.shortMessage || failure.message || 'Fund check unavailable' }
       : { key, exists: onchain[0].value.exists, active: onchain[0].value.active, revision: state.value.revision,
@@ -524,7 +541,17 @@ export function openPinnerCampaignEditor({ campaign = null, source = null, start
       await refreshFund();
       if (gifts().some(g => (availability(g.id)?.shortfall ?? 1n) > 0n)) throw new Error('Deposit confirmed but the fund still reads short; refresh and retry');
     }
-    if (values.supporter) {
+    if (values.supporter && nftEscrowReady(features)) {
+      await readEscrow();
+      const lock = escrowShort();
+      if (lock > 0n) {
+        await depositEscrowLot({ w: await promotionWallet(), id: values.id, token: values.supporter, quantity: lock,
+          claimDeadline: values.claimDeadline, onStep: text => say(text) });
+        await readEscrow();
+        if (escrowShort() > 0n) throw new Error('Escrow deposit confirmed but escrow still reads short; refresh and retry');
+        say(`🔒 ${values.maxAwards} × Supporter #${values.supporter.tokenId} locked in escrow.`);
+      }
+    } else if (values.supporter) {
       const held = supporters?.tokens?.find(t => `${t.contract}:${t.tokenId}` === `${values.supporter.contract.toLowerCase()}:${values.supporter.tokenId}`);
       if (held && BigInt(held.balance) < BigInt(values.maxAwards)) throw new Error(`Hold ${values.maxAwards} of this Supporter NFT (you have ${held.balance}), or lower the award cap`);
     }
