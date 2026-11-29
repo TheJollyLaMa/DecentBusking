@@ -28,8 +28,11 @@ export const nftEscrowReady = features => Boolean(NFT_ESCROW.address) && feature
 export async function readEscrowLot({ ethers, provider, scope = 'campaign', id, token }) {
   const escrow = new ethers.Contract(NFT_ESCROW.address, NFT_ESCROW_ABI, provider);
   const escrowId = nftEscrowId(ethers, scope, id);
-  const [held, info] = await Promise.all([escrow.held(escrowId, token.contract, token.tokenId), escrow.escrows(escrowId)]);
-  return { escrowId, held: BigInt(held), depositor: info.depositor, claimDeadline: Number(info.claimDeadline) * 1000 };
+  const [held, info, kind] = await Promise.all([escrow.held(escrowId, token.contract, token.tokenId), escrow.escrows(escrowId),
+    escrow.tokenKind(token.contract)]);
+  // Only allowlisted ERC-1155 collections (kind 1) can be deposited; others keep the admin-wallet path.
+  return { escrowId, held: BigInt(held), depositor: info.depositor, claimDeadline: Number(info.claimDeadline) * 1000,
+    accepted: Number(kind) === 1 };
 }
 
 // One wallet transaction: the token's safeTransferFrom into the escrow carries (escrowId, claimDeadline).

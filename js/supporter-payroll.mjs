@@ -199,6 +199,7 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
         const closed = lot?.claimDeadline ? now() >= lot.claimDeadline : false;
         row.append(el('span', 'supporter-payroll-who', `🔒 ${campaign.title}`),
           el('span', 'supporter-payroll-what', lot?.error ? `🎖 ${label} · escrow unreadable (${lot.error})`
+            : lot?.accepted === false && !held ? `🎖 ${label} · collection not allowlisted for escrow; sent from the admin wallet`
             : held === null ? `🎖 ${label} · reading escrow…`
             : `🎖 ${label} · ${held} locked · ${owed} still promised${closed ? ' · claims closed' : ''}`));
         const actions = el('span', 'supporter-payroll-actions');
@@ -209,7 +210,7 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
           b.addEventListener('click', () => run(fn, { campaign, token, owed, held }));
           actions.append(b);
         };
-        if (!closed && ['published', 'paused'].includes(campaign.status) && Date.parse(campaign.claimDeadline) > now()) {
+        if (!closed && lot?.accepted !== false && ['published', 'paused'].includes(campaign.status) && Date.parse(campaign.claimDeadline) > now()) {
           button('🔒 Escrow', 'Lock copies in the shared NFT escrow until claims close; winners are released from there', escrowMore);
         }
         if (held > 0n && closed) button(`↩ Reclaim ${held}`, 'Return unclaimed escrowed copies to the admin wallet', reclaim);

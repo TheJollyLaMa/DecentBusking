@@ -380,13 +380,19 @@ export function openPinnerCampaignEditor({ campaign = null, source = null, start
   const dirty = () => !values.id || JSON.stringify(safePayload()) !== savedSnapshot;
   let step = { step: 'blocked' };
   let escrowLot = null;
-  const escrowShort = () => !values.supporter || !nftEscrowReady(features) ? 0n
-    : BigInt(values.maxAwards || 0) - (values.id && escrowLot?.key === `${values.id}:${supporterKey(values.supporter)}` ? escrowLot.held : 0n);
+  const currentLot = () => values.id && values.supporter && escrowLot?.key === `${values.id}:${supporterKey(values.supporter)}` ? escrowLot : null;
+  // Escrow only lots that were read successfully for an allowlisted collection; never guess an empty lot.
+  const escrowShort = () => {
+    const lot = currentLot();
+    if (!nftEscrowReady(features) || !lot || lot.error || !lot.accepted) return 0n;
+    const short = BigInt(values.maxAwards || 0) - lot.held;
+    return short > 0n ? short : 0n;
+  };
   async function readEscrow() {
     if (!values.id || !values.supporter || !nftEscrowReady(features) || !window.ethers) return;
     const key = `${values.id}:${supporterKey(values.supporter)}`;
     try { escrowLot = { key, ...await readEscrowLot({ ethers: window.ethers, provider: getBaseReadProvider(), id: values.id, token: values.supporter }) }; }
-    catch { escrowLot = null; }
+    catch (error) { escrowLot = { key, error: error.shortMessage || error.message || 'escrow unreadable' }; }
   }
   function check() {
     const payload = (() => { try { return pinnerCampaignPayload(values); } catch (error) { return error; } })();
@@ -543,6 +549,9 @@ export function openPinnerCampaignEditor({ campaign = null, source = null, start
     }
     if (values.supporter && nftEscrowReady(features)) {
       await readEscrow();
+      if (!currentLot() || currentLot().error) throw new Error(`Could not read the NFT escrow (${currentLot()?.error || 'unavailable'}); retry before activating`);
+    }
+    if (values.supporter && currentLot()?.accepted) {
       const lock = escrowShort();
       if (lock > 0n) {
         await depositEscrowLot({ w: await promotionWallet(), id: values.id, token: values.supporter, quantity: lock,
