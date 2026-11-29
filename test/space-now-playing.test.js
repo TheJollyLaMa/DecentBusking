@@ -1064,3 +1064,18 @@ test('radio watchlist resolution requires an exact media match instead of title 
     audioUrl:'blob:http://localhost/preloaded'}, {requireMediaMatch:true})`, context);
   assert.equal(missing, null, 'an opaque URL alone is not proof of NFT identity');
 });
+
+test('radio now-playing focus leaves a hidden-star visitor in place', () => {
+  const context = vm.createContext({ console, performance, setTimeout, clearTimeout, THREE: makeThreeStubs() });
+  vm.runInContext(spaceSource, context);
+  const moved = state => vm.runInContext(`
+    _camera = { position: new THREE.Vector3(-70, 46, 110) };
+    _controls = { target: new THREE.Vector3(), update() {} };
+    _hiddenStar = { state: ${JSON.stringify(state)} };
+    _focusNowPlaying({ position: new THREE.Vector3(5, 0, -40) });
+    _camera.position.x !== -70;
+  `, context);
+  assert.equal(moved('parked'), false);
+  assert.equal(moved('flying-in'), false);
+  assert.equal(moved('free'), true);
+});
