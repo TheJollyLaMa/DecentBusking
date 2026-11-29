@@ -1,4 +1,4 @@
-import { fetchPinnerState } from './pinner-rewards-ui.mjs?v=20261129-pinner-auto';
+import { fetchPinnerState } from './pinner-rewards-ui.mjs?v=20261204-ipfs-canopy';
 import { PINNER_POLICY } from './pinner-rewards.mjs';
 import { formatUsdcUnits } from './usdc-format.mjs';
 import { infoTip } from './pinner-tip.mjs?v=20261129-pinner-auto';
@@ -29,7 +29,15 @@ export function monthlyPinnerCost({ watts, hoursPerDay, pricePerKwh, hosting }) 
   return values[0] / 1000 * values[1] * 30 * values[2] + values[3];
 }
 
-export function createPinnerNetworkView({ root, fetchImpl = fetch }) {
+const W = 640, H = 360, CX = 320, CY = 172, SQUASH = 0.6, MAX_NODES = 40;
+const GOLDEN_ANGLE = 2.399963229728653;
+const stableUnit = key => {
+  let hash = 2166136261;
+  for (const char of String(key)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return (hash >>> 0) / 4294967295;
+};
+
+export function createPinnerNetworkView({ root, fetchImpl = fetch, onLoad = () => {} }) {
   const doc = root.ownerDocument;
   let state, selected = '', loading = false;
   const el = (tag, text, className = '') => {
@@ -62,12 +70,12 @@ export function createPinnerNetworkView({ root, fetchImpl = fetch }) {
   }
   function legend() {
     const row = el('div', undefined, 'pinner-legend');
-    for (const [kind, text] of [['verified', 'verified · 24h'], ['pending', 'pending / stale'], ['suspended', 'paused']]) {
+    for (const [kind, text] of [['verified', 'verified · 24h'], ['pending', 'pending / stale'], ['suspended', 'paused'], ['pinata', 'shared Pinata']]) {
       const chip = el('span', undefined, `pinner-legend-chip is-${kind}`);
       chip.append(el('i'), el('span', text));
       row.append(chip);
     }
-    row.append(infoTip(doc, 'Lines show registered membership, not live swarm traffic or a geographic location. Tap a node to inspect it.', 'About the map'));
+    row.append(infoTip(doc, 'Each star is a copy of the DecentBusking archive. Lines show registered membership, not live swarm traffic or a geographic location. Tap a star to inspect it.', 'About the map'));
     return row;
   }
   function nodeCard(pinner) {
@@ -98,6 +106,93 @@ export function createPinnerNetworkView({ root, fetchImpl = fetch }) {
         : 'The operator keeps the founding copy. Its reward-node enrollment appears here once approved.'));
     return card;
   }
+  function pinataCard() {
+    const card = el('article', undefined, 'pinner-node-card is-pinata');
+    card.append(el('strong', '☁ Shared Pinata · primary copy'),
+      el('p', 'The shared pinning service holds the primary copy of every song, album and playlist CID. Community nodes add independent copies around it.'));
+    return card;
+  }
+  function focusable(group, key, label) {
+    group.setAttribute('tabindex', '0');
+    group.setAttribute('role', 'button');
+    group.setAttribute('aria-label', label);
+    group.setAttribute('aria-pressed', String(selected === key));
+    group.dataset.node = key;
+    group.addEventListener('click', () => choose(key));
+    group.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); choose(key); } });
+  }
+  function constellation() {
+    const nodes = state.participants.slice(0, MAX_NODES);
+    const you = window._wallet?.address?.toLowerCase();
+    const svg = svgNode('svg', { viewBox: `0 0 ${W} ${H}`, role: 'group',
+      'aria-label': 'DecentBusking data canopy: nodes holding community copies around the archive. Lines show membership, not peer-to-peer traffic or geography.' });
+    const defs = svgNode('defs', {});
+    const glow = svgNode('radialGradient', { id: 'pinner-hub-glow' });
+    glow.append(svgNode('stop', { offset: '0%', 'stop-color': '#50edca', 'stop-opacity': '.35' }), svgNode('stop', { offset: '100%', 'stop-color': '#50edca', 'stop-opacity': '0' }));
+    const clip = svgNode('clipPath', { id: 'pinner-hub-clip' });
+    clip.append(svgNode('circle', { cx: CX, cy: CY, r: 36 }));
+    defs.append(glow, clip);
+    svg.append(defs);
+    const sky = svgNode('g', { class: 'pinner-map-sky', 'aria-hidden': 'true' });
+    let seed = 7;
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let star = 0; star < 64; star++) {
+      sky.append(svgNode('circle', { cx: (rand() * W).toFixed(1), cy: (rand() * H).toFixed(1), r: (rand() * 1.1 + 0.3).toFixed(2),
+        class: 'pinner-star', style: `--d:${(rand() * 4).toFixed(2)}s;opacity:${(rand() * 0.4 + 0.15).toFixed(2)}` }));
+    }
+    for (const radius of [92, 170, 250]) sky.append(svgNode('ellipse', { cx: CX, cy: CY, rx: radius, ry: radius * SQUASH, class: 'pinner-map-orbit' }));
+    sky.append(svgNode('circle', { cx: CX, cy: CY, r: 110, fill: 'url(#pinner-hub-glow)' }));
+    svg.append(sky);
+    const edges = svgNode('g', { class: 'pinner-map-edges', 'aria-hidden': 'true' });
+    const dots = svgNode('g', {});
+    const curve = (key, x, y) => {
+      const bend = 0.18 + stableUnit(key) * 0.18;
+      const mx = (CX + x) / 2, my = (CY + y) / 2, dx = x - CX, dy = y - CY;
+      return `M ${CX} ${CY} Q ${(mx - dy * bend).toFixed(1)} ${(my + dx * bend).toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}`;
+    };
+    const bounds = { x0: CX - 70, x1: CX + 70, y0: CY - 60, y1: CY + 72 };
+    const star = (key, x, y, health, label, { size = 11, name, avatar } = {}) => {
+      bounds.x0 = Math.min(bounds.x0, x - 44); bounds.x1 = Math.max(bounds.x1, x + 44);
+      bounds.y0 = Math.min(bounds.y0, y - 30); bounds.y1 = Math.max(bounds.y1, y + size + 26);
+      edges.append(svgNode('path', { d: curve(key, x, y), class: `pinner-map-link is-${health}` }));
+      const group = svgNode('g', { class: `pinner-map-node is-${health}${selected === key ? ' is-selected' : ''}` });
+      group.append(svgNode('circle', { cx: x, cy: y, r: size * 2.3, class: 'pinner-map-halo' }),
+        svgNode('circle', { cx: x, cy: y, r: size, class: 'pinner-map-dot' }),
+        svgNode('circle', { cx: x + size * 0.68, cy: y - size * 0.68, r: 3.2, class: 'pinner-map-status' }));
+      if (avatar) group.append(svgNode('text', { x, y: y + 4.5, 'text-anchor': 'middle', class: 'pinner-map-glyph' }, avatar));
+      if (name) group.append(svgNode('text', { x, y: y + size + 15, 'text-anchor': 'middle', class: 'pinner-map-label' }, name));
+      focusable(group, key, label);
+      dots.append(group);
+    };
+    const pinataAngle = -2.55;
+    star('pinata', CX + Math.cos(pinataAngle) * 92, CY + Math.sin(pinataAngle) * 92 * SQUASH, 'pinata',
+      'Shared Pinata primary copy. Inspect', { size: 10, name: 'Pinata', avatar: '☁' });
+    nodes.forEach((pinner, index) => {
+      const angle = index * GOLDEN_ANGLE + stableUnit(pinner.wallet) * 0.08;
+      const radius = 135 + (nodes.length > 1 ? Math.sqrt(index / (nodes.length - 1)) * 110 : 0);
+      const health = pinnerHealth(pinner);
+      const mine = pinner.wallet === you;
+      star(pinner.wallet, CX + Math.cos(angle) * radius, CY + Math.sin(angle) * radius * SQUASH, health,
+        `${mine ? 'Your node' : pinner.wallet}: ${health}. Inspect node`,
+        { size: pinner.qualified ? 12 : 10, avatar: mine ? '✨' : '', name: nodes.length <= 12 || mine || selected === pinner.wallet ? (mine ? 'you' : short(pinner.wallet)) : '' });
+    });
+    const core = svgNode('g', { class: `pinner-map-core-group${selected === 'archive' ? ' is-selected' : ''}` });
+    const avatar = svgNode('image', { href: 'img/D_Busker.jpeg', x: CX - 36, y: CY - 36, width: 72, height: 72, 'clip-path': 'url(#pinner-hub-clip)', preserveAspectRatio: 'xMidYMid slice' });
+    core.append(svgNode('circle', { cx: CX, cy: CY, r: 52, class: 'pinner-map-pulse' }),
+      svgNode('circle', { cx: CX, cy: CY, r: 40, class: 'pinner-map-core' }), avatar,
+      svgNode('circle', { cx: CX, cy: CY, r: 36, class: 'pinner-map-core-ring' }),
+      svgNode('text', { x: CX, y: CY + 58, 'text-anchor': 'middle', class: 'pinner-map-title' }, 'DBusk archive'));
+    focusable(core, 'archive', 'DBusk community archive. Inspect operator node');
+    svg.append(edges, dots, core);
+    const fitW = Math.max(root.clientWidth > 600 ? 600 : 360, bounds.x1 - bounds.x0 + 40), fitH = Math.max(root.clientWidth > 600 ? 300 : 230, bounds.y1 - bounds.y0 + 40);
+    const midX = (bounds.x0 + bounds.x1) / 2, midY = (bounds.y0 + bounds.y1) / 2;
+    svg.setAttribute('viewBox', `${(midX - fitW / 2).toFixed(1)} ${(midY - fitH / 2).toFixed(1)} ${fitW.toFixed(1)} ${fitH.toFixed(1)}`);
+    const figure = el('figure', undefined, 'pinner-network-map');
+    const badge = el('figcaption', undefined, 'pinner-map-badge');
+    badge.append(el('span', '◎ DecentBusking data canopy'), el('small', `${nodes.length + 1} holder${nodes.length ? 's' : ''} · ${pinnerNetworkSummary(state).verified} verified`));
+    figure.append(svg, badge);
+    return figure;
+  }
   function render() {
     root.replaceChildren();
     if (!state?.ready || state.rewardStatus !== 'active') {
@@ -114,42 +209,12 @@ export function createPinnerNetworkView({ root, fetchImpl = fetch }) {
       stats.append(card);
     }
     root.append(stats);
-    const svg = svgNode('svg', { viewBox: state.participants.length ? '0 0 640 330' : '200 70 240 180', role: 'group', 'aria-label': 'Registered pinners around the community archive. Lines show membership, not peer-to-peer connections.' });
-    if (!state.participants.length) svg.classList.add('is-solo');
-    const nodes = state.participants.slice(0, 40);
-    const focusable = (group, wallet, label) => {
-      group.setAttribute('tabindex', '0');
-      group.setAttribute('role', 'button');
-      group.setAttribute('aria-label', label);
-      group.setAttribute('aria-pressed', String(selected === wallet));
-      group.dataset.node = wallet;
-      group.addEventListener('click', () => choose(wallet));
-      group.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); choose(wallet); } });
-    };
-    nodes.forEach((pinner, index) => {
-      const angle = -Math.PI / 2 + 2 * Math.PI * index / nodes.length;
-      const x = 320 + Math.cos(angle) * 245, y = 160 + Math.sin(angle) * 120;
-      const health = pinnerHealth(pinner);
-      svg.append(svgNode('line', { x1: 320, y1: 160, x2: x, y2: y, class: `pinner-map-link is-${health}` }));
-      const group = svgNode('g', { class: `pinner-map-node is-${health}${selected === pinner.wallet ? ' is-selected' : ''}` });
-      group.append(svgNode('circle', { cx: x, cy: y, r: 13 }),
-        svgNode('text', { x, y: y + 29, 'text-anchor': 'middle' }, short(pinner.wallet)));
-      focusable(group, pinner.wallet, `${pinner.wallet}: ${health}. Inspect node`);
-      svg.append(group);
-    });
-    const core = svgNode('g', { class: `pinner-map-core-group${selected === 'archive' ? ' is-selected' : ''}` });
-    core.append(svgNode('circle', { cx: 320, cy: 160, r: 64, class: 'pinner-map-pulse' }),
-      svgNode('circle', { cx: 320, cy: 160, r: 47, class: 'pinner-map-core' }),
-      svgNode('text', { x: 320, y: 155, 'text-anchor': 'middle', class: 'pinner-map-title' }, 'DBusk'),
-      svgNode('text', { x: 320, y: 175, 'text-anchor': 'middle' }, 'archive'));
-    focusable(core, 'archive', 'DBusk community archive. Inspect operator node');
-    svg.append(core);
-    const figure = el('figure', undefined, 'pinner-network-map');
-    figure.append(svg);
-    root.append(figure, legend());
-    if (state.participants.length > nodes.length) root.append(el('p', `Showing ${nodes.length} of ${state.participants.length} nodes.`, 'pinner-help'));
+    root.append(constellation());
+    root.append(legend());
+    if (state.participants.length > MAX_NODES) root.append(el('p', `Showing ${MAX_NODES} of ${state.participants.length} nodes.`, 'pinner-help'));
     const mine = state.participants.find(pinner => pinner.wallet === selected);
     if (selected === 'archive') root.append(archiveCard());
+    else if (selected === 'pinata') root.append(pinataCard());
     else if (mine) root.append(nodeCard(mine));
   }
   async function load() {
@@ -159,8 +224,10 @@ export function createPinnerNetworkView({ root, fetchImpl = fetch }) {
     try {
       state = await fetchPinnerState({ fetchImpl });
       const you = window._wallet?.address?.toLowerCase();
-      if (!selected && state.participants.some(pinner => pinner.wallet === you)) selected = you;
+      const mine = state.participants.find(pinner => pinner.wallet === you);
+      if (!selected && mine) selected = you;
       render();
+      onLoad({ mineHealth: mine ? pinnerHealth(mine) : null });
     } catch (error) {
       state = null;
       root.replaceChildren(el('p', `Network health unavailable: ${error.message}`, 'pinner-status is-error'));

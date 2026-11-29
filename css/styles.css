@@ -4561,3 +4561,112 @@ body.right-utility-open #dbusker-companion { display: none; }
   .bignuten-practice-orb, #bignuten-voice-wave { transform: none !important; transition: none; }
   #bignuten-practice-progress { transition: none; }
 }
+
+/* IPFS pinning: DecentCanopy-style banner header, constellation map and celebrations. */
+#community-pin-dialog { padding-top: 0; }
+#community-pin-dialog .pinner-canopy-head { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; align-items: start; gap: 10px; min-height: 160px; margin: 0 -24px; padding: 0 18px; overflow: hidden; border-bottom: 1px solid #50edca33; border-radius: 24px 24px 0 0;
+  background: radial-gradient(ellipse at 50% 0, #50edca1a, transparent 60%), linear-gradient(110deg, #04101aee, #12283aee 50%, #04101aee); box-shadow: inset 0 -12px 28px #0006; }
+.pinner-canopy-scene { position: absolute; inset: 0; pointer-events: none; }
+.pinner-canopy-trails { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.pinner-canopy-trails path { fill: none; stroke: #6ee7b738; stroke-width: 1.3; stroke-dasharray: 3 10; animation: pinner-trail 22s linear infinite; transition: stroke .6s, stroke-width .6s; }
+.pinner-canopy-trails path:nth-child(2) { stroke: #67e8f92e; animation-duration: 28s; animation-direction: reverse; }
+.pinner-canopy-glyphs, .pinner-canopy-critters { position: absolute; inset: 0; }
+.pinner-canopy-glyph { position: absolute; transform: translate(-50%, -60%); font-size: 21px; line-height: 1; color: #e9d7ff; opacity: .62; filter: drop-shadow(0 0 7px #7af0c64d); animation: pinner-glyph-bob 4.6s ease-in-out infinite; animation-delay: calc(var(--i) * -.37s); transition: opacity .6s, filter .6s; }
+.pinner-canopy-glyph.is-operator { font-size: 13px; opacity: .35; color: #9fe8d4; }
+img.pinner-canopy-glyph.is-ipfs { width: 22px; height: 22px; opacity: .8; filter: drop-shadow(0 0 6px #65c2cbaa); }
+.pinner-canopy-critter { position: absolute; top: 0; left: 0; font-size: 13px; filter: drop-shadow(0 0 6px #fde047bb); }
+.pinner-canopy-critter:nth-child(2) { font-size: 11px; filter: drop-shadow(0 0 6px #c4b5fdcc); }
+.pinner-canopy-critter:nth-child(3) { font-size: 12px; filter: drop-shadow(0 0 6px #67e8f9bb); }
+.pinner-canopy-brand { position: relative; z-index: 2; justify-self: center; display: grid; justify-items: center; gap: 4px; padding: 16px 22px 4px; border-radius: 999px; background: radial-gradient(ellipse, #06121c99 30%, transparent 70%); text-align: center; }
+#community-pin-dialog .pinner-canopy-brand h3 { margin: 0; font: 800 clamp(1.5rem, 4.5vw, 2.15rem)/1.1 system-ui; letter-spacing: .04em; color: #eafff7; text-shadow: 0 0 18px #50edca66, 0 2px 0 #1e5c51; }
+#community-pin-dialog .pinner-canopy-brand .pinner-subtitle { margin: 0; font-size: .82rem; color: #a7e9d6; letter-spacing: .14em; text-transform: uppercase; }
+#community-pin-dialog .pinner-canopy-head > button { position: relative; z-index: 2; margin-top: 20px; width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 50%; color: #d3fff2; background: #0b1d24cc; border: 1px solid #50edca66; box-shadow: 0 0 14px #50edca33; font-size: 1rem; }
+#community-pin-dialog .pinner-canopy-head > button:hover { border-color: #9ff5de; box-shadow: 0 0 18px #50edca77; }
+.pinner-canopy-head.is-connected .pinner-canopy-trails path { stroke: #50edca70; }
+.pinner-canopy-head.is-connected .pinner-canopy-glyph { opacity: .85; }
+.pinner-canopy-head.is-fueled .pinner-canopy-trails path { stroke: #9ff5de; stroke-width: 2.2; animation-duration: 3s; }
+.pinner-canopy-head.is-fueled .pinner-canopy-glyph { opacity: 1; filter: drop-shadow(0 0 12px #50edca) brightness(1.3); animation-duration: 1.2s; }
+.pinner-canopy-head.is-fueled .pinner-canopy-brand h3 { animation: pinner-flare 1.4s ease-out 3; }
+#community-pin-dialog .pinner-page-nav { margin-top: 20px; }
+/* Constellation map, stripped-down DecentCanopy widget. */
+.pinner-network-map { position: relative; border-radius: 22px; overflow: hidden; background: radial-gradient(ellipse at 50% 48%, #0f2b33, #060d14 78%); border: 1px solid #50edca2e; box-shadow: inset 0 0 40px #0009; }
+.pinner-network-map svg { display: block; width: 100%; max-height: 420px; min-height: 220px; }
+.pinner-star { fill: #e2e8f0; animation: pinner-twinkle 4s ease-in-out infinite; animation-delay: var(--d); }
+.pinner-map-orbit { fill: none; stroke: #50edca1f; stroke-dasharray: 2 7; }
+.pinner-map-edges path.pinner-map-link { fill: none; stroke-width: 1.4; stroke: #f2b84b66; stroke-dasharray: 4 5; }
+.pinner-map-edges path.pinner-map-link.is-verified { stroke: #50edcab0; stroke-dasharray: 3 9; stroke-width: 1.8; filter: drop-shadow(0 0 4px #50edca); animation: pinner-trail 6s linear infinite; }
+.pinner-map-edges path.pinner-map-link.is-pinata { stroke: #c4b5fd88; stroke-dasharray: none; }
+.pinner-map-edges path.pinner-map-link.is-suspended { stroke: #9b9ba855; }
+.pinner-map-node .pinner-map-halo { fill: #f2b84b; opacity: 0; transition: opacity .2s; }
+.pinner-map-node .pinner-map-dot { fill: #f2b84bbb; stroke: #f2b84b; stroke-width: 1.5; }
+.pinner-map-node.is-verified .pinner-map-halo, .pinner-map-node.is-verified .pinner-map-dot { fill: #50edca; }
+.pinner-map-node.is-verified .pinner-map-dot { fill: #50edcabb; stroke: #50edca; filter: drop-shadow(0 0 6px #50edca); }
+.pinner-map-node.is-pinata .pinner-map-halo, .pinner-map-node.is-pinata .pinner-map-dot { fill: #a78bfa; }
+.pinner-map-node.is-pinata .pinner-map-dot { fill: #a78bfabb; stroke: #c4b5fd; }
+.pinner-map-node.is-suspended .pinner-map-dot { fill: #9b9ba888; stroke: #9b9ba8; }
+.pinner-map-node .pinner-map-status { fill: #f2b84b; stroke: #060d14; stroke-width: 1.2; }
+.pinner-map-node.is-verified .pinner-map-status { fill: #34d399; }
+.pinner-map-node.is-pinata .pinner-map-status { fill: #22c55e; }
+.pinner-map-node:hover .pinner-map-halo, .pinner-map-node:focus-visible .pinner-map-halo, .pinner-map-node.is-selected .pinner-map-halo { opacity: .12; }
+.pinner-map-node.is-selected .pinner-map-dot { stroke: #fff; stroke-width: 2.4; }
+.pinner-map-node:hover circle { transform: none; }
+#community-pin-dialog .pinner-network-map text.pinner-map-glyph { font-size: 12px; fill: #fff; pointer-events: none; }
+#community-pin-dialog .pinner-network-map text.pinner-map-label { font: 600 11px system-ui; fill: #cfe9e1; paint-order: stroke; stroke: #060d14; stroke-width: 3px; }
+#community-pin-dialog .pinner-network-map text.pinner-map-title { font: 800 13px system-ui; fill: #eafff7; letter-spacing: .05em; paint-order: stroke; stroke: #060d14; stroke-width: 3px; }
+.pinner-map-core { fill: #0f2b33; stroke: #77f0d7; stroke-width: 2; filter: drop-shadow(0 0 14px #50edca88); }
+.pinner-map-core-ring { fill: none; stroke: #e9d7ff99; stroke-width: 1.5; }
+.pinner-map-badge { position: absolute; top: 12px; left: 14px; display: grid; gap: 2px; padding: 6px 12px; border-radius: 14px; background: #06121cc7; border: 1px solid #50edca33; color: #d3fff2; font: 700 .72rem system-ui; letter-spacing: .04em; pointer-events: none; }
+.pinner-map-badge small { color: #9fd9c5; font-weight: 500; }
+.pinner-legend-chip.is-pinata i { background: #a78bfa; box-shadow: 0 0 6px #a78bfa; }
+.pinner-node-card.is-pinata { border-color: #a78bfa66; background: linear-gradient(150deg, #241d40, #14292a); }
+/* Shared celebration particles. */
+.celebrate-layer { position: absolute; inset: 0; z-index: 30; overflow: hidden; pointer-events: none; }
+.celebrate-particle { position: absolute; top: 0; left: 0; font-size: 22px; line-height: 1; will-change: transform, opacity; }
+img.celebrate-particle { width: 28px; height: 28px; filter: drop-shadow(0 0 8px #65c2cb); }
+@keyframes pinner-trail { to { stroke-dashoffset: -52; } }
+@keyframes pinner-glyph-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -4px; } }
+@keyframes pinner-twinkle { 0%, 100% { opacity: .2; } 50% { opacity: .8; } }
+@keyframes pinner-flare { 0% { text-shadow: 0 0 18px #50edca66, 0 2px 0 #1e5c51; } 30% { text-shadow: 0 0 34px #50edca, 0 0 60px #65c2cb, 0 2px 0 #1e5c51; } 100% { text-shadow: 0 0 18px #50edca66, 0 2px 0 #1e5c51; } }
+@media (max-width: 620px) {
+  #community-pin-dialog .pinner-canopy-head { min-height: 140px; margin: 0 -14px; padding: 0 10px; grid-template-columns: 34px minmax(0, 1fr) 34px; }
+  .pinner-canopy-glyph { font-size: 15px; }
+  img.pinner-canopy-glyph.is-ipfs { width: 16px; height: 16px; }
+  .pinner-canopy-glyph.is-operator { font-size: 10px; }
+  .pinner-canopy-brand { padding: 6px 8px; }
+  #community-pin-dialog .pinner-canopy-brand .pinner-subtitle { font-size: .66rem; letter-spacing: .1em; }
+  .pinner-map-badge { position: static; justify-items: center; margin: 10px auto 0; width: fit-content; font-size: .64rem; }
+}
+
+/* Edit profile: warm glass panel, pill controls, Discord card and link celebration. */
+#creator-profile .creator-profile-edit-dialog { width: min(540px, calc(100vw - 32px)); padding: 20px 22px 24px; border-radius: 26px; border: 1px solid #e9d7a088;
+  background: radial-gradient(circle at 12% 0%, #ffc35c26, transparent 38%), radial-gradient(circle at 92% 12%, #67d2bb22, transparent 34%), linear-gradient(160deg, #1b1534f2, #0d1a1ef7 70%);
+  box-shadow: 0 24px 70px #000b, inset 0 1px 0 #ffffff1f; }
+#creator-profile .creator-profile-edit-dialog::backdrop { background: #04060acc; backdrop-filter: blur(4px); }
+.creator-profile-edit-dialog .creator-profile-toolbar h3 { font-size: 1.25rem; letter-spacing: .03em; color: #f3e6bd; text-shadow: 0 0 14px #ffc35c44; }
+#creator-profile .creator-profile-edit-dialog form { gap: 16px; padding-top: 6px; }
+#creator-profile .creator-profile-edit-dialog label { gap: 7px; color: #e9d7a0; font-weight: 600; letter-spacing: .04em; }
+#creator-profile .creator-profile-edit-dialog input:not([type=file]), #creator-profile .creator-profile-edit-dialog textarea { padding: 10px 14px; border-radius: 14px; border: 1px solid #e9d7a040; background: #0a1214b3; box-shadow: inset 0 2px 6px #0007; color: #f4f1e6; transition: border-color .2s, box-shadow .2s; }
+#creator-profile .creator-profile-edit-dialog textarea { resize: vertical; }
+#creator-profile .creator-profile-edit-dialog input:focus, #creator-profile .creator-profile-edit-dialog textarea:focus { outline: none; border-color: #e9d7a0; box-shadow: inset 0 2px 6px #0007, 0 0 0 3px #e9d7a033; }
+#creator-profile .creator-profile-edit-dialog .creator-profile-image-fields label { place-items: center; padding: 14px 10px; border-radius: 18px; border: 1px dashed #e9d7a066; background: #ffffff08; text-align: center; transition: background .2s, border-color .2s; }
+#creator-profile .creator-profile-edit-dialog .creator-profile-image-fields label:hover { background: #ffc35c14; border-color: #e9d7a0; }
+#creator-profile .creator-profile-edit-dialog input[type=file] { width: 100%; padding: 0; border: 0; background: none; color: #b9c4bd; font-size: .7rem; }
+#creator-profile .creator-profile-edit-dialog input[type=file]::file-selector-button { margin-right: 8px; padding: 6px 12px; border: 1px solid #e9d7a088; border-radius: 999px; background: #e9d7a01a; color: #f3e6bd; font: 600 .72rem system-ui; cursor: pointer; }
+#creator-profile .creator-profile-edit-dialog button:not(.creator-profile-close) { justify-self: center; width: auto; min-height: 0; padding: 10px 22px; border-radius: 999px; border: 1px solid #e9d7a0aa; color: #1b1534; font-weight: 800; letter-spacing: .03em; background: linear-gradient(135deg, #ffe7a6, #e9b85c); box-shadow: 0 6px 18px #e9b85c44, inset 0 1px 0 #fff8; transition: transform .15s, box-shadow .15s; }
+#creator-profile .creator-profile-edit-dialog button:not(.creator-profile-close):hover { transform: translateY(-2px); box-shadow: 0 10px 24px #e9b85c66, inset 0 1px 0 #fff8; }
+#creator-profile .creator-profile-edit-dialog form button[type=submit]::before { content: '✍ '; }
+.creator-profile-edit-dialog .creator-profile-discord { position: relative; gap: 12px; margin-top: 20px; padding: 16px 18px; border: 1px solid #7d8cff55; border-radius: 20px; background: radial-gradient(circle at 0 0, #5865f233, transparent 55%), #0c1022b3; }
+.creator-profile-edit-dialog .creator-profile-discord h4 { color: #c9cfff; letter-spacing: .05em; }
+.creator-profile-edit-dialog .creator-profile-discord-steps { gap: 8px; }
+.creator-profile-edit-dialog .creator-profile-discord-steps p { padding: 8px 12px; border-radius: 14px; background: #ffffff0a; color: #d9dcf5; }
+#creator-profile .creator-profile-edit-dialog .creator-profile-discord button { color: #fff; background: linear-gradient(135deg, #7d8cff, #5865f2); border-color: #a5b0ff; box-shadow: 0 6px 18px #5865f255, inset 0 1px 0 #fff5; }
+#creator-profile .creator-profile-edit-dialog .creator-profile-discord-command button { padding: 6px 14px; font-size: .74rem; background: #5865f22e; border-color: #7d8cff88; box-shadow: none; }
+#creator-profile .creator-profile-edit-dialog .creator-profile-discord-command code { padding: 8px 12px; border-radius: 12px; background: #0008; color: #c9cfff; }
+.creator-profile-edit-dialog .creator-profile-discord.is-linked-burst { animation: creator-link-glow 1.6s ease-out; }
+#creator-profile .is-celebrating, #creator-profile.is-celebrating { animation: creator-wiggle 1.2s cubic-bezier(.36,.07,.19,.97); }
+@keyframes creator-wiggle { 0%, 100% { rotate: 0deg; scale: 1; } 12% { rotate: -2.5deg; scale: 1.02; } 26% { rotate: 2.5deg; } 40% { rotate: -1.6deg; } 54% { rotate: 1.2deg; } 68% { rotate: -.6deg; } 82% { rotate: .3deg; } }
+@keyframes creator-link-glow { 0% { box-shadow: 0 0 0 0 #7d8cffcc, 0 0 0 #5865f2; } 40% { box-shadow: 0 0 0 10px #7d8cff00, 0 0 40px #5865f2aa; } 100% { box-shadow: 0 0 0 0 #7d8cff00, 0 0 0 #5865f200; } }
+@media (prefers-reduced-motion: reduce) {
+  .pinner-canopy-trails path, .pinner-canopy-glyph, .pinner-star, .pinner-map-edges path, .pinner-canopy-head.is-fueled .pinner-canopy-brand h3,
+  #creator-profile .is-celebrating, #creator-profile.is-celebrating, .creator-profile-edit-dialog .creator-profile-discord.is-linked-burst { animation: none; }
+}
