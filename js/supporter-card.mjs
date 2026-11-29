@@ -1,9 +1,9 @@
 // In-app Supporter DNFT card: opened from the Supporter tokens hidden in the
-// town square (and anywhere else via window.DecentSupporterCard.open()).
+// town square (and anywhere else via window.DecentSupporterCard.open({ project })).
 // Listing checks and the purchase flow are the About modal's reviewed code.
-import { buySupporterListing, loadVerifiedSupporterListing } from './components/about-override.js?v=20261129-town-square-alive';
+import { buySupporterListing, loadVerifiedSupporterListing } from './components/about-override.js?v=20261129-town-square-tokens';
 
-const ART = new URL('../hype/2026-11-28/art/supporter-sm.png', import.meta.url).href;
+const SITE = new URL('../', import.meta.url).href;
 const BALANCE_ABI = ['function balanceOf(address account, uint256 id) view returns (uint256)'];
 
 const CSS = `
@@ -32,10 +32,19 @@ const CSS = `
 
 let overlay = null;
 
+let current = null;
+
+// DecentBusking's own Supporter, or a sister project from config.supporterListings.
+function supporterEntry(project) {
+  const base = window.DecentConfig?.supporterDnft || {};
+  const own = { project: 'DecentBusking', name: 'DecentBusking v1.0.0 Supporter DNFT', tokenId: base.tokenId || '75',
+    listingId: base.listingId || null, image: 'img/supporters/decentbusking.jpg', edition: 'edition of 100',
+    repo: 'https://github.com/TheJollyLaMa/DecentBusking' };
+  if (!project || project === 'DecentBusking') return own;
+  return (window.DecentConfig?.supporterListings || []).find(l => l.project === project) || own;
+}
+
 function build() {
-  const config = window.DecentConfig?.supporterDnft || {};
-  const contract = config.contract || '0xe63EC9f8228720bAAC2fD528C0A6d06B3Dc5439B';
-  const tokenId = config.tokenId || '75';
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.append(style);
@@ -45,17 +54,17 @@ function build() {
   overlay.innerHTML = `
     <div class="supporter-card" role="dialog" aria-modal="true" aria-labelledby="sc-title">
       <button class="sc-close" type="button" aria-label="Close">×</button>
-      <div class="sc-art"><img alt="" src="${ART}"></div>
-      <h2 id="sc-title">DecentBusking Supporter</h2>
-      <div class="sc-meta"><span>◆ Base</span><span>#${tokenId}</span><span>edition of 100</span></div>
+      <div class="sc-art"><img alt=""></div>
+      <h2 id="sc-title"></h2>
+      <div class="sc-meta"><span>◆ Base</span><span class="sc-token"></span><span class="sc-edition"></span></div>
       <div class="sc-price"></div>
       <div class="sc-left"></div>
       <button class="sc-buy" type="button" disabled>Buy</button>
       <div class="sc-status" aria-live="polite"></div>
       <div class="sc-hold" hidden></div>
       <div class="sc-links">
-        <a href="https://basescan.org/token/${contract}?a=${tokenId}" target="_blank" rel="noopener">Basescan ↗</a>
-        <a href="https://github.com/TheJollyLaMa/DecentBusking" target="_blank" rel="noopener">The project ↗</a>
+        <a class="sc-scan" target="_blank" rel="noopener">Basescan ↗</a>
+        <a class="sc-repo" target="_blank" rel="noopener">The project ↗</a>
       </div>
     </div>`;
   overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
@@ -84,8 +93,15 @@ async function showListing() {
   buy.disabled = true;
   buy.textContent = 'Buy';
   buy.onclick = null;
+  const entry = current;
+  if (!entry.listingId) {
+    price.textContent = 'Not listed yet';
+    status.textContent = 'This Supporter is not on sale right now.';
+    return;
+  }
   try {
-    const result = await loadVerifiedSupporterListing();
+    const result = await loadVerifiedSupporterListing(entry.listingId);
+    if (current !== entry) return;
     if (!result.ok) {
       price.textContent = '—';
       status.textContent = result.message;
@@ -113,12 +129,13 @@ async function showHolding() {
   const owner = snapshot?.connected ? snapshot.address : null;
   const ethers = window.ethers;
   const config = window.DecentConfig?.supporterDnft;
+  const entry = current;
   if (!owner || !ethers || !config?.contract) return;
   const provider = new ethers.JsonRpcProvider(window.DecentConfig.rpcUrl || 'https://mainnet.base.org');
   try {
     const nft = new ethers.Contract(config.contract, BALANCE_ABI, provider);
-    const held = await nft.balanceOf(owner, BigInt(config.tokenId));
-    if (held > 0n) {
+    const held = await nft.balanceOf(owner, BigInt(entry.tokenId));
+    if (held > 0n && current === entry) {
       hold.textContent = `✦ You hold ${held}. Listing yours for sale is coming soon.`;
       hold.hidden = false;
     }
@@ -129,8 +146,17 @@ async function showHolding() {
   }
 }
 
-export function openSupporterCard() {
+export function openSupporterCard({ project } = {}) {
   if (!overlay) build();
+  current = supporterEntry(project);
+  const contract = window.DecentConfig?.supporterDnft?.contract || '0xe63EC9f8228720bAAC2fD528C0A6d06B3Dc5439B';
+  overlay.querySelector('.sc-art img').src = new URL(current.image, SITE).href;
+  overlay.querySelector('#sc-title').textContent = current.name.replace(/ DNFT$/, '');
+  overlay.querySelector('.sc-token').textContent = `#${current.tokenId}`;
+  const edition = overlay.querySelector('.sc-edition');
+  edition.textContent = current.edition || current.project;
+  overlay.querySelector('.sc-scan').href = `https://basescan.org/token/${contract}?a=${current.tokenId}`;
+  overlay.querySelector('.sc-repo').href = current.repo;
   overlay.hidden = false;
   overlay.querySelector('.sc-close').focus();
   showListing();
