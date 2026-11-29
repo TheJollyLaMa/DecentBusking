@@ -23,3 +23,19 @@ test('cost estimate uses incremental electricity plus hosting and rejects invali
     assert.throws(() => monthlyPinnerCost({ watts: 10, hoursPerDay: 24, pricePerKwh: 0.15, hosting: 0, ...changes }), /nonnegative/);
   }
 });
+
+test('earnings projection splits the pot, adds hardware and internet, and finds break-even', async () => {
+  const { projectPinnerEarnings } = await import('../js/pinner-network-view.mjs');
+  const base = { weeklyPot: 24, pinners: 2, hardware: 260, internet: 60, internetShare: 50, watts: 0, hoursPerDay: 24, pricePerKwh: 0.15, otherMonthly: 4, months: 24 };
+  const result = projectPinnerEarnings(base);
+  assert.equal(result.weekly, 12);
+  assert.equal(result.monthlyCost, 34);
+  assert.equal(result.points.length, 25);
+  assert.equal(result.points[0].net, -260);
+  assert.ok(Math.abs(result.breakEvenMonth - 260 / 18) < 1e-9);
+  assert.ok(Math.abs(result.final - (18 * 24 - 260)) < 1e-9);
+  assert.equal(projectPinnerEarnings({ ...base, pinners: 6 }).breakEvenMonth, null);
+  for (const changes of [{ pinners: 0 }, { internetShare: 101 }, { months: 1.5 }, { hardware: -1 }, { weeklyPot: '' }]) {
+    assert.throws(() => projectPinnerEarnings({ ...base, ...changes }), /nonnegative/);
+  }
+});

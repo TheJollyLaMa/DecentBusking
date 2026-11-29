@@ -4670,3 +4670,99 @@ img.celebrate-particle { width: 28px; height: 28px; filter: drop-shadow(0 0 8px 
   .pinner-canopy-trails path, .pinner-canopy-glyph, .pinner-star, .pinner-map-edges path, .pinner-canopy-head.is-fueled .pinner-canopy-brand h3,
   #creator-profile .is-celebrating, #creator-profile.is-celebrating, .creator-profile-edit-dialog .creator-profile-discord.is-linked-burst { animation: none; }
 }
+
+/* Pinner panel: sticky header with page tools, viewport-safe tips, cost & earnings calculator. */
+#community-pin-dialog .pinner-canopy-head { position: sticky; top: 0; z-index: 20; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); transition: min-height .35s ease; }
+#community-pin-dialog .pinner-canopy-head > #community-pin-cancel { justify-self: end; }
+.pinner-head-tools { position: relative; z-index: 3; justify-self: start; display: flex; align-items: center; gap: 6px; margin-top: 20px; }
+#community-pin-dialog .pinner-head-tools .pinner-page-nav { display: flex; flex-wrap: nowrap; gap: 6px; margin: 0; }
+#community-pin-dialog .pinner-head-tools button { display: inline-flex; align-items: center; gap: 6px; height: 36px; min-height: 0; margin: 0; padding: 0 12px; border-radius: 999px; color: #d3fff2; background: #0b1d24cc; border: 1px solid #50edca55; box-shadow: 0 0 12px #50edca22; font-size: .8rem; white-space: nowrap; }
+#community-pin-dialog .pinner-head-tools .pinner-page-nav button { width: auto; flex: 0 0 auto; }
+#community-pin-dialog .pinner-head-tools .pinner-refresh { width: 36px; padding: 0; justify-content: center; border-radius: 50%; font-size: 1.05rem; }
+#community-pin-dialog .pinner-head-tools [aria-pressed=true] { color: #062019; background: linear-gradient(#9ff5dc, #50edca); border-color: #9ff5dc; box-shadow: 0 0 16px #50edca88; }
+.pinner-canopy-head.is-compact { min-height: 92px !important; }
+.pinner-canopy-head.is-compact .pinner-canopy-brand { padding-top: 10px; }
+.pinner-canopy-head.is-compact .pinner-subtitle { display: none; }
+#community-pin-dialog .pinner-canopy-head.is-compact .pinner-canopy-brand h3 { font-size: 1.35rem; }
+#community-pin-dialog .pinner-canopy-head.is-compact > button, .pinner-canopy-head.is-compact .pinner-head-tools { margin-top: 12px; }
+.pinner-canopy-glyph.is-orb-slot { visibility: hidden; }
+#community-pin-dialog .pinner-canopy-head > .pinner-calc-orb { position: absolute; z-index: 4; transform: translate(-50%, -55%); display: grid; place-items: center; width: 44px; height: 44px; margin: 0; padding: 0; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #1f4a55, #071820 70%); border: 1px solid #65c2cbaa; box-shadow: 0 0 18px #65c2cb88; transition: top .35s ease, transform .2s; }
+.pinner-calc-orb::before { content: ''; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid #65c2cb88; animation: pinner-orb-ring 2.6s ease-out infinite; }
+.pinner-calc-orb img { width: 26px; height: 26px; filter: drop-shadow(0 0 6px #65c2cb); }
+.pinner-calc-orb span { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font: 800 .7rem/1 system-ui; color: #062019; background: #b9f49b; box-shadow: 0 0 8px #b9f49b; }
+#community-pin-dialog .pinner-canopy-head > .pinner-calc-orb:hover { transform: translate(-50%, -55%) scale(1.12); }
+#community-pin-dialog .pinner-canopy-head > .pinner-calc-orb[aria-pressed=true] { border-color: #b9f49b; box-shadow: 0 0 26px #b9f49b99; }
+@keyframes pinner-orb-ring { from { transform: scale(.85); opacity: .9; } to { transform: scale(1.5); opacity: 0; } }
+.pin-tip-body { position: fixed; z-index: 60; top: auto; right: auto; }
+.pinner-node-card { animation-fill-mode: backwards; }
+
+/* Pin the music step */
+#community-pin-dialog .pinner-copy .pinner-mine-head { flex-wrap: wrap; }
+#community-pin-dialog .community-pin-providers label { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: #ffffff0d; border: 1px solid #5b998d; font-size: .82rem; cursor: pointer; }
+#community-pin-dialog .community-pin-providers label:has(input:checked) { background: #50edca22; border-color: #50edca; box-shadow: 0 0 12px #50edca44; }
+#community-pin-dialog .community-pin-providers label.is-backup { opacity: .78; }
+#community-pin-dialog .community-pin-providers img { width: 18px; height: 18px; }
+#community-pin-dialog .community-pin-providers small { padding: 2px 8px; border-radius: 999px; font-size: .68rem; background: #b9f49b22; color: #b9f49b; }
+#community-pin-dialog .community-pin-providers .is-backup small { background: #ffffff12; color: #bfd5cf; }
+
+/* Cost & earnings calculator */
+.pinner-calc { display: grid; gap: 22px; padding-top: 24px; }
+.pinner-calc[hidden], #community-pin-dialog [hidden] { display: none !important; }
+#community-pin-dialog .community-pin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+#community-pin-dialog .community-pin-actions #community-pin-start { flex: 0 0 auto; width: auto; padding: 10px 22px; border-radius: 999px; }
+.pinner-calc-hero { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.pinner-calc-stat { display: grid; justify-items: center; gap: 4px; padding: 18px 10px; border-radius: 20px; background: radial-gradient(ellipse at 50% 0, #50edca1c, transparent 70%), #0f2224; border: 1px solid #50edca33; text-align: center; }
+.pinner-calc-stat strong { font: 800 clamp(1.3rem, 4vw, 2rem)/1.1 system-ui; color: #eafff7; text-shadow: 0 1px 0 #1e5c51, 0 2px 0 #174a41, 0 3px 0 #10352f, 0 6px 14px #000a, 0 0 18px #50edca55; }
+.pinner-calc-stat small { font-size: .72rem; color: #a7e9d6; letter-spacing: .08em; text-transform: uppercase; }
+.pinner-calc-stat.is-green strong { color: #b9f49b; text-shadow: 0 1px 0 #3f6b2c, 0 2px 0 #34592a, 0 3px 0 #24401d, 0 6px 14px #000a, 0 0 22px #b9f49b77; }
+.pinner-calc-stat.is-red strong { color: #ffb4a8; text-shadow: 0 1px 0 #6b2c2c, 0 2px 0 #592a2a, 0 3px 0 #401d1d, 0 6px 14px #000a, 0 0 22px #ff8a7a66; }
+.pinner-calc-icon { font-size: 1.25rem; line-height: 1; }
+#community-pin-dialog .pinner-calc .pinner-mine-head { flex-wrap: wrap; }
+.pinner-calc-horizon { display: inline-flex; gap: 4px; margin-left: auto; padding: 3px; border-radius: 999px; background: #ffffff0d; border: 1px solid #ffffff1a; }
+#community-pin-dialog .pinner-calc-horizon button { min-height: 0; height: 30px; padding: 0 14px; border-radius: 999px; border: 0; background: transparent; font-size: .78rem; }
+#community-pin-dialog .pinner-calc-horizon [aria-pressed=true] { color: #062019; background: linear-gradient(#9ff5dc, #50edca); }
+.pinner-calc-chart { margin: 0; border-radius: 22px; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #0f2b33, #060d14 80%); border: 1px solid #50edca2e; box-shadow: inset 0 0 40px #0009; }
+.pinner-calc-chart svg { display: block; width: 100%; height: auto; }
+.pinner-calc-grid { stroke: #ffffff0f; }
+.pinner-calc-axis { font: 500 11px system-ui; fill: #9fc7bc; }
+.pinner-calc-zero { stroke: #e9fff6aa; stroke-dasharray: 4 6; }
+.pinner-calc-area.is-green { fill: #b9f49b2e; }
+.pinner-calc-area.is-red { fill: #ff8a7a2b; }
+.pinner-calc-line { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: pinner-calc-draw 1.1s ease-out forwards; }
+.pinner-calc-line.is-green { stroke: #b9f49b; filter: drop-shadow(0 0 6px #b9f49b); }
+.pinner-calc-line.is-red { stroke: #ff8a7a; filter: drop-shadow(0 0 6px #ff8a7a); }
+.pinner-calc-even circle { fill: #b9f49b; stroke: #062019; stroke-width: 2; animation: pinner-calc-pop 2.4s ease-in-out infinite; }
+.pinner-calc-even text { font: 700 12px system-ui; fill: #b9f49b; paint-order: stroke; stroke: #060d14; stroke-width: 4px; }
+@keyframes pinner-calc-draw { to { stroke-dashoffset: 0; } }
+@keyframes pinner-calc-pop { 50% { r: 9; } }
+#community-pin-dialog p.pinner-calc-status { margin: -10px 0 0; min-height: 1em; color: #bfeede; }
+#community-pin-dialog p.pinner-calc-status.is-error { color: #ffb4a8; }
+.pinner-calc-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.pinner-calc-field { display: grid; gap: 6px; padding: 14px; border-radius: 16px; background: #0f2224; border: 1px solid #ffffff14; }
+.pinner-calc-label { display: flex; align-items: center; gap: 8px; font-size: .8rem; color: #d3fff2; }
+.pinner-calc-label .pinner-calc-icon { font-size: 1rem; }
+.pinner-calc-label .pin-tip { margin-left: auto; }
+.pinner-calc-field input { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 10px; border-radius: 10px; background: #071518; color: #eafff7; border: 1px solid #50edca44; font: 700 1.05rem system-ui; }
+.pinner-calc-field input:focus { border-color: #50edca; outline: none; box-shadow: 0 0 0 3px #50edca33; }
+.pinner-calc-field small { font-size: .7rem; color: #8fb8ad; }
+@media (max-width: 560px) {
+  #community-pin-dialog .pinner-canopy-head { grid-template-columns: minmax(0, 1fr) 34px; grid-template-areas: 'tools close' 'brand brand'; align-content: start; row-gap: 0; }
+  .pinner-head-tools { grid-area: tools; margin-top: 12px; }
+  #community-pin-dialog .pinner-canopy-head > #community-pin-cancel { grid-area: close; margin-top: 12px; }
+  #community-pin-dialog .pinner-canopy-brand { grid-area: brand; }
+  #community-pin-dialog .pinner-head-tools button, #community-pin-dialog .pinner-head-tools .pinner-page-nav button { width: 34px; height: 34px; padding: 0; justify-content: center; }
+  .pinner-nav-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  #community-pin-dialog .pinner-canopy-head > .pinner-calc-orb { left: auto !important; right: 58px; top: 12px !important; width: 34px; height: 34px; transform: none; }
+  #community-pin-dialog .pinner-canopy-head > .pinner-calc-orb:hover { transform: scale(1.1); }
+  .pinner-canopy-glyph.is-orb-slot { visibility: visible; }
+  .pinner-calc-orb img { width: 20px; height: 20px; }
+  .pinner-calc-orb span { width: 15px; height: 15px; font-size: .6rem; }
+  .pinner-canopy-head.is-compact { min-height: 96px !important; }
+  .pinner-calc-hero { gap: 8px; }
+  .pinner-calc-stat { padding: 14px 4px; }
+  .pinner-calc-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pinner-calc-orb::before, .pinner-calc-even circle { animation: none; }
+  .pinner-calc-line { animation: none; stroke-dashoffset: 0; }
+}

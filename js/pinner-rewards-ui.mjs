@@ -4,7 +4,7 @@ import { promotionWallet } from './promotions-ui.mjs?v=20261126-eth-gifts';
 import { isAdminWallet } from './admin-access.mjs';
 import { formatUsdcUnits } from './usdc-format.mjs';
 import { SETTLEMENT_ROUTER_ADDRESS } from './fund-admin.mjs';
-import { infoTip } from './pinner-tip.mjs?v=20261129-pinner-auto';
+import { infoTip } from './pinner-tip.mjs?v=20261205-pinner-calc';
 
 const service = () => {
   const value = window.DecentConfig?.ipfsUploadServiceUrl;
@@ -120,6 +120,17 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       connect.addEventListener('click', () => doc.dispatchEvent(new CustomEvent('open-discord-link')));
       item(false, '💬', discord.checked ? 'Discord not linked' : 'Discord status unavailable', connect);
     }
+    let pinnedAt = '';
+    try { pinnedAt = wallet ? window.localStorage?.getItem(`pinner-music-pinned:${wallet}`) || '' : ''; } catch {}
+    const served = mine?.lastCheck?.ok === true;
+    const jump = element('button', 'Pin music', 'pinner-pill');
+    jump.type = 'button';
+    jump.addEventListener('click', () => {
+      doc.getElementById('pinner-music-step')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      doc.getElementById('community-pin-start')?.focus({ preventScroll: true });
+    });
+    item(served || !!pinnedAt, '🎵', served ? 'Music served to the verifier' : pinnedAt ? 'Music pinned on this device' : 'Pin the music on your node',
+      served || pinnedAt ? null : jump);
     item(mine?.status === 'active', '📡', mine ? `Node ${mine.status === 'active' ? 'approved' : mine.status}` : 'Node not joined yet',
       mine ? null : infoTip(doc, 'Join signs a free message and pins a private node-ownership marker in IPFS Desktop. An admin then verifies and approves the node.'));
     return list;
