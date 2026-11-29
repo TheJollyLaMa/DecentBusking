@@ -1,7 +1,7 @@
-import { fetchPinnerState } from './pinner-rewards-ui.mjs?v=20261204-ipfs-canopy';
+import { fetchPinnerState } from './pinner-rewards-ui.mjs?v=20261205-pinner-calc';
 import { PINNER_POLICY } from './pinner-rewards.mjs';
 import { formatUsdcUnits } from './usdc-format.mjs';
-import { infoTip } from './pinner-tip.mjs?v=20261129-pinner-auto';
+import { infoTip } from './pinner-tip.mjs?v=20261205-pinner-calc';
 
 export function pinnerHealth(pinner, now = Date.now()) {
   if (pinner.status !== 'active') return pinner.status;
@@ -27,6 +27,24 @@ export function monthlyPinnerCost({ watts, hoursPerDay, pricePerKwh, hosting }) 
     throw new Error('Enter nonnegative costs and 0–24 hours per day.');
   }
   return values[0] / 1000 * values[1] * 30 * values[2] + values[3];
+}
+
+/** Cumulative month-by-month net if today's pot and pinner count simply repeated; informational only. */
+export function projectPinnerEarnings({ weeklyPot, pinners, hardware, internet, internetShare = 100, watts, hoursPerDay,
+  pricePerKwh, otherMonthly = 0, months }) {
+  const [pot, sharing, upfront, line, share, horizon] = [weeklyPot, pinners, hardware, internet, internetShare, months]
+    .map(value => String(value).trim() ? Number(value) : NaN);
+  if ([pot, upfront, line, share].some(value => !Number.isFinite(value) || value < 0) || share > 100
+    || !Number.isFinite(sharing) || sharing < 1 || !Number.isInteger(horizon) || horizon < 1 || horizon > 60) {
+    throw new Error('Enter nonnegative amounts, at least 1 pinner, 0–100% internet share and 1–60 months.');
+  }
+  const monthlyCost = monthlyPinnerCost({ watts, hoursPerDay, pricePerKwh, hosting: otherMonthly }) + line * share / 100;
+  const weekly = pot / sharing;
+  const monthlyIncome = weekly * 52 / 12;
+  const points = Array.from({ length: horizon + 1 }, (_, month) => ({ month, net: (monthlyIncome - monthlyCost) * month - upfront }));
+  const margin = monthlyIncome - monthlyCost;
+  return { weekly, monthlyIncome, monthlyCost, points, final: points.at(-1).net,
+    breakEvenMonth: margin > 0 ? upfront / margin : upfront === 0 && margin === 0 ? 0 : null };
 }
 
 const W = 640, H = 360, CX = 320, CY = 172, SQUASH = 0.6, MAX_NODES = 40;
@@ -227,7 +245,7 @@ export function createPinnerNetworkView({ root, fetchImpl = fetch, onLoad = () =
       const mine = state.participants.find(pinner => pinner.wallet === you);
       if (!selected && mine) selected = you;
       render();
-      onLoad({ mineHealth: mine ? pinnerHealth(mine) : null });
+      onLoad({ mineHealth: mine ? pinnerHealth(mine) : null, state });
     } catch (error) {
       state = null;
       root.replaceChildren(el('p', `Network health unavailable: ${error.message}`, 'pinner-status is-error'));

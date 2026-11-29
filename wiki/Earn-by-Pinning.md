@@ -144,17 +144,27 @@ archive at the centre, shared Pinata on the inner orbit and one star per
 registered node. It is a schematic, not a geographic tracker or a live
 peer-to-peer connection graph. Tap a star to inspect it. When your node is
 verified, a pin run finishes or you join, IPFS logos burst into the header.
-**📡 My node**
-holds a wallet/Discord/node checklist, joining, your checks and awards, the
-pinning controls (**Keep a copy**) and the cost estimate.
-The optional electricity/hosting calculator is a rough cost estimate, not a
-profit promise. Network size and participants' costs are not inferred.
+The **◎ Network** and **📡 My node** buttons sit in the header, which stays at
+the top while you scroll. **📡 My node** holds a wallet/Discord/music/node
+checklist, joining, your checks and awards and **🎵 Pin the music**, the step
+the verifier relies on: it spot-checks that your node serves random songs, and
+joining alone only pins your ownership marker. **Pinata backup** is an optional
+extra copy in your own Pinata account and is not rewarded, because the shared
+archive already lives on Pinata.
+
+The glowing **$** IPFS orb in the header opens the cost & earnings calculator:
+computer (one-time), internet bill and share, power, other costs, the weekly
+pot and the number of pinners sharing it, all editable. It draws a 1- or
+2-year cumulative curve, green above zero and red below. It simply repeats this
+week's pot and pinner count. The fund and the number of pinners change weekly, so
+it is informational only, not a profit promise; each pinner decides when it is
+worth staying online.
 
 Pick one:
 
 - **Easy:** open [DecentBusking](https://thejollylama.github.io/DecentBusking/),
-  press the **IPFS** button on the left of the header → **📡 My node** → **Keep a copy**, choose **IPFS Desktop**
-  and press **Pin to IPFS Desktop**. Keep the tab open. The first run downloads
+  press the **IPFS** button on the left of the header → **📡 My node** → **🎵 Pin the music**, choose **My node**
+  and press **Pin music to my node**. Keep the tab open. The first run downloads
   about 2.2 GB and can take an hour or more; later runs only fetch what's new.
   Press it again about **once a week** to pick up new songs.
 - **Hands-free (recommended):** run the [sync helper](#the-sync-helper). It

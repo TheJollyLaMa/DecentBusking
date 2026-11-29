@@ -4,7 +4,7 @@ export const BANNER_GLYPHS = ['⚸', '⅀', '𝞐', '+', '𝞨', '☿', '🎵', 
 const CRITTERS = [['🎶', 120, 12], ['🦋', 60, 8], ['🐦', 140, 14]];
 const IPFS_LOGO = 'img/IPFS_Logo.png';
 
-/** DecentCanopy-style header: glyphs strung along drifting trails with wandering critters. */
+/** DecentCanopy-style header: glyphs strung along drifting trails with wandering critters; the middle IPFS glyph hosts the calculator orb. */
 export function initPinnerBanner(head) {
   const doc = head?.ownerDocument;
   const win = doc?.defaultView;
@@ -31,6 +31,13 @@ export function initPinnerBanner(head) {
     glyph.style.left = `${100 * (point.x - viewBox.x) / viewBox.width}%`;
     glyph.style.top = `${100 * (point.y - viewBox.y) / viewBox.height}%`;
   });
+  const orb = head.querySelector('.pinner-calc-orb');
+  const slot = glyphs.filter(glyph => glyph.classList.contains('is-ipfs'))[1];
+  if (orb && slot) {
+    orb.style.left = slot.style.left;
+    orb.style.top = slot.style.top;
+    slot.classList.add('is-orb-slot');
+  }
 
   const animations = [];
   function routeCritters() {

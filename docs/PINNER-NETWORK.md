@@ -41,8 +41,8 @@ reward proofs never use any of those secrets and do not trust mirror acks.
    the admin to suspend the old node first; old frozen awards remain owed to
    their original wallet.
 3. Open the header **IPFS** button → **📡 My node**. Its checklist detects the wallet and
-   Discord link (**Connect Discord** opens Profile's link step). Under **Keep a copy**, choose
-   **IPFS Desktop** and pin shared data, then choose **Join with this node**. Sign the enrollment message (no gas or
+   Discord link (**Connect Discord** opens Profile's link step). Under **🎵 Pin the music**, choose
+   **My node** and pin shared data, then choose **Join with this node**. Sign the enrollment message (no gas or
    transfer); the browser detects the local peer ID and pins a random ownership
    marker on that node. Marker bytes are not uploaded to shared Pinata.
 4. Ask the admin to select **Verify node & approve** in the IPFS panel or
@@ -74,11 +74,15 @@ reward proofs never use any of those secrets and do not trust mirror acks.
 The IPFS landing page shows registered membership, recent verification, weekly
 qualification and the available/reserved pot. Its lines are not measured swarm
 connections or geography; nodes and the archive core are tappable cards, and
-rules/snapshot times sit behind ⓘ tips. **📡 My node** holds the process strip,
-the wallet/Discord/node checklist, enrollment, personal evidence/earnings, the
-**Keep a copy** pin controls and the cost estimate.
-An optional cost calculator uses your incremental electricity and hosting
-estimates; neither byte coverage nor profitability is inferred.
+rules/snapshot times sit behind ⓘ tips. The sticky header holds
+**◎ Network**, **📡 My node** and refresh. **📡 My node** holds the process strip,
+the wallet/Discord/music/node checklist, enrollment, personal evidence/earnings
+and the **🎵 Pin the music** controls (an unrewarded **Pinata backup** is
+optional). The header's **$** IPFS orb opens a cost & earnings calculator
+(hardware, internet, power, other costs, pot and pinner count, 1–2 year
+cumulative curve). It repeats the current week and is informational only;
+neither byte coverage nor profitability is inferred. Only the owner wallet can
+approve or suspend nodes (time-earned stewards are proposed in #537).
 
 On the node host, `node discord-bot/community-pinner-client.js --setup` makes
 a private, exclusive backup before adding the exact site origin and HTTP
