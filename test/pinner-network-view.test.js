@@ -210,6 +210,7 @@ test('pinner header and controls stay fixed when scrolling across the former col
         });
         await page.locator('#community-pinner-network-refresh').click();
         await page.locator('.pinner-checklist .is-waiting').filter({ hasText: 'awaiting a successful music check' }).waitFor();
+        assert.match(await page.locator('.pinner-personal').first().textContent(), /After a power outage or router restart: quit and reopen IPFS Desktop/);
         assert.equal(await page.locator('#pinner-music-step.is-verified').count(), 0);
         assert.equal(await page.getByRole('button', { name: 'Pin music', exact: true }).count(), 0);
         assert.equal(await page.locator('#community-pin-start').isVisible(), false);
@@ -217,6 +218,12 @@ test('pinner header and controls stay fixed when scrolling across the former col
         await page.locator('.pinner-setup-report, .pinner-status.is-error').first().waitFor({ timeout: 5000 });
         assert.ok(await page.locator('.pinner-setup-report').count(), await page.locator('.pinner-status.is-error').allTextContents());
         assert.match(await page.locator('.pinner-setup-report').textContent(), /Music was not tested.*You are still approved/s);
+        assert.deepEqual(await page.locator('.pinner-outage-steps li').allTextContents(), [
+          'Quit and reopen IPFS Desktop so your router maps a fresh public swarm port.',
+          'Wait a minute or two until IPFS Desktop reports Public reachability.',
+          'Click Check my setup. It saves your new address for scheduled checks.',
+          'Keep your marker: do not replace it, re-enroll or pay. Never expose port 5001.',
+        ]);
         assert.equal(await page.getByRole('button', { name: 'Pin music', exact: true }).count(), 0);
         await page.evaluate(() => {
           window.testPinners[0].lastCheck = { ok: true, at: new Date().toISOString() };

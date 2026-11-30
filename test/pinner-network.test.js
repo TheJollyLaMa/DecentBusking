@@ -274,7 +274,7 @@ test('campaign qualification preserves real daily probes across weekly payroll, 
 });
 
 test('peer lookup filters private addresses and never treats routing outages as successful proofs', async () => {
-  const { resolvePinnerAddresses, normalizePinnerPeerId, normalizePinnerAddresses, verifyPinnerBlock } = await load('discord-bot/pinner-probe.js');
+  const { resolvePinnerAddresses, normalizePinnerPeerId, normalizePinnerAddresses, normalizePinnerRelayAddresses, verifyPinnerBlock } = await load('discord-bot/pinner-probe.js');
   const peer = normalizePinnerPeerId(await peerFor('one'));
   const addresses = await resolvePinnerAddresses(peer, { fetchImpl: async () => new Response(JSON.stringify({
     Peers: [{ ID: peer, Addrs: ['/ip4/127.0.0.1/tcp/4001', '/ip4/10.0.0.1/tcp/4001',
@@ -285,6 +285,13 @@ test('peer lookup filters private addresses and never treats routing outages as 
     [`/ip4/8.8.8.8/tcp/10599/p2p/${peer}`]);
   assert.deepEqual(normalizePinnerAddresses([`/ip4/8.8.8.8/tcp/10599/p2p/${normalizePinnerPeerId(await peerFor('two'))}`], peer), []);
   assert.throws(() => normalizePinnerAddresses(['x'.repeat(1025)], peer), /Invalid IPFS peer addresses/);
+  const relay = normalizePinnerPeerId(await peerFor('relay')), other = normalizePinnerPeerId(await peerFor('two'));
+  const circuit = `/ip4/8.8.4.4/tcp/4001/p2p/${relay}/p2p-circuit/p2p/${peer}`;
+  assert.deepEqual(normalizePinnerRelayAddresses([circuit, `/ip4/8.8.4.4/udp/4001/quic-v1/p2p/${relay}/p2p-circuit`,
+    `/ip4/192.168.1.1/tcp/4001/p2p/${relay}/p2p-circuit/p2p/${peer}`, `/ip4/8.8.4.4/tcp/4001/p2p/${peer}/p2p-circuit/p2p/${peer}`,
+    `/ip4/8.8.4.4/tcp/4001/p2p/${relay}/p2p-circuit/p2p/${other}`, `/ip4/8.8.4.4/tcp/4001/p2p/not-a-peer/p2p-circuit/p2p/${peer}`,
+    '/ip4/8.8.8.8/tcp/4001'], peer), [circuit, `/ip4/8.8.4.4/udp/4001/quic-v1/p2p/${relay}/p2p-circuit/p2p/${peer}`]);
+  assert.deepEqual(normalizePinnerAddresses([circuit], peer), [], 'relay circuits are never stored as direct routes');
   await assert.rejects(resolvePinnerAddresses(peer, { fetchImpl: async () => new Response('', { status: 503 }) }), /routing service unavailable/);
   assert.throws(() => verifyPinnerBlock(cid, Buffer.from('wrong')), /does not match/);
 });
@@ -346,6 +353,132 @@ test('isolated Kubo probes require the marker and selected content from that pee
     /rediscovery unavailable; no availability result/);
   daemon.kill('SIGTERM'); await closed;
   assert.equal((await probeKuboPeer({ ...args, timeoutMs: 8000 })).ok, false);
+});
+
+async function startKubo(t, name, configure) {
+  const executable = kubo.path({ autoDownload: false });
+  const directory = await mkdtemp(path.join(tmpdir(), `dbusk-pinner-test-${name}-`));
+  const env = { PATH: process.env.PATH, HOME: directory, IPFS_PATH: directory };
+  const command = args => execute(executable, args, { env, timeout: 15000, maxBuffer: 2097152 });
+  await command(['init', '--profile=test']);
+  const configPath = path.join(directory, 'config');
+  const config = JSON.parse(await readFile(configPath, 'utf8'));
+  config.Bootstrap = []; config.Discovery.MDNS.Enabled = false; config.Routing.Type = 'none';
+  if (config.AutoConf) config.AutoConf.Enabled = false;
+  config.Addresses.Gateway = ''; config.Addresses.API = `/unix${path.join(directory, 'api.sock')}`;
+  configure(config);
+  await writeFile(configPath, JSON.stringify(config));
+  const daemon = spawn(executable, ['daemon', '--routing=none'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const closed = new Promise(resolve => daemon.once('close', resolve));
+  t.after(async () => {
+    if (daemon.exitCode === null) { daemon.kill('SIGTERM'); await closed; }
+    await rm(directory, { recursive: true, force: true });
+  });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Test IPFS ${name} startup timed out`)), 15000);
+    daemon.once('exit', code => reject(new Error(`Test IPFS ${name} exited (${code})`)));
+    daemon.stdout.on('data', bytes => { if (bytes.toString().includes('Daemon is ready')) { clearTimeout(timer); resolve(); } });
+    daemon.stderr.resume();
+  });
+  const identity = JSON.parse((await command(['id'])).stdout);
+  const add = async bytes => {
+    const file = path.join(directory, `content-${randomBytes(4).toString('hex')}`);
+    await writeFile(file, bytes);
+    return (await command(['add', '-q', '--cid-version=1', '--raw-leaves=true', file])).stdout.trim();
+  };
+  return { command, add, id: identity.ID, address: identity.Addresses
+    .find(address => address.startsWith('/ip4/127.0.0.1/tcp/') && !address.includes('/p2p-circuit'))?.replace(/\/p2p\/[^/]+$/, '') };
+}
+
+test('relay-assisted setup probes never fetch over a relay and still prove direct peers', { timeout: 120000 }, async t => {
+  const { probeKuboPeer } = await load('discord-bot/pinner-probe.js');
+  const relay = await startKubo(t, 'relay', config => {
+    config.Addresses.Swarm = ['/ip4/127.0.0.1/tcp/0'];
+    config.Swarm.RelayService = { Enabled: true };
+    config.Internal = { ...config.Internal, Libp2pForceReachability: 'public' };
+  });
+  assert.ok(relay.address);
+  const target = await startKubo(t, 'target', config => {
+    config.Addresses.Swarm = ['/ip4/127.0.0.1/tcp/0'];
+    config.Swarm.RelayClient = { Enabled: true, StaticRelays: [`${relay.address}/p2p/${relay.id}`] };
+    config.Internal = { ...config.Internal, Libp2pForceReachability: 'private' };
+  });
+  // Autorelay hides loopback circuit addresses from `ipfs id`; the relay connection precedes the reservation.
+  let reserved = false;
+  for (let attempt = 0; attempt < 60 && !reserved; attempt++) {
+    reserved = (JSON.parse((await relay.command(['swarm', 'peers', '--enc=json'])).stdout).Peers || []).some(peer => peer.Peer === target.id);
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  assert.ok(reserved, 'target connected to its static relay');
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  const circuit = `${relay.address}/p2p/${relay.id}/p2p-circuit/p2p/${target.id}`;
+  const relayOnlyContent = await relay.add(randomBytes(300000));
+  const args = { peerId: target.id, relayAddress: [circuit], addressFilters: [], choose: (first, second) => second === undefined ? 0 : first };
+  const relayed = await probeKuboPeer({ ...args, peerAddress: [], rootCid: relayOnlyContent, timeoutMs: 60000 });
+  assert.equal(relayed.ok, false, 'a relay holding the content cannot satisfy the registered peer proof');
+  assert.equal(relayed.path, 'relay');
+  assert.match(relayed.reason, /hole punching did not open a direct connection/);
+  const ownershipCid = await target.add(randomBytes(64)), rootCid = await target.add(randomBytes(300000));
+  const direct = await probeKuboPeer({ ...args, peerAddress: [`${target.address}/p2p/${target.id}`], rootCid, ownershipCid });
+  assert.equal(direct.ok, true);
+  assert.equal(direct.path, 'direct');
+});
+
+test('hole-punched setup probes isolate the registered peer and reject unattributed blocks', { timeout: 60000 }, async t => {
+  const { probeKuboPeer, normalizePinnerPeerId } = await load('discord-bot/pinner-probe.js');
+  const { checkpointContentCid } = await load('discord-bot/checkpoint-mirror.js');
+  const directory = await mkdtemp(path.join(tmpdir(), 'dbusk-pinner-test-fake-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const peerId = normalizePinnerPeerId(await peerFor('target')), relayId = normalizePinnerPeerId(await peerFor('relay'));
+  const marker = randomBytes(64), media = randomBytes(1024);
+  const blocks = { [await checkpointContentCid(marker)]: marker.toString('base64'), [await checkpointContentCid(media)]: media.toString('base64') };
+  const [ownershipCid, rootCid] = Object.keys(blocks);
+  const relayAddress = `/ip4/203.0.113.1/tcp/4001/p2p/${relayId}`;
+  // Scripted Kubo: the direct connection appears only after the given relay introduction.
+  const fakeKubo = async (name, directOnDial, foreignBytes) => {
+    const file = path.join(directory, name), log = `${file}.log`;
+    await writeFile(file, `#!/usr/bin/env node
+const fs = require('fs'), state = require('path').join(process.env.IPFS_PATH, 'fake.json');
+const s = fs.existsSync(state) ? JSON.parse(fs.readFileSync(state)) : { dials: 0, peers: [], received: 0 };
+const save = () => fs.writeFileSync(state, JSON.stringify(s)), note = line => fs.appendFileSync(${JSON.stringify(log)}, line + '\\n');
+const blocks = ${JSON.stringify(blocks)}, [command, sub, arg] = process.argv.slice(2);
+if (command === 'init') fs.writeFileSync(process.env.IPFS_PATH + '/config', JSON.stringify({ Bootstrap: [], Discovery: { MDNS: {} }, Routing: {}, Addresses: {}, Swarm: {} }));
+else if (command === 'daemon') { note('config ' + fs.readFileSync(process.env.IPFS_PATH + '/config')); console.log('Daemon is ready'); setInterval(() => {}, 1000); }
+else if (command === 'swarm' && sub === 'connect') {
+  if (!arg.includes('/p2p-circuit')) { console.error('failed to dial: all dials failed'); process.exit(1); }
+  s.dials++; note('introduce ' + s.dials);
+  s.peers = [{ Peer: ${JSON.stringify(relayId)}, Addr: ${JSON.stringify(relayAddress.replace(/\/p2p\/.*/, ''))} },
+    { Peer: ${JSON.stringify(peerId)}, Addr: ${JSON.stringify(`${relayAddress}/p2p-circuit`)} }];
+  if (s.dials >= ${directOnDial}) s.peers.push({ Peer: ${JSON.stringify(peerId)}, Addr: '/ip4/198.51.100.7/udp/4001/quic-v1' });
+  save();
+} else if (command === 'swarm' && sub === 'peers') console.log(JSON.stringify({ Peers: s.peers }));
+else if (command === 'swarm' && sub === 'disconnect') { s.peers = s.peers.filter(peer => '/p2p/' + peer.Peer !== arg); note('disconnect ' + arg); save(); }
+else if (command === 'block') {
+  note('fetch with ' + [...new Set(s.peers.map(peer => peer.Peer))].join(','));
+  const bytes = Buffer.from(blocks[arg], 'base64'); s.received += bytes.length; save(); process.stdout.write(bytes);
+} else if (command === 'refs') process.stdout.write('');
+else if (command === 'bitswap' && sub === 'stat') console.log(JSON.stringify({ DataReceived: s.received + ${foreignBytes} }));
+else if (command === 'bitswap' && sub === 'ledger') console.log(JSON.stringify({ Peer: arg, Recv: s.received }));
+else { console.error('unexpected ' + process.argv.slice(2).join(' ')); process.exit(2); }
+`, { mode: 0o700 });
+    return { executable: file, log: async () => (await readFile(log, 'utf8')).trim().split('\n') };
+  };
+  const args = { peerId, peerAddress: ['/ip4/198.51.100.7/tcp/4001'], relayAddress: [`${relayAddress}/p2p-circuit/p2p/${peerId}`],
+    rootCid, ownershipCid, choose: (first, second) => second === undefined ? 0 : first };
+  const punched = await fakeKubo('punched', 2, 0);
+  const result = await probeKuboPeer({ ...args, executable: punched.executable });
+  assert.equal(result.ok, true);
+  assert.equal(result.path, 'hole-punch');
+  const [config, ...steps] = await punched.log();
+  const swarm = JSON.parse(config.slice('config '.length));
+  assert.equal(swarm.Swarm.EnableHolePunching, true);
+  assert.ok(swarm.Addresses.Swarm.length > 0, 'the setup probe listens so DCUtR can complete');
+  assert.deepEqual(steps, ['introduce 1', `disconnect /p2p/${peerId}`, 'introduce 2', `disconnect /p2p/${relayId}`,
+    `fetch with ${peerId}`, `fetch with ${peerId}`]);
+  const foreign = await fakeKubo('foreign', 1, 10);
+  const rejected = await probeKuboPeer({ ...args, executable: foreign.executable });
+  assert.equal(rejected.ok, false);
+  assert.match(rejected.reason, /did not all come from the registered peer/);
 });
 
 test('pinner payroll validates frozen amounts and skips completed references on every retry', async () => {

@@ -1,7 +1,7 @@
 import './header-right-ankh-override.js?v=20261025-header-compat';
 import { DECENT_HEAD_BASE } from './header-source.mjs';
 import { connectWallet } from '../wallet.js';
-const readPinnerRegistry = async () => (await import('../pinner-rewards-ui.mjs?v=20261207-reconnect')).fetchPinnerState();
+const readPinnerRegistry = async () => (await import('../pinner-rewards-ui.mjs?v=20261207-relay-outage')).fetchPinnerState();
 const DBUSKER_AVATAR_URL = new URL('../../img/D_Busker.jpeg', import.meta.url).href;
 const IPFS_LOGO_URL = new URL('../../img/IPFS_Logo.png', import.meta.url).href;
 const JAM_SUBTITLE_PARTS = [
