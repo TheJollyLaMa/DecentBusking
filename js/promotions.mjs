@@ -293,15 +293,27 @@ export function pinnerDefaultQualifyingDays(startsAt, endsAt, share = PINNER_DEF
   try { full = pinnerCampaignFullDays(startsAt, endsAt); } catch { return 1; }
   return Math.max(1, Math.min(full, Math.ceil(full * share - 1e-9)));
 }
-export function pinnerCampaignFullDays(startsAt, endsAt) {
+function pinnerCampaignDayPeriods(startsAt, endsAt) {
   let period = newYorkDayPeriod(newYorkDay(Date.parse(startsAt)));
-  let days = 0;
+  const days = [];
   for (let count = 0; Date.parse(period.endAt) <= Date.parse(endsAt); count++) {
     if (count > 366) throw new Error('Pinning campaign timebox cannot exceed 366 days');
-    if (Date.parse(period.startAt) >= Date.parse(startsAt)) days++;
+    if (Date.parse(period.startAt) >= Date.parse(startsAt)) days.push(period);
     period = newYorkDayPeriod(newYorkDay(Date.parse(period.endAt)));
   }
   return days;
+}
+export function pinnerCampaignFullDays(startsAt, endsAt) { return pinnerCampaignDayPeriods(startsAt, endsAt).length; }
+// A pinner only counts full New York days that start after joining, so the join day never counts.
+// `joinBy` is the latest join time that still leaves `qualifyingDays` countable days.
+export function pinnerCampaignWindow(startsAt, endsAt, qualifyingDays, joinedAt = null) {
+  const days = pinnerCampaignDayPeriods(startsAt, endsAt);
+  const from = joinedAt ? Date.parse(joinedAt) : -Infinity;
+  const countable = days.filter(period => Date.parse(period.startAt) >= from).length;
+  return { fullDays: days.length, countableDays: countable, qualifyingDays,
+    firstDayAt: days.find(period => Date.parse(period.startAt) >= from)?.startAt || null,
+    joinBy: days.length >= qualifyingDays ? days[days.length - qualifyingDays].startAt : null,
+    reachable: countable >= qualifyingDays };
 }
 export function promotionSupporterRewards(campaign) {
   if (campaign?.template === 'pinner' && (campaign.supporterRewards === undefined ||
@@ -354,6 +366,14 @@ export function promotionLink(campaignId, referrer = '', site = globalThis.locat
   url.hash = '';
   url.searchParams.set('promotion', campaignId);
   if (referrer) url.searchParams.set('ref', referrer);
+  return url.href;
+}
+// Public link that opens the IPFS pinning panel (page: network | mine | cost); pinning campaigns are followed there, not on the claim page.
+export function pinnerPanelLink(site = globalThis.location?.href, page = 'network') {
+  const url = new URL(site);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('pinning', ['mine', 'cost'].includes(page) ? page : 'network');
   return url.href;
 }
 export function promotionAnnouncementDraft({ campaignId, version, posterUrl, sentence, site }) {

@@ -1,4 +1,4 @@
-import { promotionLink, campaignAsset, formatAssetUnits, CAMPAIGN_GIFT_ICONS, CAMPAIGN_GIFT_LABELS } from './promotions.mjs?v=20261126-eth-gifts';
+import { promotionLink, campaignAsset, formatAssetUnits, pinnerCampaignWindow, CAMPAIGN_GIFT_ICONS, CAMPAIGN_GIFT_LABELS } from './promotions.mjs?v=20261126-eth-gifts';
 import { cachedEthUsd, ethWithUsd, loadEthUsd } from './eth-usd-quote.mjs?v=20261128-pinner-eth';
 
 const short = wallet => `${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
@@ -185,7 +185,7 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
   return card;
 }
 
-const PINNER_GUIDE = 'https://github.com/TheJollyLaMa/DecentBusking/wiki/Earn-by-Pinning';
+const PINNER_GUIDE = 'https://github.com/TheJollyLaMa/DecentBusking/blob/main/wiki/Earn-by-Pinning.md';
 
 export function activePinnerCampaigns(state, wallet, now = Date.now()) {
   return (state?.participantProfiles || []).filter(item => item.template === 'pinner' && activeForWallet(item, wallet, now));
@@ -206,13 +206,17 @@ export function renderPinnerCampaignCard(stats, { doc = document, now = Date.now
   head.append(el(doc, 'span', 'inbox-badge', '📌'), el(doc, 'strong', 'inbox-referral-title', stats.title || 'Pin Reward Campaign'),
     el(doc, 'span', 'inbox-chip', ended ? '⏳ claims open' : started ? `⏳ ${days}d left` : `🌅 starts in ${days}d`));
   const body = el(doc, 'div', 'inbox-referral-body');
+  let timebox = null;
+  try { if (stats.joinedAt) timebox = pinnerCampaignWindow(stats.startsAt, stats.endsAt, stats.qualifyingDays, stats.joinedAt); } catch {}
   const next = unavailable ? `⚠️ Verification unavailable: ${stats.error || 'independent checks are unavailable'}`
     : stats.nodeStatus === 'not-enrolled' ? '① Enroll your IPFS node to start counting days'
       : stats.nodeStatus === 'pending' ? '② Node awaiting admin approval'
         : stats.claimStatus === 'paid' ? '✅ Bonus paid'
-          : stats.eligible ? (stats.claimStatus === 'not-submitted' ? '🏁 Qualified · claim your bonus' : `🏁 Bonus ${stats.claimStatus}`)
+          : stats.eligible ? (stats.claimStatus === 'not-submitted' ? '🏁 Qualified · bonus files automatically' : `🏁 Bonus ${stats.claimStatus}`)
             : stats.rank ? `Finished · rank ${stats.rank}; first ${stats.maxAwards} win`
-              : `Keep pinning · ${stats.qualifyingDays - done} days to go`;
+              : timebox && !ended && !timebox.reachable ? `Joined too late to finish all ${stats.qualifyingDays} days (${timebox.countableDays} possible) · weekly pot still pays`
+                : timebox?.firstDayAt && !ended && !(stats.days || []).length ? `Your first full day starts ${new Date(timebox.firstDayAt).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })} · joining day never counts`
+                  : `Keep pinning · ${stats.qualifyingDays - done} more qualifying ${stats.qualifyingDays - done === 1 ? 'day' : 'days'}`;
   const facts = el(doc, 'div', 'inbox-facts');
   const fact = (className, label, units, suffix = '') => {
     const span = el(doc, 'span', className, `${label} ${money(units)}${suffix}`);
@@ -240,9 +244,16 @@ export function renderPinnerCampaignCard(stats, { doc = document, now = Date.now
   }
   const note = el(doc, 'p', 'inbox-journey', 'Weekly USDC pinning share is paid separately; this bonus is extra.');
   const actions = el(doc, 'footer', 'inbox-actions');
-  const open = el(doc, 'a', 'inbox-action', stats.eligible && stats.claimStatus === 'not-submitted' ? '🏁 Claim bonus' : '📌 Campaign');
-  open.href = new URL(`?promotion=${encodeURIComponent(stats.campaignId)}`, site || 'https://thejollylama.github.io/DecentBusking/').href;
-  actions.append(open);
+  if (stats.eligible && stats.claimStatus === 'not-submitted') {
+    const claim = el(doc, 'a', 'inbox-action', '🏁 Claim bonus');
+    claim.href = new URL(`?promotion=${encodeURIComponent(stats.campaignId)}`, site || 'https://thejollylama.github.io/DecentBusking/').href;
+    actions.append(claim);
+  } else {
+    const node = el(doc, 'button', 'inbox-action', '🛰 My node & map');
+    node.type = 'button';
+    node.addEventListener('click', () => window.dispatchEvent(new CustomEvent('open-community-pinning', { detail: { page: 'mine' } })));
+    actions.append(node);
+  }
   if (['not-enrolled', 'pending'].includes(stats.nodeStatus)) {
     const guide = el(doc, 'a', 'inbox-action', '📖 Node guide');
     guide.href = PINNER_GUIDE; guide.target = '_blank'; guide.rel = 'noopener';

@@ -1,7 +1,7 @@
 import { utcToZonedInput, zonedInputToUtc, radioCalendarOccurrences } from './radio-calendar.mjs?v=20261024-programming-calendar';
 import { performerRoomUrl } from './performer-room.mjs?v=20261116-curtain';
 import { formatLiveAsset } from './live-bookings.mjs?v=20261108-live-audio-pilot';
-import { campaignAsset, promotionMoney, rewardAsset } from './promotions.mjs';
+import { campaignAsset, promotionMoney, rewardAsset, pinnerCampaignWindow } from './promotions.mjs';
 import { ethWithUsd } from './eth-usd-quote.mjs?v=20261128-pinner-eth';
 
 export const DCAL_ZONE = 'America/New_York';
@@ -54,32 +54,53 @@ export function receiptProof(tx) {
   return hashPattern.test(hash || '') ? { hash, url: `https://basescan.org/tx/${hash}` } : null;
 }
 
-export const PINNER_GUIDE_URL = 'https://github.com/TheJollyLaMa/DecentBusking/wiki/Earn-by-Pinning';
-function pinnerCampaignDetails(c) {
+// Pinning campaigns are tracked on the IPFS pinning map, not on the campaign page that is meant for claims.
+const campaignPortal = c => c.template === 'pinner' ? { kind: 'pinning', id: c.id } : { kind: 'campaign', id: c.id };
+export const PINNER_GUIDE_URL = 'https://github.com/TheJollyLaMa/DecentBusking/blob/main/wiki/Earn-by-Pinning.md';
+const newYorkWhen = value => new Date(value).toLocaleString('en-US', { timeZone: DCAL_ZONE, weekday: 'short', month: 'short',
+  day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+function pinnerJoinLine(c, now) {
+  if (!(Date.parse(c.endsAt) > now)) return null;
+  let timebox;
+  try { timebox = pinnerCampaignWindow(c.startsAt, c.endsAt, c.qualifyingDays); } catch { return null; }
+  if (!timebox.joinBy) return `⚠ This timebox has only ${timebox.fullDays} full New York days, fewer than the ${c.qualifyingDays} required.`;
+  if (now <= Date.parse(timebox.joinBy)) return `⏱ Be an approved, pinning node by ${newYorkWhen(timebox.joinBy)} to be able to count all ${c.qualifyingDays} days.`;
+  const left = pinnerCampaignWindow(c.startsAt, c.endsAt, c.qualifyingDays, new Date(now).toISOString()).countableDays;
+  return `⚠ The join-by time (${newYorkWhen(timebox.joinBy)}) has passed: a node joining now can count at most ${left} of ${c.qualifyingDays} days. Weekly pot rewards still apply.`;
+}
+function pinnerCampaignDetails(c, now = Date.now()) {
   const amount = units => campaignAsset(c).id === 'eth' ? ethWithUsd(units) : promotionMoney(units, campaignAsset(c));
   const extras = (c.extraRewards || []).filter(x => rewardAsset(x.asset));
   const plus = key => extras.map(x => ` + ${promotionMoney(x[key], rewardAsset(x.asset))}`).join('');
   return [`📌 Pin ${c.qualifyingDays} qualifying full New York days → get ${amount(c.rewardUnits)}${plus('rewardUnits')} · first ${c.maxAwards} finishers.`,
     `🎁 Budget: ${amount(c.budgetUnits)}${plus('budgetUnits')}${c.fund ? ` from ${c.fund}` : ''}. Bonus amounts are fixed; any USD shown is a live estimate.`,
-    '① Run an IPFS node and enroll it (Earn by Pinning guide) · ② the admin approves it · ③ Open campaign → Join · ④ pin every day: 20+ independent checks and 90%+ passing makes a qualifying day.',
+    '① Run an IPFS node and enroll it (Earn by Pinning guide) · ② the admin approves it · ③ keep it pinning — approved nodes join the campaign automatically.',
+    '📅 A qualifying day is one full midnight-to-midnight New York day with 20+ independent checks and 90%+ of them passing. The day you join never counts; days need not be consecutive.',
+    ...[pinnerJoinLine(c, now)].filter(Boolean),
     '💸 Weekly USDC pinning rewards are paid separately; this bonus is extra.'];
 }
-export function pinnerCampaignProgress(stats) {
+export function pinnerCampaignProgress(stats, now = Date.now()) {
   if (!stats || stats.template !== 'pinner') return null;
   if (stats.completedDays === null || stats.nodeStatus === 'unavailable') {
     return { value: 0, max: stats.qualifyingDays, label: `Verification unavailable: ${stats.error || 'independent checks are unavailable'}` };
   }
   const value = Math.min(stats.completedDays || 0, stats.qualifyingDays);
+  let timebox = null;
+  try { if (stats.joinedAt) timebox = pinnerCampaignWindow(stats.startsAt, stats.endsAt, stats.qualifyingDays, stats.joinedAt); } catch {}
+  const live = Date.parse(stats.endsAt) > now;
   const step = stats.nodeStatus === 'not-enrolled' ? 'Enroll your IPFS node to start counting days'
     : stats.nodeStatus === 'pending' ? 'Node awaiting admin approval'
-      : stats.eligible ? (stats.claimStatus === 'not-submitted' ? 'Qualified · claim your bonus in the campaign' : `Bonus ${stats.claimStatus}`)
-        : stats.rank ? `Finished · rank ${stats.rank} (first ${stats.maxAwards} win)` : `Node ${stats.nodeStatus || 'checking'} · keep pinning`;
-  return { value, max: stats.qualifyingDays, label: `${value} / ${stats.qualifyingDays} qualifying days · ${step}` };
+      : stats.eligible ? (stats.claimStatus === 'not-submitted' ? 'Qualified · your bonus is filed automatically for review' : `Bonus ${stats.claimStatus}`)
+        : stats.rank ? `Finished · rank ${stats.rank} (first ${stats.maxAwards} win)`
+          : timebox && live && !timebox.reachable ? `Only ${timebox.countableDays} full days remain after you joined, so this bonus cannot be completed; weekly pot rewards still count`
+            : timebox?.firstDayAt && live && !(stats.days || []).length ? `Node ${stats.nodeStatus || 'checking'} · your first full day starts ${newYorkWhen(timebox.firstDayAt)}`
+              : `Node ${stats.nodeStatus || 'checking'} · keep pinning`;
+  return { value, max: stats.qualifyingDays, label: `${value} of ${stats.qualifyingDays} qualifying days · ${step}` };
 }
 
 // Only allowlisted display fields cross the public/personal boundary. Raw ledger
 // payloads contain unpublished offers, review notes and other wallets' invitations.
-export function publicCalendarData(schedule, promotions) {
+export function publicCalendarData(schedule, promotions, { now = Date.now() } = {}) {
   const events = (schedule?.events || []).filter(event =>
     !event.private && !event.draft && event.published !== false && [undefined, 'scheduled', 'published', 'cancelled'].includes(event.status))
     .map(event => ({ id: event.id, title: event.title, startUtc: event.startUtc, endUtc: event.endUtc,
@@ -93,8 +114,8 @@ export function publicCalendarData(schedule, promotions) {
     ['published', 'paused', 'closed'].includes(c.status)).map(c => ({
     id: `promotion:${c.id}`, title: c.title, startUtc: c.startsAt, endUtc: c.endsAt, type: 'referral_campaign',
     interval: true, status: c.status, audience: 'public', provenance: 'ipfs-record',
-    portal: { kind: 'campaign', id: c.id }, details: [
-      ...(c.template === 'pinner' ? pinnerCampaignDetails(c) : []),
+    portal: campaignPortal(c), details: [
+      ...(c.template === 'pinner' ? pinnerCampaignDetails(c, now) : []),
       'Reward budget is earmarked, not escrowed. Payment requires a confirmed receipt.',
     ],
   }));
@@ -185,13 +206,13 @@ export function personalCalendarEvents({ bookings, promotions, earnings, ads, ti
     if (!member && !invited) continue;
     const pinner = campaign.template === 'pinner';
     const progress = pinner ? pinnerCampaignProgress((promotions.participantProfiles || [])
-      .find(p => p.campaignId === campaign.id && walletKey(p.wallet) === owner)) : null;
+      .find(p => p.campaignId === campaign.id && walletKey(p.wallet) === owner), now) : null;
     result.push({ id: `promotion:${campaign.id}`, title: campaign.title, startUtc: campaign.startsAt, endUtc: campaign.endsAt,
       type: 'referral_campaign', interval: true, audience: 'personal', owner, provenance: 'ipfs-record', status: campaign.status,
       attention: !member && campaign.status === 'published' && Date.parse(campaign.endsAt) > now ? 'Invited · view campaign' : '',
-      portal: { kind: 'campaign', id: campaign.id }, ...(progress ? { progress } : {}), details: [
+      portal: campaignPortal(campaign), ...(progress ? { progress } : {}), details: [
         ...(progress ? [`◈ Your progress: ${progress.label}`] : []),
-        ...(pinner ? pinnerCampaignDetails(campaign) : []),
+        ...(pinner ? pinnerCampaignDetails(campaign, now) : []),
         member ? 'You participate in this campaign.' : 'You are on this campaign’s invitation list.',
         'Rewards are promised / pending until an actual payment receipt; budgets are not escrow.',
       ] });

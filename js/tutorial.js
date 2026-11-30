@@ -1165,7 +1165,7 @@ function _cancelAutoLaunch() {
 
 function _autoLaunch() {
   const params = new URLSearchParams(window.location?.search || '');
-  if (params.has('promotion') || params.has('ispy')) return;
+  if (params.has('promotion') || params.has('pinning') || params.has('ispy')) return;
   const requested = new URLSearchParams(window.location?.search || '').get('tutorial');
   if (requested === 'payroll') return;
   if (requested === 'splits') {
