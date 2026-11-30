@@ -169,5 +169,17 @@
     "expect": "Use the live music catalog and radio evidence for current titles, artists, indexed time and any reported now-playing item. Distinguish the newest catalog from what is currently playing; do not invent entries or claim the snapshot is complete.",
     "retrieval": [["README.md"], ["docs/DJUKE-ROLLOUT.md"]],
     "evidence": ["latest 25 music NFTs"]
+  },
+  {
+    "question": "I'm already pinned but joining the pinning campaign says Node ownership could not be verified: Peer could not serve the selected IPFS blocks. Should I pay again or reset?",
+    "expect": "Direct to IPFS → My node → Check my setup. Distinguish local marker pinning and Public reachability from the verifier fetching blocks. No payment or repeated reset; replace only a missing marker/different node. For pinned+Public failure, gather the report for a verifier/block-transfer investigation. Owner-only approval and no invented live diagnosis or retroactive rewards.",
+    "retrieval": [["wiki/Earn-by-Pinning.md"]],
+    "evidence": ["Pinned locally is not the same as externally verified", "not a payment", "never expose", "Do not keep resetting"]
+  },
+  {
+    "question": "Peer could not serve the selected IPFS blocks. What should I do next?",
+    "expect": "Recognize the pinner ownership setup error without needing the word pinning. Use Check my setup, explain the local-versus-external report and no-payment/no-repeated-reset path. Do not infer a missing marker from a timeout or claim live approval.",
+    "retrieval": [["wiki/Earn-by-Pinning.md"]],
+    "evidence": ["Check my setup", "not a payment", "Do not keep resetting", "externally verified"]
   }
 ]
