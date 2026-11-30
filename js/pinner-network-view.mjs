@@ -1,4 +1,4 @@
-import { fetchPinnerState } from './pinner-rewards-ui.mjs?v=20261205-pinner-calc';
+import { fetchPinnerState } from './pinner-rewards-ui.mjs?v=20261129-pinner-diagnostics';
 import { PINNER_POLICY } from './pinner-rewards.mjs';
 import { formatUsdcUnits } from './usdc-format.mjs';
 import { infoTip } from './pinner-tip.mjs?v=20261205-pinner-calc';

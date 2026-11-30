@@ -96,6 +96,27 @@ test('node ownership bytes stay local and a mismatched marker CID fails setup', 
   await assert.rejects(pinPinnerOwnership({ ownership, fetchImpl: async () => new Response('{"Hash":"wrong"}') }), /different ownership marker CID/);
 });
 
+test('local setup inspection separates pinned markers, missing markers, wrong peers and API failures', async () => {
+  const { inspectLocalPinnerSetup } = await import(moduleUrl);
+  const peerId = 'Qm' + '1'.repeat(44);
+  const fetchImpl = ({ pinned = true, status = 200, localPeer = peerId } = {}) => async url => {
+    assert.ok(url.startsWith('http://127.0.0.1:5001/api/v0/'));
+    if (url.endsWith('/id')) return Response.json({ ID: localPeer });
+    if (url.includes('/pin/ls')) {
+      assert.equal(new URL(url).searchParams.get('arg'), root);
+      if (status !== 200) return Response.json({ Message: status === 500 ? 'not pinned' : 'API unavailable' }, { status });
+      return Response.json({ Keys: pinned ? { [root]: { Type: 'recursive' } } : {} });
+    }
+    return Response.json({ reachability: 'Public' });
+  };
+  const args = { peerId, ownershipCid: root };
+  assert.deepEqual(await inspectLocalPinnerSetup({ ...args, fetchImpl: fetchImpl() }),
+    { peerMatches: true, markerPinned: true, reachability: 'Public' });
+  assert.equal((await inspectLocalPinnerSetup({ ...args, fetchImpl: fetchImpl({ status: 500 }) })).markerPinned, false);
+  await assert.rejects(inspectLocalPinnerSetup({ ...args, fetchImpl: fetchImpl({ localPeer: 'Qm' + '2'.repeat(44) }) }), /different peer/);
+  await assert.rejects(inspectLocalPinnerSetup({ ...args, fetchImpl: fetchImpl({ status: 503 }) }), /inspection failed/);
+});
+
 test('local pinning imports a hash-verified gateway CAR when the DHT cannot find new content', async () => {
   const { pinCommunityManifest } = await import(moduleUrl);
   const manifest = { schemaVersion: 1, entries: [{ cid: root }] };

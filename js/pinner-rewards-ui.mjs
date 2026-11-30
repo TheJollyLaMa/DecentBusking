@@ -1,4 +1,4 @@
-import { buildPinnerCommandMessage, PINNER_FUND, PINNER_POLICY, pinPinnerOwnership, readLocalPinnerPeer, validatePinnerReceipt } from './pinner-rewards.mjs';
+import { buildPinnerCommandMessage, PINNER_FUND, PINNER_POLICY, pinPinnerOwnership, readLocalPinnerIdentity, inspectLocalPinnerSetup, validatePinnerReceipt } from './pinner-rewards.mjs';
 import { settleReviewedFundAllocation } from './radio-payroll.mjs?v=20261125-pinner-rewards';
 import { promotionWallet } from './promotions-ui.mjs?v=20261126-eth-gifts';
 import { isAdminWallet } from './admin-access.mjs';
@@ -32,12 +32,13 @@ export async function fetchPinnerState({ fetchImpl = fetch, body } = {}) {
   return state;
 }
 
-export async function signedPinnerCommand({ action, wallet, peerId, fetchImpl = fetch, getWallet = promotionWallet }) {
+export async function signedPinnerCommand({ action, wallet, peerId, peerAddresses, fetchImpl = fetch, getWallet = promotionWallet }) {
   const w = await getWallet();
   const state = await fetchPinnerState({ fetchImpl });
   if (!state.ready || state.rewardStatus !== 'active') throw new Error(state.lastError || 'Pinner rewards are not ready; refresh shortly');
   const body = { action, address: w.address, wallet, peerId, revision: state.revision,
-    nonce: crypto.randomUUID(), issuedAt: new Date().toISOString() };
+    nonce: crypto.randomUUID(), issuedAt: new Date().toISOString(),
+    ...(peerAddresses === undefined ? {} : { peerAddresses }) };
   body.signature = await w.signer.signMessage(buildPinnerCommandMessage({ ...body, origin: location.origin }));
   await w.check();
   const result = await fetchPinnerState({ fetchImpl, body });
@@ -56,7 +57,7 @@ export async function settlePinnerReceipt({ record, router, signer, owner, hashR
 
 export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = fetch, getWallet = promotionWallet,
   isBusy = () => false, setBusy = () => {} }) {
-  let state, busy = false, line, discord = { wallet: '', linked: false, checked: false };
+  let state, busy = false, line, diagnostics, discord = { wallet: '', linked: false, checked: false };
   const doc = root.ownerDocument;
   const element = (tag, text = '', className = '') => {
     const node = doc.createElement(tag); node.textContent = text; node.className = className; return node;
@@ -66,10 +67,10 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
   };
   const short = wallet => `${wallet.slice(0, 6)}...${wallet.slice(-4)}`;
   const admin = () => isAdminWallet() && window._wallet?.address?.toLowerCase() === state?.ownerWallet?.toLowerCase();
-  const button = (label, action, parent = root) => {
+  const button = (label, action, parent = root, payment = false) => {
     const node = element('button', label, 'payroll-btn payroll-btn-secondary');
     node.type = 'button'; node.disabled = busy || isBusy() || !state?.ready || state.rewardStatus !== 'active';
-    node.addEventListener('click', () => run(action)); parent.append(node); return node;
+    node.addEventListener('click', () => run(action, payment)); parent.append(node); return node;
   };
   const discordStatus = async () => {
     const wallet = window._wallet?.address?.toLowerCase() || '';
@@ -158,15 +159,34 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       }
     }
     const actions = element('div', '', 'pinner-actions');
-    const join = button(mine?.status === 'active' ? 'Reset lost node marker' : mine ? 'Retry node setup' : '📡 Join with this node', async () => {
-      if (mine?.status === 'active' && !window.confirm('Resetting your marker returns this node to pending approval. Existing awards are kept, but new weekly eligibility pauses until reapproved. Continue?')) {
+    if (mine && state.features?.nodeDiagnostics) button('Check my setup', async () => {
+      diagnostics = undefined;
+      status('Testing your registered node from the platform verifier. This signs a message, not a payment...');
+      const identity = await readLocalPinnerIdentity({ ipfsApiUrl: window.DecentConfig?.ipfsApiUrl || 'http://127.0.0.1:5001', fetchImpl });
+      if (identity.peerId !== mine.peerId) throw new Error('IPFS Desktop is running a different peer than your registered node. Switch to the registered node or deliberately enroll the replacement.');
+      state = await signedPinnerCommand({ action: 'diagnose', wallet, ...identity, fetchImpl, getWallet });
+      const report = state.diagnostics;
+      if (!report || typeof report.ownershipCheck?.ok !== 'boolean' ||
+        report.contentCheck !== null && typeof report.contentCheck?.ok !== 'boolean') throw new Error('Invalid pinner diagnostic response');
+      let local, localError = '';
+      try {
+        local = await inspectLocalPinnerSetup({ peerId: mine.peerId, ownershipCid: report.ownershipCid,
+          ipfsApiUrl: window.DecentConfig?.ipfsApiUrl || 'http://127.0.0.1:5001', fetchImpl });
+      } catch (error) { localError = error.message; }
+      diagnostics = { wallet, local, localError, ownershipCheck: report.ownershipCheck, contentCheck: report.contentCheck };
+      const passed = !localError && local?.markerPinned && report.ownershipCheck.ok && report.contentCheck?.ok;
+      status(passed ? 'Marker and sampled music were fetched by the verifier. Owner approval is still required for a pending node.'
+        : 'Setup report is below. No node was reset or approved, and no payment was requested.', !passed);
+    }, actions);
+    const join = button(mine ? 'Replace missing node marker' : '📡 Join with this node', async () => {
+      if (mine && !window.confirm('Only replace the marker if Check my setup says it is missing or you are replacing the computer. This creates a new marker and returns the node to pending approval. Existing awards are kept; new eligibility pauses until reapproved. Continue?')) {
         status('Reset canceled. Your existing node approval is unchanged.'); return;
       }
       const w = await getWallet();
       const ipfsApiUrl = window.DecentConfig?.ipfsApiUrl || 'http://127.0.0.1:5001';
       status('Detecting your IPFS Desktop peer...');
-      const peerId = await readLocalPinnerPeer({ ipfsApiUrl, fetchImpl });
-      state = await signedPinnerCommand({ action: 'enroll', wallet: w.address, peerId, fetchImpl, getWallet });
+      const identity = await readLocalPinnerIdentity({ ipfsApiUrl, fetchImpl });
+      state = await signedPinnerCommand({ action: 'enroll', wallet: w.address, ...identity, fetchImpl, getWallet });
       status('Pinning your private node-ownership marker locally...');
       await pinPinnerOwnership({ ownership: state.ownership, ipfsApiUrl, fetchImpl });
       status('Node joined. An admin can now verify and approve it. Keep IPFS Desktop running.');
@@ -179,6 +199,23 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
     guide.target = '_blank'; guide.rel = 'noopener';
     actions.append(guide);
     root.append(actions);
+    if (diagnostics?.wallet === wallet) {
+      const report = element('section', '', 'pinner-setup-report pinner-node-card');
+      report.append(element('h4', 'Setup report'));
+      const row = (ok, text) => report.append(element('p', `${ok === null ? '○' : ok ? '✓' : '✕'} ${text}`, ok === false ? 'is-error' : ''));
+      if (diagnostics.localError) row(false, `Local inspection unavailable: ${diagnostics.localError}`);
+      else {
+        row(true, 'IPFS Desktop matches your registered node.');
+        row(diagnostics.local.markerPinned, diagnostics.local.markerPinned ? 'Enrollment marker is pinned locally.' : 'Enrollment marker is missing. Replace it, then retry approval.');
+        row(diagnostics.local.reachability === 'Public' ? true : null, `IPFS reports ${diagnostics.local.reachability} reachability. This alone does not prove block transfers work.`);
+      }
+      row(diagnostics.ownershipCheck.ok, diagnostics.ownershipCheck.ok ? 'Verifier fetched the ownership marker.' : `Verifier could not fetch the marker: ${diagnostics.ownershipCheck.reason || 'request failed'}.`);
+      row(diagnostics.contentCheck?.ok ?? null, diagnostics.contentCheck === null ? 'Music sample not tested because ownership verification failed.'
+        : diagnostics.contentCheck.ok ? 'Verifier fetched a sampled music block.' : `Music sample failed: ${diagnostics.contentCheck.reason || 'request failed'}. Pin the music and retry.`);
+      if (diagnostics.local?.markerPinned && !diagnostics.ownershipCheck.ok) report.append(element('p',
+        'Keep your existing marker. Allow IPFS through your firewall and router swarm TCP/UDP ports; never expose port 5001. If public reachability is reported but this test still fails, ask DBusker to investigate the verifier/block-transfer path—do not keep resetting or paying.', 'pinner-help'));
+      root.append(report);
+    }
   }
   function render() {
     if (enrollment && state?.ready && state.rewardStatus === 'active') {
@@ -240,14 +277,14 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
               onStep: text => status(text) });
             await w.check();
             status(`${result.confirmed.length} pinner payments confirmed; ${result.skipped} already-paid entries skipped. Queue status refreshes within a minute.`);
-          }, row);
+          }, row, true);
           root.append(row);
         }
         if (!state.receipts.length) root.append(element('p', 'No closed-week pinner receipts yet. Verified checks begin after node approval.'));
       }
     }
   }
-  async function run(action) {
+  async function run(action, payment = false) {
     if (busy || isBusy()) return;
     busy = true; setBusy(true);
     let message = '', failed = false;
@@ -255,8 +292,11 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       render();
       await action();
       message = line.textContent;
+      failed = line.classList.contains('is-error');
     } catch (error) {
-      failed = true; message = `${error.shortMessage || error.message}. No reward is created by a failed setup. Inspect wallet receipts before retrying a payment.`;
+      failed = true; message = `${error.shortMessage || error.message}. ${payment
+        ? 'Inspect wallet receipts before retrying a payment.'
+        : 'Node setup, checks and approval use message signatures, not payments. Fix the failed step before retrying.'}`;
     } finally {
       busy = false; setBusy(false);
       try { state = await fetchPinnerState({ fetchImpl }); }

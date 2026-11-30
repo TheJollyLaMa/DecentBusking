@@ -178,11 +178,39 @@ Pinning never deletes anything. You can stop and resume at any time.
    checklist shows whether Discord is linked; **Connect Discord** opens Profile at the
    link step (sign, then send the `/creator-link` command in Discord).
 2. Open the **IPFS** button → **📡 My node** → **Join with this node** and sign. It's free, with
-   no gas. Your node pins a small, random *ownership marker* that never leaves
-   your computer.
+   no gas. Your node pins a small, random *ownership marker* locally, not on
+   shared Pinata. The verifier must fetch that marker directly from your node.
 3. Tell an admin in the DecentBusking Discord that you've joined. When they
    press **Verify node & approve**, our checker connects directly to your node
-   and must find your marker. If approval fails, revisit step 3.
+   and must find your marker. If approval fails, use **Check my setup** first.
+
+### Ownership verification failed: Check my setup
+
+If you see **Node ownership could not be verified** or **Peer could not serve
+the selected IPFS blocks**, open **IPFS → My node → Check my setup**.
+This signs a message, not a payment. It does not reset or approve the node.
+
+The setup report separates your local peer ID, locally pinned enrollment
+marker, IPFS's reachability estimate, the verifier's marker fetch and a music
+sample. **Pinned locally is not the same as externally verified.** Even
+**Public** reachability does not prove the verifier can transfer blocks.
+
+- **Different peer:** use the registered IPFS Desktop node, or deliberately
+  enroll its replacement.
+- **Marker missing:** use **Replace missing node marker** and then request
+  owner approval again. Your music and existing awards are not deleted.
+- **Marker pinned, verifier fails:** keep the marker. Do not keep resetting it
+  or sending payments. Allow IPFS through your firewall and router swarm
+  TCP/UDP ports; never expose the API on port **5001**.
+- **Public + pinned, but still failing:** give DBusker the report and the exact
+  error. Ask for a verifier/block-transfer investigation, not another reset.
+  A stale connection may need an IPFS Desktop restart; pins survive restart.
+- **Marker passes, music fails:** pin/update the music, then check again.
+
+DBusker can explain these steps and help file a bug report, but cannot approve
+nodes, sign for you or certify live reachability from his knowledge snapshot.
+Only the owner wallet can approve. Reward checks start after approval; merely
+pinning the original archive does not create retroactive campaign credit.
 
 ### 6. Stay on and earn
 

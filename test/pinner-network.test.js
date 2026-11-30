@@ -132,6 +132,34 @@ test('qualifying peer checks freeze once per NY week, archive evidence and reser
   assert.deepEqual(h.network.getState().receipts[0].paidWorkReferences, [reference]);
 });
 
+test('signed setup diagnostics inspect only the signing pinner and do not approve or count reward checks', async () => {
+  const h = await harness();
+  await h.command('enroll');
+  const before = h.snapshot();
+  h.setProof(false);
+  const failed = await h.command('diagnose');
+  assert.equal(failed.diagnostics.ownershipCheck.ok, false);
+  assert.equal(failed.diagnostics.contentCheck, null);
+  assert.equal(failed.diagnostics.ownershipCid, before.pinners[0].ownershipCid);
+  assert.equal(failed.participants[0].status, 'pending');
+  assert.deepEqual(h.snapshot().pinners, before.pinners);
+  assert.deepEqual(h.snapshot().checks, before.checks);
+  assert.equal(h.snapshot().nonces.length, before.nonces.length + 1);
+  await assert.rejects(h.command('diagnose', h.owner), /only the pinner/i);
+  h.setProof(true);
+  const passed = await h.command('diagnose');
+  assert.equal(passed.diagnostics.ownershipCheck.ok, true);
+  assert.equal(passed.diagnostics.contentCheck.ok, true);
+  assert.equal(passed.participants[0].status, 'pending');
+  assert.equal(passed.participants[0].successfulChecks, 0);
+  assert.equal('diagnostics' in h.network.getState(), false, 'private inspection metadata is not in the public response');
+  const addresses = ['/ip4/127.0.0.1/tcp/4001', '/ip4/8.8.8.8/tcp/12345'];
+  await h.command('diagnose', h.member, undefined, h.member.address, { peerAddresses: addresses });
+  assert.deepEqual(h.snapshot().pinners[0].peerAddresses, [`/ip4/8.8.8.8/tcp/12345/p2p/${before.pinners[0].peerId}`]);
+  assert.deepEqual(h.snapshot().pinners[0].statusEvents, before.pinners[0].statusEvents);
+  assert.deepEqual(h.snapshot().checks, before.checks);
+});
+
 test('a failed evidence checkpoint cannot manufacture availability or lose the saved registry', async () => {
   const h = await harness();
   await h.command('enroll'); await h.command('approve', h.owner);
@@ -224,13 +252,17 @@ test('campaign qualification preserves real daily probes across weekly payroll, 
 });
 
 test('peer lookup filters private addresses and never treats routing outages as successful proofs', async () => {
-  const { resolvePinnerAddresses, normalizePinnerPeerId, verifyPinnerBlock } = await load('discord-bot/pinner-probe.js');
+  const { resolvePinnerAddresses, normalizePinnerPeerId, normalizePinnerAddresses, verifyPinnerBlock } = await load('discord-bot/pinner-probe.js');
   const peer = normalizePinnerPeerId(await peerFor('one'));
   const addresses = await resolvePinnerAddresses(peer, { fetchImpl: async () => new Response(JSON.stringify({
     Peers: [{ ID: peer, Addrs: ['/ip4/127.0.0.1/tcp/4001', '/ip4/10.0.0.1/tcp/4001',
       '/ip6/::1/tcp/4001', '/dns4/internal.example/tcp/4001', '/ip4/8.8.8.8/tcp/4001'] }],
   })) });
   assert.deepEqual(addresses, [`/ip4/8.8.8.8/tcp/4001/p2p/${peer}`]);
+  assert.deepEqual(normalizePinnerAddresses(['/ip4/192.168.1.1/tcp/4001', '/ip4/8.8.8.8/tcp/10599', '/dns4/localhost/tcp/4001'], peer),
+    [`/ip4/8.8.8.8/tcp/10599/p2p/${peer}`]);
+  assert.deepEqual(normalizePinnerAddresses([`/ip4/8.8.8.8/tcp/10599/p2p/${normalizePinnerPeerId(await peerFor('two'))}`], peer), []);
+  assert.throws(() => normalizePinnerAddresses(['x'.repeat(1025)], peer), /Invalid IPFS peer addresses/);
   await assert.rejects(resolvePinnerAddresses(peer, { fetchImpl: async () => new Response('', { status: 503 }) }), /routing service unavailable/);
   assert.throws(() => verifyPinnerBlock(cid, Buffer.from('wrong')), /does not match/);
 });
