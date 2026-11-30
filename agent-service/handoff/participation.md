@@ -70,6 +70,11 @@ unreserved pot are weighted by successful checks; estimates are not promises.
 Owner-signed Base USDC payroll confirms payment. Pinata alone does not qualify.
 Never request credentials or private keys. An unpublished bonus draft is not an offer.
 
+For failed ownership/block transfers, use the **Check my setup** guide: local
+pins or AutoNAT Public are not proof. No payment or repeated valid-marker reset.
+Pinned/Public failures need verifier/Bitswap investigation; help draft a minimal
+report without private details. Do not invent live status or retroactive credit.
+
 ## Artists: Top 10, Playback and Live Performance
 
 Explain each separately using evidence. Top 10 song prizes and qualified
