@@ -4809,3 +4809,35 @@ img.celebrate-particle { width: 28px; height: 28px; filter: drop-shadow(0 0 8px 
   .pinner-calc-orb::before, .pinner-calc-even circle { animation: none; }
   .pinner-calc-line { animation: none; stroke-dashoffset: 0; }
 }
+
+/* Pinner IPFS stations: avatar + banner framed by IPFS marks (distinct from the creator profile card). */
+.pinner-station { position: relative; display: flex; align-items: flex-end; gap: 14px; min-height: 118px; padding: 54px 16px 12px; border-radius: 16px; overflow: hidden; isolation: isolate; border: 1px solid #50edca55; background: radial-gradient(circle at 18% 0%, #50edca33, transparent 60%), linear-gradient(135deg, #0d2a33, #1b1f3a); }
+.pinner-station.is-mine { border-color: #f6d36b99; box-shadow: 0 0 0 1px #f6d36b33, 0 10px 30px -14px #f6d36b88; }
+.pinner-station-banner { position: absolute; inset: 0 0 auto; height: 72%; z-index: -1; background: linear-gradient(180deg, transparent 40%, #0d1d22 100%); }
+.pinner-station-banner img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; opacity: .78; filter: saturate(1.1) hue-rotate(-8deg); }
+.pinner-station-orbit { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+.pinner-station-mark { position: absolute; width: 22px; height: 22px; opacity: .55; filter: drop-shadow(0 0 6px #50edca); animation: pinner-station-drift 7s ease-in-out infinite; animation-delay: calc(var(--i) * -1.7s); }
+.pinner-station-mark:nth-child(1) { top: 10px; right: 14px; }
+.pinner-station-mark:nth-child(2) { top: 38px; right: 62px; width: 15px; height: 15px; }
+.pinner-station-mark:nth-child(3) { bottom: 12px; right: 18px; width: 18px; height: 18px; }
+.pinner-station-mark:nth-child(4) { top: 12px; left: 18px; width: 16px; height: 16px; }
+.pinner-station-face { position: relative; flex: 0 0 auto; width: 68px; height: 68px; border-radius: 50%; display: grid; place-items: center; background: #0b1d22; border: 3px solid #50edca; box-shadow: 0 0 0 4px #0b1d22aa, 0 0 18px #50edca66; z-index: 1; }
+.pinner-station.is-mine .pinner-station-face { border-color: #f6d36b; box-shadow: 0 0 0 4px #0b1d22aa, 0 0 20px #f6d36b77; }
+.pinner-station.is-pending .pinner-station-face, .pinner-station.is-unverified .pinner-station-face, .pinner-station.is-degraded .pinner-station-face { border-style: dashed; }
+.pinner-station-avatar { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.pinner-station-fallback { font-size: 28px; }
+.pinner-station-badge { position: absolute; right: -6px; bottom: -4px; width: 26px; height: 26px; border-radius: 50%; padding: 3px; background: #0b1d22; border: 1px solid #50edca88; }
+.pinner-station-text { position: relative; z-index: 1; display: grid; gap: 2px; min-width: 0; }
+.pinner-station-text small { color: #50edca; letter-spacing: .08em; text-transform: uppercase; font-size: 11px; }
+.pinner-station.is-mine .pinner-station-text small { color: #f6d36b; }
+.pinner-station-text strong { color: #fff; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 2px 8px #000a; }
+.pinner-node-card.is-station { padding-top: 10px; }
+.pinner-node-card.is-station > .pinner-station { margin: 0 -8px; }
+.pinner-station-health { color: #c8ddd5; font-size: 14px; }
+#community-pinner-rewards > .pinner-station { margin: 4px 0 14px; }
+@keyframes pinner-station-drift { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-5px) rotate(12deg); } }
+#community-pin-dialog .pinner-network-map .pinner-map-mine-ring { fill: none; stroke: #f6d36b; stroke-width: 2; stroke-dasharray: 4 3; pointer-events: none; animation: pinner-mine-spin 12s linear infinite; transform-box: fill-box; transform-origin: center; }
+#community-pin-dialog .pinner-network-map .pinner-map-node.has-portrait .pinner-map-dot { stroke-width: 2.5; }
+#community-pin-dialog .pinner-network-map .pinner-map-portrait { pointer-events: none; }
+@keyframes pinner-mine-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pinner-station-mark, #community-pin-dialog .pinner-network-map .pinner-map-mine-ring { animation: none; } }
