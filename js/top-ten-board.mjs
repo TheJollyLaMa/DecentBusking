@@ -291,6 +291,11 @@ export function initTopTenBoard() {
     const previousPositions = new Map(sameWeek ? [...content.querySelectorAll('.top-ten-song[data-track-id]')]
       .map(node => [node.dataset.trackId, node.getBoundingClientRect().top]) : []);
     const scrollTop = content.scrollTop;
+    const titleProgress = new Map([...content.querySelectorAll('.top-ten-song[data-track-id]')].map(item => {
+      const text = item.querySelector('.top-ten-song-title-text');
+      return [item.dataset.trackId, { title: text?.textContent,
+        time: text?.getAnimations?.()[0]?.currentTime }];
+    }));
     for (const animation of rankAnimations) animation.cancel();
     rankAnimations = [];
     previousChart = { week: report.week, rows };
@@ -312,7 +317,10 @@ export function initTopTenBoard() {
       const rank = el('span', `top-ten-rank${track.outsideTopTen ? ' top-ten-live-rank' : ''}`, track.isAdvert ? 'AD' : track.outsideTopTen ? '▶' : String(track.rank));
       const details = el('span', 'top-ten-song-details');
       const titleLine = el('span', 'top-ten-song-title-line');
-      titleLine.append(el('strong', 'top-ten-song-title', track.title || 'Untitled song'));
+      const title = el('strong', 'top-ten-song-title');
+      title.title = track.title || 'Untitled song';
+      title.append(el('span', 'top-ten-song-title-text', title.title));
+      titleLine.append(title);
       details.append(titleLine, el('span', 'top-ten-song-artist', track.artist || 'Artist wallet not linked'));
       if (track.nowPlaying) details.append(el('span', 'top-ten-live-badge', track.isAdvert ? 'ADVERT · LIVE NOW' : 'LIVE NOW'));
       if (track.isAdvert) details.append(el('span', 'top-ten-song-artist', 'Not ranked · no music prize'));
@@ -391,11 +399,20 @@ export function initTopTenBoard() {
     }
     content.append(list);
     content.scrollTop = scrollTop;
+    if (focusedTrack) [...content.querySelectorAll('.top-ten-playlist-add')].find(button => button.dataset.trackId === focusedTrack)?.focus({ preventScroll: true });
+    // Radio polls rebuild the rows; don't restart a long title before its ending becomes visible.
+    for (const item of list.children) {
+      const text = item.querySelector('.top-ten-song-title-text');
+      const previous = titleProgress.get(item.dataset.trackId);
+      const animation = text?.getAnimations?.()[0];
+      if (animation && previous?.title === text.textContent && previous.time != null) {
+        animation.currentTime = previous.time;
+      }
+    }
     if (festival && nowPlaying?.trackId && nowPlaying.trackId !== lastPlayingId) {
       [...list.children].find(item => item.dataset.trackId === nowPlaying.trackId)?.scrollIntoView({ block: 'nearest' });
     }
     lastPlayingId = nowPlaying?.trackId || null;
-    if (focusedTrack) [...content.querySelectorAll('.top-ten-playlist-add')].find(button => button.dataset.trackId === focusedTrack)?.focus({ preventScroll: true });
     if (!reducedMotion.matches) for (const item of list.children) {
       const previousTop = previousPositions.get(item.dataset.trackId);
       const delta = previousTop == null ? 0 : previousTop - item.getBoundingClientRect().top;

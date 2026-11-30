@@ -1011,7 +1011,16 @@ body.top-ten-festival-open.top-ten-open #top-ten-tab { z-index: 202; }
 .top-ten-live-rank { color: var(--teal); font-size: .9rem; }
 .top-ten-rank { color: var(--text-dim); font-size: .75rem; font-variant-numeric: tabular-nums; text-align: center; }
 .top-ten-song-details { display: grid; min-width: 0; gap: 3px; }
-.top-ten-song-title { overflow: hidden; color: var(--text-primary); font-size: .78rem; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.top-ten-song-title { flex: 1; min-width: 0; container-type: inline-size; overflow: hidden; color: var(--text-primary); font-size: .78rem; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.top-ten-song:is(.is-now-playing, :hover, :focus-within) .top-ten-song-title-text { display: inline-block; animation: top-ten-title-scroll 12s linear infinite alternate; }
+@keyframes top-ten-title-scroll {
+  0%, 15% { transform: translateX(0); }
+  85%, 100% { transform: translateX(min(0px, calc(100cqw - 100%))); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .top-ten-song:is(.is-now-playing, :hover, :focus-within) .top-ten-song-title { white-space: normal; overflow-wrap: anywhere; }
+  .top-ten-song:is(.is-now-playing, :hover, :focus-within) .top-ten-song-title-text { display: inline; animation: none; }
+}
 .top-ten-song-artist { overflow: hidden; color: var(--text-dim); font-size: .68rem; text-overflow: ellipsis; white-space: nowrap; }
 .top-ten-live-badge { width: fit-content; padding: 2px 5px; color: #06120f; background: var(--teal); border-radius: 3px; font-size: .58rem; font-weight: 800; }
 .top-ten-vote-score { display: grid; justify-items: end; min-width: 32px; font-variant-numeric: tabular-nums; }
