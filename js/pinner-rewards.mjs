@@ -134,14 +134,48 @@ function localIpfsBase(value) {
   return url.toString().replace(/\/$/, '');
 }
 
-export async function readLocalPinnerPeer({ ipfsApiUrl = 'http://127.0.0.1:5001', fetchImpl = fetch } = {}) {
+export async function readLocalPinnerIdentity({ ipfsApiUrl = 'http://127.0.0.1:5001', fetchImpl = fetch } = {}) {
   const response = await fetchImpl(`${localIpfsBase(ipfsApiUrl)}/api/v0/id`, {
     method: 'POST', signal: AbortSignal.timeout(15000),
   });
   if (!response.ok) throw new Error(`IPFS Desktop identity unavailable (${response.status})`);
-  const { ID } = await response.json();
+  const { ID, Addresses = [] } = await response.json();
   if (typeof ID !== 'string' || ID.length < 40 || ID.length > 128) throw new Error('Invalid IPFS Desktop peer identity');
-  return ID;
+  if (!Array.isArray(Addresses) || Addresses.length > 100 || Addresses.some(address => typeof address !== 'string' || address.length > 1024)) {
+    throw new Error('Invalid IPFS Desktop peer addresses');
+  }
+  return { peerId: ID, peerAddresses: Addresses };
+}
+
+export async function readLocalPinnerPeer(options = {}) {
+  return (await readLocalPinnerIdentity(options)).peerId;
+}
+export async function diagnosePinnerNode({ ipfsApiUrl = 'http://127.0.0.1:5001', fetchImpl = fetch } = {}) {
+  const response = await fetchImpl(`${localIpfsBase(ipfsApiUrl)}/api/v0/swarm/addrs/autonat`, {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error(`IPFS reachability check failed (${response.status})`);
+  const value = await response.json();
+  if (!['Public', 'Private', 'Unknown'].includes(value.reachability)) throw new Error('IPFS returned an unknown reachability response');
+  return value.reachability;
+}
+
+export async function inspectLocalPinnerSetup({ peerId, ownershipCid, ipfsApiUrl = 'http://127.0.0.1:5001', fetchImpl = fetch }) {
+  if (!/^[A-Za-z0-9]{20,128}$/.test(ownershipCid || '')) throw new Error('Invalid registered ownership marker');
+  const localPeer = await readLocalPinnerPeer({ ipfsApiUrl, fetchImpl });
+  if (localPeer !== peerId) throw new Error('IPFS Desktop is running a different peer than your registered node. Switch to the registered node or deliberately enroll the replacement.');
+  const response = await fetchImpl(`${localIpfsBase(ipfsApiUrl)}/api/v0/pin/ls?${new URLSearchParams({ arg: ownershipCid })}`, {
+    method: 'POST', signal: AbortSignal.timeout(15000),
+  });
+  const value = await response.json();
+  if (!response.ok) {
+    if (response.status === 500 && value.Message?.includes('not pinned')) {
+      return { peerMatches: true, markerPinned: false, reachability: await diagnosePinnerNode({ ipfsApiUrl, fetchImpl }) };
+    }
+    throw new Error(`Ownership marker inspection failed (${response.status})`);
+  }
+  const markerPinned = ['recursive', 'direct'].includes(value.Keys?.[ownershipCid]?.Type);
+  return { peerMatches: true, markerPinned, reachability: await diagnosePinnerNode({ ipfsApiUrl, fetchImpl }) };
 }
 
 export async function pinPinnerOwnership({ ownership, ipfsApiUrl = 'http://127.0.0.1:5001', fetchImpl = fetch }) {
@@ -195,9 +229,10 @@ export const PINNER_FUND = 'dbusk-pinners';
 export const PINNER_POLICY = Object.freeze({ fundShareBps: 10000, minimumChecks: 20,
   minimumAvailabilityBps: 9000, staleAfterMs: 86400000 });
 
-export function buildPinnerCommandMessage({ action, address, wallet, peerId, revision, nonce, issuedAt, origin }) {
+export function buildPinnerCommandMessage({ action, address, wallet, peerId, peerAddresses, revision, nonce, issuedAt, origin }) {
   return `DecentBusking pinner command v1\n${JSON.stringify({ action, address: String(address).toLowerCase(),
-    wallet: String(wallet).toLowerCase(), peerId, revision, nonce, issuedAt, origin })}`;
+    wallet: String(wallet).toLowerCase(), peerId, revision, nonce, issuedAt, origin,
+    ...(peerAddresses === undefined ? {} : { peerAddresses }) })}`;
 }
 
 export function pinnerWeekStats(checks, wallet, period = currentPayrollPeriod()) {
@@ -254,6 +289,8 @@ export function validatePinnerCheckpoint(snapshot) {
   for (const pinner of snapshot.pinners) {
     if (!pinner || !/^0x[0-9a-f]{40}$/.test(pinner.wallet || '') || wallets.has(pinner.wallet) ||
       typeof pinner.peerId !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{40,80}$/.test(pinner.peerId) ||
+      pinner.peerAddresses !== undefined && (!Array.isArray(pinner.peerAddresses) || pinner.peerAddresses.length > 4 ||
+        pinner.peerAddresses.some(address => typeof address !== 'string' || address.length > 1024)) ||
       !/^0x[0-9a-f]{64}$/.test(pinner.memberHash || '') || !/^[A-Za-z0-9]{20,128}$/.test(pinner.ownershipCid || '') ||
       !Number.isFinite(Date.parse(pinner.nextCheckAt || '')) || !Array.isArray(pinner.statusEvents) || !pinner.statusEvents.length ||
       pinner.statusEvents.some(event => !event || !['pending', 'active', 'suspended'].includes(event.status) ||

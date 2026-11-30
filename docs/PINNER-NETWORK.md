@@ -71,6 +71,22 @@ reward proofs never use any of those secrets and do not trust mirror acks.
 
 ### Reachability and browser setup
 
+Use **My node → Check my setup** after enrollment and before retrying a failed
+approval. Its signed `diagnose` command tests the registered marker and a
+manifest sample from the isolated verifier, then the browser checks that the
+local peer matches and that the same marker is pinned. It records only the
+authorization nonce and current public TCP/QUIC addresses, not approval,
+reward checks or status events. Addresses are part of the signed message and
+pass the existing public-IP/peer-ID safety filter. Fresh addresses take priority
+over delegated routing, which may still advertise a previous router mapping
+after IPFS restarts. Marker
+inspection metadata is returned only to the signing pinner.
+
+Local pins and AutoNAT's **Public** estimate are separate from a successful
+external block transfer. Do not infer "marker missing" from a transfer timeout,
+reset valid markers repeatedly, or show payment-retry warnings for message-only
+node operations. See [the troubleshooting path](../wiki/Earn-by-Pinning.md#ownership-verification-failed-check-my-setup).
+
 The IPFS landing page shows registered membership, recent verification, weekly
 qualification and the available/reserved pot. Its lines are not measured swarm
 connections or geography; nodes and the archive core are tappable cards, and

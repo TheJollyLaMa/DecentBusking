@@ -1,6 +1,6 @@
 import { pinCommunityManifest } from './pinner-rewards.mjs';
-import { createPinnerRewardsView } from './pinner-rewards-ui.mjs?v=20261205-pinner-calc';
-import { createPinnerNetworkView } from './pinner-network-view.mjs?v=20261205-pinner-calc';
+import { createPinnerRewardsView } from './pinner-rewards-ui.mjs?v=20261129-pinner-diagnostics';
+import { createPinnerNetworkView } from './pinner-network-view.mjs?v=20261129-pinner-diagnostics';
 import { initPinnerBanner } from './pinner-canopy-banner.mjs?v=20261205-pinner-calc';
 import { createPinnerCalculator } from './pinner-calculator.mjs?v=20261205-pinner-calc';
 import { infoTip } from './pinner-tip.mjs?v=20261205-pinner-calc';

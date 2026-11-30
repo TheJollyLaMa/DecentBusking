@@ -1,5 +1,6 @@
 import { pathToFileURL } from 'node:url';
-import { pinCommunityManifest } from '../js/pinner-rewards.mjs';
+import { pinCommunityManifest, diagnosePinnerNode } from '../js/pinner-rewards.mjs';
+export { diagnosePinnerNode };
 
 export function pinnerSetupConfig(config) {
   const next = structuredClone(config);
@@ -45,20 +46,6 @@ export async function setupPinnerNode({ configPath } = {}) {
   return { changed: true, backupPath };
 }
 
-export async function diagnosePinnerNode({ ipfsApiUrl = 'http://127.0.0.1:5001', fetchImpl = fetch } = {}) {
-  const base = new URL(ipfsApiUrl);
-  if (base.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname) || base.username || base.password) {
-    throw new Error('Diagnostics require a loopback HTTP IPFS API.');
-  }
-  const response = await fetchImpl(`${base.origin}/api/v0/swarm/addrs/autonat`, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) throw new Error(`IPFS reachability check failed (${response.status})`);
-  const value = await response.json();
-  if (!['Public', 'Private', 'Unknown'].includes(value.reachability)) throw new Error('IPFS returned an unknown reachability response');
-  return value.reachability;
-}
-
 export function createCommunityPinnerClient({ serviceUrl = 'https://decentbusking.onrender.com',
   ipfsApiUrl = 'http://127.0.0.1:5001', carGatewayUrl, fetchImpl = fetch, onProgress = () => {} } = {}) {
   const service = new URL(serviceUrl);
@@ -86,7 +73,7 @@ async function main() {
   if (process.argv.includes('--diagnose')) {
     const reachability = await diagnosePinnerNode({ ipfsApiUrl: process.env.IPFS_API_URL || undefined });
     console.info(`[community-pinner] Reachability: ${reachability}. ${reachability === 'Public'
-      ? 'Ready for independent node verification; enrollment and admin approval are still required.'
+      ? 'IPFS reports public reachability. This does not prove the platform verifier can fetch your marker or music; use Check my setup in My node before approval.'
       : 'Allow IPFS through your firewall and enable router UPnP or forward the swarm TCP/UDP port. CGNAT may require another connection or host. Never forward port 5001.'}`);
     if (reachability !== 'Public') process.exitCode = 1;
     return;
