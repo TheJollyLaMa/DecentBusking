@@ -69,9 +69,10 @@ window.DecentConfig = {
   // Sister-project Supporter DNFTs DecentBusking integrates, sold through the
   // same Base escrow and contract as supporterDnft. Each entry was checked
   // on-chain (active, USDC price, escrow stock) on 2026-11-29;
-  // DCal listing 23 (12 editions) was opened that day.
+  // DCal listing 23 (12 editions) was opened that day; DMTv token 82 /
+  // listing 24 (1,000 editions) was minted and listed on 2026-11-30.
   supporterListings: [
-    { project: "DMTv", image: "img/supporters/dmtv.jpg", name: "DBuskRadio v0.2.0 Supporter DNFT", tokenId: "74", listingId: "4", expectedPriceAmount: "10000000", repo: "https://github.com/A-Decent-Agency/DBuskRadio", site: "https://a-decent-agency.github.io/DBuskRadio/" },
+    { project: "DMTv", image: "img/supporters/dmtv.jpg", name: "DMTv v0.1.0 Supporter DNFT", tokenId: "82", listingId: "24", expectedPriceAmount: "10000000", repo: "https://github.com/A-Decent-Agency/DMTv", site: "https://a-decent-agency.github.io/DMTv/" },
     { project: "DVert", image: "img/supporters/dvert.jpg", name: "DVert v0.2.1 Supporter DNFT", tokenId: "73", listingId: "3", expectedPriceAmount: "10000000", repo: "https://github.com/TheJollyLaMa/DecentMarket", site: "https://thejollylama.github.io/DecentMarket/" },
     { project: "DJuke", image: "img/supporters/djuke.jpg", name: "DecentJukebox v0.2.0 Supporter DNFT", tokenId: "72", listingId: "2", expectedPriceAmount: "10000000", repo: "https://github.com/A-Decent-Agency/DecentJukebox", site: "https://a-decent-agency.github.io/DecentJukebox/" },
     { project: "DecentCanopy", image: "img/supporters/canopy.jpg", name: "DecentCanopy v0.1.0 Supporter DNFT", tokenId: "79", listingId: "17", expectedPriceAmount: "10000000", repo: "https://github.com/TheJollyLaMa/DecentCanopy", site: "https://thejollylama.github.io/DecentCanopy/" },
