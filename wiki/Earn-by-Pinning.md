@@ -148,7 +148,8 @@ registered node. It is a schematic, not a geographic tracker or a live
 peer-to-peer connection graph. Tap a star to inspect it. When your node is
 verified, a pin run finishes or you join, IPFS logos burst into the header.
 The **◎ Network** and **📡 My node** buttons sit in the header, which stays at
-the top while you scroll. **📡 My node** holds a wallet/Discord/music/node
+the top at a stable size while you scroll; it does not shrink or expand with
+scroll position. **📡 My node** holds a wallet/Discord/music/node
 checklist, joining, your checks and awards and **🎵 Pin the music**, the step
 the verifier relies on: it spot-checks that your node serves random songs, and
 joining alone only pins your ownership marker. **Pinata backup** is an optional

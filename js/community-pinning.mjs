@@ -22,11 +22,6 @@ export function initCommunityPinning({ fetchImpl = fetch } = {}) {
   const celebrated = new Set();
   const calcRoot = document.getElementById('pinner-page-cost');
   const calculator = calcRoot ? createPinnerCalculator({ root: calcRoot }) : null;
-  const head = dialog.querySelector('.pinner-canopy-head');
-  dialog.addEventListener('scroll', () => {
-    const compact = dialog.scrollTop > 48;
-    if (head && compact !== head.classList.contains('is-compact')) { head.classList.toggle('is-compact', compact); banner.reroute?.(); }
-  }, { passive: true });
   const fuel = () => { if (dialog.open) void banner.fuel(dialog); };
   const network = networkRoot ? createPinnerNetworkView({ root: networkRoot, fetchImpl, onLoad: ({ mineHealth, state }) => {
     calculator?.update(state);
