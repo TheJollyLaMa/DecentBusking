@@ -7,7 +7,7 @@ export const HIDDEN_STARS = Object.freeze([
   Object.freeze({
     id: '2026-11-28',
     title: 'I Spy · Decent Town Square · week of Nov 21–28, 2026',
-    src: './hype/2026-11-28/scene.html?embed=1&v=20261129-town-square-buy',
+    src: './hype/2026-11-28/scene.html?embed=1&v=20261130-dmtv-token',
     position: Object.freeze([-70, 46, 105]),
     look: Object.freeze([0, 0, -20]),
     // Where the cluster should appear in the artwork, in artwork coordinates
