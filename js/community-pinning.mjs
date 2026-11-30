@@ -1,5 +1,5 @@
 import { pinCommunityManifest } from './pinner-rewards.mjs';
-import { createPinnerRewardsView } from './pinner-rewards-ui.mjs?v=20261130-station-inbox';
+import { createPinnerRewardsView } from './pinner-rewards-ui.mjs?v=20261130-music-ready';
 import { createPinnerNetworkView } from './pinner-network-view.mjs?v=20261130-station-inbox';
 import { initPinnerBanner } from './pinner-canopy-banner.mjs?v=20261205-pinner-calc';
 import { createPinnerCalculator } from './pinner-calculator.mjs?v=20261205-pinner-calc';
@@ -14,6 +14,9 @@ export function initCommunityPinning({ fetchImpl = fetch } = {}) {
   const key = document.getElementById('community-pin-key');
   const keyLabel = document.getElementById('community-pin-key-label');
   const rewardStatus = document.getElementById('community-pin-rewards-status');
+  const copy = document.getElementById('pinner-music-step');
+  const manage = document.getElementById('pinner-manage-pins');
+  const copyLabel = document.getElementById('pinner-copy-label');
   let manifest = null;
   let busy = false;
   const rewardsRoot = document.getElementById('community-pinner-rewards');
@@ -54,6 +57,12 @@ export function initCommunityPinning({ fetchImpl = fetch } = {}) {
     finally { refresh.classList.remove('is-spinning'); updateProvider(); }
   });
   const rewardsView = rewardsRoot ? createPinnerRewardsView({ root: rewardsRoot, enrollment: true, fetchImpl,
+    onMusicVerified: verified => {
+      if (copy.classList.contains('is-verified') !== verified) manage.open = !verified;
+      copy.classList.toggle('is-verified', verified);
+      manage.querySelector('summary').hidden = !verified;
+      copyLabel.textContent = verified ? 'Music verified on your node' : 'Pin the music';
+    },
     isBusy: () => busy, setBusy: value => { busy = value; updateProvider(); } }) : null;
   const provider = () => document.querySelector('[name="community-pin-provider"]:checked')?.value || 'local';
 
