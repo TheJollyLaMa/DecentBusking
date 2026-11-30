@@ -6,6 +6,7 @@ import { formatUsdcUnits } from './usdc-format.mjs';
 import { SETTLEMENT_ROUTER_ADDRESS } from './fund-admin.mjs';
 import { infoTip } from './pinner-tip.mjs?v=20261205-pinner-calc';
 import { stationHeader } from './pinner-identity.mjs?v=20261130-pinner-stations';
+import { pinnerQualification, QUALIFICATION_EXPLAINER } from './pinner-qualification.mjs?v=20261206-qualifying';
 
 const service = () => {
   const value = window.DecentConfig?.ipfsUploadServiceUrl;
@@ -154,8 +155,8 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
     const close = new Date(state.nextCloseAt).toLocaleString('en-US', { timeZone: 'America/New_York', timeZoneName: 'short' });
     const head = element('div', '', 'pinner-mine-head');
     head.append(element('h4', 'My node'), infoTip(doc, [
-      `Qualify each week with at least 20 checks, 90% availability and a verified check within 24 hours of the cutoff. Next close: ${close}.`,
-      'Pinning earns a share of the weekly fund with or without a campaign. While a pinning campaign runs, approved online nodes are in it automatically and qualifying bonuses file themselves.',
+      `Qualified means at least 20 independent checks this week, 90% of them passing, and a passing check in the last 24 hours. Checks run about hourly, so a new node needs about a day before it can qualify. Next close: ${close}.`,
+      'Pinning earns a share of the weekly fund with or without a campaign. While a pinning campaign runs, approved online nodes are in it automatically, and a bonus is filed once your node has passed enough full New York days.',
       'Shared Pinata stays primary; your node is an independent community copy.',
     ], 'How pinner rewards work'));
     root.append(head);
@@ -165,8 +166,13 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
     root.append(processStrip(), checklist(mine, served));
     if (mine) {
       const card = element('div', '', 'pinner-personal');
-      card.append(element('strong', `${mine.successfulChecks} ✓ · ${mine.failedChecks} ✕ · ${(mine.availabilityBps / 100).toFixed(1)}%`),
-        element('span', mine.qualified ? `≈ ${formatUsdcUnits(mine.estimatedUnits)} USDC this week` : 'not qualified yet this week'));
+      const standing = pinnerQualification(mine, { now: Date.now(), closeAt: Date.parse(state.nextCloseAt) });
+      const meter = element('meter');
+      meter.min = 0; meter.max = standing.meter.max; meter.value = standing.meter.value;
+      meter.setAttribute('aria-label', `Checks this week toward the ${standing.needChecks} needed`);
+      card.append(element('strong', `${mine.successfulChecks} ✓ · ${mine.failedChecks} ✕ · ${standing.headline}`), meter,
+        element('span', mine.qualified ? `≈ ${formatUsdcUnits(mine.estimatedUnits)} USDC this week` : standing.detail),
+        infoTip(doc, QUALIFICATION_EXPLAINER, 'What qualified means'));
       if (mine.status === 'active' && Number.isFinite(Date.parse(mine.nextCheckAt))) {
         const due = new Date(mine.nextCheckAt).toLocaleString('en-US', { timeZone: 'America/New_York', timeZoneName: 'short' });
         card.append(element('span', `Next check due: ${due}`));

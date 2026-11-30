@@ -15,6 +15,28 @@ test('network summary counts actual registrations and recent successes, never a 
     { enrolled: 5, approved: 3, verified: 1, qualified: 1 });
 });
 
+test('weekly standing explains collecting, low, stale and qualified nodes instead of a bare 100% / 90%', async () => {
+  const { pinnerQualification } = await import('../js/pinner-qualification.mjs');
+  const now = Date.parse('2026-11-30T14:00:00Z');
+  const close = Date.parse('2026-12-07T05:00:00Z');
+  const node = { status: 'active', successfulChecks: 1, failedChecks: 0, qualified: false,
+    lastVerifiedAt: '2026-11-30T13:26:00Z', nextCheckAt: '2026-11-30T14:30:00Z' };
+  const first = pinnerQualification(node, { now, closeAt: close });
+  assert.equal(first.state, 'collecting');
+  assert.equal(first.headline, '1 of 20 checks this week');
+  assert.deepEqual([first.checksLeft, first.meter], [19, { value: 1, max: 20 }]);
+  assert.equal(first.detail, '19 more checks to go, about one an hour. At 20 checks, up to 2 may fail (90% must pass).');
+  assert.ok(!/100(\.0)?%/.test(first.headline + first.detail));
+  assert.match(pinnerQualification({ ...node, successfulChecks: 3, failedChecks: 1 }, { now, closeAt: close }).detail, /16 more checks to go, about one an hour; 1 failed so far\./);
+  assert.equal(first.reachableThisWeek, true);
+  assert.equal(pinnerQualification(node, { now: close - 3600000, closeAt: close }).reachableThisWeek, false);
+  assert.match(pinnerQualification(node, { now: close - 3600000, closeAt: close }).detail, /next full week is the first that can pay/);
+  assert.equal(pinnerQualification({ ...node, successfulChecks: 15, failedChecks: 6 }, { now, closeAt: close }).state, 'low');
+  assert.equal(pinnerQualification({ ...node, successfulChecks: 21, lastVerifiedAt: '2026-11-29T13:00:00Z' }, { now, closeAt: close }).state, 'stale');
+  assert.equal(pinnerQualification({ ...node, successfulChecks: 21, qualified: true }, { now, closeAt: close }).headline, 'Qualified · 21 checks · 100% passing');
+  assert.equal(pinnerQualification({ ...node, status: 'suspended' }, { now }).state, 'paused');
+});
+
 test('cost estimate uses incremental electricity plus hosting and rejects invalid hours or costs', async () => {
   const { monthlyPinnerCost } = await import('../js/pinner-network-view.mjs');
   assert.ok(Math.abs(monthlyPinnerCost({ watts: 10, hoursPerDay: 24, pricePerKwh: 0.15, hosting: 0 }) - 1.08) < 0.00001);

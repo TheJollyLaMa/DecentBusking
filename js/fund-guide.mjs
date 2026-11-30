@@ -25,7 +25,7 @@ const EXPLANATIONS = {
   },
   'dbusk-pinner-campaigns': {
     purpose: 'Pays the fixed ETH bonuses promised by published Pin Reward Campaigns. It is separate from the weekly dbusk-pinners USDC pot.',
-    earning: 'Join a published pin reward campaign, keep your approved IPFS node pinning DecentBusking for the stated number of qualifying days inside its timebox, then claim. The first finishers up to the award cap are reviewed and paid the stated ETH amount; USD figures are only live estimates.',
+    earning: 'Keep an approved IPFS node pinning DecentBusking while a pin reward campaign is open; approved nodes join automatically. Pass the stated number of qualifying days inside its timebox (a full New York day with 20+ checks and 90%+ passing; the day you join never counts), then claim. The first finishers up to the award cap are reviewed and paid the stated ETH amount; USD figures are only live estimates.',
   },
   'dbusk-referrals': {
     purpose: 'Funds published musician-referral campaigns and their stated rewards.',

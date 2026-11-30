@@ -6,7 +6,7 @@ import { PROMOTIONS_FUND, REFERRALS_FUND, referralCampaignTitle, PROMOTIONS_USDC
   MUSICIAN_REFERRAL_PILOT, isMusicianReferralCampaign, CAMPAIGN_ASSETS, campaignAsset, campaignGifts, campaignGiftReserveUnits,
   campaignGiftWinners, musicianReferralLegs, musicianReferralConfig, SUPPORTER_REWARD, SUPPORTER_REWARD_ABI,
   campaignSupporterRewards, supporterRewardKey, REFERRAL_SETTLEMENT_VERSION, referralFundMatchUnits, referralFundMatchQueue,
-  isPromotionsFund, promotionAnnouncementDraft, promotionAuthorization, promotionWorkReference, promotionLink,
+  isPromotionsFund, promotionAnnouncementDraft, promotionAuthorization, promotionWorkReference, promotionLink, pinnerPanelLink,
   PINNER_PROMOTION_DRAFT, PINNER_CAMPAIGN_VERSION, pinnerPromotionAmounts, pinnerCampaignAmounts, pinnerCampaignTerms, pinnerExtraRewards, rewardAsset,
   PINNER_CAMPAIGN_FUND, campaignFundFor,
   promotionSupporterRewards, pinnerCampaignFullDays } from '../js/promotions.mjs';
@@ -1220,7 +1220,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           .map(campaign => ({ id: campaign.id, title: campaign.title, status: campaign.status,
             startUtc: campaign.startsAt, endUtc: campaign.endsAt,
             announcementStatus: campaign.announcement?.status || '',
-            campaignLink: promotionLink(campaign.id, '', siteUrl) })));
+            campaignLink: campaign.template === 'pinner' ? pinnerPanelLink(siteUrl) : promotionLink(campaign.id, '', siteUrl) })));
       });
     },
     async publicState() {

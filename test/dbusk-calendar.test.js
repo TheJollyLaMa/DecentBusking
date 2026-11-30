@@ -163,6 +163,7 @@ test('portals preserve campaign IDs and never open another wallet’s personal d
     { kind: 'profile', address: A, bookingId: 'invite', roomUrl: undefined });
   assert.equal(calendarPortal({ audience: 'public', portal: { kind: 'campaign', id: 'a & b' } }, '', { pathname: '/Busking/' }).href,
     '/Busking/?promotion=a%20%26%20b');
+  assert.deepEqual(calendarPortal({ audience: 'public', portal: { kind: 'pinning', id: 'pin' } }, ''), { kind: 'pinning', page: 'network' });
 });
 
 test('NFT receipt verification remains separate from a restored off-chain checkpoint', async () => {
@@ -320,6 +321,23 @@ test('same-day payment blips retain every receipt and do not mix wallets, types 
   assert.equal(input[0].members, undefined);
 });
 
+test('pinner progress says honestly when a late join cannot finish and when the join-by time passed', async () => {
+  const { pinnerCampaignProgress, publicCalendarData } = await load();
+  // Live pilot shape: Nov 28 12:00 NY to Dec 6 12:00 NY needs 7 days; a Nov 30 joiner only has Dec 1–5.
+  const stats = { template: 'pinner', startsAt: '2026-11-28T17:00:00Z', endsAt: '2026-12-06T17:00:00Z', qualifyingDays: 7,
+    joinedAt: '2026-11-30T13:24:00Z', completedDays: 0, days: [], nodeStatus: 'active', eligible: false, claimStatus: 'not-submitted' };
+  const asOf = Date.parse('2026-12-01T15:00:00Z');
+  assert.match(pinnerCampaignProgress(stats, asOf).label, /^0 of 7 qualifying days · Only 5 full days remain after you joined/);
+  assert.match(pinnerCampaignProgress({ ...stats, qualifyingDays: 5 }, asOf).label, /your first full day starts Tue, Dec 1, 12:00 AM EST/);
+  assert.match(pinnerCampaignProgress({ ...stats, completedDays: 1, days: [{ qualified: true }], qualifyingDays: 5 }, asOf).label, /keep pinning$/);
+  const pinner = { id: 'pin', title: 'Pin', status: 'published', template: 'pinner', startsAt: stats.startsAt, endsAt: stats.endsAt,
+    qualifyingDays: 7, maxAwards: 5, asset: 'eth', rewardUnits: '1', budgetUnits: '5', curatedReferrers: [] };
+  const late = publicCalendarData({}, { campaigns: [pinner] }, { now: asOf }).campaigns[0].details;
+  assert.ok(late.some(text => /join-by time \(Sun, Nov 29, 12:00 AM EST\) has passed: a node joining now can count at most 4 of 7 days/.test(text)));
+  const short = publicCalendarData({}, { campaigns: [{ ...pinner, qualifyingDays: 8 }] }, { now: asOf }).campaigns[0].details;
+  assert.ok(short.some(text => /only 7 full New York days, fewer than the 8 required/.test(text)));
+});
+
 test('pinner campaign shows public steps and the joined wallet’s own progress', async () => {
   const { publicCalendarData, personalCalendarEvents } = await load();
   const pinner = { ...campaign, id: 'pin', title: 'Pin Reward', template: 'pinner', curatedReferrers: [], asset: 'eth',
@@ -327,12 +345,17 @@ test('pinner campaign shows public steps and the joined wallet’s own progress'
   const promotions = { campaigns: [pinner], members: [{ campaignId: 'pin', wallet: A }],
     participantProfiles: [{ wallet: A, campaignId: 'pin', template: 'pinner', qualifyingDays: 7, maxAwards: 5,
       completedDays: 3, nodeStatus: 'active', eligible: false, rank: null, claimStatus: 'not-submitted' }] };
-  const publicEvent = publicCalendarData({}, promotions).campaigns[0];
+  const publicEvent = publicCalendarData({}, promotions, { now }).campaigns[0];
   assert.ok(publicEvent.details.some(text => text.startsWith('①')));
+  assert.ok(!publicEvent.details.some(text => /Open campaign → Join/.test(text)), 'enrollment is automatic');
+  assert.ok(publicEvent.details.some(text => /qualifying day is one full midnight-to-midnight New York day with 20\+ independent checks and 90%\+/.test(text)));
+  assert.ok(publicEvent.details.some(text => /by Sun, Nov 29, 12:00 AM EST to be able to count all 7 days/.test(text)));
+  assert.deepEqual(publicEvent.portal, { kind: 'pinning', id: 'pin' }, 'pinning campaigns open the pinning map, not the claim page');
   assert.equal(publicEvent.progress, undefined);
   const [mine] = personalCalendarEvents({ promotions }, A, { now });
   assert.deepEqual([mine.progress.value, mine.progress.max], [3, 7]);
-  assert.match(mine.details[0], /Your progress: 3 \/ 7 qualifying days/);
+  assert.match(mine.details[0], /Your progress: 3 of 7 qualifying days/);
+  assert.deepEqual(mine.portal, { kind: 'pinning', id: 'pin' });
   assert.ok(mine.details.some(text => text.startsWith('📌')), 'joined wallets keep the public bonus terms');
   assert.deepEqual(personalCalendarEvents({ promotions }, B, { now }), []);
 });

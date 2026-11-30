@@ -1,5 +1,6 @@
 import { fetchPinnerState } from './pinner-rewards-ui.mjs?v=20261130-station-inbox';
 import { PINNER_POLICY } from './pinner-rewards.mjs';
+import { pinnerQualification, QUALIFICATION_EXPLAINER } from './pinner-qualification.mjs?v=20261206-qualifying';
 import { formatUsdcUnits } from './usdc-format.mjs';
 import { infoTip } from './pinner-tip.mjs?v=20261205-pinner-calc';
 import { loadStationIdentity, stationHeader } from './pinner-identity.mjs?v=20261130-pinner-stations';
@@ -79,7 +80,7 @@ export function createPinnerNetworkView({ root, fetchImpl = fetch, onLoad = () =
     amount.append(el('span', formatUsdcUnits(state.fund.availableUnits)), el('small', 'USDC'));
     const label = el('p', undefined, 'pinner-pot-label');
     label.append(el('span', 'This week’s pinning pot'), infoTip(doc, [
-      'The weekly pot is shared by qualifying nodes, weighted by successful checks. More pinners add independent copies, but divide the same pot unless funding grows. Awards are finalized at the New York weekly cutoff and paid by owner-signed payroll.',
+      'The weekly pot is shared by qualified nodes (20+ checks, 90% passing, a pass in the last 24 hours), weighted by successful checks. More pinners add independent copies, but divide the same pot unless funding grows. Awards are finalized at the New York weekly cutoff and paid by owner-signed payroll.',
       `${formatUsdcUnits(state.fund.reservedUnits)} USDC reserved for unpaid awards.`,
       `Verifier last updated: ${state.lastCheckedAt ? new Date(state.lastCheckedAt).toLocaleString() : 'not yet reported'}. This is a snapshot, not continuous monitoring.`,
     ], 'About the weekly pot'));
@@ -104,16 +105,16 @@ export function createPinnerNetworkView({ root, fetchImpl = fetch, onLoad = () =
     card.classList.add('is-station');
     card.append(stationHeader(doc, pinner.wallet, { mine: you, health, fetchImpl }),
       el('strong', `${you ? 'Your node' : 'Node'} · ${health}`, 'pinner-station-health'));
+    const standing = pinnerQualification(pinner, { now: Date.now(), closeAt: Date.parse(state.nextCloseAt) });
     const meter = el('meter');
-    meter.min = 0; meter.max = 100; meter.value = pinner.availabilityBps / 100;
-    meter.setAttribute('aria-label', 'This week’s check availability');
+    meter.min = 0; meter.max = standing.meter.max; meter.value = standing.meter.value;
+    meter.setAttribute('aria-label', `Checks this week toward the ${standing.needChecks} needed`);
     const facts = el('div', undefined, 'pinner-node-facts');
     facts.append(el('span', `✓ ${pinner.successfulChecks}`), el('span', `✕ ${pinner.failedChecks}`),
-      el('span', `${(pinner.availabilityBps / 100).toFixed(1)}% / 90%`),
-      el('span', pinner.qualified ? `≈ ${formatUsdcUnits(pinner.estimatedUnits)} USDC` : 'not qualified yet'));
+      el('span', standing.headline, `pinner-standing is-${standing.state}`),
+      el('span', pinner.qualified ? `≈ ${formatUsdcUnits(pinner.estimatedUnits)} USDC` : 'not in this week’s split yet'));
     card.append(meter, facts);
-    const notes = [`Peer ${pinner.peerId}`, pinner.qualified ? 'Estimate only; the closed-week receipt fixes the award.'
-      : 'Needs at least 20 checks, 90% availability and a recent successful check.'];
+    const notes = [`Peer ${pinner.peerId}`, standing.detail, ...(pinner.qualified ? ['Estimate only; the closed-week receipt fixes the award.'] : QUALIFICATION_EXPLAINER)];
     if (pinner.lastCheck) notes.push(`Last check ${new Date(pinner.lastCheck.at).toLocaleString()} · ${pinner.lastCheck.ok ? 'passed' : pinner.lastCheck.reason || 'failed'}`);
     card.append(infoTip(doc, notes, 'Node details'));
     return card;
@@ -257,9 +258,10 @@ export function createPinnerNetworkView({ root, fetchImpl = fetch, onLoad = () =
     const summary = pinnerNetworkSummary(state);
     const stats = el('div', undefined, 'pinner-network-stats');
     for (const [value, label] of [[summary.enrolled, 'nodes'], [summary.approved, 'approved'],
-      [summary.verified, 'verified'], [summary.qualified, 'qualifying']]) {
+      [summary.verified, 'verified'], [summary.qualified, 'qualified']]) {
       const card = el('div');
       card.append(el('strong', String(value)), el('span', label));
+      if (label === 'qualified') card.append(infoTip(doc, QUALIFICATION_EXPLAINER, 'What qualified means'));
       stats.append(card);
     }
     root.append(stats);

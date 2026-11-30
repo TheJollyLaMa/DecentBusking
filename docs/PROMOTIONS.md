@@ -25,8 +25,12 @@ bonus budget and optional NFT gifts. See [Admin DCal](ADMIN-DCAL.md).
    (`pinnerDefaultQualifyingDays`; e.g. 6 of 6, 27 of 30). The value is
    editable (1 to the number of full days), and **↺ 90%** restores the
    suggestion. Moving the dates refills the suggestion unless you have edited
-   the days. A day counts when the node passes 90% of at least 20 independent
-   spot checks. The award cap (first finishers win) is also set here.
+   the days. A day counts when the node has at least 20 independent spot
+   checks and at least 90% of them pass. The hint shows the **join-by** time:
+   the latest approval that still leaves enough full days. It warns when that
+   is under 24 hours after the start; leave slack for new pinners, or require
+   fewer days than the timebox holds. The award cap (first finishers win) is
+   also set here.
 3. **🎁 The gift** pays fixed bonuses in **ETH and/or USDC and/or Ommm**
    (toggle chips, each with its own per-finisher amount; defaults 0.002 ETH,
    $5, 1,000 Ommm), five winners; each asset's budget = bonus × winners. One
@@ -60,17 +64,21 @@ bonus budget and optional NFT gifts. See [Admin DCal](ADMIN-DCAL.md).
    Activation requires a signed review plus enough of each selected asset for
    every outstanding campaign budget (primary and extras) in that fund. No quote is needed: published
    terms and amounts are immutable, with no payout-time repricing.
-5. The published offer appears on **right ankh → DCal**. Opening it leads to
-   registration and the existing node setup/enrollment dialog. A listener or
-   musician signs acceptance of the campaign terms, enrolls their own
-   Discord-linked node and obtains owner approval. These are free signatures,
-   not payment transactions. No song votes or manually supplied uptime claims
-   count toward pinning bonuses.
-6. Each full **America/New_York** day inside the offer and after registration
-   needs at least **20 independent checks and 90% sampled availability**.
+5. The published offer appears on **right ankh → DCal**, whose
+   **🛰 Open the IPFS pinning map** button opens the IPFS Pinning panel on the
+   swarm map (the same as `?pinning=network`; `?pinning=mine` and
+   `?pinning=cost` open My Node and the cost page). Radio announcements link
+   there too, not to the `?promotion=` claim page. There is no sign-up: every
+   owner-approved node is enrolled automatically from the later of the
+   campaign start and its approval. No song votes or manually supplied uptime
+   claims count toward pinning bonuses.
+6. Each full **America/New_York** day inside the offer and after enrollment
+   needs at least **20 independent checks with at least 90% passed**.
    Days need not be consecutive. Partial opening/joining/closing days are
-   excluded. DST days use actual local midnight boundaries, not fixed 24-hour
-   intervals. Missing historical daily records are not invented.
+   excluded, so the DCal event shows the join-by time and warns a node that
+   joined too late to finish. DST days use actual local midnight boundaries,
+   not fixed 24-hour intervals. Missing historical daily records are not
+   invented.
 7. First finishers fill the bonus slots, ordered by completion midnight,
    then campaign registration time, then wallet address. A hashed,
    campaign-scoped Discord identity permits only one winner per identity.

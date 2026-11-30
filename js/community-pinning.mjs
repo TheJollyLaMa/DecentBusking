@@ -117,7 +117,7 @@ export function initCommunityPinning({ fetchImpl = fetch } = {}) {
         if (wallet && selectedProvider === 'local') try { localStorage.setItem(`pinner-music-pinned:${wallet}`, new Date().toISOString()); } catch {}
         fuel();
       }
-      rewardStatus.textContent = 'Your pins add a community copy. Only joined, approved nodes with qualifying independent checks earn weekly awards.';
+      rewardStatus.textContent = 'Your pins add a community copy. Only approved nodes that pass enough independent checks earn a weekly share.';
     } catch (error) { progress.textContent = error.message; }
     finally { key.value = ''; busy = false; updateProvider(); }
     await rewardsView?.load();
@@ -128,6 +128,14 @@ export function initCommunityPinning({ fetchImpl = fetch } = {}) {
   });
   dialog.addEventListener('close', () => { key.value = ''; });
   updateProvider();
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('pinning')) {
+    const page = params.get('pinning');
+    params.delete('pinning');
+    const query = params.toString();
+    window.history?.replaceState?.(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+    window.dispatchEvent(new CustomEvent('open-community-pinning', { detail: { page } }));
+  }
 }
 
 if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', () => initCommunityPinning(), { once: true });

@@ -1,6 +1,6 @@
 import { PINNER_CAMPAIGN_FUND, PINNER_CAMPAIGN_VERSION, PROMOTIONS_USDC, PROMOTION_TEMPLATES, PINNER_BONUS_ASSETS, campaignAsset,
   formatAssetUnits, parseAssetAmount, pinnerCampaignAmounts, pinnerCampaignFullDays, pinnerDefaultQualifyingDays,
-  pinnerCampaignTerms, PINNER_DEFAULT_DAY_SHARE } from './promotions.mjs?v=20261130-pinner-gifts';
+  pinnerCampaignTerms, PINNER_DEFAULT_DAY_SHARE, pinnerCampaignWindow } from './promotions.mjs?v=20261130-pinner-gifts';
 import { cachedEthUsd, loadEthUsd, weiToUsdText } from './eth-usd-quote.mjs?v=20261126-eth-gifts';
 import { newYorkInputToUtc, utcToNewYorkInput } from './radio-calendar.mjs';
 import { isAdminWallet } from './admin-access.mjs';
@@ -227,7 +227,16 @@ export function openPinnerCampaignEditor({ campaign = null, source = null, start
   const startRow = dateRow('🟢', 'Start', 'startsAt');
   const endRow = dateRow('🏁', 'End', 'endsAt');
   let renderRequirements = () => {};
-  const requirementsText = () => `${values.qualifyingDays} of ${full()} full days pinned · 90% checks/day · first ${values.maxAwards} pinners`;
+  const requirementsText = () => `${values.qualifyingDays} of ${full()} full days pinned · 20+ checks, 90% passing each day · first ${values.maxAwards} pinners`;
+  function joinByText() {
+    try {
+      const fit = pinnerCampaignWindow(values.startsAt, values.endsAt, values.qualifyingDays);
+      if (!fit.joinBy) return '';
+      const hours = Math.round((Date.parse(fit.joinBy) - Date.parse(values.startsAt)) / 3600000);
+      const when = new Date(fit.joinBy).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+      return ` Pinners must be approved and pinning by ${when} to finish${hours < 24 ? ` — only ${Math.max(0, hours)}h after the start, so allow more slack unless this is for existing pinners` : ''}.`;
+    } catch { return ''; }
+  }
   const requirementsRow = row('📌', 'Pinning requirements', requirementsText, (body, done) => {
     const days = el('input'), awards = el('input'), hint = el('p', 'rc-help');
     days.type = 'number'; days.min = 1; days.setAttribute('aria-label', 'Required qualifying days');
@@ -237,7 +246,7 @@ export function openPinnerCampaignEditor({ campaign = null, source = null, start
       days.max = Math.max(1, full());
       days.value = values.qualifyingDays;
       awards.value = values.maxAwards;
-      hint.textContent = `${values.qualifyingDays} of ${full()} full days ≈ ${full() ? Math.round(values.qualifyingDays / full() * 100) : 0}% · suggested ${suggested} (≥${Math.round(PINNER_DEFAULT_DAY_SHARE * 100)}%). A day counts when the node passes 90% of at least 20 independent checks.`;
+      hint.textContent = `${values.qualifyingDays} of ${full()} full New York days (${full() ? Math.round(values.qualifyingDays / full() * 100) : 0}% of the timebox) · suggested ${suggested}. A day counts when the node has 20+ independent checks and 90%+ of them pass; the day a pinner joins never counts.${joinByText()}`;
     };
     days.addEventListener('input', () => { values.qualifyingDays = Number(days.value); values.daysTouched = true; renderRequirements(); changed(); });
     awards.addEventListener('input', () => { values.maxAwards = Number(awards.value); changed(); });
