@@ -5,6 +5,7 @@ import { isAdminWallet } from './admin-access.mjs';
 import { formatUsdcUnits } from './usdc-format.mjs';
 import { SETTLEMENT_ROUTER_ADDRESS } from './fund-admin.mjs';
 import { infoTip } from './pinner-tip.mjs?v=20261205-pinner-calc';
+import { stationHeader } from './pinner-identity.mjs?v=20261130-pinner-stations';
 
 const service = () => {
   const value = window.DecentConfig?.ipfsUploadServiceUrl;
@@ -146,7 +147,9 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       'Pinning earns a share of the weekly fund with or without a campaign. While a pinning campaign runs, approved online nodes are in it automatically and qualifying bonuses file themselves.',
       'Shared Pinata stays primary; your node is an independent community copy.',
     ], 'How pinner rewards work'));
-    root.append(head, processStrip(), checklist(mine));
+    root.append(head);
+    if (wallet) root.append(stationHeader(doc, wallet, { mine: true, health: mine ? mine.status : '', fetchImpl }));
+    root.append(processStrip(), checklist(mine));
     if (mine) {
       const card = element('div', '', 'pinner-personal');
       card.append(element('strong', `${mine.successfulChecks} ✓ · ${mine.failedChecks} ✕ · ${(mine.availabilityBps / 100).toFixed(1)}%`),

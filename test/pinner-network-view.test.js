@@ -39,3 +39,20 @@ test('earnings projection splits the pot, adds hardware and internet, and finds 
     assert.throws(() => projectPinnerEarnings({ ...base, ...changes }), /nonnegative/);
   }
 });
+
+test('IPFS station identity prefers ENS, falls back to Discord, and always has a readable name', async () => {
+  const { stationIdentity } = await import('../js/pinner-identity.mjs');
+  const wallet = '0x807061df657a7697c04045da7d16d941861caabc';
+  const discord = { discord: { displayName: 'Vac', avatarURI: 'https://cdn.discordapp.com/a.png', bannerURI: 'https://cdn.discordapp.com/b.png' } };
+  const withEns = stationIdentity(wallet, discord, { name: 'jolly.eth', avatarURI: 'ipfs://bafyavatar', bannerURI: '' }, 'https://gw.test/ipfs/');
+  assert.equal(withEns.name, 'jolly.eth');
+  assert.deepEqual(withEns.avatar, ['https://gw.test/ipfs/bafyavatar', 'https://cdn.discordapp.com/a.png']);
+  assert.equal(withEns.banner, 'https://cdn.discordapp.com/b.png');
+  const discordOnly = stationIdentity(wallet, discord, null);
+  assert.equal(discordOnly.name, 'Vac');
+  assert.deepEqual(discordOnly.avatar, ['https://cdn.discordapp.com/a.png']);
+  const bare = stationIdentity(wallet, {}, null);
+  assert.equal(bare.name, '0x8070…aabc');
+  assert.deepEqual(bare.avatar, []);
+  assert.equal(bare.banner, '');
+});
