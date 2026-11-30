@@ -39,7 +39,7 @@ test('media buffering rejects HTTP errors, invalid lengths, empty and oversized 
   ]) {
     await assert.rejects(bufferRadioMedia('https://media.example/song', {
       maxBytes: 4, fetchImpl: async () => response,
-    }), /Paid media download/);
+    }), /Radio media download/);
   }
 });
 
