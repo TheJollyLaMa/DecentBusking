@@ -137,7 +137,10 @@ routers open the way automatically (UPnP). Give a freshly started node about
 
 ### 4. Pin the shared music
 
-The header's IPFS button opens a network dashboard first. **Network** shows real
+The header's IPFS button briefly reports the upload connection, then dismisses
+that popup after four seconds; the result remains in the button's tooltip and
+status dot. An online Pinata worker does **not** mean your own node is verified
+or earning. The button opens a network dashboard first. **Network** shows real
 registered nodes, recent verification and the weekly pot (tap ⓘ for the rules
 and verifier snapshot time) as a DecentCanopy-style constellation: the DBusk
 archive at the centre, shared Pinata on the inner orbit and one star per

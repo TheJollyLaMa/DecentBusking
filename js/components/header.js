@@ -68,6 +68,7 @@ const MOBILE_HEADER_SHELL_STYLE = `
     filter: drop-shadow(0 0 4px rgba(255,143,77,.7));
   }
   .header-ipfs-control {
+    pointer-events: none;
     position: absolute;
     top: 16px;
     left: 16px;
@@ -78,6 +79,7 @@ const MOBILE_HEADER_SHELL_STYLE = `
     font: 600 12px/1 'Segoe UI', sans-serif;
   }
   .header-ipfs-button {
+    pointer-events: auto;
     position: relative;
     display: inline-flex;
     align-items: center;
@@ -100,6 +102,7 @@ const MOBILE_HEADER_SHELL_STYLE = `
   .header-ipfs-dot.ready { background: #40d6a0; box-shadow: 0 0 8px rgba(64,214,160,.9); }
   .header-ipfs-dot.error { background: #ff6e61; box-shadow: 0 0 7px rgba(255,110,97,.75); }
   .header-ipfs-status {
+    pointer-events: none;
     max-width: 210px;
     padding: 7px 9px;
     color: #f2e8da;
@@ -109,6 +112,7 @@ const MOBILE_HEADER_SHELL_STYLE = `
     font-size: 11px;
     line-height: 1.35;
   }
+  .header-ipfs-status[hidden] { display: none; }
   @media (max-width: 600px) {
     header {
       position: relative;
@@ -443,7 +447,7 @@ class DecentBuskingHeader extends HTMLElement {
           <span class="header-ipfs-label">IPFS</span>
           <span class="header-ipfs-dot" aria-hidden="true"></span>
         </button>
-        <span class="header-ipfs-status" hidden>Checking IPFS…</span>
+        <span class="header-ipfs-status" role="status" hidden>Checking IPFS…</span>
       </div>
       <header>
         <svg class="header-energy-network" aria-hidden="true" preserveAspectRatio="none"></svg>
@@ -485,6 +489,7 @@ class DecentBuskingHeader extends HTMLElement {
   }
 
   disconnectedCallback() {
+    clearTimeout(this._ipfsStatusTimer);
     document.removeEventListener('wallet-connected', this._syncWallet);
     document.removeEventListener('wallet-disconnected', this._syncWallet);
   }
@@ -542,6 +547,7 @@ class DecentBuskingHeader extends HTMLElement {
 
     button.addEventListener('click', async () => {
       const config = window.DecentConfig || {};
+      clearTimeout(this._ipfsStatusTimer);
       button.disabled = true;
       status.hidden = false;
       status.textContent = 'Checking IPFS connection…';
@@ -571,6 +577,8 @@ class DecentBuskingHeader extends HTMLElement {
         window.dispatchEvent(new CustomEvent('ipfs-connection-changed', { detail: { connected: false, error: error.message } }));
       } finally {
         button.disabled = false;
+        button.title = status.textContent;
+        if (this.isConnected) this._ipfsStatusTimer = setTimeout(() => { status.hidden = true; }, 4000);
         window.dispatchEvent(new CustomEvent('open-community-pinning'));
       }
     });
