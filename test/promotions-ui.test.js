@@ -527,7 +527,7 @@ test('Supporter payroll sends one #75 from the admin wallet only after a journal
   assert.deepEqual(buttons(), []);
 });
 
-test('earned Supporter notifications remain after campaign closure until delivery', async () => {
+test('earned Supporters do not keep an expired referral invitation in For You', async () => {
   const { activeReferralInvites, renderReferralInviteCard } = await import('../js/profile-inbox.mjs');
   const wallet = '0x' + '12'.repeat(20);
   const now = Date.parse('2026-11-15T00:00:00Z');
@@ -536,7 +536,7 @@ test('earned Supporter notifications remain after campaign closure until deliver
     supporterToken: { eligible: true, delivery: 'owed' },
     gifts: [{ trigger: 'participation', amountUnits: '0', supporter: true }],
     giftAwards: [{ trigger: 'participation', amountUnits: '0', status: 'supporter-only' }] };
-  assert.deepEqual(activeReferralInvites({ participantProfiles: [profile] }, wallet, now), [profile]);
+  assert.deepEqual(activeReferralInvites({ participantProfiles: [profile] }, wallet, now), []);
   const node = tag => ({ tag, children: [], dataset: {}, style: { setProperty() {} },
     classList: { add() {}, remove() {} }, append(...items) { this.children.push(...items); },
     setAttribute() {}, addEventListener() {} });
@@ -557,7 +557,7 @@ test('fixed ETH amounts show a live USD estimate only when a quote is available'
   assert.equal(ethWithUsd('1500000000000000000', null), '1.5 ETH');
 });
 
-test('For You pinner cards show verified day progress until owed rewards settle', async t => {
+test('For You pinner cards show verified day progress only during the campaign', async t => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
   t.after(() => previous ? Object.defineProperty(globalThis, 'sessionStorage', previous) : delete globalThis.sessionStorage);
   const quote = JSON.stringify({ rate: 3000, savedAt: Date.now() });
@@ -565,7 +565,7 @@ test('For You pinner cards show verified day progress until owed rewards settle'
   const { activePinnerCampaigns, renderPinnerCampaignCard } = await import('../js/profile-inbox.mjs');
   const wallet = '0x' + '34'.repeat(20);
   const now = Date.parse('2026-12-10T00:00:00Z');
-  const stats = { wallet, campaignId: 'pin-1', template: 'pinner', title: 'Pin Reward', status: 'published', asset: 'eth',
+  const stats = { wallet, campaignId: 'pin-1', template: 'pinner', title: 'Pin Reward', registered: true, status: 'published', asset: 'eth',
     startsAt: '2026-11-28T05:00:00Z', endsAt: '2026-12-28T05:00:00Z', qualifyingDays: 3, maxAwards: 5,
     rewardUnits: '1000000000000000', completedDays: 2, nodeStatus: 'active', eligible: false, rank: null,
     claimStatus: 'not-submitted', pendingUnits: '0', approvedUnits: '0', paidUnits: '0', nftGifts: [],
@@ -587,7 +587,25 @@ test('For You pinner cards show verified day progress until owed rewards settle'
   const ended = Date.parse('2027-01-10T00:00:00Z');
   assert.deepEqual(activePinnerCampaigns({ participantProfiles: [stats] }, wallet, ended), []);
   const owed = { ...stats, approvedUnits: '1000000000000000' };
-  assert.deepEqual(activePinnerCampaigns({ participantProfiles: [owed] }, wallet, ended), [owed]);
+  assert.deepEqual(activePinnerCampaigns({ participantProfiles: [owed] }, wallet, ended), []);
+});
+
+test('For You requires this wallet’s invitation or enrollment and the offer window, not the claims window', async () => {
+  const { activeReferralInvites, activePinnerCampaigns } = await import('../js/profile-inbox.mjs');
+  const wallet = '0x' + 'ab'.repeat(20);
+  const start = Date.UTC(2026, 10, 28), end = start + 86400000;
+  for (const [template, select] of [['referral', activeReferralInvites], ['pinner', activePinnerCampaigns]]) {
+    const offer = { wallet, template, status: 'published', startsAt: new Date(start).toISOString(),
+      endsAt: new Date(end).toISOString(), claimDeadline: new Date(end + 86400000).toISOString() };
+    const visible = (extra, now) => select({ participantProfiles: [{ ...offer, ...extra }] }, wallet.toUpperCase(), now).length;
+    assert.equal(visible({ invited: true }, start - 1), 0);
+    assert.equal(visible({ invited: true }, start), 1);
+    assert.equal(visible({ registered: true }, end - 1), 1);
+    assert.equal(visible({ invited: true, pendingUnits: '25' }, end), 0);
+    assert.equal(visible({}, start), 0);
+    assert.equal(visible({ registered: true, wallet: '0x' + 'cd'.repeat(20) }, start), 0);
+    for (const status of ['paused', 'draft', 'closed', 'archived']) assert.equal(visible({ invited: true, status }, start), 0);
+  }
 });
 
 test('Supporter queue reports blocked browser storage without breaking the payroll panel', async t => {

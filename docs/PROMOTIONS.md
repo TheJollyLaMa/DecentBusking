@@ -286,8 +286,10 @@ would allow them once the asset is approved.
 
 The user's own profile has a permanent **✨ For you** carousel (‹ › arrows)
 for platform notifications: live-performer after-show payments and referral
-campaign invites. Every curated referrer of a published or paused campaign sees
-an invite card until claims close, even before joining. It shows earned versus
+campaign invites. Campaign cards appear only here, for the wallet invited to
+or registered in a published campaign, from its start up to (but not including)
+its end. Pausing the campaign hides the card. A later claim deadline or an
+outstanding payment does not extend participation. The referral card shows earned versus
 possible USDC as a ring, the leg amounts, required votes, open slots, the
 Supporter-token goal, and an avatar for each referred musician (ENS avatar or
 👽) with a vote-progress ring. **🔗 Copy invite** copies the referral link
@@ -327,9 +329,9 @@ one record. A proven reverted attempt returns the token to owed. **🔎 Check**
 reconciles an interrupted send and accepts a replacement transaction hash.
 **↩** releases a preparation without a hash only after wallet-history review,
 with a recorded reason. Tokens come from the admin wallet's existing inventory;
-nothing is minted. Recipients see **🎖 Supporter
-🎁** in **✨ For you** until delivery, including after the campaign closes.
-An active invite shows **🎖 Supporter ✅** after delivery; a closed invite clears.
+nothing is minted. During an active campaign, recipients see **🎖 Supporter 🎁**
+in **✨ For you**, or **🎖 Supporter ✅** after delivery. When the campaign ends
+the card clears; unpaid claims and undelivered tokens remain in their settlement queues.
 
 #### 🔒 Shared NFT escrow (Base `0x7a3C…6b91`)
 

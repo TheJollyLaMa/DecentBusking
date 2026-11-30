@@ -202,9 +202,11 @@ sample. **Pinned locally is not the same as externally verified.** Even
 - **Marker pinned, verifier fails:** keep the marker. Do not keep resetting it
   or sending payments. Allow IPFS through your firewall and router swarm
   TCP/UDP ports; never expose the API on port **5001**.
-- **Public + pinned, but still failing:** give DBusker the report and the exact
-  error. Ask for a verifier/block-transfer investigation, not another reset.
-  A stale connection may need an IPFS Desktop restart; pins survive restart.
+- **Public + pinned, but still failing:** keep the existing marker. A successful
+  connection is not a successful block read. Give DBusker the report or follow
+  [the verifier investigation](https://github.com/TheJollyLaMa/DecentBusking/issues/546).
+  Setup tests do not count as failed weekly checks. Even the founding node
+  starts accumulating weekly checks only after independent verification and owner approval.
 - **Marker passes, music fails:** pin/update the music, then check again.
 
 DBusker can explain these steps and help file a bug report, but cannot approve
