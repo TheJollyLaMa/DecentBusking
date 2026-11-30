@@ -132,6 +132,71 @@ function serveMedia(req, res, bytes) {
   res.end(bytes);
 }
 
+test('a failed download selects a fully buffered alternate while only the gong stretches', { timeout: 25000 }, async t => {
+  const { JukeLoopSession } = await import('../discord-bot/jukeloop.js');
+  const full = wav(0.8);
+  const requests = [];
+  let finishAlternate;
+  const server = createServer((req, res) => {
+    requests.push(req.url);
+    if (req.url === '/broken') {
+      res.writeHead(200, { 'content-length': full.length });
+      res.write(full.subarray(0, 100));
+      setImmediate(() => res.destroy());
+    } else if (req.url === '/alternate') {
+      res.writeHead(200, { 'content-length': full.length });
+      res.write(full.subarray(0, 100));
+      finishAlternate = () => res.end(full.subarray(100));
+    } else serveMedia(req, res, full);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const outcomes = [];
+  let lastGongPacket = 0;
+  const session = new JukeLoopSession({ websitePlayback: true, client: { isReady: () => false }, schedule: [],
+    publicBroadcast: { enabled: true, radioPacket(packet, program) {
+      if (program.playId.startsWith('gap:')) lastGongPacket = Date.now();
+    } } });
+  t.after(() => session.destroy());
+  session._queue = ['current', 'broken', 'alternate'].map(trackId =>
+    verifiedRecording({ trackId, title: trackId }, 0.8));
+  session._getFreshUrl = async track => `http://127.0.0.1:${server.address().port}/${track.trackId}`;
+  const primeNext = session._primeNext.bind(session);
+  session._primeNext = () => { if (session._nowPlaying?.trackId === 'current') primeNext(); };
+  session._collectReactions = async () => {
+    const play = session._completedPlay;
+    session._completedPlay = null;
+    if (play) outcomes.push({ trackId: play.trackId, ...await play.completion });
+  };
+  const until = async condition => {
+    const deadline = Date.now() + 5000;
+    while (!condition()) {
+      assert.ok(Date.now() < deadline, 'playback condition did not become ready');
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  };
+  await session._playNext();
+  await until(() => lastGongPacket && finishAlternate);
+  assert.equal(outcomes[0].trackId, 'current');
+  assert.equal(outcomes[0].reason, 'clean_eof');
+  assert.equal(outcomes[0].decodedMs, 800);
+  assert.equal(requests.filter(url => url === '/broken').length, 2);
+  // Hold the complete download beyond both the six-second gap and the first gong asset's tail.
+  await new Promise(resolve => setTimeout(resolve, 10000));
+  assert.ok(Date.now() - lastGongPacket < 500, 'gong audio continues while the alternate downloads');
+  assert.equal(session._nowPlaying, null, 'no partial recording is aired');
+  finishAlternate();
+  await until(() => session._nowPlaying?.trackId === 'alternate');
+  assert.equal(session._changeoverGapPlaying, false, 'the next song is not mistaken for a gong');
+  const resumed = Date.now();
+  await until(() => outcomes.length === 2);
+  assert.ok(lastGongPacket <= resumed, 'no gong is mixed into the playing song');
+  assert.equal(outcomes[1].trackId, 'alternate');
+  assert.equal(outcomes[1].reason, 'clean_eof');
+  assert.equal(outcomes[1].decodedMs, 800);
+  assert.ok(outcomes.every(play => play.playedMs >= 780), 'both complete song tails reached the player');
+});
+
 test('real FFmpeg rejects a truncated recording before it can be classified as delivered', async t => {
   const { createFFmpegStream, monitorAudioCompletion } = await import('../discord-bot/jukeloop.js');
   const full = wav(1), truncated = full.subarray(0, 10045);
