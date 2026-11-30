@@ -55,6 +55,14 @@
     "files": ["wiki/Earn-by-Pinning.md", "docs/PINNER-NETWORK.md", "js/pinner-rewards.mjs", "js/community-pinning.mjs", "js/pinner-rewards-ui.mjs", "discord-bot/community-pinner-client.js", "test/pinner-rewards.test.js"]
   },
   {
+    "id": "pinning-setup",
+    "entryFiles": ["wiki/Earn-by-Pinning.md"],
+    "entryEvidence": { "wiki/Earn-by-Pinning.md": "Ownership verification failed: Check my setup" },
+    "aliases": ["ownership could not be verified", "peer could not serve", "check my setup", "enrollment marker", "pinning setup", "ownership verification", "missing marker"],
+    "terms": ["pinning setup marker peer local Public verifier block transfer payment reset"],
+    "files": ["wiki/Earn-by-Pinning.md", "docs/PINNER-NETWORK.md", "js/pinner-rewards-ui.mjs", "discord-bot/pinner-probe.js"]
+  },
+  {
     "id": "funds",
     "entryFiles": ["js/fund-tour.mjs"],
     "aliases": ["fund", "funds", "fund allocation", "follow the money", "trace", "traceable", "funding history", "paid the artists"],

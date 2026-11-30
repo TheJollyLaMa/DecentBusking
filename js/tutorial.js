@@ -1164,7 +1164,8 @@ function _cancelAutoLaunch() {
 }
 
 function _autoLaunch() {
-  if (new URLSearchParams(window.location?.search || '').has('promotion')) return;
+  const params = new URLSearchParams(window.location?.search || '');
+  if (params.has('promotion') || params.has('ispy')) return;
   const requested = new URLSearchParams(window.location?.search || '').get('tutorial');
   if (requested === 'payroll') return;
   if (requested === 'splits') {

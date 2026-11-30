@@ -73,6 +73,14 @@ export async function resolvePinnerAddresses(peerId, { fetchImpl = fetch } = {})
   return [...new Set(addresses)].slice(0, 4);
 }
 
+export function normalizePinnerAddresses(values, peerId) {
+  if (!Array.isArray(values) || values.length > 100 || values.some(value => typeof value !== 'string' || value.length > 1024)) {
+    throw new Error('Invalid IPFS peer addresses');
+  }
+  peerId = normalizePinnerPeerId(peerId);
+  return [...new Set(values.map(value => publicPeerAddress(value, peerId)).filter(Boolean))].slice(0, 4);
+}
+
 export function verifyPinnerBlock(cid, bytes) {
   const expected = CID.parse(cid).multihash;
   if (expected.code !== 0x12 || !createHash('sha256').update(bytes).digest().equals(Buffer.from(expected.digest))) {
@@ -98,6 +106,12 @@ export async function probeKuboPeer({ peerAddress, rootCid, ownershipCid, execut
     config.Discovery.MDNS.Enabled = false;
     config.Routing.Type = 'none';
     if (config.AutoConf) config.AutoConf.Enabled = false;
+    // Kubo normally suppresses initial wants to unfamiliar public peers. In this
+    // empty, outbound-only repo the registered peer is the only possible target.
+    config.Internal ??= {};
+    config.Internal.Bitswap ??= {};
+    config.Internal.Bitswap.BroadcastControl ??= {};
+    config.Internal.Bitswap.BroadcastControl.Enable = false;
     config.Addresses.Swarm = [];
     config.Addresses.Gateway = '';
     config.Addresses.API = `/unix${join(directory, 'api.sock')}`;
@@ -168,8 +182,9 @@ export function createPinnerProbe({ fetchImpl = fetch } = {}) {
   const executable = kubo.path({ autoDownload: false });
   return {
     initialize: () => run(executable, ['version'], { timeout: 15000 }),
-    async check({ peerId, rootCid, ownershipCid }) {
-      const addresses = await resolvePinnerAddresses(peerId, { fetchImpl });
+    async check({ peerId, rootCid, ownershipCid, peerAddresses = [] }) {
+      const current = normalizePinnerAddresses(peerAddresses, peerId);
+      const addresses = current.length ? current : await resolvePinnerAddresses(peerId, { fetchImpl });
       if (!addresses.length) return { ok: false, blockCid: '', latencyMs: 0, reason: 'No public TCP or QUIC address is advertised by this peer' };
       return probeKuboPeer({ peerAddress: addresses, rootCid, ownershipCid, executable });
     },

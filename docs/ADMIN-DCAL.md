@@ -7,6 +7,32 @@ remain visible in the dialog. Choose Long-Form, 0 Votes, Top10 or Rising Stars
 and drag the single radio button. Campaigns have their own single selector/button;
 the last choice is **Custom**.
 
+The admin calendar puts its title and refresh control together, keeps the gas
+gauge centered at its existing size, and places the week-building instruction
+above the header rule. Campaign bars are half-height. Scheduling and reminder
+settings are edited from the calendar items rather than a separate Advanced
+section.
+
+Each radio occurrence has an **Announce in Discord** checkbox and lead-time
+selector (at start, 5/15/30 minutes, 1/3 hours, or 1/3/7 days). Campaign bars
+have the same reminder setting; only published campaigns send an automatic
+reminder. A start-time reminder has a ten-minute catch-up window. Settings are
+saved in the owner-signed shared calendar snapshot. For a booked Live
+Performance, this changes only its announcement preference, not the booking
+or performer terms.
+Each active radio or published campaign occurrence also has **Announce Now**.
+It opens an editable message draft with the event title and time (campaigns
+include their offer link), destination/mention controls, and an exact preview.
+Nothing is sent until the owner explicitly confirms; stale schedule previews
+are rejected, and Discord delivery receipts are reconciled rather than blindly
+resent. Previously announced campaigns require explicit re-announcement;
+uncertain promotional deliveries must be reconciled first. Campaign storage
+errors are surfaced separately and do not stop radio reminders. New timing
+controls remain disabled until the worker advertises the matching calendar
+announcement version, preventing lost settings during staggered deployment.
+Campaign discovery refreshes at most once per minute between changes, and
+rechecks current campaign state when a reminder becomes due and before sending.
+
 ## Saved Long-Form investigation (2026-11-27, read-only)
 
 The live schedule contained `program-d048e5d9-3219-4da1-b1ff-71871d359521`:

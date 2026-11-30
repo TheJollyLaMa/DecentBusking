@@ -474,6 +474,15 @@ test('schedule failure persists separate financial/schedule state and supports s
  assert.equal(cancelled.bookings[0].scheduleStatus,'failed'); assert.ok(cancelled.bookings[0].cancelled);
  fail=false; assert.equal((await f.exec({action:'schedule',id:b.id})).bookings[0].scheduleStatus,'synced');
 });
+test('resyncing a live booking preserves its calendar announcement preference',async()=>{
+const f=await fixture();
+await f.create(); const b=(await f.service.getState()).bookings[0];
+await f.exec({action:'schedule',id:b.id});
+Object.assign(f.schedule().events[0],{announce:false,announceLeadMinutes:1440});
+await f.exec({action:'schedule',id:b.id});
+assert.equal(f.schedule().events[0].announce,false);
+assert.equal(f.schedule().events[0].announceLeadMinutes,1440);
+});
 test('failed checkpoint never publishes an undurable booking',async()=>{
  const f=await fixture({save:async()=>{throw Error('durability unavailable');}});
  await assert.rejects(f.create(),/durability/);
@@ -586,4 +595,28 @@ test('at-start and in-progress cancellation suppress recurring live slot and pre
    assert.equal(nextFriday.cancelledOccurrenceId,undefined);
    assert.equal(f.schedule().events[0].cancellationReason,'Platform incident');
  }
+});
+
+test('pilot Supporter success gift moves through the shared NFT escrow lot', async () => {
+ const { pilotGiftToken, liveGiftEscrowView, liveGiftWorkLabel } = await import('../js/live-gift-escrow.mjs');
+ const { LIVE_PILOT_POLICY, LIVE_PILOT_COMPANION_OFFER } = await import('../js/live-bookings.mjs');
+ const { renderLiveGiftEscrow } = await import('../js/live-performance-admin.mjs');
+ const b = { id:'friday-live-performance:2026-12-04:abc', wallet:'0xAbC0000000000000000000000000000000000001', payoutPolicy:LIVE_PILOT_POLICY,
+  additionalOffer:LIVE_PILOT_COMPANION_OFFER, startUtc:'2026-12-05T01:00:00Z', endUtc:'2026-12-05T02:00:00Z' };
+ assert.deepEqual(pilotGiftToken(b), { contract:'0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b', tokenId:'75', quantity:1n });
+ assert.equal(pilotGiftToken({ ...b, gift:{ tokenId:'75' } }), null, 'asset bookings keep their own booking-escrow gift');
+ assert.equal(pilotGiftToken({ ...b, payoutPolicy:'' }), null);
+ assert.match(liveGiftWorkLabel(b, pilotGiftToken(b)), /^decentbusking:live-gift:friday-live-performance:2026-12-04:abc:0xabc0+1:0xe63e/);
+ const before = Date.parse('2026-12-01T00:00:00Z'), after = Date.parse('2026-12-06T00:00:00Z'), closed = Date.parse('2026-12-20T00:00:00Z');
+ const actions = (lot, now, booking = b) => liveGiftEscrowView({ b:booking, lot, now }).actions.map(([name]) => name);
+ assert.deepEqual(actions({ held:0n, accepted:true }, before), ['giftEscrowDeposit']);
+ assert.deepEqual(actions({ held:1n, accepted:true }, before), [], 'no release before the performance');
+ assert.deepEqual(actions({ held:1n, accepted:true }, after), ['giftEscrowRelease']);
+ assert.deepEqual(actions({ held:1n, accepted:true }, after, { ...b, cancelled:true }), [], 'canceled gifts wait for reclaim');
+ assert.deepEqual(actions({ held:1n, accepted:true }, closed), ['giftEscrowReclaim']);
+ assert.deepEqual(actions({ held:0n, accepted:true, released:true }, after), []);
+ assert.deepEqual(actions({ held:0n, accepted:false }, before), [], 'non-allowlisted collections keep the wallet path');
+ assert.deepEqual(actions({ error:'rpc down' }, before), [], 'unreadable escrow offers no actions');
+ assert.match(renderLiveGiftEscrow(b, { held:1n, accepted:true }, after), /data-live-action="giftEscrowRelease"/);
+ assert.equal(renderLiveGiftEscrow({ ...b, payoutPolicy:'' }, null, after), '');
 });

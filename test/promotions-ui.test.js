@@ -527,7 +527,7 @@ test('Supporter payroll sends one #75 from the admin wallet only after a journal
   assert.deepEqual(buttons(), []);
 });
 
-test('earned Supporter notifications remain after campaign closure until delivery', async () => {
+test('earned Supporters do not keep an expired referral invitation in For You', async () => {
   const { activeReferralInvites, renderReferralInviteCard } = await import('../js/profile-inbox.mjs');
   const wallet = '0x' + '12'.repeat(20);
   const now = Date.parse('2026-11-15T00:00:00Z');
@@ -536,7 +536,7 @@ test('earned Supporter notifications remain after campaign closure until deliver
     supporterToken: { eligible: true, delivery: 'owed' },
     gifts: [{ trigger: 'participation', amountUnits: '0', supporter: true }],
     giftAwards: [{ trigger: 'participation', amountUnits: '0', status: 'supporter-only' }] };
-  assert.deepEqual(activeReferralInvites({ participantProfiles: [profile] }, wallet, now), [profile]);
+  assert.deepEqual(activeReferralInvites({ participantProfiles: [profile] }, wallet, now), []);
   const node = tag => ({ tag, children: [], dataset: {}, style: { setProperty() {} },
     classList: { add() {}, remove() {} }, append(...items) { this.children.push(...items); },
     setAttribute() {}, addEventListener() {} });
@@ -551,11 +551,21 @@ test('earned Supporter notifications remain after campaign closure until deliver
   assert.match(walk(deliveredCard).find(n => n.className?.includes('inbox-gift')).textContent, /✅$/);
 });
 
-test('For You pinner cards show verified day progress until owed rewards settle', async () => {
+test('fixed ETH amounts show a live USD estimate only when a quote is available', async () => {
+  const { ethWithUsd } = await import('../js/eth-usd-quote.mjs');
+  assert.equal(ethWithUsd('2000000000000000', 3350), '0.002 ETH ($6.70)');
+  assert.equal(ethWithUsd('1500000000000000000', null), '1.5 ETH');
+});
+
+test('For You pinner cards show verified day progress only during the campaign', async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  t.after(() => previous ? Object.defineProperty(globalThis, 'sessionStorage', previous) : delete globalThis.sessionStorage);
+  const quote = JSON.stringify({ rate: 3000, savedAt: Date.now() });
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: () => quote, setItem() {} } });
   const { activePinnerCampaigns, renderPinnerCampaignCard } = await import('../js/profile-inbox.mjs');
   const wallet = '0x' + '34'.repeat(20);
   const now = Date.parse('2026-12-10T00:00:00Z');
-  const stats = { wallet, campaignId: 'pin-1', template: 'pinner', title: 'Pin Reward', status: 'published', asset: 'eth',
+  const stats = { wallet, campaignId: 'pin-1', template: 'pinner', title: 'Pin Reward', registered: true, status: 'published', asset: 'eth',
     startsAt: '2026-11-28T05:00:00Z', endsAt: '2026-12-28T05:00:00Z', qualifyingDays: 3, maxAwards: 5,
     rewardUnits: '1000000000000000', completedDays: 2, nodeStatus: 'active', eligible: false, rank: null,
     claimStatus: 'not-submitted', pendingUnits: '0', approvedUnits: '0', paidUnits: '0', nftGifts: [],
@@ -573,10 +583,29 @@ test('For You pinner cards show verified day progress until owed rewards settle'
   assert.ok(nodes.some(n => n.textContent === '2/3'));
   assert.equal(nodes.filter(n => n.className === 'is-done').length, 2);
   assert.ok(nodes.some(n => n.textContent === 'Keep pinning · 1 days to go'));
+  assert.ok(nodes.some(n => n.textContent === '🎁 Pin 3 days → get 0.001 ETH ($3.00)'));
   const ended = Date.parse('2027-01-10T00:00:00Z');
   assert.deepEqual(activePinnerCampaigns({ participantProfiles: [stats] }, wallet, ended), []);
   const owed = { ...stats, approvedUnits: '1000000000000000' };
-  assert.deepEqual(activePinnerCampaigns({ participantProfiles: [owed] }, wallet, ended), [owed]);
+  assert.deepEqual(activePinnerCampaigns({ participantProfiles: [owed] }, wallet, ended), []);
+});
+
+test('For You requires this wallet’s invitation or enrollment and the offer window, not the claims window', async () => {
+  const { activeReferralInvites, activePinnerCampaigns } = await import('../js/profile-inbox.mjs');
+  const wallet = '0x' + 'ab'.repeat(20);
+  const start = Date.UTC(2026, 10, 28), end = start + 86400000;
+  for (const [template, select] of [['referral', activeReferralInvites], ['pinner', activePinnerCampaigns]]) {
+    const offer = { wallet, template, status: 'published', startsAt: new Date(start).toISOString(),
+      endsAt: new Date(end).toISOString(), claimDeadline: new Date(end + 86400000).toISOString() };
+    const visible = (extra, now) => select({ participantProfiles: [{ ...offer, ...extra }] }, wallet.toUpperCase(), now).length;
+    assert.equal(visible({ invited: true }, start - 1), 0);
+    assert.equal(visible({ invited: true }, start), 1);
+    assert.equal(visible({ registered: true }, end - 1), 1);
+    assert.equal(visible({ invited: true, pendingUnits: '25' }, end), 0);
+    assert.equal(visible({}, start), 0);
+    assert.equal(visible({ registered: true, wallet: '0x' + 'cd'.repeat(20) }, start), 0);
+    for (const status of ['paused', 'draft', 'closed', 'archived']) assert.equal(visible({ invited: true, status }, start), 0);
+  }
 });
 
 test('Supporter queue reports blocked browser storage without breaking the payroll panel', async t => {
@@ -587,4 +616,50 @@ test('Supporter queue reports blocked browser storage without breaking the payro
   const root = { textContent: '' };
   await loadSupporterPayroll({ getElementById: () => root });
   assert.match(root.textContent, /Supporter queue unavailable: Storage blocked/);
+});
+
+test('pinner campaign popout keeps a draft in place, separates requirements and steps through one funding button', async () => {
+  const editor = await import('../js/pinner-campaign-editor.mjs');
+  const shared = await import('../js/promotions.mjs');
+  const draft = { id: 'draft-1', status: 'draft', template: 'pinner', title: 'Test Pilot Pin Reward Campaign', asset: 'eth',
+    qualificationVersion: shared.PINNER_CAMPAIGN_VERSION, rewardUnits: '100000000000000', maxAwards: 5, qualifyingDays: 1,
+    startsAt: '2026-11-28T17:00:00.000Z', endsAt: '2026-12-05T17:00:00.000Z', claimDeadline: '2027-01-05T17:00:00.000Z',
+    supporterRewards: [{ chainId: 8453, contract: '0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b', tokenId: '77', quantity: 1 }] };
+  const values = editor.pinnerEditorValues({ campaign: draft });
+  assert.equal(values.id, 'draft-1');
+  assert.equal(values.qualifyingDays, 1);
+  assert.equal(values.daysTouched, true);
+  assert.equal(editor.pinnerEditorValues({ source: { ...draft, qualifyingDays: 30 }, startsAt: '2030-01-01T05:00:00.000Z' }).qualifyingDays, 7);
+
+  const usdc = editor.pinnerCampaignPayload({ ...values, asset: 'usdc', rewardUnits: '5000000', qualifyingDays: 6 });
+  assert.equal(usdc.asset, 'usdc');
+  assert.equal(usdc.budgetUnits, '25000000');
+  assert.equal(usdc.fund, shared.PINNER_CAMPAIGN_FUND);
+  assert.match(usdc.terms, /first to complete 6 qualifying/);
+  assert.throws(() => editor.pinnerCampaignPayload({ ...values, qualifyingDays: 7 }), /Required days must be 1–6/);
+  const multi = editor.pinnerCampaignPayload({ ...values, qualifyingDays: 6, extras: { ommm: '1000000000000000000', usdc: '2000000' } });
+  assert.deepEqual(multi.extraRewards.map(x => [x.asset, x.budgetUnits]), [['usdc', '10000000'], ['ommm', '5000000000000000000']]);
+  assert.match(multi.terms, /Plus 2\.00 USDC and 1 Ommm per approved participant/);
+  assert.equal(editor.pinnerCampaignPayload({ ...values, qualifyingDays: 6 }).extraRewards, undefined);
+  assert.deepEqual(editor.pinnerEditorValues({ campaign: { ...draft, extraRewards: multi.extraRewards } }).extras,
+    { usdc: '2000000', ommm: '1000000000000000000' });
+
+  const campaigns = [
+    { id: 'other', fund: shared.PINNER_CAMPAIGN_FUND, status: 'published', asset: 'eth', budgetUnits: '300', paidUnits: '100' },
+    { id: 'usdc', fund: shared.PINNER_CAMPAIGN_FUND, status: 'published', asset: 'usdc', budgetUnits: '999' },
+    { id: 'draft-1', fund: shared.PINNER_CAMPAIGN_FUND, status: 'draft', asset: 'eth', budgetUnits: '500' },
+  ];
+  assert.deepEqual(editor.pinnerFundAvailability({ balanceUnits: '450', campaigns, campaignId: 'draft-1', asset: 'eth', needUnits: 500n }),
+    { balance: 450n, others: 200n, free: 250n, shortfall: 250n });
+
+  const step = state => editor.pinnerNextStep({ money: units => `${units}u`, ...state });
+  assert.equal(step({ fund: { exists: false } }).step, 'create');
+  assert.equal(step({ fund: { exists: true, active: false } }).step, 'restore');
+  assert.deepEqual(step({ fund: { exists: true, active: true }, shortfallUnits: 250n }), { step: 'fund', label: '▶ Fund 250u & Activate' });
+  assert.deepEqual(step({ fund: { exists: true, active: true } }), { step: 'activate', label: '▶ Sign & Activate' });
+  assert.equal(step({ fund: { exists: true, active: true }, shortfallText: 'Ξ0.01 + $5.00' }).label, '▶ Fund Ξ0.01 + $5.00 & Activate');
+  assert.equal(editor.pinnerFundAvailability({ balanceUnits: '100', asset: 'usdc', needUnits: 50n, campaigns: [{ id: 'x',
+    fund: shared.PINNER_CAMPAIGN_FUND, status: 'published', asset: 'eth', budgetUnits: '1', extraRewards: [{ asset: 'usdc', budgetUnits: '80' }],
+    bonusAwards: [{ asset: 'usdc', status: 'paid', amountUnits: '20' }] }] }).others, 60n);
+  assert.equal(step({ valid: false, fund: { exists: false } }).step, 'blocked');
 });

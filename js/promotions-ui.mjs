@@ -1,7 +1,10 @@
 import { PROMOTION_TEMPLATES, PROMOTION_ACTIVITY_WINDOWS, MUSICIAN_REFERRAL_PILOT, MUSICIAN_REFERRAL_TERMS, PROMOTIONS_FUND, PROMOTIONS_USDC, PROMOTIONS_ROUTER_ABI, isPromotionsFund,
-  promotionAuthorization, promotionWorkReference, promotionMoney, promotionUnits, promotionLink, campaignAsset, musicianReferralConfig, parseAssetAmount,
-  pinnerPromotionAmounts, PINNER_CAMPAIGN_VERSION, promotionSupporterRewards, pinnerCampaignFullDays } from './promotions.mjs?v=20261126-pinner-dashboard';
-import { loadEthUsd } from './eth-usd-quote.mjs?v=20261126-eth-gifts';
+  promotionAuthorization, promotionWorkReference, promotionMoney, promotionUnits, promotionLink, campaignAsset, rewardAsset, musicianReferralConfig, parseAssetAmount,
+  pinnerEthAmounts, PINNER_CAMPAIGN_VERSION, promotionSupporterRewards, pinnerCampaignFullDays,
+  PINNER_CAMPAIGN_FUND, REFERRALS_FUND, CAMPAIGN_ASSETS } from './promotions.mjs?v=20261201-cal-announce';
+import { cachedEthUsd, ethWithUsd, loadEthUsd } from './eth-usd-quote.mjs?v=20261126-eth-gifts';
+import { getBaseReadProvider } from './base-chain.mjs?v=20261018-shared-provider';
+import { loadSupporterInventory } from './supporter-inventory.mjs?v=20261129-pinner-fund-load';
 import { newYorkInputToUtc, utcToNewYorkInput } from './radio-calendar.mjs';
 import { radioListenerId } from './radio-client.mjs';
 import { getAudibleBroadcast } from './public-broadcast-client.mjs?v=20261125-song-tail';
@@ -82,6 +85,22 @@ export async function activeMusicianReferralCampaign() {
     Date.parse(campaign.startsAt) <= Date.now() && Date.now() < Date.parse(campaign.endsAt));
 }
 const money = (value, asset) => promotionMoney(value || '0', asset);
+// ETH campaign amounts are the fixed promise; the live USD estimate rides alongside in parentheses.
+const reward = (value, asset) => asset?.id === 'eth' ? ethWithUsd(value || '0') : money(value, asset);
+const ethInput = units => promotionMoney(units || '0', CAMPAIGN_ASSETS.eth).replace(/ ETH$/, '');
+const SETTLEMENT_ROUTER = '0x8ecca903e2a6Daa8CCbB933700e4F2C58C44A4B5';
+
+export async function readCampaignFund(slug, { asset = CAMPAIGN_ASSETS.eth, routerAddress = SETTLEMENT_ROUTER,
+  provider = getBaseReadProvider(), ethers = globalThis.window?.ethers } = {}) {
+  if (!ethers || !provider) throw new Error('Base reader unavailable');
+  const router = new ethers.Contract(routerAddress, PROMOTIONS_ROUTER_ABI, provider);
+  const fundId = ethers.id(slug);
+  const [fund, balance] = await Promise.all([router.funds(fundId), router.fundBalances(fundId, asset.address)]);
+  return { exists: !!(fund.exists ?? fund[2]), active: !!(fund.active ?? fund[1]), balanceUnits: BigInt(balance) };
+}
+export function prepareSettlementFund(slug) {
+  document.dispatchEvent(new CustomEvent('prepare-settlement-fund', { detail: { slug } }));
+}
 const date = value => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) + ' New York';
 async function resolvedWallet(value, provider) {
   const input = String(value || '').trim();
@@ -103,9 +122,9 @@ const field = (name, label, type = 'text', value = '') =>
   `<label>${label}<input name="${name}" type="${type}" value="${escape(value)}" required></label>`;
 const termsNotice = 'All promotion records are public, including drafts, wallet/referrer links, submitted evidence, activity, review notes and payment receipts. Records are stored on public IPFS; do not submit secrets or personal information about others. Public copies may persist permanently. Rewards require evidence and admin approval. Promotionals is earmarked, not escrowed. Wallets/browsers are not proof of unique humans. Song activity means a signed vote in the stated window, not a positive vote or verified listening time. Pinning campaigns use independent node checks instead.';
 function campaignCard(c) {
-  return `<h3>${escape(c.title)}</h3><p><strong>${money(c.rewardUnits, campaignAsset(c))}</strong> per approved award · ${escape(c.status)} · ${c.remainingAwards} awards available</p>
+  return `<h3>${escape(c.title)}</h3><p><strong>${reward(c.rewardUnits, campaignAsset(c))}</strong> per approved award · ${escape(c.status)} · ${c.remainingAwards} awards available</p>
     ${c.template === 'pinner' ? c.qualificationVersion === PINNER_CAMPAIGN_VERSION
-      ? `<p>📌 ${c.qualifyingDays} qualifying days · first ${c.maxAwards} finishers · bonus budget ${money(c.budgetUnits, campaignAsset(c))}. Ordinary weekly USDC pinning rewards remain separate.</p>`
+      ? `<p>📌 Pin ${c.qualifyingDays} qualifying days → <strong>${reward(c.rewardUnits, campaignAsset(c))}</strong> · first ${c.maxAwards} finishers · bonus budget ${reward(c.budgetUnits, campaignAsset(c))} from ${escape(c.fund)}. Approved online nodes join automatically; ordinary weekly USDC pinning rewards continue with or without a campaign.</p>`
       : '<p>Legacy draft · edit and save the timebox and bonus terms before publication.</p>' : ''}
     <p>${c.template === 'sponsor-match' ? `Match destination: ${escape(c.matchTargetFund || '')}; draft only.` : 'Reward recipient: claimant wallet.'}
     Funding: ${escape(c.fund)}; one award per wallet.</p>
@@ -131,12 +150,13 @@ export function pinnerCampaignStatsCard(stats) {
       <p>${stats.eligible ? '🏁 Qualified for bonus review' : stats.rank ? `Completion rank ${stats.rank} · first ${stats.maxAwards} bonus slots` : 'Keep pinning to qualify'} · ${escape(stats.claimStatus)}</p>`;
   return `<article class="promotion-card pinner-campaign-card"><h3>📌 ${escape(stats.title)}</h3>
     <p>${date(stats.startsAt)} – ${date(stats.endsAt)}</p>${progress}
-    <div class="pinner-campaign-amounts"><span>⏳ Pending<br>${money(stats.pendingUnits, asset)}</span>
-      <span>✓ Approved<br>${money(stats.approvedUnits, asset)}</span><span>💸 Paid<br>${money(stats.paidUnits, asset)}</span></div>
-    <p>Campaign bonus: ${money(stats.rewardUnits, asset)}. Weekly USDC pinning rewards are separate.</p>
+    <div class="pinner-campaign-amounts"><span>⏳ Pending<br>${reward(stats.pendingUnits, asset)}</span>
+      <span>✓ Approved<br>${reward(stats.approvedUnits, asset)}</span><span>💸 Paid<br>${reward(stats.paidUnits, asset)}</span></div>
+    <p>Pin ${stats.qualifyingDays} days → campaign bonus <strong>${reward(stats.rewardUnits, asset)}</strong>. Weekly USDC pinning rewards are separate.</p>
+    ${(stats.extraRewards || []).filter(x => rewardAsset(x.asset)).map(x => `<p>${escape(rewardAsset(x.asset).icon)} Plus ${escape(promotionMoney(x.rewardUnits, rewardAsset(x.asset)))} · ${escape(x.status)}${x.txHash ? ` · <a href="https://basescan.org/tx/${escape(x.txHash)}" target="_blank" rel="noopener">receipt</a>` : ''}</p>`).join('')}
     ${(stats.nftGifts || []).map(token => `<p>🎖 NFT #${escape(token.tokenId)} · ${escape(token.status)}</p>`).join('')}
     ${stats.txHash ? `<a href="https://basescan.org/tx/${escape(stats.txHash)}" target="_blank" rel="noopener">Payment proof</a>` : ''}
-    <a href="?promotion=${encodeURIComponent(stats.campaignId)}">Open campaign · join / claim</a>
+    <a href="?promotion=${encodeURIComponent(stats.campaignId)}">Open campaign · auto-enrolled while your node is approved</a>
     <details><summary>Independent daily checks</summary>${(stats.days || []).map(day => {
       const total = day.successfulChecks + day.failedChecks;
       return `<p>${escape(day.day)} · ${day.successfulChecks}/${total} passed · ${total ? Math.floor(day.successfulChecks * 100 / total) : 0}% · ${day.qualified ? '✓ qualifying' : 'not qualifying'}</p>`;
@@ -185,7 +205,8 @@ export async function payReferralFundMatchSource({ claim, leg, snapshot, command
   if (!isAdminWallet(w.address) || leg.match?.source.recipient !== w.address.toLowerCase()) throw new Error('Connect the configured settlement admin wallet');
   const campaign = snapshot.campaigns.find(item => item.id === claim.campaignId);
   await enablePromotionRecipient({ claim: { wallet: w.address, status: 'approved' }, snapshot, status });
-  await routerPayout({ w, routerAddress: snapshot.routerAddress, fund: campaign.fund, asset: campaignAsset(campaign),
+  await routerPayout({ w, routerAddress: snapshot.routerAddress, fund: campaign.fund,
+    asset: award.asset ? rewardAsset(award.asset) : campaignAsset(campaign),
     confirmationTimeout: 120000,
     recipientWallet: leg.match.source.recipient, amountUnits: leg.amountUnits,
     reference: promotionWorkReference(claim, leg.id), storage, status,
@@ -194,7 +215,8 @@ export async function payReferralFundMatchSource({ claim, leg, snapshot, command
     reconcile: txHash => command({ action: 'reconcile-fund-match-source', claimId: claim.id, legId: leg.id, txHash }),
     isPaid: next => next.claims.find(item => item.id === claim.id)?.legs.find(item => item.id === leg.id)?.match?.source.status === 'paid' });
 }
-// Sends one frozen gift award (campaign.giftAwards entry) from the campaign's fund in its currency.
+const campaignAwards = campaign => [...(campaign?.giftAwards || []), ...(campaign?.bonusAwards || [])];
+// Sends one frozen gift award (campaign.giftAwards entry, or a pinner extra in campaign.bonusAwards) from the campaign's fund in its currency.
 export async function sendCampaignGift({ campaign, award, snapshot, command, status, storage = localStorage }) {
   const w = await wallet();
   if (!isAdminWallet(w.address)) throw new Error('Connect the admin wallet');
@@ -207,8 +229,8 @@ export async function sendCampaignGift({ campaign, award, snapshot, command, sta
     key: `decentbusking:promotion-gift:${campaign.id}:${award.id}:${award.wallet}`,
     prepare: () => command({ action: 'prepare-gift', ...target }),
     reconcile: txHash => command({ action: 'reconcile-gift', ...target, txHash }),
-    isPaid: next => next.campaigns.find(c => c.id === campaign.id)?.giftAwards
-      ?.find(item => item.id === award.id && item.wallet === award.wallet)?.status === 'paid' });
+    isPaid: next => campaignAwards(next.campaigns.find(c => c.id === campaign.id))
+      .find(item => item.id === award.id && item.wallet === award.wallet)?.status === 'paid' });
 }
 export async function reconcileCampaignGift({ campaign, award, command, storage = localStorage, txHash = '' }) {
   const key = `decentbusking:promotion-gift:${campaign.id}:${award.id}:${award.wallet}`;
@@ -222,8 +244,8 @@ export async function reconcileCampaignGift({ campaign, award, command, storage 
   if (!hash) throw new Error('Enter the transaction hash or confirm no payment was broadcast');
   const result = await command({ action: 'reconcile-gift', campaignId: campaign.id, giftId: award.id,
     wallet: award.wallet, txHash: hash });
-  const updated = result.campaigns?.find(item => item.id === campaign.id)?.giftAwards
-    ?.find(item => item.id === award.id && item.wallet === award.wallet);
+  const updated = campaignAwards(result.campaigns?.find(item => item.id === campaign.id))
+    .find(item => item.id === award.id && item.wallet === award.wallet);
   if (updated?.status === 'paid' || updated?.lastRevertedHash === hash.toLowerCase()) storage.removeItem(key);
   return result;
 }
@@ -327,6 +349,7 @@ function compactPromotionForm(form) {
         .filter(Boolean);
       const currentLabel = controls.length === 1 && controls[0].tagName === 'LABEL'
         ? controls[0].firstChild.textContent.trim() : label;
+      parts.push(...[...body.querySelectorAll('[data-inline-usd]:not([hidden])')].map(note => note.textContent));
       const text = ['criteria', 'terms'].includes(inputs[0]?.name) ? '' : parts.join(' · ');
       value.textContent = `${currentLabel}${text ? ` · ${text.length > 100 ? `${text.slice(0, 100)}…` : text}` : ''}`;
     };
@@ -385,9 +408,10 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
   let activeCampaignId = calendarOptions.campaignId || '';
   root.innerHTML = `${calendarOptions.calendarMode ? '' : '<summary>Invites &amp; Promotions</summary>'}
     <p>${termsNotice}</p>
-    <p>Create/deposit into <strong>Promotionals (${PROMOTIONS_FUND})</strong> in Payroll → Settlements Router. No funds are created or moved here automatically.</p>
+    <p>Funding sources: 📌 Pin Reward Campaigns → <strong>${PINNER_CAMPAIGN_FUND}</strong> (ETH or USDC) · 🤝 Referral Campaigns → <strong>${REFERRALS_FUND}</strong> · other one-off offers → <strong>${PROMOTIONS_FUND}</strong>. Create and deposit in ⚸ Fund Allocations; nothing is moved here automatically.</p>
     <button type="button" data-promo-unlock>Refresh campaigns · no signature</button>
     <p role="status" data-promo-status></p><div data-promo-funding></div>
+    <div class="promotion-fund-check" data-promo-pinner-fund hidden></div>
     <div data-promo-workspace hidden>
       <details ${calendarOptions.calendarMode && !calendarOptions.campaignId ? 'open' : ''}><summary>Create or edit a draft</summary>
         <form data-promo-form>
@@ -406,11 +430,16 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
             <label>Extra gift per approved participant when all award slots fill<input name="completionGift" inputmode="decimal" placeholder="Optional"></label>
           </div>
           <div data-promo-pinner>
+            <p class="promotion-usd" data-promo-pinner-usd aria-live="polite"></p>
             ${field('qualifyingDays', 'Required qualifying days inside this timebox (1–365)', 'number', '30')}
             <p>Each full New York day after registration requires 20 independent checks and 90% availability. Days need not be consecutive. First finishers win; weekly pinning rewards are unchanged.</p>
-            <label>Optional Base ERC-1155 NFT gift contract<input name="pinnerNftContract" placeholder="0x…"></label>
-            <label>Optional NFT token ID<input name="pinnerNftTokenId" placeholder="75"></label>
-            <p>Blank means no NFT promise. One configured token per winner, delivered from admin inventory through Payroll.</p>
+            <label>🎖 Supporter gift from the admin wallet<select data-promo-supporter-pick><option value="">No NFT gift</option></select></label>
+            <p class="promotion-usd" data-promo-supporter-status aria-live="polite"></p>
+            <details class="promotion-manual-nft"><summary>Other ERC-1155 token (manual)</summary>
+              <label>Base ERC-1155 NFT gift contract<input name="pinnerNftContract" placeholder="0x…"></label>
+              <label>NFT token ID<input name="pinnerNftTokenId" placeholder="77"></label>
+            </details>
+            <p>Blank means no NFT promise. One token per winner stays in the admin wallet (not escrowed) and is sent through Payroll after approval.</p>
           </div>
           <div data-promo-album>${field('minOriginalTracks', 'Minimum original tracks', 'number', '3')}</div>
           <div data-promo-referral>
@@ -429,7 +458,7 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
           ${field('startsAt', 'Opens (New York time)', 'datetime-local')}
           ${field('endsAt', 'Closes (New York time)', 'datetime-local')}
           ${field('claimDeadline', 'Claim deadline (New York time)', 'datetime-local')}
-          <button>Save draft only</button><button type="button" data-promo-new>New draft</button>
+          <button data-promo-save>Save draft only</button><button type="button" data-promo-new>New draft</button>
         </form>
       </details><div data-promo-campaigns></div><h3>Attribution review</h3><div data-promo-members></div>
       <h3>Claims &amp; payments</h3><div data-promo-claims></div>
@@ -487,8 +516,17 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
       ? campaignAsset(editingCampaign) : null;
     const symbol = referralAsset ? `Base ${referralAsset.symbol}` : input('asset').value === 'ommm' ? 'Ommm' : 'Base USDC';
     input('budget').disabled = pinner;
-    input('reward').parentElement.firstChild.textContent = pinner ? 'Reward target (USD equivalent, paid in ETH)' : `Reward (${symbol})`;
-    input('budget').parentElement.firstChild.textContent = pinner ? 'Total target cap (USD equivalent, paid in ETH)' : `Total campaign reward budget (${symbol})`;
+    input('reward').parentElement.firstChild.textContent = pinner ? 'Fixed bonus per finisher (Base ETH)' : `Reward (Base ${referralAsset?.symbol || 'USDC'})`;
+    input('budget').parentElement.firstChild.textContent = pinner ? 'Total bonus budget (ETH · bonus × awards)' : `Total campaign budget (Base ${referralAsset?.symbol || 'USDC'})`;
+    const fixedFund = pinner ? PINNER_CAMPAIGN_FUND : input('template').value === 'musician-referral' ? REFERRALS_FUND : '';
+    if (fixedFund) input('fund').value = fixedFund;
+    else if ([PINNER_CAMPAIGN_FUND, REFERRALS_FUND].includes(input('fund').value)) input('fund').value = PROMOTIONS_FUND;
+    input('fund').readOnly = !!fixedFund;
+    input('fund').parentElement.firstChild.textContent = fixedFund ? 'Campaign fund (fixed for this template)' : 'Dedicated promotional funding source';
+    if (!pinner && !referralAsset) {
+      input('reward').parentElement.firstChild.textContent = `Reward (${symbol})`;
+      input('budget').parentElement.firstChild.textContent = `Total campaign reward budget (${symbol})`;
+    }
     for (const [selector, active] of [
       ['[data-promo-album]', input('template').value === 'album'],
       ['[data-promo-referral]', input('template').value === 'referral'],
@@ -502,7 +540,202 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
       section.hidden = !active;
       section.querySelectorAll('input, select, textarea').forEach(el => { el.disabled = !active; });
     }
+    root.querySelector('[data-promo-save]').textContent = pinner ? '💾 Save draft · then fund if short' : 'Save draft only';
+    if (pinner && !supporters && window._wallet?.address) void loadSupporters();
+    pinnerAmounts();
+    void refreshPinnerFund();
     refreshCompact();
+  }
+  function formPinnerUnits() {
+    const units = parseAssetAmount(input('reward').value, CAMPAIGN_ASSETS.eth);
+    const awards = Number(input('maxAwards').value);
+    if (!units || BigInt(units) <= 0n || !Number.isSafeInteger(awards) || awards < 1) return null;
+    return { rewardUnits: units, budgetUnits: (BigInt(units) * BigInt(awards)).toString() };
+  }
+  function inlineUsd(name, units) {
+    let note = input(name).parentElement.querySelector(`[data-inline-usd="${name}"]`);
+    if (!note) {
+      note = document.createElement('small');
+      note.className = 'promotion-inline-usd';
+      note.dataset.inlineUsd = name;
+      note.setAttribute('aria-live', 'polite');
+      input(name).after(note);
+    }
+    const usd = units ? ethWithUsd(units).match(/\(([^)]+)\)/)?.[1] : '';
+    note.hidden = !units;
+    note.textContent = units ? (usd ? `≈ ${usd}` : '≈ $… loading') : '';
+  }
+  function pinnerAmounts() {
+    const hint = root.querySelector('[data-promo-pinner-usd]');
+    const pinner = input('template').value === 'pinner';
+    const units = pinner ? formPinnerUnits() : null;
+    inlineUsd('reward', units?.rewardUnits);
+    inlineUsd('budget', units?.budgetUnits);
+    if (!pinner) { hint.textContent = ''; return; }
+    if (units) input('budget').value = ethInput(units.budgetUnits);
+    paintSupporterPick();
+    hint.textContent = !units ? 'Enter the ETH bonus, e.g. 0.002 (up to six decimals).'
+      : `Pin ${input('qualifyingDays').value || '…'} days → ${ethWithUsd(units.rewardUnits)} each · total ${ethWithUsd(units.budgetUnits)}${cachedEthUsd() ? ' · USD is a live estimate; the ETH amount is what is promised.' : ' · live USD estimate loading…'}`;
+    if (!cachedEthUsd()) void loadEthUsd().then(rate => { if (rate && root.isConnected) pinnerAmounts(); });
+    paintPinnerFund();
+  }
+  let pinnerFund = null, pinnerFundRead = 0;
+  function pinnerContext() {
+    const campaign = activeCampaignId ? state?.campaigns.find(c => c.id === activeCampaignId) : null;
+    return campaign ? { pinner: campaign.template === 'pinner', campaign } : { pinner: input('template').value === 'pinner' };
+  }
+  function paintPinnerFund() {
+    const holder = root.querySelector('[data-promo-pinner-fund]');
+    const { pinner, campaign } = pinnerContext();
+    holder.hidden = !pinner;
+    if (!pinner) return;
+    holder.replaceChildren();
+    const line = document.createElement('p');
+    const action = (label, title) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'rc-pill';
+      button.textContent = label;
+      button.title = title;
+      button.addEventListener('click', () => {
+        root.closest('dialog')?.close();
+        prepareSettlementFund(PINNER_CAMPAIGN_FUND);
+      });
+      holder.append(line, button);
+    };
+    holder.append(line);
+    if (!pinnerFund) { line.textContent = `🏦 Checking ${PINNER_CAMPAIGN_FUND} on Base…`; return; }
+    if (pinnerFund.error) { line.textContent = `🏦 ${PINNER_CAMPAIGN_FUND} check unavailable (${pinnerFund.error}). Funding is checked again before publishing.`; return; }
+    if (!pinnerFund.exists) {
+      line.textContent = `🏦 ${PINNER_CAMPAIGN_FUND} does not exist yet. Create it once, then deposit ETH; every pin reward campaign draws from it.`;
+      action('⚸ Create pinner campaign fund', 'Opens Fund Allocations to save metadata and create the allocation on Base');
+      return;
+    }
+    if (!pinnerFund.active) {
+      line.textContent = `🏦 ${PINNER_CAMPAIGN_FUND} is archived. Restore it before publishing.`;
+      action('⚸ Restore fund', 'Opens Fund Allocations to restore this fund');
+      return;
+    }
+    const others = (state?.campaigns || []).filter(c => c.fund === PINNER_CAMPAIGN_FUND && c.id !== campaign?.id &&
+      ['published', 'paused', 'closed'].includes(c.status))
+      .reduce((sum, c) => sum + BigInt(c.budgetUnits || 0) - BigInt(c.paidUnits || 0), 0n);
+    const free = pinnerFund.balanceUnits > others ? pinnerFund.balanceUnits - others : 0n;
+    const need = BigInt(campaign?.budgetUnits || formPinnerUnits()?.budgetUnits || 0);
+    line.textContent = `🏦 ${PINNER_CAMPAIGN_FUND} · ${ethWithUsd(free)} free${others ? ` (after ${ethWithUsd(others)} reserved by other pinner campaigns)` : ''}` +
+      (need > free ? ` · needs ${ethWithUsd(need - free)} more before publishing.` : need ? ' · covers this budget ✓' : '');
+    if (need > free) action('⚸ Deposit ETH', 'Opens Fund Allocations with this fund selected');
+  }
+  async function refreshPinnerFund() {
+    if (!pinnerContext().pinner) { paintPinnerFund(); return pinnerFund; }
+    const read = ++pinnerFundRead;
+    pinnerFund = null;
+    paintPinnerFund();
+    let next;
+    try { next = await readCampaignFund(PINNER_CAMPAIGN_FUND, { routerAddress: state?.routerAddress || SETTLEMENT_ROUTER }); }
+    catch (error) { next = { error: error.shortMessage || error.message || 'Base read failed' }; }
+    if (read !== pinnerFundRead || !root.isConnected) return next;
+    pinnerFund = next;
+    paintPinnerFund();
+    return next;
+  }
+  let supporters = null, supporterLoad = 0;
+  const pick = () => root.querySelector('[data-promo-supporter-pick]');
+  function paintSupporterPick() {
+    const select = pick(), note = root.querySelector('[data-promo-supporter-status]');
+    if (!select) return;
+    const contract = input('pinnerNftContract').value.trim().toLowerCase();
+    const tokenId = input('pinnerNftTokenId').value.trim();
+    const chosen = contract && tokenId ? `${contract}:${tokenId}` : '';
+    const options = [new Option('No NFT gift', '')];
+    for (const token of supporters?.tokens || []) {
+      options.push(new Option(`${token.name} · #${token.tokenId} · ${token.balance} in wallet`, `${token.contract}:${token.tokenId}`));
+    }
+    if (chosen && !options.some(option => option.value === chosen)) options.push(new Option(`Manual · #${tokenId} · ${contract.slice(0, 8)}…`, chosen));
+    select.replaceChildren(...options);
+    select.value = chosen;
+    const token = supporters?.tokens?.find(item => `${item.contract}:${item.tokenId}` === chosen);
+    const awards = Number(input('maxAwards').value) || 0;
+    note.textContent = !supporters ? '🎖 Reading Supporter DNFTs in the admin wallet…'
+      : supporters.error ? `🎖 Wallet inventory unavailable (${supporters.error}); use the manual fields.`
+      : !supporters.tokens.length ? '🎖 No Supporter DNFTs found in the admin wallet; use the manual fields.'
+      : token && BigInt(token.balance) < BigInt(awards) ? `⚠️ Only ${token.balance} in the wallet for ${awards} awards; top up before publishing.`
+      : token ? `🎖 ${token.balance} held · one per finisher, sent from this wallet after approval.` : '';
+  }
+  async function loadSupporters(refresh = false) {
+    const read = ++supporterLoad;
+    supporters = null;
+    paintSupporterPick();
+    let next;
+    try {
+      const owner = window._wallet?.address;
+      next = { tokens: await loadSupporterInventory({ owner, ethers: window.ethers, provider: getBaseReadProvider(), refresh }) };
+    } catch (error) { next = { tokens: [], error: error.shortMessage || error.message || 'Base read failed' }; }
+    if (read !== supporterLoad || !root.isConnected) return;
+    supporters = next;
+    paintSupporterPick();
+    refreshCompact();
+  }
+  function applySupporterPick(value) {
+    const [contract = '', tokenId = ''] = value.split(':');
+    input('pinnerNftContract').value = contract;
+    input('pinnerNftTokenId').value = tokenId;
+  }
+  // After a pinner draft saves, offer to create the fund or deposit the shortfall with a separate wallet confirmation.
+  async function fundPinnerAfterSave(budgetUnits) {
+    const fund = await refreshPinnerFund();
+    if (!fund || fund.error) return `Draft saved. ${PINNER_CAMPAIGN_FUND} could not be read; check funding before publishing.`;
+    if (!fund.exists || !fund.active) {
+      if (confirm(`Draft saved.\n${PINNER_CAMPAIGN_FUND} ${fund.exists ? 'is archived' : 'does not exist yet'}. Open Fund Allocations to ${fund.exists ? 'restore' : 'create'} it now?`)) {
+        root.closest('dialog')?.close();
+        prepareSettlementFund(PINNER_CAMPAIGN_FUND);
+      }
+      return `Draft saved. ${fund.exists ? 'Restore' : 'Create'} ${PINNER_CAMPAIGN_FUND}, then deposit ETH before publishing.`;
+    }
+    const reserved = (state?.campaigns || []).filter(c => c.fund === PINNER_CAMPAIGN_FUND && ['published', 'paused', 'closed'].includes(c.status))
+      .reduce((sum, c) => sum + BigInt(c.budgetUnits || 0) - BigInt(c.paidUnits || 0), 0n);
+    const free = fund.balanceUnits > reserved ? fund.balanceUnits - reserved : 0n;
+    const shortfall = BigInt(budgetUnits) > free ? BigInt(budgetUnits) - free : 0n;
+    if (!shortfall) return 'Draft saved · the pinner campaign fund already covers this budget.';
+    if (!confirm(`Draft saved.\nDeposit ${ethWithUsd(shortfall)} from your wallet into ${PINNER_CAMPAIGN_FUND} now?\nThis is earmarked and admin-recoverable, not escrow. It does not publish the campaign.`)) {
+      return `Draft saved · ${PINNER_CAMPAIGN_FUND} still needs ${ethWithUsd(shortfall)} before publishing.`;
+    }
+    const w = await wallet();
+    const router = new w.ethers.Contract(state?.routerAddress || SETTLEMENT_ROUTER, ['function fundNative(bytes32) payable'], w.signer);
+    status.textContent = `🦊 Confirm the ${ethWithUsd(shortfall)} deposit in your wallet…`;
+    const tx = await router.fundNative(w.ethers.id(PINNER_CAMPAIGN_FUND), { value: shortfall });
+    status.textContent = '⏳ Depositing on Base…';
+    if ((await tx.wait())?.status !== 1) throw new Error('ETH deposit did not confirm');
+    await w.check();
+    await refreshPinnerFund();
+    document.dispatchEvent(new CustomEvent('settlement-fund-changed', { detail: { slug: PINNER_CAMPAIGN_FUND } }));
+    return `Draft saved and ${ethWithUsd(shortfall)} deposited into ${PINNER_CAMPAIGN_FUND}. Review and publish when ready.`;
+  }
+  // Loads a campaign into the form; drafts keep their id so Save updates them instead of creating a copy.
+  function editCampaign(campaign) {
+    editId = campaign.status === 'draft' ? campaign.id : '';
+    editingCampaign = campaign;
+    for (const name of ['title', 'criteria', 'terms', 'template', 'maxAwards', 'fund']) input(name).value = campaign[name];
+    const asset = campaign.template === 'musician-referral' ? campaignAsset(campaign) : undefined;
+    input('reward').value = money(campaign.rewardUnits, asset).replace(/ (?:ETH|USDC)$/, '');
+    input('budget').value = money(campaign.budgetUnits, asset).replace(/ (?:ETH|USDC)$/, '');
+    if (campaign.template === 'pinner') {
+      input('reward').value = ethInput(campaign.rewardUnits);
+      input('budget').value = ethInput(campaign.budgetUnits);
+      input('qualifyingDays').value = campaign.qualifyingDays || 30;
+      input('pinnerNftContract').value = campaign.supporterRewards?.[0]?.contract || '';
+      input('pinnerNftTokenId').value = campaign.supporterRewards?.[0]?.tokenId || '';
+    }
+    if (campaign.minOriginalTracks) input('minOriginalTracks').value = campaign.minOriginalTracks;
+    if (campaign.requiredReferrals) input('requiredReferrals').value = campaign.requiredReferrals;
+    if (campaign.activityWindow) input('activityWindow').value = campaign.activityWindow;
+    if (campaign.minPurchaseUnits) input('minPurchase').value = String(Number(campaign.minPurchaseUnits) / 1e6);
+    if (campaign.matchTargetFund) input('matchTargetFund').value = campaign.matchTargetFund;
+    if (campaign.minContributionUnits) input('minContribution').value = String(Number(campaign.minContributionUnits) / 1e6);
+    input('curatedReferrers').value = (campaign.curatedReferrers || []).join('\n');
+    templateFields();
+    for (const name of ['startsAt', 'endsAt', 'claimDeadline']) input(name).value = utcToNewYorkInput(campaign[name]);
+    refreshCompact();
+    form.closest('details').open = true;
   }
   function template() {
     const t = PROMOTION_TEMPLATES.find(t => t.id === input('template').value);
@@ -516,8 +749,8 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
       input('terms').value = MUSICIAN_REFERRAL_TERMS;
     }
     if (t.id === 'pinner') {
-      input('reward').value = '5'; input('budget').value = '25'; input('maxAwards').value = '5';
-      input('terms').value = 'Fixed campaign terms are generated from the selected timebox, required days, bonus, award cap, publication quote and optional NFT. Bonuses are separate from weekly USDC rewards.';
+      input('reward').value = '0.002'; input('budget').value = '0.01'; input('maxAwards').value = '5';
+      input('terms').value = 'Fixed campaign terms are generated from the selected timebox, required days, fixed ETH bonus, award cap and optional NFT. Bonuses are separate from weekly USDC rewards.';
     }
     if (t.id === 'custom') {
       for (const name of ['title', 'criteria', 'terms', 'reward', 'budget']) input(name).value = '';
@@ -553,8 +786,8 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
         }
       }
       if (source.template === 'pinner') {
-        input('reward').value = String((source.rewardUsdCents || 500) / 100);
-        input('budget').value = String((source.rewardUsdCents || 500) * source.maxAwards / 100);
+        input('reward').value = ethInput(source.rewardUnits);
+        input('budget').value = ethInput(source.budgetUnits);
         input('qualifyingDays').value = source.qualifyingDays || 30;
         input('pinnerNftContract').value = source.supporterRewards?.[0]?.contract || '';
         input('pinnerNftTokenId').value = source.supporterRewards?.[0]?.tokenId || '';
@@ -595,7 +828,7 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
       <button type="button" data-promo-share>Copy offer link</button>
       ${({ draft: ['published', 'archived'], published: ['paused', 'closed'], paused: ['published', 'closed'], closed: ['archived'], archived: [] }[c.status])
         .filter(s => !(calendarOptions.compact && c.template === 'sponsor-match' && s === 'published'))
-        .map(s => `<button type="button" data-promo-state="${s}">${{ published: 'Publish offer', paused: 'Pause offer', closed: 'Close offer', archived: 'Archive' }[s]}</button>`).join('')}
+        .map(s => `<button type="button" data-promo-state="${s}">${{ published: 'Publish offer', paused: 'Pause offer', closed: 'Close offer', archived: c.status === 'draft' ? '🗑 Discard draft' : 'Archive' }[s]}</button>`).join('')}
       ${c.announcement?.status === 'sent' ? `<p>Discord poster sent: <a href="${escape(c.announcement.messageUrl)}" target="_blank" rel="noopener">view message</a></p>` : ''}
       ${c.announcement?.status === 'pending' ? '<p>Discord delivery is uncertain; do not send again.</p><button type="button" data-promo-reconcile-discord>Reconcile Discord delivery</button>' : ''}
       ${c.template === 'musician-referral' ? `<details ${calendarOptions.campaignId ? 'open' : ''}><summary>Curate referrer / amend pilot</summary>
@@ -632,6 +865,9 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
         ${leg.kind === 'wallet' && leg.status === 'payment-pending' ? `<label>Leg transaction hash<input data-promo-leg-hash="${escape(leg.id)}" value="${escape(leg.txHash || '')}"></label><button type="button" data-promo-leg-reconcile="${escape(leg.id)}">Reconcile this leg</button><button type="button" data-promo-leg-release="${escape(leg.id)}">Review unbroadcast leg preparation</button>` : ''}
         ${leg.match ? `<span> · ${money(leg.match.usdcUnits)} USDC match · source ${escape(leg.match.source.status)} · deposit ${escape(leg.match.deposit.status)}. Settle in Payroll after campaign completion.</span>` :
           leg.kind === 'funding-needed' && leg.status !== 'paid' ? `<span> · Funding needed; transfer this exact ${money(leg.amountUnits, campaignAsset(state.campaigns.find(p => p.id === c.campaignId)))} allocation separately.</span><label>Fund deposit transaction hash<input data-promo-leg-hash="${escape(leg.id)}" value="${escape(leg.txHash || '')}"></label><button type="button" data-promo-leg-funding="${escape(leg.id)}">Verify fund deposit</button>` : ''}</li>`).join('')}</ul>` : ''}
+      ${(state.campaigns.find(p => p.id === c.campaignId)?.bonusAwards || []).filter(a => a.claimId === c.id).map(a => `<p data-promo-bonus="${escape(a.id)}">Extra bonus · ${money(a.amountUnits, rewardAsset(a.asset))} · <strong>${escape(a.status)}</strong>${a.txHash ? ` · <a href="https://basescan.org/tx/${escape(a.txHash)}" target="_blank" rel="noopener">receipt</a>` : ''}
+        ${a.status === 'approved' ? `<button type="button" data-promo-bonus-pay="${escape(a.id)}">Pay ${escape(rewardAsset(a.asset)?.symbol || a.asset)} bonus</button>` : ''}
+        ${a.status === 'payment-pending' ? `<label>Bonus transaction hash<input data-promo-bonus-hash="${escape(a.id)}" value="${escape(a.txHash || '')}"></label><button type="button" data-promo-bonus-reconcile="${escape(a.id)}">Reconcile bonus</button>${a.txHash ? '' : `<button type="button" data-promo-bonus-release="${escape(a.id)}">Review unbroadcast bonus preparation</button>`}` : ''}</p>`).join('')}
       ${c.qualification?.activity ? `<p>Referral evidence · ${escape(c.qualification.window)} · assessment week ${escape(c.qualification.week)}</p><ul>
         ${c.qualification.activity.map(v => `<li>${escape(v.wallet)} · play ${escape(v.playId)} · ${escape(v.at)} · ${escape(v.week)}</li>`).join('')}</ul>`
       : c.qualification ? `<p>${escape(JSON.stringify(c.qualification))}</p>` : ''}
@@ -681,9 +917,10 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
     } finally { busy = false; }
   }
   form.addEventListener('change', event => { if (event.target.name === 'template') template(); });
-  form.addEventListener('input', () => {
+  form.addEventListener('input', event => {
+    if (event.target.matches?.('[data-promo-supporter-pick]')) applySupporterPick(event.target.value);
     if (input('template').value === 'pinner') {
-      input('budget').value = String(Number(input('reward').value) * Number(input('maxAwards').value));
+      pinnerAmounts();
       refreshCompact();
     }
   });
@@ -699,13 +936,9 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
     void guard(async () => {
       let pinner = {};
       if (input('template').value === 'pinner') {
-        if (state?.features?.pinnerCampaign !== PINNER_CAMPAIGN_VERSION) throw new Error('The campaign worker needs the pinning-campaign upgrade before saving or publishing this offer');
-        const rate = await loadEthUsd({ force: true });
-        if (!rate) throw new Error('ETH/USD quote unavailable. Draft was not saved; try again shortly.');
-        const ethUsdMicros = String(Math.round(rate * 1e6));
-        const usdUnits = BigInt(promotionUnits(input('reward').value));
-        if (usdUnits % 10000n) throw new Error('Set the USD bonus target to whole cents');
-        const rewardUsdCents = Number(usdUnits / 10000n);
+        if (state?.features?.pinnerCampaign !== PINNER_CAMPAIGN_VERSION) throw new Error('The campaign worker needs the fixed-ETH pinning upgrade before saving or publishing this offer');
+        const units = formPinnerUnits();
+        if (!units) throw new Error('Enter a positive ETH bonus with up to six decimals');
         const maxAwards = Number(input('maxAwards').value);
         if (Number(input('qualifyingDays').value) > pinnerCampaignFullDays(
           promotionInputToUtc(input('startsAt').value), promotionInputToUtc(input('endsAt').value))) {
@@ -714,11 +947,10 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
         const contract = input('pinnerNftContract').value.trim();
         const tokenId = input('pinnerNftTokenId').value.trim();
         if (!!contract !== !!tokenId) throw new Error('Configure both the NFT contract and token ID, or leave both blank');
-        pinner = { asset: 'eth', qualificationVersion: PINNER_CAMPAIGN_VERSION, rewardUsdCents,
+        pinner = { asset: 'eth', qualificationVersion: PINNER_CAMPAIGN_VERSION, fund: PINNER_CAMPAIGN_FUND,
           qualifyingDays: Number(input('qualifyingDays').value),
           supporterRewards: contract ? [{ chainId: 8453, contract, tokenId, quantity: 1 }] : [],
-          ...pinnerPromotionAmounts(ethUsdMicros, { rewardUsdCents, maxAwards }),
-          draftQuote: { ethUsdMicros, quotedAt: new Date().toISOString() } };
+          ...pinnerEthAmounts(units.rewardUnits, maxAwards) };
       }
       const custom = input('template').value === 'custom';
       const asset = custom && input('asset').value === 'ommm'
@@ -726,6 +958,7 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
       const referralSource = input('template').value === 'musician-referral' && editingCampaign?.template === 'musician-referral'
         ? editingCampaign : null;
       const amount = (name, original) => {
+        if (input('template').value === 'pinner') return '0';
         if (!referralSource || campaignAsset(referralSource).id !== 'eth') return promotionUnits(input(name).value, asset);
         const text = input(name).value.trim();
         if (text === promotionMoney(original, campaignAsset(referralSource)).replace(/ ETH$/, '')) return String(original);
@@ -772,8 +1005,12 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
         form.closest('details').open = false;
         render();
       }
-      reset();
+      const funded = pinner.budgetUnits ? await fundPinnerAfterSave(pinner.budgetUnits) : '';
+      const savedDraft = calendarOptions.compact && state.campaigns.find(c => c.id === activeCampaignId);
+      if (savedDraft?.status === 'draft') editCampaign(savedDraft);
+      else reset();
       if (calendarOptions.customOnly) return 'Draft saved. Select its calendar bar to review and publish it.';
+      if (funded) return funded;
     });
   });
   root.addEventListener('click', event => {
@@ -823,46 +1060,18 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
           return command({ action: 'send-discord', campaignId: campaign.id, preview: state.announcementPreview });
         }
         if (target.matches('[data-promo-reconcile-discord]')) return command({ action: 'reconcile-discord', campaignId: campaign.id });
-        if (target.matches('[data-promo-edit]')) {
-          editId = campaign.status === 'draft' ? campaign.id : '';
-          editingCampaign = campaign;
-          for (const name of ['title', 'criteria', 'terms', 'template', 'maxAwards', 'fund']) input(name).value = campaign[name];
-          const asset = campaign.template === 'musician-referral' ? campaignAsset(campaign) : undefined;
-          input('reward').value = money(campaign.rewardUnits, asset).replace(/ (?:ETH|USDC)$/, '');
-          input('budget').value = money(campaign.budgetUnits, asset).replace(/ (?:ETH|USDC)$/, '');
-          if (campaign.template === 'pinner') {
-            input('reward').value = String((campaign.rewardUsdCents || 500) / 100);
-            input('budget').value = String((campaign.rewardUsdCents || 500) * campaign.maxAwards / 100);
-            input('qualifyingDays').value = campaign.qualifyingDays || 30;
-            input('pinnerNftContract').value = campaign.supporterRewards?.[0]?.contract || '';
-            input('pinnerNftTokenId').value = campaign.supporterRewards?.[0]?.tokenId || '';
-          }
-          if (campaign.minOriginalTracks) input('minOriginalTracks').value = campaign.minOriginalTracks;
-          if (campaign.requiredReferrals) input('requiredReferrals').value = campaign.requiredReferrals;
-          if (campaign.activityWindow) input('activityWindow').value = campaign.activityWindow;
-          if (campaign.minPurchaseUnits) input('minPurchase').value = String(Number(campaign.minPurchaseUnits) / 1e6);
-          if (campaign.matchTargetFund) input('matchTargetFund').value = campaign.matchTargetFund;
-          if (campaign.minContributionUnits) input('minContribution').value = String(Number(campaign.minContributionUnits) / 1e6);
-          input('curatedReferrers').value = (campaign.curatedReferrers || []).join('\n');
-          templateFields();
-          for (const name of ['startsAt', 'endsAt', 'claimDeadline']) input(name).value = utcToNewYorkInput(campaign[name]);
-          refreshCompact();
-          form.closest('details').open = true;
-          return;
-        }
+        if (target.matches('[data-promo-edit]')) return editCampaign(campaign);
         if (target.matches('[data-promo-share]')) {
           await navigator.clipboard.writeText(promotionLink(campaign.id));
           return;
         }
         if (target.dataset.promoState) {
+          if (target.dataset.promoState === 'archived' && campaign.status === 'draft' &&
+              !confirm(`Discard the draft “${campaign.title}”?\nIt is archived (kept in the public record) and leaves the calendar.`)) return;
           if (target.dataset.promoState === 'published' && campaign.template === 'pinner' && campaign.status === 'draft') {
-            if (campaign.qualificationVersion !== PINNER_CAMPAIGN_VERSION) throw new Error('Edit and save this legacy draft with the campaign timebox first');
-            const rate = await loadEthUsd({ force: true });
-            if (!rate) throw new Error('Publication ETH/USD quote is unavailable; campaign was not published');
-            const draftQuote = { ethUsdMicros: String(Math.round(rate * 1e6)), quotedAt: new Date().toISOString() };
-            const amounts = pinnerPromotionAmounts(draftQuote.ethUsdMicros, campaign);
-            if (!confirm(`Publish ${campaign.title}?\n${date(campaign.startsAt)} – ${date(campaign.endsAt)}\n${campaign.qualifyingDays} qualifying full NY days; first ${campaign.maxAwards} finishers.\nFixed bonus ${money(amounts.rewardUnits, campaignAsset(campaign))}; total ${money(amounts.budgetUnits, campaignAsset(campaign))}.\n${promotionSupporterRewards(campaign).length ? 'Configured NFT gifts are also promised.' : 'No NFT gift.'}\nWeekly pinning rewards remain separate. Funding is required.`)) return;
-            await command({ action: 'save', campaignId: campaign.id, campaign: { ...campaign, draftQuote, ...amounts } });
+            if (campaign.qualificationVersion !== PINNER_CAMPAIGN_VERSION) throw new Error('Edit and save this draft with a fixed ETH bonus first');
+            await loadEthUsd();
+            if (!confirm(`Publish ${campaign.title}?\n${date(campaign.startsAt)} – ${date(campaign.endsAt)}\nPin ${campaign.qualifyingDays} qualifying full NY days; first ${campaign.maxAwards} finishers.\nFixed bonus ${ethWithUsd(campaign.rewardUnits)} each; total ${ethWithUsd(campaign.budgetUnits)} from ${campaign.fund}.\nUSD is a live estimate; the ETH amount is fixed.\n${promotionSupporterRewards(campaign).length ? 'Configured NFT gifts are also promised.' : 'No NFT gift.'}\nWeekly pinning rewards remain separate. Funding is required.`)) return;
           }
           return command({ action: 'status', campaignId: campaign.id, status: target.dataset.promoState });
         }
@@ -902,6 +1111,19 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
       if (leg && target.dataset.promoLegFunding) {
         const hash = card.querySelector(`[data-promo-leg-hash="${leg.id}"]`).value;
         return command({ action: 'reconcile-funding-leg', claimId: claim.id, legId: leg.id, txHash: hash });
+      }
+      const bonusId = target.dataset.promoBonusPay || target.dataset.promoBonusReconcile || target.dataset.promoBonusRelease;
+      if (bonusId) {
+        const campaign = state.campaigns.find(c => c.id === claim.campaignId);
+        const award = campaign?.bonusAwards?.find(a => a.id === bonusId);
+        if (!award) throw new Error('Extra bonus not found; refresh the admin view');
+        if (target.dataset.promoBonusPay) return sendCampaignGift({ campaign, award, snapshot: state, command, status });
+        if (target.dataset.promoBonusReconcile) return reconcileCampaignGift({ campaign, award, command,
+          txHash: card.querySelector(`[data-promo-bonus-hash="${bonusId}"]`)?.value });
+        if (!confirm('Inspect the owner wallet history. Confirm only if no bonus payment was broadcast.')) return;
+        const reason = prompt('Record why this bonus was not broadcast:');
+        if (!reason?.trim()) return;
+        return releaseCampaignGiftPreparation({ campaign, award, command, reason });
       }
       if (target.dataset.promoReview) return command({ action: 'review', claimId: claim.id,
         decision: target.dataset.promoReview, reason: card.querySelector('[data-promo-reason]').value,
@@ -950,7 +1172,10 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
     if (version !== generation || read !== browseId || !root.isConnected) return;
     state = result;
     render();
-    status.textContent = calendarOptions.compact ? 'Ready · changes require a signature.' : 'Campaigns loaded. Only protected changes require an admin signature.';
+    const opened = calendarOptions.campaignId && state.campaigns.find(c => c.id === calendarOptions.campaignId);
+    if (opened?.status === 'draft') editCampaign(opened);
+    status.textContent = opened?.status === 'draft' ? 'Editing this draft · Save updates it in place.'
+      : calendarOptions.compact ? 'Ready · changes require a signature.' : 'Campaigns loaded. Only protected changes require an admin signature.';
   }).catch(error => { if (version === generation && read === browseId) status.textContent = error.message; });
   return () => {
     generation++;
@@ -1026,8 +1251,8 @@ export function mountPublicPromotion() {
     holder.replaceChildren();
     if (campaign.template === 'pinner') {
       overlay.querySelector('[data-promo-activity]').textContent = member
-        ? 'Registered for this pinning bonus campaign. Weekly USDC pinning rewards remain separate.'
-        : 'Register for this campaign, then enroll your IPFS node and obtain admin approval.';
+        ? '📌 You\'re in automatically while your approved node stays online. Qualifying claims file themselves; weekly USDC pinning rewards continue separately.'
+        : '📌 No sign-up needed: every approved, online pinner node joins open pinning campaigns automatically. Set up your node to take part.';
       if (stats) holder.innerHTML = pinnerCampaignStatsCard(stats);
     } else if (stats) {
       overlay.querySelector('[data-promo-activity]').textContent += ` · Qualified ${stats.qualifiedCount}; pending ${money(stats.pendingUnits)}; approved ${money(stats.approvedUnits)}; paid ${money(stats.paidUnits)}; maximum referrer earnings ${money(stats.maxEarningsUnits)}. ${stats.attributedMusicians.length} attributed musicians; curated referrers: ${stats.referrers.join(', ') || 'none'}. Supporter token: ${stats.supporterToken.eligible ? (stats.supporterToken.delivery === 'delivered' ? 'delivered' : 'earned; queued for delivery') : 'not yet earned'}.`;
@@ -1047,6 +1272,8 @@ export function mountPublicPromotion() {
     overlay.querySelector('[data-promo-claim] button').disabled = pinner && (!stats?.eligible || stats.claimStatus !== 'not-submitted');
     overlay.querySelector('[data-promo-ref]').disabled = !!member && campaign.template !== 'musician-referral';
     overlay.querySelector('[data-promo-join]').disabled = !!member;
+    overlay.querySelector('[data-promo-join]').hidden = pinner;
+    overlay.querySelector('[data-promo-accept]').parentElement.hidden = pinner;
     const sponsor = overlay.querySelector('[data-promo-sponsor]');
     sponsor.hidden = campaign.template !== 'sponsor';
     sponsor.querySelectorAll('input').forEach(el => { el.required = !sponsor.hidden; el.disabled = sponsor.hidden; });
@@ -1092,7 +1319,7 @@ export function mountPublicPromotion() {
       if (target.matches('[data-promo-mine]')) return command({ action: 'view' });
       if (target.matches('[data-promo-node]')) {
         overlay.close();
-        window.dispatchEvent(new Event('open-community-pinning'));
+        window.dispatchEvent(new CustomEvent('open-community-pinning', { detail: { page: 'mine' } }));
         return;
       }
       if (target.matches('[data-promo-join]')) {

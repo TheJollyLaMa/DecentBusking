@@ -777,8 +777,12 @@ empty additional-offer draft; existing text and signatures are not rewritten.
 Record and jointly review those exact conditions in the new signed additional offer;
 do not edit an already signed invitation. This replaces the earlier unconditional
 participation-gift proposal, not the guaranteed $20 cash fee. The gift remains
-outside the USDC escrow. An admin approval or success animation is not an NFT
-transfer; reconcile inventory and the actual transfer receipt separately.
+outside the USDC escrow, but the booking card can lock it in the shared
+`RewardNftEscrow` lot `live:<bookingId>` (**🔒 Escrow**). After steward review,
+it is released to the booked wallet (**🎁 Release**) or reclaimed after the
+14-day claim window (**↩ Reclaim**); see PROMOTIONS.md. An admin approval or
+success animation is not an NFT transfer; confirm the release or transfer
+receipt separately.
 
 ### Recording gateway recovery
 

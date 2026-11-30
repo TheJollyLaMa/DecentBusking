@@ -14,7 +14,7 @@ function programmingPanelFixture() {
   const { load } = require('../discord-bot/node_modules/cheerio');
   const html = load(readFileSync(require.resolve('../index.html'), 'utf8'));
   const elements = new Map(), listeners = new Map(), requests = [];
-  let mounted = 0, allowRole = true, roleCheck = Promise.resolve(), promotionsCheck = Promise.resolve();
+  let mounted = 0, calendarOptions, allowRole = true, roleCheck = Promise.resolve(), promotionsCheck = Promise.resolve();
   const element = classes => {
     const names = new Set((classes || '').split(/\s+/));
     return { open: false, textContent: '', events: {}, children: [],
@@ -39,7 +39,7 @@ function programmingPanelFixture() {
     isAdminWallet: address => (address || context.window._wallet?.address) === owner,
     renderWallet: (node, address) => { if (node) node.textContent = address; },
     renderPlaylistShowPreview() {}, defaultRadioSchedule: () => [], renderAdminRadioAnnouncements() {},
-    mountRadioProgrammingCalendar: () => { mounted++; return { destroy() {}, refresh() {} }; },
+    mountRadioProgrammingCalendar: (_root, options) => { mounted++; calendarOptions = options; return { destroy() {}, refresh() {} }; },
     fetch: async url => {
       requests.push(url);
       if (url.endsWith('/api/promotions')) await promotionsCheck;
@@ -49,7 +49,7 @@ function programmingPanelFixture() {
   const source = readFileSync(require.resolve('../js/admin.js'), 'utf8').replace(/^import .*;\n/gm, '');
   require('node:vm').runInNewContext(source, context);
   listeners.get('DOMContentLoaded')();
-  return { html, elements, requests, context, mounted: () => mounted,
+  return { html, elements, requests, context, mounted: () => mounted, calendar: () => calendarOptions,
     dispatch: name => listeners.get(name)(),
     role: value => { allowRole = value; }, waitForRole: promise => { roleCheck = promise; },
     waitForPromotions: promise => { promotionsCheck = promise; } };
@@ -116,6 +116,27 @@ test('late schedule data cannot restore a disconnected wallet and queued close e
   assert.equal(stopped, true);
   f.dispatch('wallet-connected');
   assert.equal(f.elements.get('radio-programming-modal').open, false);
+});
+
+test('saving calendar announcement settings keeps the loaded campaign bars', async () => {
+  const f = programmingPanelFixture();
+  const campaign = { id: 'campaign', title: 'Pinned', status: 'published',
+    startsAt: '2026-10-26T17:00:00Z', endsAt: '2026-11-02T17:00:00Z' };
+  f.context.window.location = { origin: 'https://busking.example' };
+  f.context.window._wallet.signer.signMessage = async () => 'signature';
+  f.context.validateWeeklyScheduleOverrides = value => value;
+  f.context.buildRadioScheduleAuthorizationMessage = () => 'authorization';
+  f.context.document.dispatchEvent = () => {};
+  f.context.CustomEvent = class { constructor(type) { this.type = type; } };
+  f.context.fetch = async (url, options) => ({ ok: true, json: async () => url.endsWith('/api/promotions')
+    ? { campaigns: [campaign] }
+    : { ready: true, events: [], schedule: [], weeklySchedule: options?.method === 'POST'
+      ? JSON.parse(options.body).weeklySchedule : {} } });
+  await f.dispatch('open-radio-programming');
+  assert.equal(f.calendar().getSchedule().promotionEvents[0].id, campaign.id);
+  await f.calendar().save([], { campaignReminders: { campaign: 15 } });
+  assert.equal(f.calendar().getSchedule().promotionEvents[0].id, campaign.id);
+  assert.equal(f.calendar().getSchedule().weeklySchedule.campaignReminders.campaign, 15);
 });
 
 test('calendar offers scheduling presets without a front-end rule builder', () => {
@@ -379,6 +400,23 @@ test('weekly hours can cross midnight and cannot overlap across day/week boundar
       { ...night, weekday }, program({ id: 'program-next', weekday: (weekday + 1) % 7, startMinuteLocal: 0 }),
     ] }), /overlap/);
   }
+});
+
+test('weekly reminder lead times persist for built-ins and custom programs and reject unsupported values', async () => {
+  const { validateWeeklyScheduleOverrides, defaultRadioSchedule } = await import('../js/radio-schedule.mjs');
+  const input = {
+    reminders: { 'friday-top10-hype': true },
+    reminderLeadMinutes: { 'friday-top10-hype': 30, 'weekly-top10-final-listen': 0 },
+    programs: [program({ announceLeadMinutes: 180 })],
+  };
+  const normalized = validateWeeklyScheduleOverrides(input);
+  assert.deepEqual(normalized.reminderLeadMinutes, input.reminderLeadMinutes);
+  assert.equal(normalized.programs[0].announceLeadMinutes, 180);
+  const schedule = defaultRadioSchedule(normalized);
+  assert.equal(schedule.find(show => show.id === 'friday-top10-hype').announceLeadMinutes, 30);
+  assert.equal(schedule.find(show => show.id === 'weekly-top10-final-listen').announceLeadMinutes, 0);
+  assert.throws(() => validateWeeklyScheduleOverrides({ reminderLeadMinutes: { 'friday-top10-hype': 17 } }), /lead times/);
+  assert.throws(() => validateWeeklyScheduleOverrides({ programs: [program({ announceLeadMinutes: 17 })] }), /lead time/);
 });
 
 test('custom ranked playlist snapshot survives restart without reshuffling and carries its rule to playback', async () => {

@@ -61,6 +61,60 @@ const _ERC20_ABI = [
 const _MSG_NFT_NOT_IN_ESCROW = '⚠ NFT stock not yet loaded into escrow — check back soon.';
 const _DBUSKER_ABOUT_AVATAR = new URL('../../img/D_Busker.jpeg', import.meta.url).href;
 
+// Reads the configured Base Supporter listing and checks its terms and escrow
+// stock against config. Shared by the About modal and the Supporter card.
+// Supporter listings the app may sell: the DecentBusking Supporter plus the
+// reviewed sister-project listings in config, all on the same contract, escrow
+// and USDC as supporterDnft.
+export function supporterListingTerms(listingId) {
+  const base = window.DecentConfig?.supporterDnft;
+  if (!base) return null;
+  if (listingId == null || String(listingId) === base.listingId) return base;
+  const entry = (window.DecentConfig?.supporterListings || []).find(l => l.listingId === String(listingId));
+  return entry ? { ...base, tokenId: entry.tokenId, listingId: entry.listingId, expectedPriceAmount: entry.expectedPriceAmount } : null;
+}
+
+export async function loadVerifiedSupporterListing(listingId) {
+  const ethers = window.ethers;
+  const config = supporterListingTerms(listingId);
+  if (!ethers || !config || config.chainId !== Number(_BASE_CHAIN_ID)
+    || config.contract?.toLowerCase() !== _NFT_ADDRESS.toLowerCase()
+    || config.escrowAddress?.toLowerCase() !== _ESCROW_ADDRESS.toLowerCase()
+    || config.paymentToken?.toLowerCase() !== _USDC_ADDRESS.toLowerCase()
+    || !/^(0|[1-9]\d*)$/.test(config.tokenId || '')
+    || !/^(0|[1-9]\d*)$/.test(config.listingId || '')
+    || !/^\d+$/.test(config.expectedPriceAmount || '')) {
+    return { ok: false, message: 'Base Supporter purchase details are not configured or verified.' };
+  }
+
+  const provider = new ethers.JsonRpcProvider(window.DecentConfig.rpcUrl || 'https://mainnet.base.org');
+  try {
+    if ((await provider.getNetwork()).chainId !== _BASE_CHAIN_ID) throw new Error('Public listing provider is not on Base.');
+    const escrow = new ethers.Contract(_ESCROW_ADDRESS, _ESCROW_ABI, provider);
+    const id = BigInt(config.listingId);
+    const l = await escrow.getListing(id);
+    const matches = l.nftContract.toLowerCase() === _NFT_ADDRESS.toLowerCase()
+      && l.tokenId === BigInt(config.tokenId) && l.priceETH === 0n
+      && l.priceToken.toLowerCase() === _USDC_ADDRESS.toLowerCase()
+      && l.priceAmount === BigInt(config.expectedPriceAmount);
+    if (!matches || !l.active || l.available < 1n) {
+      return { ok: false, message: 'The configured Base Supporter listing is unavailable or its terms changed.' };
+    }
+    const stock = await escrow.getNFTBalance(_NFT_ADDRESS, BigInt(config.tokenId));
+    if (stock < l.available) throw new Error('Escrow NFT balance is below the advertised listing availability.');
+    return { ok: true, id, listing: l, priceLabel: `$${formatUsdcUnits(l.priceAmount)} USDC` };
+  } finally {
+    provider.destroy();
+  }
+}
+
+// Runs the reviewed USDC approve-then-purchase flow outside the About modal.
+export function buySupporterListing(listingId, price, btn, statusEl) {
+  const terms = supporterListingTerms(listingId);
+  if (!terms) throw new Error('This Supporter listing is not in the reviewed config.');
+  return DecentBuskingAboutModal.prototype._handleBuy.call(DecentBuskingAboutModal.prototype, listingId, price, btn, statusEl, terms);
+}
+
 class DecentBuskingAboutModal extends HTMLElement {
   constructor() {
     super();
@@ -87,61 +141,34 @@ class DecentBuskingAboutModal extends HTMLElement {
     container.innerHTML = '<p style="color:#aaa;font-size:0.85em;">⏳ Loading available editions…</p>';
 
     try {
-      const ethers = window.ethers;
-      const config = window.DecentConfig?.supporterDnft;
-      if (!ethers || !config || config.chainId !== Number(_BASE_CHAIN_ID)
-        || config.contract?.toLowerCase() !== _NFT_ADDRESS.toLowerCase()
-        || config.escrowAddress?.toLowerCase() !== _ESCROW_ADDRESS.toLowerCase()
-        || config.paymentToken?.toLowerCase() !== _USDC_ADDRESS.toLowerCase()
-        || !/^(0|[1-9]\d*)$/.test(config.tokenId || '')
-        || !/^(0|[1-9]\d*)$/.test(config.listingId || '')
-        || !/^\d+$/.test(config.expectedPriceAmount || '')) {
-        container.innerHTML = '<p style="color:#aaa;font-size:0.85em;">Base Supporter purchase details are not configured or verified.</p>';
+      const result = await loadVerifiedSupporterListing();
+      if (!result.ok) {
+        container.innerHTML = `<p style="color:#aaa;font-size:0.85em;">${_esc(result.message)}</p>`;
         return;
       }
+      const { id, listing: l, priceLabel } = result;
+      container.innerHTML = `
+        <div class="buy-card">
+          <div class="buy-card-label">DecentBusking v1.0.0 Supporter DNFT · Base listing #${id}</div>
+          <div class="buy-card-supply">${l.available} available · ${priceLabel} each</div>
+          <button class="buy-btn" data-listing-id="${id}" data-price-eth="0" data-price="${l.priceAmount}">
+            🎟️ Buy Now — ${priceLabel}
+          </button>
+        </div>
+      `;
 
-      const provider = new ethers.JsonRpcProvider(window.DecentConfig.rpcUrl || 'https://mainnet.base.org');
-      try {
-        if ((await provider.getNetwork()).chainId !== _BASE_CHAIN_ID) throw new Error('Public listing provider is not on Base.');
-        const escrow = new ethers.Contract(_ESCROW_ADDRESS, _ESCROW_ABI, provider);
-        const id = BigInt(config.listingId);
-        const l = await escrow.getListing(id);
-        const matches = l.nftContract.toLowerCase() === _NFT_ADDRESS.toLowerCase()
-          && l.tokenId === BigInt(config.tokenId) && l.priceETH === 0n
-          && l.priceToken.toLowerCase() === _USDC_ADDRESS.toLowerCase()
-          && l.priceAmount === BigInt(config.expectedPriceAmount);
-        if (!matches || !l.active || l.available < 1n) {
-          container.innerHTML = '<p style="color:#aaa;font-size:0.85em;">The configured Base Supporter listing is unavailable or its terms changed.</p>';
-          return;
-        }
-        const stock = await escrow.getNFTBalance(_NFT_ADDRESS, BigInt(config.tokenId));
-        if (stock < l.available) throw new Error('Escrow NFT balance is below the advertised listing availability.');
-        const priceLabel = `$${formatUsdcUnits(l.priceAmount)} USDC`;
-        container.innerHTML = `
-          <div class="buy-card">
-            <div class="buy-card-label">DecentBusking v1.0.0 Supporter DNFT · Base listing #${id}</div>
-            <div class="buy-card-supply">${l.available} available · ${priceLabel} each</div>
-            <button class="buy-btn" data-listing-id="${id}" data-price-eth="0" data-price="${l.priceAmount}">
-              🎟️ Buy Now — ${priceLabel}
-            </button>
-          </div>
-        `;
-
-        container.querySelectorAll('.buy-btn').forEach(btn => {
-          btn.addEventListener('click', () => {
-            this._handleBuy(id, BigInt(btn.dataset.price), btn, statusEl);
-          });
+      container.querySelectorAll('.buy-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          this._handleBuy(id, BigInt(btn.dataset.price), btn, statusEl);
         });
-      } finally {
-        provider.destroy();
-      }
+      });
     } catch (err) {
       console.warn('[about-override] _loadDecentBuskingListings failed:', err);
       container.innerHTML = '<p style="color:#aaa;font-size:0.85em;">Could not load listings — please refresh.</p>';
     }
   }
 
-  async _handleBuy(listingId, price, btn, statusEl) {
+  async _handleBuy(listingId, price, btn, statusEl, terms = window.DecentConfig.supporterDnft) {
     const setStatus = (msg, color = '#aaa') => {
       statusEl.style.color = color;
       statusEl.textContent = msg;
@@ -210,7 +237,7 @@ class DecentBuskingAboutModal extends HTMLElement {
       const provider = new ethers.BrowserProvider(raw, 'any');
       await this._doPurchase(provider, ethers, listingId, price, btn, setStatus, {
         assertWallet,
-      });
+      }, terms);
     } catch (err) {
       const submissionUncertain = err?.purchaseSubmitted === true;
       btn.disabled = submissionUncertain;
@@ -226,7 +253,7 @@ class DecentBuskingAboutModal extends HTMLElement {
     }
   }
 
-  async _doPurchase(provider, ethers, listingId, price, btn, setStatus, session) {
+  async _doPurchase(provider, ethers, listingId, price, btn, setStatus, session, terms = window.DecentConfig.supporterDnft) {
     const signer = await provider.getSigner();
     const buyer  = await signer.getAddress();
     const guard = () => session.assertWallet(buyer);
@@ -236,7 +263,7 @@ class DecentBuskingAboutModal extends HTMLElement {
     const escrow  = new ethers.Contract(_ESCROW_ADDRESS, _ESCROW_ABI, signer);
     const listing = await escrow.getListing(listingId);
 
-    const config = window.DecentConfig.supporterDnft;
+    const config = terms;
     if (listing.nftContract.toLowerCase() !== config.contract.toLowerCase()
       || listing.tokenId !== BigInt(config.tokenId) || listing.priceETH !== 0n
       || listing.priceToken.toLowerCase() !== config.paymentToken.toLowerCase()

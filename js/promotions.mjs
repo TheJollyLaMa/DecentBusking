@@ -1,8 +1,10 @@
 import { newYorkDay, newYorkDayPeriod } from './payroll-week.mjs';
-export { isPromotionsFund } from './promotion-payout.mjs';
+import { isPromotionsFund } from './promotion-payout.mjs';
+export { isPromotionsFund };
 
 export const PROMOTIONS_FUND = 'dbusk-promotionals';
 export const REFERRALS_FUND = 'dbusk-referrals';
+export const PINNER_CAMPAIGN_FUND = 'dbusk-pinner-campaigns';
 export const PROMOTIONS_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 export const PROMOTIONS_ETH = '0x0000000000000000000000000000000000000000';
 // Shared Ommm v1 on Base (DLang public/dlang/ommm-deployment.json), deployed 2026-11-28.
@@ -20,6 +22,10 @@ export function configuredOmmmAsset(address) {
   return Object.freeze({ id: 'ommm', address: address.toLowerCase(), chainId: 8453, version: 'ommm-v1',
     decimals: 18, symbol: 'Ommm', icon: 'Ommm' });
 }
+// Shared Ommm v1 on Base (DLang public/dlang/ommm-deployment.json). Pinner campaigns may promise it as an extra bonus.
+export const PINNER_BONUS_ASSETS = Object.freeze({ ...CAMPAIGN_ASSETS,
+  ommm: Object.freeze({ id: 'ommm', address: OMMM_V1_BASE, decimals: 18, symbol: 'Ommm', icon: '🕉' }) });
+export const rewardAsset = id => PINNER_BONUS_ASSETS[id] || null;
 export function campaignAsset(campaign) {
   const asset = campaign?.asset ?? 'usdc';
   if (asset === 'ommm') {
@@ -41,11 +47,13 @@ export function formatAssetUnits(value, asset = CAMPAIGN_ASSETS.usdc) {
     const cents = String((amount % scale) / 10000n).padStart(2, '0');
     return `$${whole.toLocaleString('en-US')}${cents === '00' ? '' : `.${cents}`}`;
   }
-  const fraction = String(amount % scale).padStart(asset.decimals, '0').slice(0, asset.id === 'ommm' ? 18 : 6).replace(/0+$/, '');
-  return `${asset.id === 'ommm' ? 'Ommm ' : 'Ξ'}${whole}${fraction ? `.${fraction}` : ''}`;
+  const fraction = String(amount % scale).padStart(asset.decimals, '0')
+    .slice(0, asset.id === 'ommm' ? 18 : 6).replace(/0+$/, '');
+  if (asset.id === 'ommm') return `Ommm ${whole.toLocaleString('en-US')}${fraction ? `.${fraction}` : ''}`;
+  return `Ξ${whole}${fraction ? `.${fraction}` : ''}`;
 }
 export function parseAssetAmount(value, asset = CAMPAIGN_ASSETS.usdc) {
-  const places = asset.id === 'ommm' ? 18 : asset.id === 'eth' ? 6 : 2;
+  const places = asset.id === 'ommm' ? 18 : asset.id === 'usdc' ? 2 : 6;
   const match = new RegExp(`^${asset.id === 'ommm' ? '(?:Ommm)?' : '[$Ξ]?'}\\s*(\\d{1,9})(?:\\.(\\d{1,${places}}))?$`).exec(String(value).trim());
   if (!match) return null;
   const scale = 10n ** BigInt(asset.decimals);
@@ -175,6 +183,17 @@ export function campaignGiftWinners(campaign, claims = [], members = []) {
   }
   return awards;
 }
+// Pinner and musician-referral campaigns each draw from their own standing allocation;
+// dbusk-promotionals (or a dbusk-promotionals-* slug) is for every other one-off offer.
+export function campaignFundFor(template, requested) {
+  if (template === MUSICIAN_REFERRAL_PILOT.template) return REFERRALS_FUND;
+  if (template === 'pinner') return PINNER_CAMPAIGN_FUND;
+  const fund = requested || PROMOTIONS_FUND;
+  if (!isPromotionsFund(fund) || fund === PINNER_CAMPAIGN_FUND) {
+    throw new Error(`Use a dedicated ${PROMOTIONS_FUND} fund; pinner, artist and repo funds are reserved`);
+  }
+  return fund;
+}
 export function referralCampaignTitle(value) {
   const title = String(value || '').trim().replace(/\s+/g, ' ');
   if (!title || /^referral campaign$/i.test(title)) return 'Referral Campaign';
@@ -262,7 +281,41 @@ export function isMusicianReferralCampaign(campaign) {
 export const PINNER_PROMOTION_DRAFT = Object.freeze({
   qualifyingDays: 30, rewardUsdCents: 500, budgetUsdCents: 2500, maxAwards: 5, nftReward: null,
 });
-export const PINNER_CAMPAIGN_VERSION = 'pinner-days-v1';
+export const PINNER_CAMPAIGN_VERSION = 'pinner-eth-v2';
+const MAX_PINNER_REWARD = { eth: 100n * 10n ** 18n, usdc: 100000n * 10n ** 6n, ommm: 10000000n * 10n ** 18n };
+const PINNER_REWARD_LIMIT_TEXT = { eth: 'Set a positive ETH bonus of at most 100 ETH',
+  usdc: 'Set a positive USDC bonus of at most 100,000 USDC', ommm: 'Set a positive Ommm bonus of at most 10,000,000 Ommm' };
+// The asset amount is the fixed promise; any USD figure shown beside an ETH reward is a live, informational estimate.
+export function pinnerCampaignAmounts(rewardUnits, maxAwards, asset = 'eth') {
+  const id = asset === 'usdc' || asset === 'ommm' ? asset : 'eth';
+  if (!/^[1-9]\d{0,29}$/.test(String(rewardUnits ?? '')) || BigInt(rewardUnits) > MAX_PINNER_REWARD[id]) {
+    throw new Error(PINNER_REWARD_LIMIT_TEXT[id]);
+  }
+  if (!Number.isSafeInteger(maxAwards) || maxAwards < 1 || maxAwards > 1000) throw new Error('Award cap must be 1–1000');
+  return { rewardUnits: String(rewardUnits), budgetUnits: (BigInt(rewardUnits) * BigInt(maxAwards)).toString() };
+}
+// Optional extra fixed bonuses paid alongside the primary ETH or USDC bonus, one entry per other asset.
+export function pinnerExtraRewards(campaign) {
+  const list = campaign?.extraRewards ?? [];
+  if (!Array.isArray(list) || list.length > 2) throw new Error('Choose at most two extra bonus assets');
+  const seen = new Set([campaignAsset(campaign).id]);
+  return list.map(item => {
+    const asset = String(item?.asset || '');
+    if (!PINNER_BONUS_ASSETS[asset] || seen.has(asset)) throw new Error('Each bonus asset can be chosen once');
+    seen.add(asset);
+    const amounts = pinnerCampaignAmounts(item.rewardUnits, campaign.maxAwards, asset);
+    if (item.budgetUnits !== undefined && String(item.budgetUnits) !== amounts.budgetUnits) throw new Error('Extra bonus budget must equal bonus × award cap');
+    return { asset, ...amounts };
+  });
+}
+export const pinnerEthAmounts = (rewardUnits, maxAwards) => pinnerCampaignAmounts(rewardUnits, maxAwards, 'eth');
+export const PINNER_DEFAULT_DAY_SHARE = 0.9;
+// Suggested required days: about 90% of the campaign's full New York days, at least one.
+export function pinnerDefaultQualifyingDays(startsAt, endsAt, share = PINNER_DEFAULT_DAY_SHARE) {
+  let full = 0;
+  try { full = pinnerCampaignFullDays(startsAt, endsAt); } catch { return 1; }
+  return Math.max(1, Math.min(full, Math.ceil(full * share - 1e-9)));
+}
 export function pinnerCampaignFullDays(startsAt, endsAt) {
   let period = newYorkDayPeriod(newYorkDay(Date.parse(startsAt)));
   let days = 0;
@@ -287,7 +340,8 @@ export function pinnerPromotionAmounts(ethUsdMicros, { rewardUsdCents = 500, max
 }
 export function pinnerCampaignTerms(campaign) {
   const nft = promotionSupporterRewards(campaign) || [];
-  return `${campaign.maxAwards} bonuses maximum, first to complete ${campaign.qualifyingDays} qualifying full New York calendar days after joining and inside the offer window; days need not be consecutive. Each day requires at least 20 independent node checks and 90% availability. Completion time, then registration time, then wallet address break ties; one bonus per Discord-linked identity per campaign. ${promotionMoney(campaign.rewardUnits, campaignAsset(campaign))} per approved participant, fixed at the reviewed publication quote of $${Number(campaign.draftQuote.ethUsdMicros) / 1e6} per ETH (${campaign.draftQuote.quotedAt}); no later repricing. ${nft.length ? `NFT gifts: ${nft.map(token => `${token.contract} #${token.tokenId}`).join(', ')}, one each per approved winner, separately delivered from admin inventory.` : 'No NFT gift is promised.'} These campaign bonuses come from ${campaign.fund}, separately from ordinary weekly USDC rewards in dbusk-pinners. Funds are earmarked, not escrowed; evidence, disputes and owner-signed Payroll are required. Wallet, daily stats, evidence and receipts are public on IPFS; no private data.`;
+  const extras = pinnerExtraRewards(campaign);
+  return `${campaign.maxAwards} bonuses maximum, first to complete ${campaign.qualifyingDays} qualifying full New York calendar days after joining and inside the offer window; days need not be consecutive. Each day requires at least 20 independent node checks and 90% availability. Completion time, then registration time, then wallet address break ties; one bonus per Discord-linked identity per campaign. ${campaignAsset(campaign).id === 'usdc' ? `${promotionMoney(campaign.rewardUnits, CAMPAIGN_ASSETS.usdc)} per approved participant. The USDC amount is fixed.` : `${promotionMoney(campaign.rewardUnits, CAMPAIGN_ASSETS.eth)} per approved participant. The ETH amount is fixed; any USD value shown is a live estimate that moves with the market and is not promised.`}${extras.length ? ` Plus ${extras.map(x => promotionMoney(x.rewardUnits, rewardAsset(x.asset))).join(' and ')} per approved participant; these amounts are also fixed.` : ''} ${nft.length ? `NFT gifts: ${nft.map(token => `${token.contract} #${token.tokenId}`).join(', ')}, one each per approved winner, separately delivered from admin inventory.` : 'No NFT gift is promised.'} These campaign bonuses come from ${PINNER_CAMPAIGN_FUND}, separately from ordinary weekly USDC rewards in dbusk-pinners. Funds are earmarked, not escrowed; evidence, disputes and owner-signed Payroll are required. Wallet, daily stats, evidence and receipts are public on IPFS; no private data.`;
 }
 export const PROMOTION_TEMPLATES = [
   { id: 'first-project', title: 'First Project', criteria: 'Publish a signed Canopy creator profile and project, receive steward approval, mint a Supporter series after joining, and offer it through an active Market listing. One 5-USDC reward per reviewed participant; twelve awards maximum.' },
@@ -298,7 +352,7 @@ export const PROMOTION_TEMPLATES = [
   { id: 'sponsor-match', title: 'First sponsor match', criteria: 'A capped match to the selected artist fund after a sponsor’s first qualifying contribution. Fund contributions are not refundable ad purchases. Draft only until a fund-to-fund settlement path is verified.' },
   { id: 'session', title: 'Village listening session', criteria: 'Organize a listening session and supply event and participation evidence. Never condition rewards on positive votes or claim anonymous activity proves unique humans.' },
   { id: 'musician-referral', title: MUSICIAN_REFERRAL_PILOT.title, criteria: 'For each new musician with a verified minted playlist track and 10 distinct campaign-scoped signed song votes. One conversion creates four auditable $25 allocation legs, capped at six conversions.' },
-  { id: 'pinner', title: 'Pin Reward Campaign', criteria: 'Pin the community catalogue on your own admin-approved, independently checked IPFS node. Choose the campaign timebox and required qualifying days; promotional bonuses are separate from weekly pinning rewards.' },
+  { id: 'pinner', title: 'Pin Reward Campaign', criteria: 'Pin the community catalogue on your own admin-approved, independently checked IPFS node. Choose the campaign timebox, required qualifying days and a fixed ETH or USDC bonus; campaign bonuses are paid from dbusk-pinner-campaigns, separately from weekly pinning rewards.' },
   { id: 'custom', title: 'Custom', criteria: '' },
 ];
 export function promotionAuthorization({ address, origin, issuedAt, command, application }) {

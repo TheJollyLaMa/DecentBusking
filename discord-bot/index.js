@@ -189,6 +189,7 @@ import {
   deserializeLiveSchedule,
   defaultRadioSchedule,
 } from '../js/radio-schedule.mjs';
+import { RADIO_ANNOUNCEMENTS_VERSION } from '../js/radio-calendar.mjs';
 
 const _jukeLoopRestartTimers = new Map();
 const _jukeLoopRestartAttempts = new Map();
@@ -1282,6 +1283,11 @@ async function main() {
         .then(() => {
           if (!pinnerReady) console.info('[pinner-rewards] Enrollment and independently verified weekly rewards are active');
           pinnerReady = true;
+          let campaigns = null;
+          try { campaigns = promotions; } catch { /* promotions not initialised yet */ }
+          return campaigns?.syncCampaigns().then(result => {
+            if (result.joined || result.claimed) console.info('[promotions] Auto-enrolled %d pinner(s), filed %d qualified claim(s)', result.joined, result.claimed);
+          }).catch(error => console.warn('[promotions] Campaign sync skipped:', error.message));
         })
         .catch(error => console.error('[pinner-rewards]', error.message))
         .finally(() => { pinnerTask = null; });
@@ -1839,6 +1845,7 @@ async function main() {
     ],
   }) : null;
   if (alchemyWebhook) console.log(`[alchemy-webhook] Enabled; chain pollers relaxed to every ${WEBHOOK_SAFETY_POLL_MS / 1000}s as a safety net.`);
+  let promotions;
   const announcementStore = config.pinataJwt ? createPinataStateStore({
     ...config.checkpointStorage, pinataJwt: config.pinataJwt, uploadUrl: config.pinataApiUrl,
     filesApiUrl: config.pinataFilesApiUrl, gateway: config.ipfsGateway,
@@ -1853,7 +1860,19 @@ async function main() {
     defaultMention: config.announceDefaultMention, voiceChannelId: config.jukeLoopVoiceChannelId,
     listenUrl: config.siteUrl,
     canAnnounce: () => discordDiagnostics.bot('dbusker').notBefore() <= Date.now(),
-    getSchedule: () => ({ ready: liveScheduleReady, schedule: defaultRadioSchedule(liveWeeklySchedule), events: livePerformanceEvents }),
+    getSchedule: async ({ includePromotions = false } = {}) => {
+      const snapshot = { ready: liveScheduleReady, schedule: defaultRadioSchedule(liveWeeklySchedule),
+        weeklySchedule: liveWeeklySchedule, events: livePerformanceEvents };
+      if (includePromotions) {
+        try {
+          if (!promotions) throw new Error('Promotions service is unavailable');
+          snapshot.promotionEvents = await promotions.calendarEvents();
+        } catch (error) {
+          snapshot.promotionEventsError = error.message;
+        }
+      }
+      return snapshot;
+    },
   });
   setInterval(() => { void radioAnnouncements.tick(); }, 15_000).unref();
   const communityReminderStore = config.pinataJwt ? createPinataStateStore({
@@ -2074,7 +2093,6 @@ async function main() {
     void tick();
     setInterval(() => { void tick(); }, 1000).unref();
   }
-  let promotions;
   if (process.env.PROMOTIONS_STORAGE_PATH) {
     try {
       const checkpoint = createPinataStateStore({ ...config.checkpointStorage,
@@ -2101,6 +2119,7 @@ async function main() {
           if (!pinnerNetwork) throw new Error('Independent pinner rewards are not enabled');
           return pinnerNetwork.campaignProgress(input);
         },
+        listPinners: () => pinnerNetwork ? pinnerNetwork.listPinners() : [],
         announcements: createPromotionAnnouncements({ channelId: config.announceChannelId,
           getClient: () => config.getDiscordClient?.() || client,
           canAnnounce: () => discordDiagnostics.bot('dbusker').notBefore() <= Date.now() }),
@@ -2225,6 +2244,7 @@ async function main() {
     },
     getRadioSchedule: () => ({
       timeZone: PAYROLL_TIME_ZONE,
+      features: { calendarAnnouncements: RADIO_ANNOUNCEMENTS_VERSION },
       playlistDefinitions: [...RADIO_PLAYLISTS, ...(liveWeeklySchedule.presets || [])].map(definition => playlistReady
         ? previewRadioPlaylist(definition.id, getPlaybackPlaylist(), { definition: RADIO_PLAYLISTS.includes(definition) ? undefined : definition })
         : { ...definition, count: null, unknownCount: null, estimatedDurationMs: null, tracks: [] }),

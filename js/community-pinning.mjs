@@ -1,6 +1,9 @@
 import { pinCommunityManifest } from './pinner-rewards.mjs';
-import { createPinnerRewardsView } from './pinner-rewards-ui.mjs?v=20261126-pinner-dashboard';
-import { createPinnerNetworkView, monthlyPinnerCost } from './pinner-network-view.mjs?v=20261126-pinner-dashboard';
+import { createPinnerRewardsView } from './pinner-rewards-ui.mjs?v=20261130-music-ready';
+import { createPinnerNetworkView } from './pinner-network-view.mjs?v=20261130-station-inbox';
+import { initPinnerBanner } from './pinner-canopy-banner.mjs?v=20261205-pinner-calc';
+import { createPinnerCalculator } from './pinner-calculator.mjs?v=20261205-pinner-calc';
+import { infoTip } from './pinner-tip.mjs?v=20261205-pinner-calc';
 
 export function initCommunityPinning({ fetchImpl = fetch } = {}) {
   const dialog = document.getElementById('community-pin-dialog');
@@ -11,39 +14,62 @@ export function initCommunityPinning({ fetchImpl = fetch } = {}) {
   const key = document.getElementById('community-pin-key');
   const keyLabel = document.getElementById('community-pin-key-label');
   const rewardStatus = document.getElementById('community-pin-rewards-status');
+  const copy = document.getElementById('pinner-music-step');
+  const manage = document.getElementById('pinner-manage-pins');
+  const copyLabel = document.getElementById('pinner-copy-label');
   let manifest = null;
   let busy = false;
   const rewardsRoot = document.getElementById('community-pinner-rewards');
   const networkRoot = document.getElementById('community-pinner-network');
-  const network = networkRoot ? createPinnerNetworkView({ root: networkRoot, fetchImpl }) : null;
+  const banner = initPinnerBanner(dialog.querySelector('.pinner-canopy-head'));
+  const celebrated = new Set();
+  const calcRoot = document.getElementById('pinner-page-cost');
+  const calculator = calcRoot ? createPinnerCalculator({ root: calcRoot }) : null;
+  const fuel = () => { if (dialog.open) void banner.fuel(dialog); };
+  const network = networkRoot ? createPinnerNetworkView({ root: networkRoot, fetchImpl, onLoad: ({ mineHealth, state }) => {
+    calculator?.update(state);
+    const verified = mineHealth === 'verified';
+    banner.setConnected(verified);
+    const key = window._wallet?.address?.toLowerCase();
+    if (verified && key && !celebrated.has(key)) { celebrated.add(key); fuel(); }
+  } }) : null;
+  document.addEventListener('pinner-node-joined', fuel);
   const pages = [...dialog.querySelectorAll('[data-pinner-page]')];
   const showPage = name => {
     pages.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.pinnerPage === name)));
     dialog.querySelectorAll('[data-pinner-panel]').forEach(panel => { panel.hidden = panel.dataset.pinnerPanel !== name; });
+    dialog.scrollTop = 0;
   };
   pages.forEach(button => button.addEventListener('click', () => {
     showPage(button.dataset.pinnerPage);
-    if (button.dataset.pinnerPage === 'rewards') void rewardsView?.load();
+    if (button.dataset.pinnerPage === 'mine') void rewardsView?.load();
   }));
-  document.getElementById('community-pinner-network-refresh')?.addEventListener('click', () => network?.load());
-  document.getElementById('pinner-cost-form')?.addEventListener('submit', event => {
-    event.preventDefault();
-    const values = new FormData(event.currentTarget);
-    const output = document.getElementById('pinner-cost-result');
-    try {
-      const cost = monthlyPinnerCost({ watts: values.get('watts'), hoursPerDay: values.get('hours'),
-        pricePerKwh: values.get('rate'), hosting: values.get('hosting') });
-      output.textContent = `About $${cost.toFixed(2)} / 30 days, excluding hardware, storage and bandwidth charges. Rewards fluctuate; profit is not guaranteed.`;
-    } catch (error) { output.textContent = error.message; }
+  const tips = [['community-pin-music-tip', ['Required to earn: the verifier spot-checks that your node serves random songs from this list. Joining only pins your private ownership marker, so pin the music too and keep IPFS Desktop running.',
+      'Run it again after new music is released so your copy stays complete.']],
+    ['community-pin-pinata-tip', 'Optional: an extra copy in your own Pinata account. It is not rewarded because the shared archive already lives on Pinata, so it adds little independent protection. Your own node is what earns.'],
+    ['community-pin-setup-tip', 'Automatic local setup and a connectivity check: run node discord-bot/community-pinner-client.js --setup from your clone. It backs up your configuration first. Your router may still need permission; never expose port 5001.'],
+  ];
+  for (const [id, text] of tips) document.getElementById(id)?.replaceChildren(infoTip(document, text));
+  const refresh = document.getElementById('community-pinner-network-refresh');
+  refresh?.addEventListener('click', async () => {
+    refresh.classList.add('is-spinning');
+    try { await Promise.all([loadManifest(), network?.load(), rewardsView?.load()]); }
+    finally { refresh.classList.remove('is-spinning'); updateProvider(); }
   });
   const rewardsView = rewardsRoot ? createPinnerRewardsView({ root: rewardsRoot, enrollment: true, fetchImpl,
+    onMusicVerified: verified => {
+      if (copy.classList.contains('is-verified') !== verified) manage.open = !verified;
+      copy.classList.toggle('is-verified', verified);
+      manage.querySelector('summary').hidden = !verified;
+      copyLabel.textContent = verified ? 'Music verified on your node' : 'Pin the music';
+    },
     isBusy: () => busy, setBusy: value => { busy = value; updateProvider(); } }) : null;
   const provider = () => document.querySelector('[name="community-pin-provider"]:checked')?.value || 'local';
 
   async function loadManifest() {
     manifest = null;
     start.disabled = true;
-    summary.textContent = 'Loading the shared content manifest…';
+    summary.textContent = 'Loading manifest…';
     const service = (window.DecentConfig?.ipfsUploadServiceUrl || '').replace(/\/$/, '');
     if (!service) { summary.textContent = 'Community pin manifest is not configured.'; return; }
     try {
@@ -52,10 +78,8 @@ export function initCommunityPinning({ fetchImpl = fetch } = {}) {
       if (!response.ok) throw new Error(value.error || `HTTP ${response.status}`);
       if (value.schemaVersion !== 1 || !Array.isArray(value.entries)) throw new Error('Invalid pin manifest');
       manifest = value;
-      summary.textContent = `${value.entryCount} unique CIDs · shared playlist, songs and albums`;
-      rewardStatus.textContent = value.rewardStatus === 'active'
-        ? 'Shared Pinata stays primary. Open My node & rewards to join the approved pinner program.'
-        : `Shared Pinata stays primary. Pinner reward status: ${value.rewardStatus}.`;
+      summary.textContent = `${value.entryCount} CIDs · songs, albums, playlist`;
+      rewardStatus.textContent = value.rewardStatus === 'active' ? '' : `Pinner reward status: ${value.rewardStatus}.`;
       start.disabled = !value.entryCount;
     } catch (error) { summary.textContent = `Manifest unavailable: ${error.message}`; }
   }
@@ -64,14 +88,14 @@ export function initCommunityPinning({ fetchImpl = fetch } = {}) {
     const pinata = provider() === 'pinata';
     key.hidden = !pinata;
     keyLabel.hidden = !pinata;
-    start.textContent = pinata ? 'Pin to my Pinata' : 'Pin to IPFS Desktop';
+    start.textContent = pinata ? 'Back up to my Pinata' : 'Pin music to my node';
     start.disabled = busy || !manifest?.entryCount || (pinata && !key.value.trim());
   }
 
   document.querySelectorAll('[name="community-pin-provider"]').forEach(input => input.addEventListener('change', updateProvider));
   key.addEventListener('input', updateProvider);
-  window.addEventListener('open-community-pinning', async () => {
-    showPage('network');
+  window.addEventListener('open-community-pinning', async event => {
+    showPage(['mine', 'cost'].includes(event.detail?.page) ? event.detail.page : 'network');
     if (!dialog.open) dialog.showModal();
     await Promise.all([loadManifest(), network?.load(), rewardsView?.load()]);
     updateProvider();
@@ -88,13 +112,18 @@ export function initCommunityPinning({ fetchImpl = fetch } = {}) {
         ipfsApiUrl: window.DecentConfig?.ipfsApiUrl || 'http://127.0.0.1:5001', fetchImpl,
         onProgress: ({ completed, total }) => { progress.textContent = `Pinned ${completed} of ${total} CIDs…`; } });
       progress.textContent = `Pinned ${result.successes.length} of ${manifest.entryCount}. ${result.failures.length ? `${result.failures.length} could not be pinned; try again later.` : 'All selected CIDs are pinned.'}`;
-      rewardStatus.textContent = 'Your pins add a community copy. Enroll in My node & rewards; only approved nodes with qualifying independent checks earn weekly awards.';
+      if (result.successes.length && !result.failures.length) {
+        const wallet = window._wallet?.address?.toLowerCase();
+        if (wallet && selectedProvider === 'local') try { localStorage.setItem(`pinner-music-pinned:${wallet}`, new Date().toISOString()); } catch {}
+        fuel();
+      }
+      rewardStatus.textContent = 'Your pins add a community copy. Only joined, approved nodes with qualifying independent checks earn weekly awards.';
     } catch (error) { progress.textContent = error.message; }
     finally { key.value = ''; busy = false; updateProvider(); }
     await rewardsView?.load();
     await network?.load();
   });
-  for (const event of ['wallet-connected', 'wallet-disconnected']) document.addEventListener(event, () => {
+  for (const event of ['wallet-connected', 'wallet-disconnected', 'creator-discord-linked']) document.addEventListener(event, () => {
     if (dialog.open) { void rewardsView?.load(); void network?.load(); }
   });
   dialog.addEventListener('close', () => { key.value = ''; });

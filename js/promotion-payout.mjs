@@ -1,6 +1,6 @@
 export function isPromotionsFund(value) {
   return typeof value === 'string' && value.length <= 64 &&
-    (/^dbusk-(?:promotionals|referrals)(?:-[a-z0-9]+)*$/.test(value) || value === 'decentcanopy-promotionals');
+    (/^dbusk-(?:promotionals|referrals|pinner-campaigns)(?:-[a-z0-9]+)*$/.test(value) || value === 'decentcanopy-promotionals');
 }
 
 export async function routerPayout({ w, routerAddress, routerAbi, fund, asset, recipientWallet, amountUnits,

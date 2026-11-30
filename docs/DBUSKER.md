@@ -110,6 +110,18 @@ Run both retrieval evaluation and knowledge/routing tests after refreshing:
 snapshot generation alone does not update the live assistant. Steward review,
 fresh approval and the agent service's separate manual deployment are required.
 
+### Pinner setup troubleshooting regression
+
+The pinning topic also routes ownership-verification and block-fetch errors
+to the guide's **Check my setup** section. Participation guidance distinguishes
+peer/marker problems from a pinned/Public node whose verifier cannot transfer
+blocks. It prohibits repeated valid-marker resets, payment retries, exposing
+port 5001, repository deletion and invented approval or retroactive rewards.
+The evaluation question checks that the actual troubleshooting evidence survives
+retrieval/context fitting. Private marker details, network addresses and raw
+diagnostic logs are not training material; the source is the public guide.
+This is reviewed retrieval guidance, not automatic learning or model training.
+
 ### First-conversation regression
 
 The newcomer route reuses the public README introduction and

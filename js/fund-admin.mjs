@@ -2,7 +2,8 @@ import { isAdminWallet } from './admin-access.mjs';
 import { acceptsEth, contributionAmount, contributionJournalKey, contributionUnits, createContributionController,
   loadContributionFunds, SETTLEMENT_ROUTER_ADDRESS, verifyContributionReceipt } from './fund-contribution.mjs?v=20261124-admin-funds';
 import { renderFundBalanceChart } from './fund-visual.mjs?v=20261124-fund-bunny';
-import { REFERRALS_FUND } from './promotions.mjs?v=20261126-eth-gifts';
+import { REFERRALS_FUND, PINNER_CAMPAIGN_FUND } from './promotions.mjs?v=20261126-eth-gifts';
+const CAMPAIGN_FUNDS = [{ slug: PINNER_CAMPAIGN_FUND, label: '📌 Pinner campaigns' }, { slug: REFERRALS_FUND, label: '🤝 Referrals' }];
 export { SETTLEMENT_ROUTER_ADDRESS };
 
 export const FUND_ADMIN_ABI = [
@@ -87,7 +88,7 @@ export function mountFundAdmin({ context, selected, select, create, isBusy, setB
   const status = document.getElementById('admin-fund-status');
   const actionStatus = document.getElementById('admin-fund-action-status');
   const actionDialog = document.getElementById('router-action-dialog');
-  let funds = [], asset = 'eth', view = 'bars', generation = 0, controller;
+  let funds = [], loaded = false, asset = 'eth', view = 'bars', generation = 0, controller;
   const setStatus = (text, error = false) => { actionStatus.textContent = text; actionStatus.classList.toggle('error', error); };
   const clearProof = () => {
     const proof = document.getElementById('admin-fund-proof');
@@ -120,6 +121,22 @@ export function mountFundAdmin({ context, selected, select, create, isBusy, setB
       archive.append(button);
     }
     if (!archive.childElementCount) archive.textContent = 'No archived project funds.';
+    // Campaign funds are fixed by their templates; show them before they exist on Base so they can be created.
+    if (!loaded) return;
+    const missing = CAMPAIGN_FUNDS.filter(({ slug }) => !funds.some(fund => fund.slug === slug));
+    if (!missing.length) return;
+    const list = document.createElement('div');
+    list.className = 'admin-fund-missing';
+    for (const { slug, label } of missing) {
+      const row = document.createElement('p');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.createFund = slug;
+      button.textContent = '⚸ Create on Base';
+      row.append(`${label} · ${slug} · not created yet — 0 ETH `, button);
+      list.append(row);
+    }
+    chart.append(list);
   };
   const refresh = async () => {
     const version = ++generation;
@@ -128,10 +145,11 @@ export function mountFundAdmin({ context, selected, select, create, isBusy, setB
     try {
       const { router, config } = await context();
       await refreshSelected();
-      for (const id of ['admin-fund-new', 'admin-fund-referrals']) document.getElementById(id).disabled = isBusy();
+      for (const id of ['admin-fund-new', 'admin-fund-referrals', 'admin-fund-pinner-campaigns']) document.getElementById(id).disabled = isBusy();
       const apply = next => {
         if (version !== generation || !isAdminWallet()) return;
         funds = next;
+        loaded = true;
         for (const fund of next) select(fund.slug, { rememberOnly: true });
         render();
       };
@@ -244,6 +262,8 @@ export function mountFundAdmin({ context, selected, select, create, isBusy, setB
   section.addEventListener('click', event => {
     const button = event.target.closest('[data-select-fund]');
     if (button && !isBusy()) select(button.dataset.selectFund);
+    const missing = event.target.closest('[data-create-fund]');
+    if (missing && !isBusy()) create(missing.dataset.createFund, { auto: true });
   });
   document.getElementById('admin-fund-view').addEventListener('click', event => {
     view = view === 'bars' ? 'pie' : 'bars';
@@ -257,11 +277,25 @@ export function mountFundAdmin({ context, selected, select, create, isBusy, setB
   });
   document.getElementById('admin-fund-refresh').addEventListener('click', refresh);
   document.getElementById('admin-fund-new').addEventListener('click', () => { if (!isBusy()) create(''); });
-  document.getElementById('admin-fund-referrals').addEventListener('click', () => {
+  const prepare = (slug, options) => {
     if (isBusy()) return;
-    if (funds.some(fund => fund.slug === REFERRALS_FUND)) select(REFERRALS_FUND);
-    else create(REFERRALS_FUND);
+    if (funds.some(fund => fund.slug === slug)) select(slug);
+    else create(slug, options);
+  };
+  document.getElementById('admin-fund-referrals').addEventListener('click', () => prepare(REFERRALS_FUND));
+  document.getElementById('admin-fund-pinner-campaigns').addEventListener('click', () => prepare(PINNER_CAMPAIGN_FUND));
+  // Campaign editors ask for a fund by slug; open Admin DCal → Fund Allocations, verify on Base, then select or prefill creation.
+  document.addEventListener('prepare-settlement-fund', async event => {
+    const slug = event.detail?.slug;
+    if (![REFERRALS_FUND, PINNER_CAMPAIGN_FUND].includes(slug) || !isAdminWallet()) return;
+    const modal = section.closest('dialog');
+    if (modal && !modal.open) document.dispatchEvent(new Event('open-radio-programming'));
+    section.open = true;
+    section.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    await refresh();
+    prepare(slug, { auto: true });
   });
+  document.addEventListener('settlement-fund-changed', () => { if (section.open && isAdminWallet()) refresh(); });
   document.getElementById('router-deposit-native').addEventListener('click', () => act('fund'));
   document.getElementById('router-recover-native').addEventListener('click', () => act('recover'));
   document.getElementById('router-fund-active').addEventListener('click', () => act('status'));
@@ -274,6 +308,7 @@ export function mountFundAdmin({ context, selected, select, create, isBusy, setB
   for (const type of ['wallet-connected', 'wallet-disconnected']) document.addEventListener(type, () => {
     ++generation;
     funds = [];
+    loaded = false;
     clearProof();
     document.getElementById('admin-fund-archive-list').textContent = 'Open or refresh to verify archived funds.';
     if (actionDialog.open) actionDialog.close('cancel');

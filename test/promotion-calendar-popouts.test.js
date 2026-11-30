@@ -56,7 +56,7 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
     window.commands = [];
     window.mockState = { revision: 1, campaigns: [source], members: [], claims: [],
       funds: [{ slug: 'dbusk-promotionals', balanceUnits: '1000000000' }],
-      features: { pinnerCampaign: 'pinner-days-v1' } };
+      features: { pinnerCampaign: 'pinner-eth-v2', pinnerCampaignAssets: ['eth', 'usdc'], pinnerExtraRewards: ['eth', 'usdc', 'ommm'] } };
     window.DecentConfig = { ipfsUploadServiceUrl: 'http://worker.test' };
     window._wallet = { address: '0x807061DF657A7697c04045dA7d16D941861cAABc',
       signer: { signMessage: async () => 'signature', provider: { getNetwork: async () => ({ chainId: 8453 }) } } };
@@ -85,8 +85,12 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
     const { mountRadioProgrammingCalendar } = await import('/js/radio-programming-calendar.mjs');
     const event = { id: source.id, title: source.title, status: source.status, startUtc: source.startsAt,
       endUtc: source.endsAt, remainingAwards: 6, campaign: source };
-    mountRadioProgrammingCalendar(document.querySelector('#calendar'), {
-      getSchedule: () => ({ ready: true, events: [], weeklySchedule: {}, promotionEvents: [event] }), save: async () => {},
+    window.calendarData = { ready: true, features: { calendarAnnouncements: 'event-announcements-v1' },
+      events: [], weeklySchedule: {}, promotionEvents: [event] };
+    window.calendar = mountRadioProgrammingCalendar(document.querySelector('#calendar'), {
+      getSchedule: () => window.calendarData,
+      save: async (events, weeklySchedule) => { window.calendarData = { ...window.calendarData, events, weeklySchedule }; },
+      announceNow: event => { window.announcedEvent = event; },
     });
   });
   await page.getByRole('button', { name: 'Next week' }).click();
@@ -108,7 +112,6 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
     ['Bring your album', 'album', 'minOriginalTracks'], ['Referral rush', 'referral', 'requiredReferrals'],
     ['Sponsor scout', 'sponsor', 'minPurchase'], ['Bring a band buddy', 'buddy', null],
     ['First sponsor match', 'sponsor-match', 'matchTargetFund'], ['Village listening session', 'session', null],
-    ['Pin Reward Campaign', 'pinner', 'qualifyingDays'],
   ]) {
     await drop(label);
     const dialog = page.locator('dialog[open]');
@@ -118,11 +121,6 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
     assert.equal(await dialog.locator('[name=template]').inputValue(), template);
     assert.ok((await dialog.locator('[name=startsAt]').inputValue()).endsWith('T10:00'));
     if (field) assert.equal(await dialog.locator(`[name=${field}]`).isEnabled(), true);
-    if (template === 'pinner') {
-      await dialog.locator('summary').filter({ hasText: 'Reward target' }).click();
-      await dialog.locator('[name=reward]').fill('7');
-      assert.match(await dialog.locator('summary').filter({ hasText: 'Total target cap' }).textContent(), /35/);
-    }
     await dialog.locator('form button:not([type])').first().click();
     await page.waitForFunction(value => window.commands.some(c => c.action === 'save' && c.campaign.template === value), template);
     if (template === 'sponsor-match') {
@@ -131,19 +129,45 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
     } else await dialog.locator('[data-promo-state=published]').waitFor();
     const saved = await page.evaluate(value => window.commands.find(c => c.action === 'save' && c.campaign.template === value), template);
     if (template === 'referral') assert.equal(saved.campaign.requiredReferrals, 2);
-    if (template === 'pinner') {
-      assert.equal(saved.campaign.qualificationVersion, 'pinner-days-v1');
-      assert.equal(saved.campaign.qualifyingDays, 30);
-      assert.equal(saved.campaign.asset, 'eth');
-      assert.equal(saved.campaign.rewardUsdCents, 700);
-      await dialog.locator('[data-promo-state=published]').click();
-      await page.waitForFunction(() => window.commands.some(c => c.action === 'status' && c.status === 'published'));
-      const updates = await page.evaluate(() => window.commands.filter(c => c.action === 'save' && c.campaign.template === 'pinner'));
-      assert.equal(updates.length, 2);
-      assert.ok(updates[1].campaign.draftQuote.ethUsdMicros);
-    }
     await close();
   }
+  await drop('Pin Reward Campaign');
+  const pinner = page.locator('dialog[open]');
+  assert.ok(await pinner.evaluate(el => el.classList.contains('referral-blob') && el.classList.contains('pinner-blob')));
+  assert.equal(await pinner.locator('[data-promo-template], [name=template]').count(), 0, 'no verbose custom form');
+  assert.match(await pinner.getByRole('button', { name: 'Pinning requirements' }).textContent(), /^📌\s*6 of 6 full days pinned/);
+  assert.doesNotMatch(await pinner.getByRole('button', { name: 'The gift' }).textContent(), /days/);
+  await pinner.getByRole('button', { name: 'Pinning requirements' }).click();
+  await pinner.getByLabel('Required qualifying days').fill('3');
+  await pinner.getByRole('button', { name: 'Use the suggested 90% of full days' }).click();
+  assert.equal(await pinner.getByLabel('Required qualifying days').inputValue(), '6');
+  await pinner.getByRole('button', { name: 'The gift' }).click();
+  await pinner.getByRole('button', { name: 'Include a USDC bonus' }).click();
+  await pinner.getByRole('button', { name: 'Include a ETH bonus' }).click();
+  await pinner.getByLabel('Bonus per finisher (USDC)').fill('4');
+  assert.equal(await pinner.locator('.rc-advanced').count(), 0, 'no advanced section');
+  assert.deepEqual(await pinner.locator('.rc-summary').evaluateAll(rows => rows.slice(1, 4).map(r => r.getAttribute('aria-label'))),
+    ['Start', 'End', 'Claims close'], 'claims close sits right under the dates');
+  const box = await pinner.boundingBox();
+  const chips = await pinner.getByRole('group', { name: 'Supporter NFT gift' }).boundingBox();
+  assert.ok(chips.x >= box.x && chips.x + chips.width <= box.x + box.width + 1, 'Supporter picker stays inside the popout');
+  await pinner.getByRole('button', { name: 'Include a Ommm bonus' }).click();
+  await pinner.getByLabel('Bonus per finisher (Ommm)').fill('250');
+  await pinner.getByRole('button', { name: 'Include a Ommm bonus' }).click();
+  await pinner.getByRole('button', { name: 'Save this draft without activating' }).click();
+  await page.waitForFunction(() => window.commands.some(c => c.action === 'save' && c.campaign.template === 'pinner'));
+  await pinner.getByLabel('Bonus per finisher (USDC)').fill('5');
+  await pinner.getByRole('button', { name: 'Save this draft without activating' }).click();
+  await page.waitForFunction(() => window.commands.filter(c => c.action === 'save' && c.campaign.template === 'pinner').length === 2);
+  const pinnerSaves = await page.evaluate(() => window.commands.filter(c => c.action === 'save' && c.campaign.template === 'pinner'));
+  assert.equal(pinnerSaves[0].campaignId, undefined);
+  assert.ok(pinnerSaves[1].campaignId, 'the second save updates the same draft instead of creating another');
+  assert.deepEqual(pinnerSaves.map(c => [c.campaign.asset, c.campaign.rewardUnits, c.campaign.qualifyingDays, c.campaign.fund]),
+    [['usdc', '4000000', 6, 'dbusk-pinner-campaigns'], ['usdc', '5000000', 6, 'dbusk-pinner-campaigns']]);
+  assert.equal(await page.evaluate(() => window.mockState.campaigns.filter(c => c.template === 'pinner').length), 1);
+  await pinner.getByRole('button', { name: 'Archive this draft so it leaves the calendar' }).click();
+  await page.waitForFunction(() => window.commands.some(c => c.action === 'status' && c.status === 'archived'));
+  await page.waitForSelector('dialog.pinner-blob', { state: 'detached' });
   await drop('↻ Saved rush');
   assert.equal(await page.locator('dialog[open] [name=requiredReferrals]').inputValue(), '4');
   assert.equal(await page.locator('dialog[open] [name=activityWindow]').inputValue(), 'offer-window');
@@ -183,7 +207,7 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
       supporterRewards: [{ chainId: 8453, contract: '0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b', tokenId: '75', quantity: 1 }],
       fundMatchQuote: { ethUsdMicros: '3000000000', quotedAt: new Date().toISOString() },
       curatedReferrerNames: { '0x1234567890123456789012345678901234567890': 'Tester' } });
-    const { openPromotionCalendarEditor } = await import('/js/promotions-ui.mjs?v=20261126-pinner-dashboard');
+    const { openPromotionCalendarEditor } = await import('/js/promotions-ui.mjs?v=20261201-cal-announce');
     openPromotionCalendarEditor({ campaignId: 'existing-musician', template: 'musician-referral', compact: true });
   });
   await page.waitForSelector('dialog[open] [data-promo-edit]');
@@ -202,7 +226,7 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
   await page.evaluate(async () => {
     window.mockState.features.ommm = { id: 'ommm', chainId: 8453, address: `0x${'56'.repeat(20)}`,
       decimals: 18, symbol: 'Ommm', version: 'ommm-v1' };
-    const { openPromotionCalendarEditor } = await import('/js/promotions-ui.mjs?v=20261126-pinner-dashboard');
+    const { openPromotionCalendarEditor } = await import('/js/promotions-ui.mjs?v=20261201-cal-announce');
     openPromotionCalendarEditor({ template: 'custom' });
   });
   await page.locator('dialog[open]').getByText('Campaigns loaded. Only protected changes require an admin signature.').waitFor();
@@ -219,7 +243,93 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
   assert.deepEqual(ommm.gifts, [{ trigger: 'participation', amountUnits: '1', supporter: false }]);
   assert.equal(ommm.ommm.address, `0x${'56'.repeat(20)}`);
   await close();
+  await page.evaluate(async () => {
+    const [{ programmingWeek }, { newYorkInputToUtc }] = await Promise.all([
+      import('/js/radio-programming-calendar.mjs?v=20261201-cal-announce'),
+      import('/js/radio-calendar.mjs?v=20261201-cal-announce'),
+    ]);
+    const week = programmingWeek(Date.now(), 1);
+    window.testWeek = week;
+    const startsAt = newYorkInputToUtc(`${week[0]}T12:00`);
+    const endsAt = newYorkInputToUtc(`${week[6]}T23:59`);
+    const campaign = { id: 'active-campaign', title: 'Active campaign', template: 'custom',
+      status: 'published', startsAt, endsAt };
+    window.mockState.campaigns.push(campaign);
+    window.calendarData.promotionEvents.push({ id: campaign.id, title: campaign.title, status: campaign.status,
+      startUtc: startsAt, endUtc: endsAt, campaign });
+    const later = { id: 'later-campaign', title: 'Later campaign', template: 'custom', status: 'published',
+      startsAt: newYorkInputToUtc(`${week[4]}T12:00`), endsAt, announcement: { status: 'sent' } };
+    window.calendarData.promotionEvents.push({ id: later.id, title: later.title, status: later.status,
+      startUtc: later.startsAt, endUtc: later.endsAt, campaign: later });
+    window.calendarData.events.push({ id: 'live-test', title: 'Pilot live', type: 'live_performance',
+      startUtc: newYorkInputToUtc(`${week[0]}T17:00`), endUtc: newYorkInputToUtc(`${week[0]}T18:00`) });
+    window.calendar.refresh();
+  });
+  const campaignBar = page.getByRole('button', { name: /Active campaign/ }).first();
+  assert.equal(await campaignBar.evaluate(el => getComputedStyle(el).height), '22px');
+  const headingBox = await page.locator('.radio-calendar-day-heading').first().boundingBox();
+  const barBox = await campaignBar.boundingBox();
+  assert.ok(barBox.y >= headingBox.y + headingBox.height, 'campaigns appear below the weekday headings');
+  const laterBar = page.locator('.radio-calendar-campaign-bar').filter({ hasText: 'Later campaign' });
+  assert.equal(await laterBar.isVisible(), true, 'desktop shows campaigns on later days of the week');
+  const laterRow = page.locator('.radio-calendar-campaign-row').filter({ has: laterBar });
+  assert.equal(await laterRow.getByRole('button', { name: 'Announce Later campaign in Discord now' }).isEnabled(), true);
+  const campaignRow = page.locator('.radio-calendar-campaign-row').filter({ has: campaignBar });
+  await page.evaluate(() => { window.calendarData.features = {}; window.calendar.refresh(); });
+  assert.equal(await campaignRow.locator('.radio-calendar-campaign-reminder').isDisabled(), true);
+  assert.equal(await campaignRow.locator('.radio-calendar-campaign-announce').isDisabled(), true);
+  await page.getByRole('button', { name: /Edit Pilot live/ }).click();
+  assert.equal(await page.locator('dialog[open]').getByLabel('Announcement timing').isDisabled(), true);
+  await page.locator('dialog[open]').getByRole('button', { name: 'Close', exact: true }).click();
+  await page.evaluate(() => {
+    window.calendarData.features = { calendarAnnouncements: 'event-announcements-v1' };
+    window.calendar.refresh();
+  });
+  await campaignRow.getByRole('button', { name: 'Choose whether and when to announce this campaign in Discord' }).click();
+  const reminderDialog = page.locator('dialog[open]');
+  await reminderDialog.getByLabel('Announce in Discord').check();
+  await reminderDialog.locator('select').selectOption('15');
+  await reminderDialog.getByRole('button', { name: 'Save announcement setting' }).click();
+  await page.waitForFunction(() => window.calendarData.weeklySchedule.campaignReminders['active-campaign'] === 15);
+  await campaignRow.getByRole('button', { name: 'Announce Active campaign in Discord now' }).click();
+  assert.equal(await page.evaluate(() => window.announcedEvent.id), 'promotion:active-campaign');
+  await page.evaluate(async () => {
+    const anchor = document.createElement('div');
+    document.body.append(anchor);
+    const { renderAdminRadioAnnouncements } = await import('/js/admin-radio-announcements.mjs?v=20261201-cal-announce');
+    window.announcementCalls = [];
+    const open = renderAdminRadioAnnouncements({ anchor, schedule: window.calendarData, isCurrent: () => true,
+      request: async (action, payload) => {
+        window.announcementCalls.push({ action, payload });
+        if (action === 'options') return { channelName: 'community', channelId: '123', roles: [],
+          defaultMentions: { everyone: false, roles: [] }, deliveries: {} };
+        if (action === 'preview') return { channelName: 'community', content: `Active campaign\n${payload.reason}`,
+          draft: { ...payload, channelId: '123', requestId: 'test-request' } };
+        return { delivery: { announcedAt: new Date().toISOString(), messageUrl: 'https://discord.com/channels/1/2/3' } };
+      } });
+    open(window.announcedEvent);
+  });
+  const announcement = page.getByRole('dialog', { name: 'Announce this event in Discord' });
+  await announcement.getByLabel('Message').fill('Extra details for the community');
+  assert.deepEqual(await page.evaluate(() => window.announcementCalls.map(call => call.action)), ['options']);
+  await announcement.getByRole('button', { name: 'Preview announcement' }).click();
+  assert.match(await announcement.locator('pre').textContent(), /Active campaign\nExtra details/);
+  assert.deepEqual(await page.evaluate(() => window.announcementCalls.map(call => call.action)), ['options', 'preview']);
+  await announcement.getByRole('button', { name: 'Confirm — send to Discord' }).click();
+  await announcement.getByText('Announcement sent successfully.').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.announcementCalls.map(call => call.action)), ['options', 'preview', 'send']);
+  await announcement.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: /Edit Pilot live/ }).click();
+  const liveDialog = page.locator('dialog[open]');
+  assert.equal(await liveDialog.getByLabel('Show name').isDisabled(), true);
+  await liveDialog.getByLabel('Announcement timing').selectOption('180');
+  await liveDialog.getByRole('button', { name: 'Save announcement setting' }).click();
+  await page.waitForFunction(() => window.calendarData.events.find(event => event.id === 'live-test')?.announceLeadMinutes === 180);
+  assert.equal(await page.evaluate(() => window.calendarData.events.find(event => event.id === 'live-test').title), 'Pilot live');
   await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await laterBar.isVisible(), false, 'mobile hides campaigns outside the selected day');
+  await page.getByLabel('Day to view').selectOption(await page.evaluate(() => window.testWeek[4]));
+  assert.equal(await laterBar.isVisible(), true, 'mobile shows campaigns for the selected day');
   await drop('Pin Reward Campaign');
   const bounds = await page.locator('dialog[open]').boundingBox();
   assert.ok(bounds.width <= 390 && bounds.height <= 844);

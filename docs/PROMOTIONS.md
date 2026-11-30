@@ -8,28 +8,58 @@ Admin DCal's campaign selector combines the presets and saved reusable campaigns
 **Custom** is last. Browsing uses public GET without signing. Custom campaigns
 reuse the promotion draft/checkpoint and protected save commands. Reusing a saved
 campaign copies offer terms into a new draft, not its claims or settlement state.
-**Pin Reward Campaign** uses verified daily pinning evidence, its own ETH bonus
-budget and optional NFT gifts. See [Admin DCal](ADMIN-DCAL.md).
+**Pin Reward Campaign** uses verified daily pinning evidence, its own ETH or USDC
+bonus budget and optional NFT gifts. See [Admin DCal](ADMIN-DCAL.md).
 
 ## Pinning bonus campaigns
 
 1. In **left ankh → Admin DCal**, select **Pin Reward Campaign** and drag its
-   text onto a calendar slot. The drop opens a proposal, not a live promise.
-2. Set the opening/closing dates, required qualifying days (1–365), USD bonus
-   target and maximum winners (default $5 each, five winners). The default
-   31-day window permits 30 full New York days when opening partway through a
-   day. Shorter/longer campaigns are editable; required days must fit the
-   timebox. Late joiners need enough remaining full days.
-3. Leave both NFT fields blank to offer no NFT. Optionally select a Base
-   ERC-1155 contract and token ID; one token per winner is owed separately from
-   the ETH bonus. Publishing checks admin inventory against outstanding
-   pinning-campaign promises. Tokens are not escrowed or minted.
-4. Save the draft, fund its dedicated `dbusk-promotionals` allocation with ETH
-   using the existing Fund Allocations controls, then **Publish offer**.
-   Publication refreshes the ETH/USD spot quote, shows exact fixed ETH units,
-   and requires signed review plus enough funds for every outstanding campaign
-   budget in the same fund/asset. The saved quote expires after five minutes;
-   published terms and ETH amounts are immutable, with no payout-time repricing.
+   text onto a calendar slot. The drop opens the same blob popout as the
+   Referral Campaign, not the verbose custom form, and nothing is saved until
+   you press a button. Clicking a pinner **draft** bar reopens that same draft
+   in the popout; published pinner campaigns open their management view.
+   Rows: ✏️ Title · 🟢 Start · 🏁 End · ⏳ Claims close (default end + 7 days,
+   directly under the dates) · 📌 Pinning requirements · 🎁 The gift · 🏦 Fund.
+2. **📌 Pinning requirements** is separate from the gift. Required days
+   default to 90% of the timebox's full America/New_York days, rounded up
+   (`pinnerDefaultQualifyingDays`; e.g. 6 of 6, 27 of 30). The value is
+   editable (1 to the number of full days), and **↺ 90%** restores the
+   suggestion. Moving the dates refills the suggestion unless you have edited
+   the days. A day counts when the node passes 90% of at least 20 independent
+   spot checks. The award cap (first finishers win) is also set here.
+3. **🎁 The gift** pays fixed bonuses in **ETH and/or USDC and/or Ommm**
+   (toggle chips, each with its own per-finisher amount; defaults 0.002 ETH,
+   $5, 1,000 Ommm), five winners; each asset's budget = bonus × winners. One
+   of ETH/USDC is the primary bonus; Ommm (Base `0xD324…b778`) can only be
+   added alongside it, and stays blocked until the ArtFi Settlements Router
+   approves Ommm (`setAssetApproved`) and the fund holds it. Extras are stored
+   as `extraRewards` and paid through a separate `bonusAwards` ledger. ETH shows the live USD estimate, e.g.
+   `0.002 ETH ($6.70)`; the ETH amount is the promise. **🎖 Supporter gift**
+   lists the Supporter DNFTs the connected admin wallet holds on the Base
+   Supporter contract (read on-chain via `nextTokenId`, `balanceOfBatch` and
+   one Multicall3 read of caps/metadata), with balances, and warns when the
+   wallet holds fewer copies than the award cap, as a contained chip picker
+   inside the popout. **Other ERC-1155 token**
+   keeps manual contract/token-ID entry. One token per winner is owed
+   separately from the bonus. Tokens are not escrowed or minted: they stay in
+   the admin wallet until approved delivery through Payroll, and activation
+   checks inventory against outstanding pinning promises.
+4. Every pin reward campaign draws from the standing **`dbusk-pinner-campaigns`**
+   allocation, whose ETH and USDC balances are accounted separately. One
+   progressive button walks the setup and changes text as you go:
+   **⚸ Create dbusk-pinner-campaigns** (opens Fund Allocations and runs the
+   metadata signature and Create Fund transaction; the popout updates when it
+   lands) → **▶ Fund <shortfall> & Activate** (saves edits, deposits exactly the
+   shortfall per selected asset after other pinner campaigns' reservations,
+   sequentially: `fundNative` for ETH, approve + deposit for USDC/Ommm, then
+   signs activation) → **▶ Sign & Activate**
+   when the fund already covers it. **💾 Save draft / Save changes** saves
+   without activating, and later saves update the same draft rather than
+   creating another. **🗑 Discard draft** archives a draft so it leaves the
+   calendar. The fund is earmarked and admin-recoverable, not escrow.
+   Activation requires a signed review plus enough of each selected asset for
+   every outstanding campaign budget (primary and extras) in that fund. No quote is needed: published
+   terms and amounts are immutable, with no payout-time repricing.
 5. The published offer appears on **right ankh → DCal**. Opening it leads to
    registration and the existing node setup/enrollment dialog. A listener or
    musician signs acceptance of the campaign terms, enrolls their own
@@ -52,7 +82,7 @@ budget and optional NFT gifts. See [Admin DCal](ADMIN-DCAL.md).
    and payment proof. Registration does not promise payment. Claim submission
    and approval recheck server-side evidence and ordering; unavailable
    verification is shown explicitly, not as zero progress or success.
-9. Approved ETH bonuses use the existing protected promotion Payroll flow:
+9. Approved bonuses (primary and each extra asset) use the existing protected promotion Payroll flow:
    recipient approval, fixed fund/reference, pre-broadcast journal, two
    canonical Base confirmations and exact payment reconciliation. Optional
    NFTs enter the existing dev Payroll delivery queue. Pending/delivered NFTs
@@ -60,14 +90,18 @@ budget and optional NFT gifts. See [Admin DCal](ADMIN-DCAL.md).
 
 **Weekly pinning rewards remain separate:** normal USDC awards from
 `dbusk-pinners` continue under their existing weekly checks and weighting.
-Campaign gifts use `dbusk-promotionals`, never the weekly pot. Separate
+Campaign bonuses use `dbusk-pinner-campaigns`, never the weekly pot. Musician
+referral campaigns use `dbusk-referrals`; `dbusk-promotionals` (or a
+`dbusk-promotionals-*` fund) is for other one-off offers. Separate
 campaigns may reward the same pinner for their own qualifying timeboxes.
 Reusing a saved campaign copies its terms into a new draft, not participants,
 claims, receipts or earned NFT state.
 
 Deploy the matching worker before the UI. `/api/promotions` advertises
-`features.pinnerCampaign: "pinner-days-v1"`; the editor refuses a pinning save
-against an older worker. Existing legacy pinner drafts restore as draft-only:
+`features.pinnerCampaign: "pinner-eth-v2"` (fixed bonus, dedicated fund) and
+`features.pinnerCampaignAssets: ["eth","usdc"]` (USDC pinner bonuses) and
+`features.pinnerExtraRewards: ["eth","usdc","ommm"]` (multi-asset gifts);
+the editor refuses a pinning save against an older worker. Existing legacy pinner drafts restore as draft-only:
 edit/save them to explicitly choose the new timebox and terms. Daily summaries
 are durably stored in the existing pinner checkpoint before weekly hot-check
 pruning, so progress survives payroll rollover/restarts. An older worker cannot
@@ -147,7 +181,9 @@ In **Left ankh → Admin DCal → Fund Allocations**, create and deposit native 
 controls. Creation, token approval if needed, and deposit are separate wallet
 actions. The admin may instead choose a dedicated slug beginning
 `dbusk-promotionals-` and create/fund it using the custom fund selector. Each
-source is accounted independently. Playback, Top 10, pinner, live-performer,
+source is accounted independently. Pin reward campaigns use the dedicated ETH/USDC
+allocation `dbusk-pinner-campaigns` (see above), not `dbusk-promotionals`.
+Playback, Top 10, weekly pinner (`dbusk-pinners`), live-performer,
 and repo-development funds cannot be selected as promotional reward sources.
 
 Musician referral campaigns always use **Referrals (`dbusk-referrals`)**. Create
@@ -250,12 +286,21 @@ would allow them once the asset is approved.
 
 The user's own profile has a permanent **✨ For you** carousel (‹ › arrows)
 for platform notifications: live-performer after-show payments and referral
-campaign invites. Every curated referrer of a published or paused campaign sees
-an invite card until claims close, even before joining. It shows earned versus
+campaign invites. Campaign cards appear only here, for the wallet invited to
+or registered in a published campaign, from its start up to (but not including)
+its end. Pausing the campaign hides the card. A later claim deadline or an
+outstanding payment does not extend participation. The referral card shows earned versus
 possible USDC as a ring, the leg amounts, required votes, open slots, the
 Supporter-token goal, and an avatar for each referred musician (ENS avatar or
 👽) with a vote-progress ring. **🔗 Copy invite** copies the referral link
 without a signature. Cards disappear when their action is complete.
+
+Referral enrollment is automatic (`features.autoEnrollment: "auto-enroll-v1"`).
+A musician whose recorded inviter is a curated referrer (or a campaign member),
+and who is not yet in any campaign, is enrolled at their first signed radio
+vote with their minted playlist track; the curated referrer is enrolled too.
+Until then, the referrer's card shows them **📡 on radar** (blue ring). When a
+conversion qualifies, the worker files the referrer's claim for admin review.
 
 Campaign rewards and money gifts use Base USDC or ETH. Other ERC-20 gifts are
 not yet supported. Supporter tokens are not escrowed: the v2.1 router cannot
@@ -284,9 +329,56 @@ one record. A proven reverted attempt returns the token to owed. **🔎 Check**
 reconciles an interrupted send and accepts a replacement transaction hash.
 **↩** releases a preparation without a hash only after wallet-history review,
 with a recorded reason. Tokens come from the admin wallet's existing inventory;
-nothing is minted. Recipients see **🎖 Supporter
-🎁** in **✨ For you** until delivery, including after the campaign closes.
-An active invite shows **🎖 Supporter ✅** after delivery; a closed invite clears.
+nothing is minted. During an active campaign, recipients see **🎖 Supporter 🎁**
+in **✨ For you**, or **🎖 Supporter ✅** after delivery. When the campaign ends
+the card clears; unpaid claims and undelivered tokens remain in their settlement queues.
+
+#### 🔒 Shared NFT escrow (Base `0x7a3C…6b91`)
+
+The settlement router handles only ETH and ERC-20, so campaign Supporter gifts
+can be locked in the shared ArtFi `RewardNftEscrow` sidecar
+([`0x7a3C23dcAaa4cF3e87a41bEF113aCFb490E86b91`](https://basescan.org/address/0x7a3C23dcAaa4cF3e87a41bEF113aCFb490E86b91#code),
+verified on BaseScan and Sourcify; ArtFi PR #66). The sidecar serves every
+campaign type. Each lot is keyed by `keccak256("decentbusking:<scope>:<id>")`:
+campaigns use `campaign:<campaignId>`, and live bookings reserve
+`live:<bookingId>`. The admin wallet is the admin, depositor and releaser, and
+only the Supporter v0.2 collection is allowlisted.
+
+- **Pinner campaigns:** the progressive activation button includes
+  **Escrow N 🎖**, which deposits any shortfall with the claims deadline
+  before activation.
+- **Referral and other campaigns:** these get IDs only at Run, so use
+  **💸 Payroll → 🔒 Escrow** afterward.
+- **Live performances:** fixed-asset (`assets-v1`) bookings already hold their
+  gift in the booking's own escrow at funding. Audio-pilot bookings name their
+  Supporter success gift in the signed additional offer; their booking card
+  shows **🔒 Escrow Supporter #N** in lot `live:<bookingId>`, with a claim
+  window ending 14 days after the slot. After the show and steward review,
+  **🎁 Release** sends it to the booked wallet under work reference
+  `decentbusking:live-gift:<bookingId>:<wallet>:<collection>:<tokenId>`. After
+  the window, or if the booking was canceled, **↩ Reclaim** returns it. The
+  card reads state directly from the chain.
+- **Releasing gifts:** **🎖 Send** uses `release(...)` from the lot when it
+  holds enough copies and falls back to the admin wallet otherwise. The worker
+  settles an escrow release only from an exact `Released` event (escrow ID,
+  token, ID, recipient, quantity and work reference) plus the escrow's
+  `TransferSingle`.
+- **Reclaiming leftovers:** after the claims deadline, **↩ Reclaim N** returns
+  them to the admin.
+- **Publication checks:** obligations already covered by escrow do not count
+  against the wallet inventory. An unreadable escrow counts as empty.
+- **Capability check:** the frontend uses the escrow only when `/api/promotions`
+  reports `features.nftEscrow === "reward-nft-escrow-v1"`.
+- **Deployment order:** contract, then worker, then frontend.
+- **Recovery:** prototype admin recovery remains enabled.
+
+Reuse decision:
+- DecentEscrowV1 was rejected because it supports only native and ERC-20
+  assets and has a single payee.
+- The Ommm settlement adapter's AccessControl, recovery and deployment
+  patterns were adapted.
+- The result is a new contract because no NFT escrow for multiple winners
+  existed.
 
 Open **Admin → Invites & Promotions → Unlock / refresh promotions** and sign the
 origin-bound read authorization. Missing storage, RPC, roles, active fund, or
@@ -321,7 +413,7 @@ The six templates start as drafts: album onboarding, referral rush, sponsor
 scout, band-buddy onboarding, first-sponsor match, and village listening
 session. Dropping a preset on Admin DCal opens a compact campaign editor;
 clicking its calendar bar opens its details and actions in the same style.
-Pin Reward Campaign also uses this editor. Saved campaigns can be dropped
+Pin Reward Campaign drafts use their own blob popout (above); published ones use this editor's management view. Opening a draft's bar edits that draft in place. Saved campaigns can be dropped
 again to create a new draft with the same terms. The full promotions workspace
 is used to create a new Custom campaign. The compact editor adapts the existing
 `mountAdminPromotions` form, signed commands and referral-blob styles rather

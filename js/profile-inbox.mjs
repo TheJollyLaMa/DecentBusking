@@ -1,4 +1,5 @@
 import { promotionLink, campaignAsset, formatAssetUnits, CAMPAIGN_GIFT_ICONS, CAMPAIGN_GIFT_LABELS } from './promotions.mjs?v=20261126-eth-gifts';
+import { cachedEthUsd, ethWithUsd, loadEthUsd } from './eth-usd-quote.mjs?v=20261128-pinner-eth';
 
 const short = wallet => `${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
 
@@ -81,15 +82,14 @@ export function createProfileInbox({ doc = document, slots = [], isOwnProfile = 
   };
 }
 
+function activeForWallet(item, wallet, now) {
+  return !!wallet && item.wallet?.toLowerCase() === wallet.toLowerCase() &&
+    item.status === 'published' && Date.parse(item.startsAt) <= now && now < Date.parse(item.endsAt) &&
+    (item.registered === true || item.invited === true);
+}
+
 export function activeReferralInvites(state, wallet, now = Date.now()) {
-  const lower = String(wallet || '').toLowerCase();
-  if (!lower) return [];
-  return (state?.participantProfiles || []).filter(item => {
-    if (item.template === 'pinner') return false;
-    const active = ['published', 'paused'].includes(item.status) && now < Date.parse(item.claimDeadline || item.endsAt);
-    const owed = item.status !== 'draft' && item.supporterToken?.eligible && item.supporterToken.delivery !== 'delivered';
-    return item.wallet?.toLowerCase() === lower && (active || owed);
-  });
+  return (state?.participantProfiles || []).filter(item => item.template !== 'pinner' && activeForWallet(item, wallet, now));
 }
 
 function ring(doc, fraction, label) {
@@ -145,9 +145,9 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
   const referred = (stats.referred || []).filter(item => !item.self && item.referrer?.toLowerCase() === wallet.toLowerCase());
   for (const person of referred) {
     const done = person.trackState === 'minted' && person.voteProgress >= (stats.requiredVotes ?? 10);
-    const avatar = el(doc, 'span', `inbox-alien${done ? ' is-done' : ''}`);
+    const avatar = el(doc, 'span', `inbox-alien${done ? ' is-done' : ''}${person.radar ? ' is-radar' : ''}`);
     avatar.style.setProperty('--p', String(Math.min(1, person.voteProgress / (stats.requiredVotes || 10))));
-    avatar.title = `${short(person.wallet)} · 🗳 ${person.voteProgress}/${stats.requiredVotes ?? 10} · ${person.trackState === 'minted' ? '🎵 minted' : '🎵 not yet'}`;
+    avatar.title = `${short(person.wallet)} · ${person.radar ? '📡 on radar · joins automatically at their first signed vote · ' : ''}🗳 ${person.voteProgress}/${stats.requiredVotes ?? 10} · ${person.trackState === 'minted' ? '🎵 minted' : '🎵 not yet'}`;
     const face = el(doc, 'span', 'inbox-alien-face', '👽');
     avatar.append(face);
     void resolveAvatar(person.wallet).then(found => {
@@ -188,22 +188,15 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
 const PINNER_GUIDE = 'https://github.com/TheJollyLaMa/DecentBusking/wiki/Earn-by-Pinning';
 
 export function activePinnerCampaigns(state, wallet, now = Date.now()) {
-  const lower = String(wallet || '').toLowerCase();
-  if (!lower) return [];
-  return (state?.participantProfiles || []).filter(item => {
-    if (item.template !== 'pinner' || item.wallet?.toLowerCase() !== lower || item.status === 'archived') return false;
-    const open = now < Date.parse(item.claimDeadline || item.endsAt);
-    const owed = BigInt(item.pendingUnits || 0) + BigInt(item.approvedUnits || 0) > 0n ||
-      (item.nftGifts || []).some(token => !['delivered', 'not-earned'].includes(token.status));
-    return open || owed;
-  });
+  return (state?.participantProfiles || []).filter(item => item.template === 'pinner' && activeForWallet(item, wallet, now));
 }
 
 export function renderPinnerCampaignCard(stats, { doc = document, now = Date.now(), site = globalThis.location?.href } = {}) {
   const card = el(doc, 'article', 'inbox-referral inbox-pinner');
   card.dataset.campaignId = stats.campaignId;
   const asset = campaignAsset(stats);
-  const money = units => formatAssetUnits(units || 0, asset);
+  const money = units => asset.id === 'eth' ? ethWithUsd(units || 0) : formatAssetUnits(units || 0, asset);
+  const priced = [];
   const unavailable = stats.completedDays === null || stats.nodeStatus === 'unavailable';
   const done = Math.min(stats.completedDays || 0, stats.qualifyingDays);
   const started = now >= Date.parse(stats.startsAt);
@@ -221,12 +214,18 @@ export function renderPinnerCampaignCard(stats, { doc = document, now = Date.now
             : stats.rank ? `Finished · rank ${stats.rank}; first ${stats.maxAwards} win`
               : `Keep pinning · ${stats.qualifyingDays - done} days to go`;
   const facts = el(doc, 'div', 'inbox-facts');
-  facts.append(el(doc, 'span', '', `🎁 ${money(stats.rewardUnits)} bonus`),
+  const fact = (className, label, units, suffix = '') => {
+    const span = el(doc, 'span', className, `${label} ${money(units)}${suffix}`);
+    priced.push(() => { span.textContent = `${label} ${money(units)}${suffix}`; });
+    return span;
+  };
+  facts.append(fact('', `🎁 Pin ${stats.qualifyingDays} days → get`, stats.rewardUnits),
     el(doc, 'span', '', `🏅 first ${stats.maxAwards}`),
     el(doc, 'span', stats.nodeStatus === 'active' ? 'is-glow' : '', `🛰 node ${unavailable ? 'unverified' : stats.nodeStatus}`));
   for (const [key, label] of [['pendingUnits', '⏳'], ['approvedUnits', '✓'], ['paidUnits', '💸']]) {
-    if (BigInt(stats[key] || 0) > 0n) facts.append(el(doc, 'span', 'is-glow', `${label} ${money(stats[key])}`));
+    if (BigInt(stats[key] || 0) > 0n) facts.append(fact('is-glow', label, stats[key]));
   }
+  if (asset.id === 'eth' && !cachedEthUsd()) void loadEthUsd().then(rate => { if (rate) priced.forEach(paint => paint()); }).catch(() => {});
   for (const token of stats.nftGifts || []) facts.append(el(doc, 'span', token.status === 'delivered' ? 'is-glow' : '', `🎖 NFT #${token.tokenId} · ${token.status}`));
   body.append(ring(doc, unavailable ? 0 : done / Math.max(1, stats.qualifyingDays), `${unavailable ? '—' : done}/${stats.qualifyingDays}`),
     el(doc, 'div', 'inbox-ring-label', next), facts);

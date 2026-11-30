@@ -4,7 +4,7 @@ import { currentPayrollPeriod, payrollPeriodFromKey, newYorkDay, newYorkDayPerio
 import { BASE_USDC_ADDRESS } from '../js/settlement-funds.mjs';
 import { allocatePinnerRewards, buildPinnerCommandMessage, buildPinnerReceipt, PINNER_FUND, PINNER_POLICY,
   pinnerWeekStats, validatePinnerCheckpoint } from '../js/pinner-rewards.mjs';
-import { normalizePinnerPeerId } from './pinner-probe.js';
+import { normalizePinnerPeerId, normalizePinnerAddresses } from './pinner-probe.js';
 import { checkpointContentCid } from './checkpoint-mirror.js';
 
 const statusAt = (pinner, at) => pinner.statusEvents.filter(event => Date.parse(event.at) <= at).at(-1)?.status || 'pending';
@@ -95,7 +95,7 @@ export function createPinnerNetwork({ restore, save, upload, router, ownerWallet
       const manifest = await getManifest();
       if (!Array.isArray(manifest.entries) || !manifest.entries.length) throw new Error('No public content is available for pinner checks');
       const rootCid = manifest.entries[choose(manifest.entries.length)].cid;
-      const result = await probe.check({ peerId: due.peerId, rootCid, ownershipCid: due.ownershipCid });
+      const result = await probe.check({ peerId: due.peerId, rootCid, ownershipCid: due.ownershipCid, peerAddresses: due.peerAddresses });
       if (typeof result.ok !== 'boolean' || !Number.isSafeInteger(result.latencyMs) || result.latencyMs < 0) {
         throw new Error('Invalid independent pinner probe result');
       }
@@ -165,6 +165,7 @@ export function createPinnerNetwork({ restore, save, upload, router, ownerWallet
       pinners: participants.filter(pinner => pinner.status === 'active'), ...PINNER_POLICY, now: now() });
     return structuredClone({ ready, rewardStatus: !ready ? 'restoring' : lastError ? 'unavailable' : 'active',
       revision: state?.revision || 0, chainId: 8453, routerAddress, ownerWallet: ownerWallet.toLowerCase(),
+      features: { nodeDiagnostics: true },
       fundSlug: PINNER_FUND, policy: { ...PINNER_POLICY }, currentPeriod: period, nextCloseAt: period.endAt,
       startedAt: state?.startedAt, fund, participants: participants.map(pinner => ({ ...pinner,
         estimatedUnits: estimate.eligible.find(entry => entry.wallet === pinner.wallet)?.amountUnits.toString() || '0' })),
@@ -172,9 +173,15 @@ export function createPinnerNetwork({ restore, save, upload, router, ownerWallet
         paidWorkReferences: record.allocation.entries.filter(entry => paidReferences.has(entry.workReferenceText))
           .map(entry => entry.workReferenceText) })), lastCheckedAt, lastError });
   }
+  function listPinners() {
+    requireReady();
+    return (state.pinners || []).map(pinner => ({ wallet: pinner.wallet, status: statusAt(pinner, now()),
+      activeSince: [...pinner.statusEvents].reverse().find(event => event.status === 'active')?.at || '' }));
+  }
   return {
     getState,
     campaignProgress,
+    listPinners,
     initialize: () => guarded(async () => {
       if (!ready) {
         await probe.initialize();
@@ -200,17 +207,36 @@ export function createPinnerNetwork({ restore, save, upload, router, ownerWallet
       requireReady();
       const { action, revision, nonce, issuedAt } = body;
       const address = String(body.address || '').toLowerCase(), wallet = String(body.wallet || '').toLowerCase();
-      if (!['enroll', 'approve', 'suspend'].includes(action) || !/^0x[0-9a-f]{40}$/.test(address) ||
+      if (!['enroll', 'approve', 'suspend', 'diagnose'].includes(action) || !/^0x[0-9a-f]{40}$/.test(address) ||
         !/^0x[0-9a-f]{40}$/.test(wallet) || revision !== state.revision ||
         !/^[a-zA-Z0-9-]{16,80}$/.test(nonce || '') || !Number.isFinite(Date.parse(issuedAt || '')) ||
         Math.abs(now() - Date.parse(issuedAt)) > 300000) throw new Error('Invalid, stale or expired pinner authorization; refresh and sign again');
       const peerId = normalizePinnerPeerId(body.peerId);
+      const peerAddresses = body.peerAddresses === undefined ? undefined : normalizePinnerAddresses(body.peerAddresses, peerId);
       const message = buildPinnerCommandMessage({ ...body, origin });
       if (verifyMessage(message, body.signature).toLowerCase() !== address) throw new Error('Pinner signature does not match the signing wallet');
       const nonceHash = id(`${address}:${nonce}`);
       if (state.nonces.some(item => item.hash === nonceHash && item.expiresAt > now())) throw new Error('Pinner authorization already used');
-      if (action === 'enroll' ? address !== wallet : address !== ownerWallet.toLowerCase()) throw new Error('Only the pinner may enroll; only the owner may approve or suspend');
+      if (['enroll', 'diagnose'].includes(action) ? address !== wallet : address !== ownerWallet.toLowerCase()) throw new Error('Only the pinner may enroll or diagnose; only the owner may approve or suspend');
       const previous = state.pinners.find(pinner => pinner.wallet === wallet);
+      if (action === 'diagnose') {
+        if (!previous || previous.peerId !== peerId) throw new Error('Pinner registration changed; refresh before diagnosing');
+        const currentAddresses = peerAddresses?.length ? peerAddresses : previous.peerAddresses;
+        const ownershipCheck = await probe.check({ peerId, rootCid: previous.ownershipCid, peerAddresses: currentAddresses });
+        if (typeof ownershipCheck.ok !== 'boolean') throw new Error('Invalid ownership diagnostic result');
+        let contentCheck = null;
+        if (ownershipCheck.ok) {
+          const manifest = await getManifest();
+          if (!Array.isArray(manifest.entries) || !manifest.entries.length) throw new Error('No public content is available for pinner checks');
+          const rootCid = manifest.entries[choose(manifest.entries.length)].cid;
+          contentCheck = await probe.check({ peerId, rootCid, peerAddresses: currentAddresses });
+          if (typeof contentCheck.ok !== 'boolean') throw new Error('Invalid content diagnostic result');
+        }
+        await persist({ ...state,
+          pinners: state.pinners.map(pinner => pinner.wallet === wallet && currentAddresses?.length ? { ...pinner, peerAddresses: currentAddresses } : pinner),
+          nonces: [...state.nonces, { hash: nonceHash, expiresAt: now() + 300000 }] });
+        return { ...getState(), diagnostics: { ownershipCid: previous.ownershipCid, ownershipCheck, contentCheck } };
+      }
       let next, ownership;
       if (action === 'enroll') {
         const memberHash = await verifyMember(wallet);
@@ -222,14 +248,14 @@ export function createPinnerNetwork({ restore, save, upload, router, ownerWallet
         if (!previous && state.pinners.length >= 1000) throw new Error('Pinner registration capacity reached; contact the admin');
         const bytes = randomBytes(64);
         ownership = { cid: await checkpointContentCid(bytes), contentBase64: bytes.toString('base64') };
-        next = { wallet, memberHash, peerId, ownershipCid: ownership.cid, nextCheckAt: new Date(now()).toISOString(),
+        next = { wallet, memberHash, peerId, ...(peerAddresses?.length ? { peerAddresses } : {}), ownershipCid: ownership.cid, nextCheckAt: new Date(now()).toISOString(),
           statusEvents: [...(previous?.statusEvents || []), { status: 'pending', at: new Date(now()).toISOString() }] };
       } else {
         if (!previous || previous.peerId !== peerId) throw new Error('Pinner registration changed; refresh before approval');
         if (action === 'approve') {
           if (await verifyMember(wallet) !== previous.memberHash) throw new Error('Discord identity changed; enroll again before approval');
-          const ownershipCheck = await probe.check({ peerId, rootCid: previous.ownershipCid });
-          if (ownershipCheck.ok !== true) throw new Error(`Node ownership could not be verified: ${ownershipCheck.reason || 'marker unavailable'}. Pin the enrollment marker and keep the node publicly reachable before approval.`);
+          const ownershipCheck = await probe.check({ peerId, rootCid: previous.ownershipCid, peerAddresses: previous.peerAddresses });
+          if (ownershipCheck.ok !== true) throw new Error(`Node ownership could not be verified: ${ownershipCheck.reason || 'marker unavailable'}. Run Check my setup in My node to distinguish a missing marker from an external connection problem. Do not reset a marker that is already pinned.`);
         }
         next = { ...previous, nextCheckAt: new Date(now()).toISOString(),
           statusEvents: [...previous.statusEvents, { status: action === 'approve' ? 'active' : 'suspended', at: new Date(now()).toISOString() }] };

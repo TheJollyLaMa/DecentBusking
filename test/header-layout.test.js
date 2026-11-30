@@ -42,6 +42,7 @@ test('header wallet uses the app connection path once and reflects account chang
     updateWalletUI() { this.renders = (this.renders || 0) + 1; },
   };
   const context = {
+    clearTimeout,
     window: { ethereum: {}, _wallet: { address: null } },
     document: {
       addEventListener: (type, handler) => listeners.set(type, handler),
@@ -67,6 +68,66 @@ test('header wallet uses the app connection path once and reflects account chang
   assert.equal(wallet.walletConnected, false);
   header.disconnectedCallback();
   assert.equal(listeners.size, 0);
+});
+
+test('IPFS result dismisses after four seconds, resets on retry, and preserves errors in the tooltip', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const source = fs.readFileSync('js/components/header.js', 'utf8');
+  const install = source.slice(source.indexOf('  _installIpfsStatus() {'), source.indexOf('  _installEnergyNetwork('));
+  const disconnect = source.slice(source.indexOf('  disconnectedCallback() {'), source.indexOf('  _installBuskerAvatar('));
+  let click, finish;
+  const dotClasses = new Set(), events = [];
+  const button = { addEventListener: (_, handler) => { click = handler; } };
+  const status = { hidden: true };
+  const nodes = { '.header-ipfs-button': button, '.header-ipfs-status': status,
+    '.header-ipfs-dot': { classList: {
+      add: value => dotClasses.add(value), remove: (...values) => values.forEach(value => dotClasses.delete(value)),
+    } } };
+  const context = {
+    setTimeout, clearTimeout,
+    window: { DecentConfig: { ipfsUploadServiceUrl: 'https://worker.test' }, dispatchEvent: event => events.push(event) },
+    document: { removeEventListener() {} },
+    CustomEvent,
+    fetch: () => new Promise(resolve => { finish = resolve; }),
+  };
+  require('node:vm').runInNewContext(`class Header { ${install} ${disconnect} } globalThis.Header = Header;`, context);
+  const header = new context.Header();
+  header.isConnected = true;
+  header.shadowRoot = { querySelector: selector => nodes[selector] };
+  header._installIpfsStatus();
+  const succeed = async () => {
+    const request = click();
+    finish({ ok: true, json: async () => ({ ok: true, ipfsProvider: 'pinata' }) });
+    await request;
+  };
+  await succeed();
+  assert.equal(status.hidden, false);
+  assert.ok(dotClasses.has('ready'));
+  t.mock.timers.tick(3999);
+  assert.equal(status.hidden, false);
+  t.mock.timers.tick(1);
+  assert.equal(status.hidden, true);
+
+  await succeed();
+  t.mock.timers.tick(3000);
+  const retry = click();
+  t.mock.timers.tick(2000);
+  assert.equal(status.hidden, false, 'the previous dismissal must not hide a new check');
+  assert.equal(button.disabled, true);
+  finish({ ok: false, json: async () => ({}) });
+  await retry;
+  assert.ok(dotClasses.has('error'));
+  assert.equal(button.disabled, false);
+  assert.match(status.textContent, /IPFS unavailable/);
+  t.mock.timers.tick(4000);
+  assert.equal(status.hidden, true);
+  assert.match(button.title, /IPFS unavailable/);
+  assert.equal(events.filter(event => event.type === 'open-community-pinning').length, 3);
+
+  await succeed();
+  header.disconnectedCallback();
+  t.mock.timers.tick(4000);
+  assert.equal(status.hidden, false, 'disconnect cancels the outstanding DOM update');
 });
 
 test('mobile fund pills flank a compact search field and hide only their text labels and Archive toggle', () => {

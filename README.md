@@ -306,6 +306,10 @@ latest available fund balance minus older unpaid reservations, multiplied by
 the current payroll fund share. Header fund refreshes also update an open chart
 immediately, rather than waiting for its separate payroll estimate to catch up.
 Unknown balances or mismatched payroll weeks leave prize estimates unavailable.
+Long Top 10 song titles scroll only while their song is playing, on row hover,
+or while a row control has keyboard focus. Other titles stay still. Scrolling
+continues across chart refreshes; reduced-motion users see the full active title
+wrapped instead.
 
 The footer shows live net votes beside the thumbs: songs use the current New York
 weekly chart total; adverts use votes for the current advert play. Totals refresh

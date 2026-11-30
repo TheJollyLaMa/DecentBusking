@@ -14,6 +14,29 @@ test('radio calendar expands all weekly shows in New York time across DST, inclu
   assert.equal(events.some(event => event.id.startsWith('normal-rotation')), false);
 });
 
+test('calendar occurrences carry validated reminder timing and provide a start-time grace window', async () => {
+  const { radioCalendarOccurrences, promotionCalendarOccurrences, announcementLeadMinutes, announcementLeadLabel, announcementReminderWindow } =
+    await import('../js/radio-calendar.mjs');
+  const { defaultRadioSchedule } = await import('../js/radio-schedule.mjs');
+  const start = Date.parse('2026-10-31T00:00:00Z');
+  const schedule = defaultRadioSchedule({ reminderLeadMinutes: { 'friday-top10-hype': 15 } });
+  const event = radioCalendarOccurrences({ schedule, events: [] }, { now: start - 60_000, days: 1, pastDays: 0 })
+    .find(item => item.id === 'friday-top10-hype:2026-10-30');
+  assert.equal(announcementLeadMinutes(event), 15);
+  assert.equal(announcementLeadLabel(15), '15 minutes before');
+  assert.equal(announcementLeadMinutes({ announce: false, announceLeadMinutes: 15 }), null);
+  assert.deepEqual(announcementReminderWindow(event.startUtc, 0), {
+    sendAt: start, until: start + 10 * 60_000,
+  });
+  const campaigns = promotionCalendarOccurrences({
+    weeklySchedule: { campaignReminders: { 'campaign-1': 1440 } },
+    promotionEvents: [{ id: 'campaign-1', title: 'Pin Rewards', status: 'published',
+      startUtc: '2026-11-01T04:00:00Z', endUtc: '2026-11-08T05:00:00Z' }],
+  }, { now: Date.parse('2026-10-31T12:00:00Z'), days: 10, pastDays: 0 });
+  assert.equal(campaigns[0].id, 'promotion:campaign-1');
+  assert.equal(campaigns[0].announceLeadMinutes, 1440);
+});
+
 test('calendar cancellations replace one recurring occurrence, preserving other weeks and stable UIDs', async () => {
   const { radioCalendarOccurrences, buildRadioCalendar } = await import('../js/radio-calendar.mjs');
   const { defaultRadioSchedule } = await import('../js/radio-schedule.mjs');

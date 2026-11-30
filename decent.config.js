@@ -66,6 +66,21 @@ window.DecentConfig = {
     }
   },
 
+  // Sister-project Supporter DNFTs DecentBusking integrates, sold through the
+  // same Base escrow and contract as supporterDnft. Each entry was checked
+  // on-chain (active, USDC price, escrow stock) on 2026-11-29;
+  // DCal listing 23 (12 editions) was opened that day; DMTv token 82 /
+  // listing 24 (1,000 editions) was minted and listed on 2026-11-30.
+  supporterListings: [
+    { project: "DMTv", image: "img/supporters/dmtv.jpg", name: "DMTv v0.1.0 Supporter DNFT", tokenId: "82", listingId: "24", expectedPriceAmount: "10000000", repo: "https://github.com/A-Decent-Agency/DMTv", site: "https://a-decent-agency.github.io/DMTv/" },
+    { project: "DVert", image: "img/supporters/dvert.jpg", name: "DVert v0.2.1 Supporter DNFT", tokenId: "73", listingId: "3", expectedPriceAmount: "10000000", repo: "https://github.com/TheJollyLaMa/DecentMarket", site: "https://thejollylama.github.io/DecentMarket/" },
+    { project: "DJuke", image: "img/supporters/djuke.jpg", name: "DecentJukebox v0.2.0 Supporter DNFT", tokenId: "72", listingId: "2", expectedPriceAmount: "10000000", repo: "https://github.com/A-Decent-Agency/DecentJukebox", site: "https://a-decent-agency.github.io/DecentJukebox/" },
+    { project: "DecentCanopy", image: "img/supporters/canopy.jpg", name: "DecentCanopy v0.1.0 Supporter DNFT", tokenId: "79", listingId: "17", expectedPriceAmount: "10000000", repo: "https://github.com/TheJollyLaMa/DecentCanopy", site: "https://thejollylama.github.io/DecentCanopy/" },
+    { project: "BigNuten", image: "img/supporters/bignuten.jpg", name: "BigNuten_Vanilla v3.3.0 Supporter DNFT", tokenId: "76", listingId: "14", expectedPriceAmount: "10000000", repo: "https://github.com/TheJollyLaMa/BigNuten_Vanilla", site: "https://thejollylama.github.io/BigNuten_Vanilla/" },
+    { project: "DHearse", image: "img/supporters/dhearse.jpg", name: "DHearse v0.1.1 Supporter DNFT", tokenId: "81", listingId: "21", expectedPriceAmount: "10000000", repo: "https://github.com/A-Decent-Agency/DHearse", site: "https://a-decent-agency.github.io/DHearse/" },
+    { project: "DCal", image: "img/supporters/dcal.jpg", name: "DecentCalendar v0.1.0 Supporter DNFT", tokenId: "77", listingId: "23", expectedPriceAmount: "10000000", repo: "https://github.com/TheJollyLaMa/DecentCalendar", site: "https://thejollylama.github.io/DecentCalendar/" }
+  ],
+
   // IPFS uploads. This public URL never contains the server-side Pinata JWT.
   ipfsUploadProvider: "pinata",
   ipfsUploadServiceUrl: "https://decentbusking.onrender.com",

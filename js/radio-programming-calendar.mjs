@@ -1,8 +1,9 @@
-import { radioCalendarOccurrences, utcToNewYorkInput, newYorkInputToUtc } from './radio-calendar.mjs?v=20261024-programming-calendar';
+import { radioCalendarOccurrences, promotionCalendarOccurrences, utcToNewYorkInput, newYorkInputToUtc, ANNOUNCE_LEAD_OPTIONS, DEFAULT_ANNOUNCE_LEAD_MINUTES, RADIO_ANNOUNCEMENTS_VERSION, announcementLeadLabel, announcementLeadMinutes } from './radio-calendar.mjs?v=20261201-cal-announce';
 import { RADIO_PLAYLISTS } from './radio-playlists.mjs?v=20261116-longform';
 import { upsertLivePerformanceEvent, cancelLivePerformanceEvent, validateWeeklyScheduleOverrides, validateRadioProgrammingConflicts } from './radio-schedule.mjs?v=20261116-longform';
 import { openReferralCampaignEditor, referralTemplateFrom } from './referral-campaign-editor.mjs?v=20261126-eth-gifts';
 import { openPromotionCalendarEditor } from './promotions-ui.mjs?v=20261126-pinner-dashboard';
+import { openPinnerCampaignEditor } from './pinner-campaign-editor.mjs?v=20261130-pinner-gifts';
 import { PROMOTION_TEMPLATES } from './promotions.mjs?v=20261126-pinner-dashboard';
 import { openLivePerformanceCalendar, liveCalendarCancellationImpact, getLiveCalendarLedger, liveCalendarEventLifecycle } from './live-performance-admin.mjs?v=20261121-typed-review';
 
@@ -88,7 +89,7 @@ export function programmingNow(value = Date.now()) {
   return { date: local.slice(0, 10), minute, slot: Math.floor(minute / 30) };
 }
 
-export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurrent = () => true }) {
+export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurrent = () => true, announceNow }) {
   let offset = 0;
   let busy = false;
   let generation = 0;
@@ -102,6 +103,7 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
   let liveAudio;
   let liveAudioReceivedAt = 0;
   const data = () => getSchedule();
+  const announcementsReady = () => data().features?.calendarAnnouncements === RADIO_ANNOUNCEMENTS_VERSION;
   const presets = () => [...RADIO_PLAYLISTS, ...(data().weeklySchedule?.presets || [])];
   const say = (text, error = false) => {
     status.textContent = text;
@@ -156,7 +158,13 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
     start.step = 60;
     const repeat = field(form, 'Part of the default program · repeat every week', input('checkbox', fixed || !!weeklyProgram));
     repeat.disabled = fixed;
-    const announce = field(form, 'Announce to @everyone on Discord 5 minutes before', input('checkbox', event?.announce !== false));
+    const timingReady = announcementsReady();
+    const announce = field(form, 'Announce in Discord', input('checkbox', event?.announce !== false));
+    const announceLead = field(form, 'Announcement timing', select(ANNOUNCE_LEAD_OPTIONS.map(([minutes, label]) => [String(minutes), label]),
+      String(Number.isInteger(event?.announceLeadMinutes) ? event.announceLeadMinutes : DEFAULT_ANNOUNCE_LEAD_MINUTES)));
+    announceLead.disabled = !announce.checked || !timingReady;
+    announce.addEventListener('change', () => { announceLead.disabled = !announce.checked || !timingReady; });
+    if (!timingReady) form.append(node('p', 'New announcement timing is waiting for the worker update. Existing radio reminders remain five minutes before the show.', 'radio-calendar-hint'));
     const description = node('p', '', 'radio-calendar-hint');
     form.append(description);
     const update = () => {
@@ -197,9 +205,9 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
     if (event?.type === 'live_performance' || presetId === 'live') {
       actions.prepend(button('🎤 Invitation → acceptance → escrow → sound checks → Live Performance',
         () => openLivePerformanceCalendar({ event, startsAt: local || utcToNewYorkInput(event?.startUtc || new Date().toISOString()) })));
-      submit.hidden = true;
-      for (const control of [type, title, start, repeat, announce]) control.disabled = true;
-      form.append(node('p', 'Create and manage real invitations in the Live Performance workflow. Calendar edits do not change agreed performer terms.'));
+      submit.textContent = 'Save announcement setting';
+      for (const control of [type, title, start, repeat]) control.disabled = true;
+      form.append(node('p', 'Only the Discord announcement setting is saved here. Manage invitations and agreed performer terms in the Live Performance workflow.'));
     }
     form.append(actions);
     form.addEventListener('submit', async e => {
@@ -209,7 +217,12 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
         if (fixed) {
           const weekly = structuredClone(data().weeklySchedule || {});
           weekly.reminders = { ...weekly.reminders, [event.showId]: announce.checked };
-          if (event.showId !== 'weekly-top10-final-listen') {
+          if (timingReady) {
+            weekly.reminderLeadMinutes = { ...weekly.reminderLeadMinutes };
+            if (announce.checked) weekly.reminderLeadMinutes[event.showId] = Number(announceLead.value);
+            else delete weekly.reminderLeadMinutes[event.showId];
+          }
+          if (event.type !== 'live_performance' && event.showId !== 'weekly-top10-final-listen') {
             const hour = Number(start.value.slice(11, 13));
             const duration = (Date.parse(event.endUtc) - Date.parse(event.startUtc)) / 3600000;
             if (start.value.slice(14) !== '00') throw new Error('Default weekly blocks start on the hour.');
@@ -217,6 +230,17 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
               startHourLocal: hour, endHourLocal: hour + duration };
           }
           await persist(data().events, weekly);
+          return;
+        }
+        if (event?.type === 'live_performance') {
+          const current = data().events.find(item => item.id === event.id);
+          if (!current) throw new Error('This live performance changed; refresh the calendar before saving.');
+          const updated = { ...current, announce: announce.checked };
+          if (timingReady) {
+            if (announce.checked) updated.announceLeadMinutes = Number(announceLead.value);
+            else delete updated.announceLeadMinutes;
+          }
+          await persist(data().events.map(item => item.id === event.id ? updated : item), data().weeklySchedule || {});
           return;
         }
         const startUtc = newYorkInputToUtc(start.value);
@@ -227,6 +251,7 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
         const eventData = { id: event?.id || crypto.randomUUID(), title: title.value.trim(),
           type: preset ? 'playlist_show' : 'live_performance', ...(preset ? { playlistId: preset.id } : {}),
           ...(custom ? { playlistDefinition: preset } : {}), announce: announce.checked,
+          ...(announce.checked && timingReady ? { announceLeadMinutes: Number(announceLead.value) } : {}),
           startUtc, endUtc: new Date(Date.parse(startUtc) + 3600000).toISOString() };
         const weekly = structuredClone(data().weeklySchedule || {});
         weekly.programs = (weekly.programs || []).filter(p => p.id !== weeklyProgram?.id);
@@ -237,7 +262,8 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
             playlistId: preset.id, ...(custom ? { playlistDefinition: preset } : {}),
             weekday: new Date(`${start.value.slice(0, 10)}T12:00:00Z`).getUTCDay(),
             startMinuteLocal: Number(start.value.slice(11, 13)) * 60 + Number(start.value.slice(14)),
-            announce: announce.checked });
+            announce: announce.checked,
+            ...(announce.checked && timingReady ? { announceLeadMinutes: Number(announceLead.value) } : {}) });
         } else events = upsertLivePerformanceEvent(events, eventData);
         await persist(events, weekly);
       } catch (error) { say(error.message, true); }
@@ -251,6 +277,39 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
     editor.addEventListener('close', () => { if (status === feedback) status = outerStatus; }, { once: true });
     editor.showModal();
     (fixed ? (start.disabled ? announce : start) : title).focus();
+  }
+  function editCampaignAnnouncement(event) {
+    if (busy || data().ready !== true) return;
+    if (!announcementsReady()) { say('Campaign announcements are waiting for the worker update. Refresh the calendar when deployment completes.', true); return; }
+    if (editor.open) editor.close();
+    editor.replaceChildren();
+    const form = node('form', undefined, 'radio-calendar-editor');
+    form.append(node('h4', 'Discord announcement timing'));
+    const enabled = field(form, 'Announce in Discord', input('checkbox', event.announce));
+    const lead = field(form, 'How long before the campaign starts', select(
+      ANNOUNCE_LEAD_OPTIONS.map(([minutes, label]) => [String(minutes), label]),
+      String(Number.isInteger(event.announceLeadMinutes) ? event.announceLeadMinutes : DEFAULT_ANNOUNCE_LEAD_MINUTES)));
+    lead.disabled = !enabled.checked;
+    enabled.addEventListener('change', () => { lead.disabled = !enabled.checked; });
+    form.append(node('p', 'Only published offers are announced automatically, with an @everyone mention. You can also preview an announcement now from the 📣 button.', 'radio-calendar-hint'));
+    const actions = node('div', undefined, 'radio-calendar-actions');
+    const submit = node('button', 'Save announcement setting');
+    submit.type = 'submit';
+    actions.append(submit, button('Close', () => editor.close()));
+    form.append(actions);
+    form.addEventListener('submit', async submitEvent => {
+      submitEvent.preventDefault();
+      try {
+        const weekly = structuredClone(data().weeklySchedule || {});
+        weekly.campaignReminders = { ...weekly.campaignReminders };
+        if (enabled.checked) weekly.campaignReminders[event.campaignId] = Number(lead.value);
+        else delete weekly.campaignReminders[event.campaignId];
+        await persist(data().events, weekly);
+      } catch (error) { say(error.message, true); }
+    });
+    editor.append(form);
+    editor.showModal();
+    enabled.focus();
   }
   function render() {
     const previousScroll = root.querySelector('.radio-calendar-scroll')?.scrollTop;
@@ -286,11 +345,33 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
       ? `Promotions unavailable: ${data().promotionEventsError}`
       : data().reminders?.error
         ? `Discord reminder needs attention: ${data().reminders.error}`
-        : 'Automatic @everyone reminders: 5 minutes before each show, unless switched off.', 'radio-calendar-status');
-    status.classList.toggle('error', !!data().promotionEventsError);
+        : !announcementsReady()
+          ? 'New Discord reminder controls are waiting for the worker update; refresh this calendar when deployment completes.'
+        : 'Automatic @everyone reminders use the timing selected for each show, unless switched off.', 'radio-calendar-status');
+    status.classList.toggle('error', !!data().promotionEventsError || !!data().reminders?.error || !announcementsReady());
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
     root.append(status);
+    if (!dates.includes(selectedDay)) selectedDay = dates[0];
+    const grid = node('div', undefined, 'radio-calendar-grid');
+    grid.setAttribute('aria-label', 'Weekly radio programming calendar');
+    const dayPicker = select(dates.map(day => [day, dateLabel.format(new Date(`${day}T16:00:00Z`))]), selectedDay);
+    const dayField = field(root, 'Day to view', dayPicker);
+    dayField.parentElement.className = 'radio-calendar-day-picker';
+    const headers = node('div', undefined, 'radio-calendar-day-headers');
+    for (const day of dates) {
+      const header = node('h4', dateLabel.format(new Date(`${day}T16:00:00Z`)), 'radio-calendar-day-heading');
+      header.dataset.date = day;
+      header.classList.toggle('is-selected', day === selectedDay);
+      headers.append(header);
+    }
+    root.append(headers);
+    dayPicker.addEventListener('change', () => {
+      selectedDay = dayPicker.value;
+      grid.querySelectorAll('.radio-calendar-day').forEach(column => column.classList.toggle('is-selected', column.dataset.date === selectedDay));
+      headers.querySelectorAll('.radio-calendar-day-heading').forEach(header => header.classList.toggle('is-selected', header.dataset.date === selectedDay));
+      syncLane();
+    });
     const lane = node('div', undefined, 'radio-calendar-allday');
     lane.setAttribute('aria-label', 'Promotions and drafts this week');
     const laneRows = [];
@@ -304,8 +385,11 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
       let laneRow = laneRows.findIndex(end => end < from);
       if (laneRow < 0) laneRow = laneRows.push(-1) - 1;
       laneRows[laneRow] = to;
-      const bar = button('', () => event.campaign?.template !== 'musician-referral'
-        ? openPromotionCalendarEditor({ campaignId: event.id, template: event.campaign?.template, compact: true })
+      const row = node('div', undefined, 'radio-calendar-campaign-row');
+      const bar = button('', () => event.campaign?.template === 'pinner' && event.status === 'draft'
+        ? openPinnerCampaignEditor({ campaign: event.campaign })
+        : event.campaign?.template !== 'musician-referral'
+        ? openPromotionCalendarEditor({ campaignId: event.id, template: event.campaign?.template, sourceCampaign: event.campaign, compact: true })
         : openReferralCampaignEditor({ campaign: event.campaign || {
         id: event.id, title: event.title, startsAt: event.startUtc, endsAt: event.endUtc, remainingAwards: event.remainingAwards,
       } }));
@@ -314,32 +398,50 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
       bar.classList.toggle('continues-after', last > lastDay);
       bar.dataset.first = first;
       bar.dataset.last = last;
-      bar.style.gridColumn = `${from + 1} / ${to + 2}`;
-      bar.style.gridRow = String(laneRow + 1);
+      row.dataset.first = first;
+      row.dataset.last = last;
+      row.style.gridColumn = `${from + 1} / ${to + 2}`;
+      row.style.gridRow = String(laneRow + 1);
       bar.title = `${event.title} · ${dateLabel.format(new Date(event.startUtc))} → ${dateLabel.format(new Date(event.endUtc))}`;
       bar.append(node('span', event.campaign?.template === 'pinner' ? '◇' : '🤝', 'radio-calendar-campaign-icon'), node('strong', event.title),
         node('small', event.status === 'draft' ? 'DRAFT · not an offer' : event.status === 'published' ? `🎯 ${event.remainingAwards ?? 0} open` : event.status));
-      lane.append(bar);
+      row.append(bar);
+      lane.append(row);
+      const reminder = promotionCalendarOccurrences(data(), { now: Date.now(), days: Infinity, pastDays: Infinity })
+        .find(item => item.campaignId === event.id);
+      if (!reminder) { say('Campaign timing is invalid; refresh the calendar before editing announcements.', true); continue; }
+      const reminderButton = button('🔔', () => editCampaignAnnouncement(reminder));
+      reminderButton.className = 'radio-calendar-campaign-reminder';
+      reminderButton.disabled = !announcementsReady() || reminder.announcementStatus === 'pending';
+      reminderButton.title = !announcementsReady()
+        ? 'Campaign announcements are waiting for the worker update'
+        : reminderButton.disabled
+        ? 'Reconcile the uncertain campaign announcement before scheduling another'
+        : 'Choose whether and when to announce this campaign in Discord';
+      reminderButton.setAttribute('aria-label', reminderButton.title);
+      row.append(reminderButton);
+      if (event.status === 'published' && announceNow) {
+        const announce = button('📣', eventClick => {
+          eventClick.stopPropagation();
+          try { announceNow(reminder); } catch (error) { say(error.message, true); }
+        });
+        announce.className = 'radio-calendar-campaign-announce';
+        announce.disabled = !announcementsReady() || reminder.announcementStatus === 'pending';
+        announce.title = !announcementsReady() ? 'Campaign announcements are waiting for the worker update'
+          : announce.disabled ? 'Reconcile the uncertain campaign announcement before sending another'
+          : `Announce ${event.title} in Discord now`;
+        announce.setAttribute('aria-label', announce.title);
+        row.append(announce);
+      }
     }
-    const syncLane = () => lane.querySelectorAll('.radio-calendar-campaign-bar').forEach(bar => {
+    const syncLane = () => lane.querySelectorAll('.radio-calendar-campaign-row').forEach(row => {
       const day = dates.includes(selectedDay) ? selectedDay : dates[0];
-      bar.classList.toggle('is-off-day', day < bar.dataset.first || day > bar.dataset.last);
+      row.classList.toggle('is-off-day', day < row.dataset.first || day > row.dataset.last);
     });
     syncLane();
     lane.hidden = !lane.childElementCount;
     root.append(lane);
     const scroll = node('div', undefined, 'radio-calendar-scroll');
-    const grid = node('div', undefined, 'radio-calendar-grid');
-    grid.setAttribute('aria-label', 'Weekly radio programming calendar');
-    if (!dates.includes(selectedDay)) selectedDay = dates[0];
-    const dayPicker = select(dates.map(day => [day, dateLabel.format(new Date(`${day}T16:00:00Z`))]), selectedDay);
-    const dayField = field(root, 'Day to view', dayPicker);
-    dayField.parentElement.className = 'radio-calendar-day-picker';
-    dayPicker.addEventListener('change', () => {
-      selectedDay = dayPicker.value;
-      grid.querySelectorAll('.radio-calendar-day').forEach(column => column.classList.toggle('is-selected', column.dataset.date === selectedDay));
-      syncLane();
-    });
     const occurrences = radioCalendarOccurrences(data(), {
       now: Date.parse(newYorkInputToUtc(`${dates[0]}T00:00`)), days: 6, pastDays: 1,
     });
@@ -349,7 +451,6 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
       column.dataset.date = day;
       column.classList.toggle('is-selected', day === selectedDay);
       const label = dateLabel.format(new Date(`${day}T16:00:00Z`));
-      column.append(node('h4', label));
       if (day === nowLocal.slice(0, 10)) column.classList.add('is-today');
       const timeline = node('div', undefined, 'radio-calendar-timeline');
       for (let minute = 0; minute < 1440; minute += 30) {
@@ -377,12 +478,14 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
       const dayEnd = Date.parse(newYorkInputToUtc(`${nextDate.toISOString().slice(0, 10)}T00:00`));
       for (const event of occurrences.filter(item => !item.calendarHidden &&
         Date.parse(item.startUtc) < dayEnd && Date.parse(item.endUtc) > dayStart)) {
+        const leadMinutes = announcementLeadMinutes(event);
+        const announcement = leadMinutes === null ? 'No announcement' : `@everyone · ${announcementLeadLabel(leadMinutes)}`;
         const start = utcToNewYorkInput(event.startUtc);
         const continued = Date.parse(event.startUtc) < dayStart;
         const minute = continued ? 0 : Number(start.slice(11, 13)) * 60 + Number(start.slice(14));
         const segmentEnd = Math.min(Date.parse(event.endUtc), dayEnd);
         const height = Math.max(slotHeight, (segmentEnd - Math.max(Date.parse(event.startUtc), dayStart)) / 1800000 * slotHeight);
-        const card = button('', () => edit(event));
+        const card = node('div');
         card.className = `radio-calendar-event ${event.showId ? 'is-weekly' : 'is-once'} ${event.type === 'live_performance' ? 'is-live' : ''} ${height < 2 * slotHeight ? 'is-partial' : ''}`;
         card.classList.toggle('is-cancelled', event.status === 'cancelled');
         card.classList.toggle('is-short-live', event.type === 'live_performance' && height <= slotHeight);
@@ -391,10 +494,24 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
         card.style.height = `${height}px`;
         card._calendarEvent = event;
         card.title = [event.title, continued ? 'Continued from previous day' : '', event.timeAdjustment,
-          event.announce === false ? 'No announcement' : '@everyone · 5 min before'].filter(Boolean).join(' · ');
-        card.append(node('strong', event.title), node('span', `${timeLabel.format(new Date(event.startUtc))} · ${event.showId ? 'Weekly' : 'One time'}`),
-          node('small', event.announce === false ? 'No announcement' : '@everyone · 5 min before'));
-        if (event.type === 'live_performance') card.append(node('span', undefined, 'radio-calendar-live-blurb'));
+          announcement].filter(Boolean).join(' · ');
+        const details = button('', () => edit(event));
+        details.className = 'radio-calendar-event-main';
+        details.setAttribute('aria-label', `Edit ${event.title} · ${timeLabel.format(new Date(event.startUtc))}`);
+        details.append(node('strong', event.title), node('span', `${timeLabel.format(new Date(event.startUtc))} · ${event.showId ? 'Weekly' : 'One time'}`),
+          node('small', announcement));
+        if (event.type === 'live_performance') details.append(node('span', undefined, 'radio-calendar-live-blurb'));
+        card.append(details);
+        if (announceNow && event.status !== 'cancelled') {
+          const announce = button('📣', eventClick => {
+            eventClick.stopPropagation();
+            try { announceNow(event); } catch (error) { say(error.message, true); }
+          });
+          announce.className = 'radio-calendar-event-announce';
+          announce.title = `Announce ${event.title} in Discord now`;
+          announce.setAttribute('aria-label', announce.title);
+          card.append(announce);
+        }
         card.draggable = event.status !== 'cancelled' && event.type !== 'live_performance' && event.showId !== 'weekly-top10-final-listen';
         card.addEventListener('dragstart', e => {
           drag = { event }; e.dataTransfer.setData('text/plain', event.id);
@@ -422,7 +539,9 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
     requestAnimationFrame(() => {
       if (version !== generation) return;
       scroll.scrollTop = target;
-      lane.style.paddingRight = `${Math.max(0, scroll.offsetWidth - scroll.clientWidth - 2) + 1}px`;
+      const scrollbarPadding = `${Math.max(0, scroll.offsetWidth - scroll.clientWidth - 2) + 1}px`;
+      lane.style.paddingRight = scrollbarPadding;
+      headers.style.paddingRight = scrollbarPadding;
     });
     if (data().ready !== true) {
       say('Calendar is read-only while durable storage is unavailable.', true);
@@ -433,6 +552,8 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
       if (value.startsWith('campaign:') && !source?.campaign) throw new Error('That saved campaign is unavailable. Refresh the calendar and try again.');
       if (value === 'musician-referral' || source?.campaign?.template === 'musician-referral') return openReferralCampaignEditor({
         startsAt: newYorkInputToUtc(local), template: source ? referralTemplateFrom(source.campaign) : null });
+      if (value === 'pinner' || source?.campaign?.template === 'pinner') return openPinnerCampaignEditor({
+        startsAt: newYorkInputToUtc(local), source: source?.campaign || null });
       return openPromotionCalendarEditor({ startsAt: newYorkInputToUtc(local),
         template: source?.campaign?.template || value,
         sourceCampaign: source?.campaign, compact: value !== 'custom' });
@@ -442,12 +563,15 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
     updateLiveBlurbs();
     const current = programmingNow();
     root.querySelectorAll('.radio-calendar-now').forEach(marker => marker.remove());
+    root.querySelectorAll('.radio-calendar-day-heading').forEach(header => {
+      const today = header.dataset.date === current.date;
+      header.classList.toggle('is-today', today);
+      if (today) header.setAttribute('aria-current', 'date');
+      else header.removeAttribute('aria-current');
+    });
     root.querySelectorAll('.radio-calendar-day').forEach(column => {
       const today = column.dataset.date === current.date;
       column.classList.toggle('is-today', today);
-      const header = column.querySelector('h4');
-      if (today) header.setAttribute('aria-current', 'date');
-      else header.removeAttribute('aria-current');
       column.querySelectorAll('.radio-calendar-slot').forEach(slot => {
         const active = today && Number(slot.dataset.minute) === current.slot * 30;
         slot.classList.toggle('is-current', active);

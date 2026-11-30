@@ -24,7 +24,7 @@
   <title>Decent🦚Busking</title>
   <link rel="icon" type="image/svg+xml" href="./img/hat.svg" />
   <link href="https://fonts.googleapis.com/css2?family=Bungee&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=20261127-admin-dcal" />
+  <link rel="stylesheet" href="css/styles.css?v=20261130-pinner-music-ready" />
   <link rel="stylesheet" href="css/dmtv.css?v=20261118-dmtv-escrow" />
   <link rel="stylesheet" href="css/live-audio.css?v=20261116-booth" />
   <link rel="stylesheet" href="css/live-feedback.css?v=20261115-listener-feedback" />
@@ -35,7 +35,8 @@
       "./js/dbusker.mjs?v=20261116-studio-polish":"./js/dbusker.mjs?v=20261126-pathways",
       "./js/radio-sync.js?v=20261030-ad-cutoff":"./js/radio-sync.js?v=20261123-wallet-votes",
       "./js/live-tip-target.mjs?v=20261114-live-direction":"./js/live-tip-target.mjs?v=20261117-public-hls",
-      "./js/space.js?v=20261030-ad-cutoff":"./js/space.js?v=20261126-release-batches",
+      "./js/space.js?v=20261030-ad-cutoff":"./js/space.js?v=20261130-dmtv-token",
+      "./js/space.js?v=20261118-artist-artwork":"./js/space.js?v=20261130-dmtv-token-home",
       "./js/nft-card.js?v=20261118-artist-artwork":"./js/nft-card.js?v=20261126-release-batches",
       "./js/stage.js?v=20261030-ad-cutoff":"./js/stage.js?v=20261123-song-splits",
       "./js/live-audio-client.mjs":"./js/live-audio-client.mjs?v=20261117-lease-recovery",
@@ -62,53 +63,64 @@
       "./js/performer-room.mjs?v=20261114-allocated-stage":"./js/performer-room.mjs?v=20261117-booking-assets",
       "./js/performer-room.mjs?v=20261116-curtain":"./js/performer-room.mjs?v=20261117-booking-assets",
       "./js/radio-schedule-ui.mjs?v=20261025-community-reminder":"./js/radio-schedule-ui.mjs?v=20261127-dcal",
-      "./js/dbusk-calendar.mjs":"./js/dbusk-calendar.mjs?v=20261127-for-you",
-      "./js/dbusk-calendar-core.mjs":"./js/dbusk-calendar-core.mjs?v=20261127-for-you",
+      "./js/dbusk-calendar.mjs":"./js/dbusk-calendar.mjs?v=20261128-pinner-eth",
+      "./js/dbusk-calendar-core.mjs":"./js/dbusk-calendar-core.mjs?v=20261130-pinner-gifts",
       "./js/payroll-week.mjs":"./js/payroll-week.mjs?v=20261127-pinner-campaign",
-      "./js/radio-schedule.mjs":"./js/radio-schedule.mjs?v=20261127-admin-dcal",
-      "./js/radio-schedule.mjs?v=20261116-longform":"./js/radio-schedule.mjs?v=20261127-admin-dcal",
-      "./js/promotions-ui.mjs?v=20261126-pinner-dashboard":"./js/promotions-ui.mjs?v=20261128-campaign-popouts",
-      "./js/promotions.mjs?v=20261126-pinner-dashboard":"./js/promotions.mjs?v=20261128-campaign-popouts",
-      "./js/live-performance-admin.mjs?v=20261121-typed-review":"./js/live-performance-admin.mjs?v=20261127-admin-dcal",
-      "./js/radio-calendar.mjs?v=20261024-programming-calendar":"./js/radio-calendar.mjs?v=20261127-dcal",
-      "./js/tutorial.js?v=20261123-split-admin-pies":"./js/tutorial.js?v=20261127-dcal",
-      "./js/promotions-ui.mjs?v=20261116-promotions":"./js/promotions-ui.mjs?v=20261128-campaign-popouts",
-      "./js/promotions-ui.mjs?v=20261122-musician-referral":"./js/promotions-ui.mjs?v=20261128-campaign-popouts",
-      "./js/promotions-ui.mjs?v=20261126-eth-gifts":"./js/promotions-ui.mjs?v=20261128-campaign-popouts",
-      "./js/promotions-ui.mjs?v=20261123-supporter-queue":"./js/promotions-ui.mjs?v=20261128-campaign-popouts",
-      "./js/promotions-ui.mjs?v=20261126-referral-match":"./js/promotions-ui.mjs?v=20261128-campaign-popouts",
-      "./js/promotions-ui.mjs":"./js/promotions-ui.mjs?v=20261128-campaign-popouts",
-      "./js/promotions.mjs?v=20261126-eth-gifts":"./js/promotions.mjs?v=20261128-campaign-popouts",
-      "./js/promotions.mjs?v=20261123-supporter-queue":"./js/promotions.mjs?v=20261128-campaign-popouts",
-      "./js/promotions.mjs?v=20261126-referral-match":"./js/promotions.mjs?v=20261128-campaign-popouts",
-      "./js/promotions.mjs":"./js/promotions.mjs?v=20261128-campaign-popouts",
-      "./js/supporter-payroll.mjs?v=20261123-supporter-queue":"./js/supporter-payroll.mjs?v=20261126-referral-match",
-      "./js/eth-usd-quote.mjs?v=20261126-eth-gifts":"./js/eth-usd-quote.mjs?v=20261126-referral-match",
+      "./js/radio-schedule.mjs":"./js/radio-schedule.mjs?v=20261201-cal-announce",
+      "./js/radio-schedule.mjs?v=20261116-longform":"./js/radio-schedule.mjs?v=20261201-cal-announce",
+      "./js/promotions-ui.mjs?v=20261126-pinner-dashboard":"./js/promotions-ui.mjs?v=20261203-pinner-auto",
+      "./js/promotions.mjs?v=20261126-pinner-dashboard":"./js/promotions.mjs?v=20261130-pinner-gifts",
+      "./js/live-performance-admin.mjs?v=20261121-typed-review":"./js/live-performance-admin.mjs?v=20261202-live-gift-escrow",
+      "./js/live-performance-admin.mjs?v=20261127-admin-dcal":"./js/live-performance-admin.mjs?v=20261202-live-gift-escrow",
+      "./js/radio-calendar.mjs":"./js/radio-calendar.mjs?v=20261201-cal-announce",
+      "./js/radio-calendar.mjs?v=20261024-programming-calendar":"./js/radio-calendar.mjs?v=20261201-cal-announce",
+      "./js/radio-announcement.mjs":"./js/radio-announcement.mjs?v=20261201-cal-announce",
+      "./js/tutorial.js?v=20261123-split-admin-pies":"./js/tutorial.js?v=20261129-ispy",
+      "./js/promotions-ui.mjs?v=20261116-promotions":"./js/promotions-ui.mjs?v=20261203-pinner-auto",
+      "./js/promotions-ui.mjs?v=20261122-musician-referral":"./js/promotions-ui.mjs?v=20261203-pinner-auto",
+      "./js/promotions-ui.mjs?v=20261126-eth-gifts":"./js/promotions-ui.mjs?v=20261203-pinner-auto",
+      "./js/promotions-ui.mjs?v=20261123-supporter-queue":"./js/promotions-ui.mjs?v=20261203-pinner-auto",
+      "./js/promotions-ui.mjs?v=20261126-referral-match":"./js/promotions-ui.mjs?v=20261203-pinner-auto",
+      "./js/promotions-ui.mjs?v=20261130-pinner-gifts":"./js/promotions-ui.mjs?v=20261203-pinner-auto",
+      "./js/promotions-ui.mjs":"./js/promotions-ui.mjs?v=20261203-pinner-auto",
+      "./js/promotions.mjs?v=20261126-eth-gifts":"./js/promotions.mjs?v=20261130-pinner-gifts",
+      "./js/promotions.mjs?v=20261123-supporter-queue":"./js/promotions.mjs?v=20261130-pinner-gifts",
+      "./js/promotions.mjs?v=20261126-referral-match":"./js/promotions.mjs?v=20261130-pinner-gifts",
+      "./js/promotions.mjs":"./js/promotions.mjs?v=20261130-pinner-gifts",
+      "./js/supporter-payroll.mjs?v=20261123-supporter-queue":"./js/supporter-payroll.mjs?v=20261201-nft-escrow",
+      "./js/pinner-campaign-editor.mjs?v=20261130-pinner-gifts":"./js/pinner-campaign-editor.mjs?v=20261201-nft-escrow",
+      "./js/eth-usd-quote.mjs?v=20261126-eth-gifts":"./js/eth-usd-quote.mjs?v=20261128-pinner-eth",
       "./js/mint.js?v=20261030-ad-cutoff":"./js/mint.js?v=20261126-release-batches",
       "./js/fund-display.mjs?v=20261024-djuke-labels":"./js/fund-display.mjs?v=20261124-visible-payments",
       "./js/fund-display.mjs?v=20261124-lazy-funds":"./js/fund-display.mjs?v=20261124-visible-payments",
       "./js/fund-display.mjs":"./js/fund-display.mjs?v=20261124-visible-payments",
-      "./js/settlement-funds.mjs":"./js/settlement-funds.mjs?v=20261125-pinner-rewards",
-      "./js/settlement-funds.mjs?v=20261124-fund-bunny":"./js/settlement-funds.mjs?v=20261125-pinner-rewards",
-      "./js/settlement-funds.mjs?v=20261116-promotions":"./js/settlement-funds.mjs?v=20261125-pinner-rewards",
-      "./js/settlement-funds.mjs?v=20261124-admin-funds":"./js/settlement-funds.mjs?v=20261125-pinner-rewards",
-      "./js/pinner-rewards.mjs":"./js/pinner-rewards.mjs?v=20261126-pinner-onboarding",
-      "./js/pinner-rewards-ui.mjs?v=20261126-pinner-dashboard":"./js/pinner-rewards-ui.mjs?v=20261126-pinner-directions",
+      "./js/settlement-funds.mjs":"./js/settlement-funds.mjs?v=20261128-pinner-eth",
+      "./js/settlement-funds.mjs?v=20261124-fund-bunny":"./js/settlement-funds.mjs?v=20261128-pinner-eth",
+      "./js/settlement-funds.mjs?v=20261116-promotions":"./js/settlement-funds.mjs?v=20261128-pinner-eth",
+      "./js/settlement-funds.mjs?v=20261124-admin-funds":"./js/settlement-funds.mjs?v=20261128-pinner-eth",
+      "./js/pinner-rewards.mjs":"./js/pinner-rewards.mjs?v=20261129-pinner-diagnostics",
+      "./js/pinner-rewards-ui.mjs?v=20261126-pinner-dashboard":"./js/pinner-rewards-ui.mjs?v=20261130-music-ready",
+      "./js/pinner-rewards-ui.mjs?v=20261130-station-inbox":"./js/pinner-rewards-ui.mjs?v=20261130-music-ready",
       "./js/radio-payroll.mjs?v=20261123-song-splits":"./js/radio-payroll.mjs?v=20261125-pinner-rewards",
-      "./js/fund-guide.mjs?v=20261124-fund-bunny-keys":"./js/fund-guide.mjs?v=20261125-pinner-rewards",
-      "./js/referral-campaign-editor.mjs?v=20261126-eth-gifts":"./js/referral-campaign-editor.mjs?v=20261128-campaign-popouts",
-      "./js/referral-campaign-editor.mjs?v=20261124-admin-funds":"./js/referral-campaign-editor.mjs?v=20261128-campaign-popouts",
+      "./js/fund-guide.mjs?v=20261124-fund-bunny-keys":"./js/fund-guide.mjs?v=20261128-pinner-eth",
+      "./js/referral-campaign-editor.mjs?v=20261126-eth-gifts":"./js/referral-campaign-editor.mjs?v=20261201-nft-escrow",
+      "./js/referral-campaign-editor.mjs?v=20261124-admin-funds":"./js/referral-campaign-editor.mjs?v=20261201-nft-escrow",
       "./js/fund-header.mjs?v=20261124-visible-payments":"./js/fund-header.mjs?v=20261126-playback-help",
-      "./js/fund-contribution.mjs":"./js/fund-contribution.mjs?v=20261124-admin-funds",
-      "./js/fund-contribution.mjs?v=20261124-verified-funds":"./js/fund-contribution.mjs?v=20261124-admin-funds",
-      "./js/fund-contribution.mjs?v=20261124-fund-bunny":"./js/fund-contribution.mjs?v=20261124-admin-funds",
-      "./js/fund-contribution.mjs?v=20261124-fund-bunny-keys":"./js/fund-contribution.mjs?v=20261124-admin-funds"
+      "./js/fund-contribution.mjs":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
+      "./js/fund-contribution.mjs?v=20261124-verified-funds":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
+      "./js/fund-contribution.mjs?v=20261124-fund-bunny":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
+      "./js/fund-contribution.mjs?v=20261124-fund-bunny-keys":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
+      "./js/profile-inbox.mjs?v=20261127-for-you":"./js/profile-inbox.mjs?v=20261130-station-inbox",
+      "./js/profile-inbox.mjs?v=20261128-pinner-eth":"./js/profile-inbox.mjs?v=20261130-station-inbox",
+      "./js/fund-admin.mjs?v=20261124-admin-funds":"./js/fund-admin.mjs?v=20261128-fund-create",
+      "./js/fund-admin.mjs":"./js/fund-admin.mjs?v=20261128-fund-create",
+      "./js/eth-usd-quote.mjs":"./js/eth-usd-quote.mjs?v=20261128-pinner-eth"
     }}
   </script>
-  <link rel="stylesheet" href="css/radio-programming.css?v=20261128-campaign-popouts" />
+  <link rel="stylesheet" href="css/radio-programming.css?v=20261201-cal-announce" />
   <link rel="stylesheet" href="css/dbusk-calendar.css?v=20261127-for-you" />
-  <link rel="stylesheet" href="css/fund-admin.css?v=20261124-admin-funds" />
-  <link rel="stylesheet" href="css/profile-inbox.css?v=20261127-for-you" />
+  <link rel="stylesheet" href="css/fund-admin.css?v=20261129-pinner-fund-load" />
+  <link rel="stylesheet" href="css/profile-inbox.css?v=20261203-pinner-auto" />
   <link rel="stylesheet" href="css/inviter-prompt.css?v=20261125-inviter" />
 
   <!-- CDN dependencies -->
@@ -117,7 +129,7 @@
   <script src="https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 
   <!-- App config — must load before modules -->
-  <script src="decent.config.js?v=20261123-dmtv-splits"></script>
+  <script src="decent.config.js?v=20261130-dmtv-token"></script>
 </head>
 <body>
 
@@ -551,45 +563,56 @@
   </dialog>
 
   <dialog id="community-pin-dialog" aria-labelledby="community-pin-title">
-    <header class="pinner-network-head"><h3 id="community-pin-title">The community keeps the music</h3><button id="community-pin-cancel" type="button" aria-label="Close pinner network">✕</button></header>
-    <nav class="pinner-page-nav" aria-label="Pinner dashboard">
-      <button type="button" data-pinner-page="network" aria-pressed="true" aria-controls="pinner-page-network">◎ Network</button>
-      <button type="button" data-pinner-page="storage" aria-pressed="false" aria-controls="pinner-page-storage">↓ Keep a copy</button>
-      <button type="button" data-pinner-page="rewards" aria-pressed="false" aria-controls="pinner-page-rewards">◇ My node &amp; rewards</button>
-    </nav>
+    <header class="pinner-network-head pinner-canopy-head">
+      <div class="pinner-canopy-scene" aria-hidden="true">
+        <svg class="pinner-canopy-trails" viewBox="0 0 1200 160" preserveAspectRatio="none">
+          <path d="M 0 136 C 190 136 180 92 355 100 S 490 142 605 120 S 830 86 930 108 S 1070 140 1200 104" />
+          <path d="M 0 100 C 145 118 205 148 350 126 S 505 88 605 108 S 825 148 930 124 S 1090 90 1200 136" />
+        </svg>
+        <div class="pinner-canopy-glyphs"></div>
+        <div class="pinner-canopy-critters"></div>
+      </div>
+      <div class="pinner-head-tools">
+        <nav class="pinner-page-nav" aria-label="Pinner dashboard">
+          <button type="button" data-pinner-page="network" aria-pressed="true" aria-controls="pinner-page-network" title="Network"><span aria-hidden="true">◎</span><span class="pinner-nav-text">Network</span></button>
+          <button type="button" data-pinner-page="mine" aria-pressed="false" aria-controls="pinner-page-mine" title="My node"><span aria-hidden="true">📡</span><span class="pinner-nav-text">My node</span></button>
+        </nav>
+        <button id="community-pinner-network-refresh" class="pinner-refresh" type="button" title="Refresh" aria-label="Refresh pinner network">↻</button>
+      </div>
+      <div class="pinner-canopy-brand pinner-title-block">
+        <h3 id="community-pin-title">IPFS Pinning</h3>
+        <p class="pinner-subtitle">The community keeps the music</p>
+        <span class="sr-only">⚸ ⅀ 𝞐+𝞨 ☿ 🎵-🜡+IPFS+🜐+IPFS+♀︎+IPFS+🜑-🎶</span>
+      </div>
+      <button id="community-pin-cancel" type="button" aria-label="Close pinner network">✕</button>
+      <button id="pinner-calc-open" class="pinner-calc-orb" type="button" data-pinner-page="cost" aria-pressed="false" aria-controls="pinner-page-cost" aria-label="Cost and earnings calculator" title="Cost &amp; earnings calculator"><img src="img/IPFS_Logo.png" alt=""><span aria-hidden="true">$</span></button>
+    </header>
     <section id="pinner-page-network" data-pinner-panel="network" aria-label="Community network health">
       <div id="community-pinner-network"></div>
-      <button id="community-pinner-network-refresh" type="button">Refresh verified network</button>
-      <form id="pinner-cost-form" class="pinner-cost-form">
-        <h4>What might my copy cost?</h4>
-        <p>Optional estimate for 30 days. Enter the extra power used for pinning, not your whole computer if it already runs. Rates stay in this tab.</p>
-        <label>Extra watts<input name="watts" type="number" min="0" step="any" value="10" required></label>
-        <label>Hours / day<input name="hours" type="number" min="0" max="24" step="any" value="24" required></label>
-        <label>USD / kWh<input name="rate" type="number" min="0" step="any" value="0.15" required></label>
-        <label>Hosting / month (USD)<input name="hosting" type="number" min="0" step="any" value="0" required></label>
-        <button type="submit">Estimate monthly cost</button><output id="pinner-cost-result" aria-live="polite"></output>
-      </form>
     </section>
-    <section id="pinner-page-storage" data-pinner-panel="storage" aria-label="Keep an independent copy" hidden>
-    <p class="pinner-help">New to pinning? <a href="https://github.com/TheJollyLaMa/DecentBusking/blob/main/wiki/Earn-by-Pinning.md" target="_blank" rel="noopener">Read the pinner guide</a>: what you keep, what you earn and how to set up.</p>
-    <p id="community-pin-summary">Loading the shared content manifest…</p>
-    <fieldset class="community-pin-providers">
-      <legend>Choose storage</legend>
-      <label><input type="radio" name="community-pin-provider" value="local" checked> IPFS Desktop</label>
-      <label><input type="radio" name="community-pin-provider" value="pinata"> My Pinata account (voluntary copy, not a reward node)</label>
-    </fieldset>
-    <label id="community-pin-key-label" for="community-pin-key" hidden>Pinata API key (used only in this tab)</label>
-    <input id="community-pin-key" type="password" autocomplete="off" spellcheck="false" placeholder="Pinata API key" hidden>
-    <p id="community-pin-progress" role="status" aria-live="polite"></p>
-    <div class="community-pin-actions">
-      <button id="community-pin-start" type="button" disabled>Pin shared data</button>
-    </div>
-    <p id="community-pin-rewards-status">Loading the verified pinner reward program…</p>
-    <p class="pinner-help">For automatic local settings and a connectivity check, use <code>node discord-bot/community-pinner-client.js --setup</code> from your clone. It backs up your configuration first. Your firewall or router may still need your permission; never expose port 5001.</p>
+    <section id="pinner-page-mine" data-pinner-panel="mine" aria-label="My node and rewards" hidden>
+      <section id="community-pinner-rewards" class="pinner-rewards" aria-label="Join and track pinner rewards"></section>
+      <section id="pinner-music-step" class="pinner-copy" aria-labelledby="pinner-copy-title">
+        <div class="pinner-mine-head"><h4 id="pinner-copy-title"><span class="pinner-copy-icon" aria-hidden="true">🎵</span> <span id="pinner-copy-label">Pin the music</span></h4><span id="community-pin-music-tip"></span><span id="community-pin-summary" class="pinner-chip">Loading manifest…</span></div>
+        <details id="pinner-manage-pins" open>
+          <summary hidden>Manage pins and backups</summary>
+        <fieldset class="community-pin-providers">
+          <legend class="sr-only">Where to pin</legend>
+          <label><input type="radio" name="community-pin-provider" value="local" checked> <img src="img/IPFS_Logo.png" alt="" loading="lazy"> My node <small>earns</small></label>
+          <label class="is-backup"><input type="radio" name="community-pin-provider" value="pinata"> ☁ Pinata backup <small>no reward</small> <span id="community-pin-pinata-tip"></span></label>
+        </fieldset>
+        <label id="community-pin-key-label" for="community-pin-key" hidden>Pinata API key (used only in this tab)</label>
+        <input id="community-pin-key" type="password" autocomplete="off" spellcheck="false" placeholder="Pinata API key" hidden>
+        <div class="community-pin-actions">
+          <button id="community-pin-start" type="button" disabled>Pin shared data</button>
+          <span id="community-pin-setup-tip"></span>
+        </div>
+        </details>
+        <p id="community-pin-progress" role="status" aria-live="polite"></p>
+        <p id="community-pin-rewards-status" class="sr-only" aria-live="polite"></p>
+      </section>
     </section>
-    <section id="pinner-page-rewards" data-pinner-panel="rewards" aria-label="My node and earnings" hidden>
-    <section id="community-pinner-rewards" class="pinner-rewards" aria-label="Join and track pinner rewards"></section>
-    </section>
+    <section id="pinner-page-cost" data-pinner-panel="cost" class="pinner-calc" aria-label="Cost and earnings calculator" hidden></section>
   </dialog>
 
   <!-- NFT detail panel -->
@@ -1062,42 +1085,24 @@
 
   <dialog id="radio-programming-modal" aria-labelledby="radio-programming-title">
     <div class="radio-programming-header">
-      <h2 id="radio-programming-title">☿ Admin Community Calendar</h2>
-      <button id="radio-programming-close-btn" type="button" aria-label="Close Admin Community Calendar" autofocus>✕</button>
-      <div class="radio-programming-wallet">
-        <span id="radio-programming-connected-addr" class="admin-addr"></span>
+      <div class="radio-programming-title-block">
+        <div class="radio-programming-title-actions">
+          <h2 id="radio-programming-title">☿ Admin Community Calendar</h2>
+          <button id="admin-radio-schedule-refresh" class="admin-btn admin-btn-secondary" type="button" aria-label="Refresh radio schedule" title="Refresh schedule">↻</button>
+        </div>
+        <p>Build your week. Drop a radio hour or promotional campaign onto the calendar.</p>
       </div>
       <button id="worker-gas-gauge" class="worker-gas-gauge" type="button" aria-haspopup="dialog" aria-controls="worker-gas-dialog" aria-label="Worker gas — open top-up" data-level="unknown" hidden></button>
+      <div class="radio-programming-wallet">
+        <span id="radio-programming-connected-addr" class="admin-addr"></span>
+        <button id="radio-programming-close-btn" type="button" aria-label="Close Admin Community Calendar" autofocus>✕</button>
+      </div>
     </div>
     <div id="radio-programming-status" class="admin-status" role="status"></div>
     <section id="admin-radio-schedule" class="hidden" aria-label="Radio programming calendar">
-        <div class="admin-section-header">
-          <p>Build your week. Drop a radio hour or promotional campaign onto the calendar.</p>
-          <button id="admin-radio-schedule-refresh" class="admin-btn admin-btn-secondary" type="button" aria-label="Refresh radio schedule" title="Refresh schedule">↻</button>
-        </div>
         <div id="admin-programming-calendar"></div>
         <p id="admin-radio-schedule-status" class="admin-status" role="status"></p>
-        <details class="radio-calendar-advanced">
-        <summary>Advanced scheduling and announce-now controls</summary>
-        <form id="admin-radio-weekly-form" class="admin-schedule-form admin-weekly-form">
-          <label>Friday Top 10 starts (New York time)<select id="admin-radio-top10-start"></select></label>
-          <label>Friday Top 10 ends (New York time)<select id="admin-radio-top10-end"></select></label>
-          <label>Friday Live Performance starts<select id="admin-radio-live-start"></select></label>
-          <label>Friday Live Performance ends<select id="admin-radio-live-end"></select></label>
-          <div class="admin-actions"><button id="admin-radio-weekly-save" class="admin-btn admin-btn-secondary" type="submit">Save weekly hours</button><span class="admin-schedule-fixed">Sunday Top 10 final listen stays fixed to the New York payroll cutoff.</span></div>
-        </form>
-        <form id="admin-radio-schedule-form" class="admin-schedule-form">
-          <input id="admin-radio-event-id" type="hidden" />
-          <label>Event type<select id="admin-radio-event-type"><option value="live_performance">Live performance</option><option value="playlist_show">Playlist show</option></select></label>
-          <label>Playlist definition<select id="admin-radio-event-playlist"><option value="songs-awaiting-your-vote">Songs Awaiting Your Vote — no votes ever</option></select></label>
-          <p id="admin-radio-playlist-preview" role="status"></p>
-          <label>Performer or show<input id="admin-radio-event-title" type="text" maxlength="100" required /></label>
-          <label>Starts (New York time)<input id="admin-radio-event-start" type="datetime-local" required /></label>
-          <label>Ends (New York time)<input id="admin-radio-event-end" type="datetime-local" required /></label>
-          <div class="admin-actions"><button id="admin-radio-event-save" class="admin-btn admin-btn-primary" type="submit">Schedule event</button><button id="admin-radio-event-reset" class="admin-btn admin-btn-secondary" type="button">Clear form</button></div>
-        </form>
-        <ul id="admin-radio-schedule-events" class="admin-schedule-events"></ul>
-        </details>
+        <div id="admin-radio-schedule-events" class="radio-calendar-announcement-anchor" hidden></div>
     </section>
   </dialog>
 
@@ -1220,6 +1225,7 @@
           <div><p class="fund-admin-eyebrow">BASE · ADMIN TREASURY</p><h3>Give the community room to grow.</h3><p>Real fund balances. Separate currencies. Every change reviewed in your wallet.</p></div>
           <div class="fund-admin-toolbar">
             <button id="admin-fund-referrals" type="button" disabled>🤝 Prepare referral fund</button>
+            <button id="admin-fund-pinner-campaigns" type="button" disabled>📌 Prepare pinner campaign fund</button>
             <button id="admin-fund-new" type="button" disabled>＋ New fund</button>
           </div>
         </div>
@@ -1244,13 +1250,13 @@
           <label id="router-custom-fund-label" hidden>New fund slug<input id="router-custom-fund-slug" type="text" minlength="3" maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="community-grants" autocomplete="off" /><span class="payroll-field-hint">Choose a short purpose ID: lowercase letters/numbers with single hyphens. Example: <code>community-grants</code>. This becomes the permanent on-chain fund ID.</span></label>
         </div>
         <form id="router-custom-fund-form" hidden>
-          <p class="payroll-fund-guide">1. Name &amp; purpose · 2. Save public metadata · 3. Create on Base. Then fund with ETH or USDC. Creation alone does not deposit money or publish a campaign.</p>
+          <p class="payroll-fund-guide">1. Name &amp; purpose · 2. Sign the public metadata upload · 3. Confirm the Create on Base transaction (the button runs both). Then fund with ETH or USDC. Creation alone does not deposit money or publish a campaign.</p>
           <div class="radio-payroll-controls">
             <label>Public fund name<input id="router-fund-name" type="text" maxlength="120" required placeholder="Suggested from your fund slug" /><span class="payroll-field-hint">Prefilled from the slug; edit it to make the purpose clear to contributors.</span></label>
             <label>Purpose and payout scope<textarea id="router-fund-purpose" rows="4" maxlength="2000" required placeholder="Suggested from your fund slug"></textarea><span class="payroll-field-hint">Explain what this allocation supports and who may be paid from it. This text is public metadata.</span></label>
             <label>Project or policy link (optional)<input id="router-fund-website" type="url" maxlength="2048" placeholder="https://..." /><span class="payroll-field-hint">Optional public reference for this fund.</span></label>
           </div>
-          <button id="router-save-metadata" class="payroll-btn payroll-btn-secondary" type="submit" disabled><img src="https://cdn.jsdelivr.net/npm/lucide-static@0.468.0/icons/cloud-upload.svg" width="18" height="18" alt="" /> Save Public Metadata to IPFS</button>
+          <button id="router-save-metadata" class="payroll-btn payroll-btn-secondary" type="submit" disabled><img src="https://cdn.jsdelivr.net/npm/lucide-static@0.468.0/icons/cloud-upload.svg" width="18" height="18" alt="" /> Save Metadata &amp; Create Fund on Base</button>
           <p id="router-metadata-status" class="payroll-status" role="status"></p>
         </form>
         <div class="radio-payroll-controls">
@@ -1396,13 +1402,14 @@
   </div>
 
   <!-- Override about-modal BEFORE CDN header so DecentBusking listings are shown -->
-  <script type="module" src="js/components/about-override.js?v=20261124-fund-bunny-keys"></script>
+  <script type="module" src="js/components/about-override.js?v=20261130-dmtv-token"></script>
+  <script type="module" src="js/supporter-card.mjs?v=20261130-dmtv-token"></script>
 
   <!-- Override right-ankh BEFORE CDN header so the OMMM token code never runs -->
   <script type="module" src="js/components/header-right-ankh-override.js?v=20261127-dcal"></script>
 
   <!-- Load DecentHead components without its legacy IPFS status widget -->
-  <script type="module" src="js/components/header.js?v=20261025-header-compat"></script>
+  <script type="module" src="js/components/header.js?v=20261130-ipfs-toast"></script>
 
   <!-- Inject 💸 Payroll link into left ankh header dropdown -->
   <script type="module" src="js/components/header-payroll-inject.js?v=20261118-verified-backlog"></script>
@@ -1422,33 +1429,33 @@
   <!-- Admin role-grant panel -->
   <link rel="stylesheet" href="css/live-performance.css?v=20261121-action-status">
   <script type="module" src="js/live-booking-notifications.mjs?v=20261126-worker-gas-gauge"></script>
-  <script type="module" src="js/live-performance-admin.mjs?v=20261127-admin-dcal"></script>
+  <script type="module" src="js/live-performance-admin.mjs?v=20261202-live-gift-escrow"></script>
   <link rel="stylesheet" href="css/promotions.css?v=20261127-pinner-campaign">
-  <script type="module" src="js/admin.js?v=20261128-campaign-popouts"></script>
+  <script type="module" src="js/admin.js?v=20261201-cal-announce"></script>
   <link rel="stylesheet" href="css/content-review.css?v=20261107-flags">
   <script type="module" src="js/content-review-ui.mjs?v=20261107-flags"></script>
 
   <link rel="stylesheet" href="css/payroll-workspace.css?v=20261019-payroll-workspace">
-  <script type="module" src="js/payroll.js?v=20261126-pinner-dashboard"></script>
+  <script type="module" src="js/payroll.js?v=20261128-fund-create"></script>
   <link rel="stylesheet" href="css/playback-trends.css?v=20261127-weekly-story">
   <script type="module" src="js/radio-history.js?v=20261127-history-repair"></script>
   <script type="module" src="js/radio-schedule-ui.mjs?v=20261127-dcal"></script>
   <link rel="stylesheet" href="css/fund-tour.css?v=20261124-fund-bunny">
   <script type="module" src="js/fund-header.mjs?v=20261126-playback-help"></script>
   <script type="module" src="js/fund-tour.mjs?v=20261124-visible-payments"></script>
-  <script type="module" src="js/top-ten-board.mjs?v=20261123-song-splits"></script>
+  <script type="module" src="js/top-ten-board.mjs?v=20261130-top-ten-title-scroll"></script>
   <script type="module" src="js/djuke.mjs?v=20261112-playlist-continuity"></script>
   <script type="module" src="js/devert-site.mjs?v=20261107-review"></script>
-  <script type="module" src="js/creator-profile.mjs?v=20261128-campaign-popouts"></script>
+  <script type="module" src="js/creator-profile.mjs?v=20261130-station-inbox"></script>
   <script type="module" src="js/artwork-editor.mjs?v=20261118-artist-artwork"></script>
   <script type="module" src="js/listens.mjs?v=20261025-seamless-handoff"></script>
   <script type="module" src="js/djuke-playlists-ui.mjs?v=20261025-scheduling-info"></script>
-  <script type="module" src="js/community-pinning.mjs?v=20261126-pinner-directions"></script>
+  <script type="module" src="js/community-pinning.mjs?v=20261130-music-ready"></script>
   <script type="module" src="js/worker-gas.mjs?v=20261126-pinner-dashboard"></script>
   <script type="module" src="js/panel-equalizers.mjs?v=20261025-seamless-handoff"></script>
   <script type="module" src="js/top-ten-live-meter.mjs?v=20261025-seamless-handoff"></script>
   <script type="module">
-    import { initPayroll } from './js/payroll.js?v=20261126-pinner-dashboard';
+    import { initPayroll } from './js/payroll.js?v=20261128-fund-create';
     document.addEventListener('DOMContentLoaded', initPayroll);
   </script>
   <script type="module">
@@ -1513,10 +1520,6 @@
         <div><dt>Vocal practice</dt><dd data-profile-care-vocal></dd></div>
       </dl>
     </section>
-    <section class="creator-care-summary" aria-labelledby="creator-promotions-title">
-      <h3 id="creator-promotions-title">Campaign participation</h3>
-      <div data-profile-promotions>Public campaign participation stats will appear when available.</div>
-    </section>
     <details class="creator-dropdown" data-profile-earnings aria-labelledby="creator-earnings-title">
       <summary><span id="creator-earnings-title" class="creator-dropdown-title">Total earnings</span><strong class="creator-earnings-total" data-earnings-total>—</strong></summary>
       <div class="creator-dropdown-body">
@@ -1536,12 +1539,13 @@
         <button type="submit">Sign and Save Profile</button>
       </form>
       <div class="creator-profile-discord">
-        <button type="button" data-discord-link>Link Discord</button>
-        <div class="creator-profile-discord-steps" data-discord-steps hidden>
-          <p>1. Sign to generate a one-time link code.</p>
-          <p>2. In Discord, run <code>/creator-link code:…</code>.</p>
-          <p>3. Refreshes for up to 5 minutes while the link is pending.</p>
+        <h4>💬 Discord</h4>
+        <div class="creator-profile-discord-steps" data-discord-steps>
+          <p>① Tap Link Discord and sign — free, no gas.</p>
+          <p>② Copy the <code>/creator-link</code> command and send it in any Decent Agency Discord channel.</p>
+          <p>③ Stay here — this profile confirms the link automatically (codes last 5 minutes).</p>
         </div>
+        <button type="button" data-discord-link>Link Discord · free signature</button>
         <div class="creator-profile-discord-command">
           <code data-discord-code hidden></code>
           <button type="button" data-discord-copy hidden>Copy command</button>

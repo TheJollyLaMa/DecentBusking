@@ -132,6 +132,34 @@ test('qualifying peer checks freeze once per NY week, archive evidence and reser
   assert.deepEqual(h.network.getState().receipts[0].paidWorkReferences, [reference]);
 });
 
+test('signed setup diagnostics inspect only the signing pinner and do not approve or count reward checks', async () => {
+  const h = await harness();
+  await h.command('enroll');
+  const before = h.snapshot();
+  h.setProof(false);
+  const failed = await h.command('diagnose');
+  assert.equal(failed.diagnostics.ownershipCheck.ok, false);
+  assert.equal(failed.diagnostics.contentCheck, null);
+  assert.equal(failed.diagnostics.ownershipCid, before.pinners[0].ownershipCid);
+  assert.equal(failed.participants[0].status, 'pending');
+  assert.deepEqual(h.snapshot().pinners, before.pinners);
+  assert.deepEqual(h.snapshot().checks, before.checks);
+  assert.equal(h.snapshot().nonces.length, before.nonces.length + 1);
+  await assert.rejects(h.command('diagnose', h.owner), /only the pinner/i);
+  h.setProof(true);
+  const passed = await h.command('diagnose');
+  assert.equal(passed.diagnostics.ownershipCheck.ok, true);
+  assert.equal(passed.diagnostics.contentCheck.ok, true);
+  assert.equal(passed.participants[0].status, 'pending');
+  assert.equal(passed.participants[0].successfulChecks, 0);
+  assert.equal('diagnostics' in h.network.getState(), false, 'private inspection metadata is not in the public response');
+  const addresses = ['/ip4/127.0.0.1/tcp/4001', '/ip4/8.8.8.8/tcp/12345'];
+  await h.command('diagnose', h.member, undefined, h.member.address, { peerAddresses: addresses });
+  assert.deepEqual(h.snapshot().pinners[0].peerAddresses, [`/ip4/8.8.8.8/tcp/12345/p2p/${before.pinners[0].peerId}`]);
+  assert.deepEqual(h.snapshot().pinners[0].statusEvents, before.pinners[0].statusEvents);
+  assert.deepEqual(h.snapshot().checks, before.checks);
+});
+
 test('a failed evidence checkpoint cannot manufacture availability or lose the saved registry', async () => {
   const h = await harness();
   await h.command('enroll'); await h.command('approve', h.owner);
@@ -159,7 +187,7 @@ test('campaign qualification preserves real daily probes across weekly payroll, 
     startsAt: '2026-11-23T12:00:00Z', joinedAt: '2026-11-23T12:00:00Z',
     endsAt: '2026-12-04T05:00:00Z', qualifyingDays: 2 };
   const { createPromotions } = await load('discord-bot/promotions.js');
-  const { PINNER_CAMPAIGN_VERSION, pinnerPromotionAmounts, promotionAuthorization } = await load('js/promotions.mjs');
+  const { PINNER_CAMPAIGN_VERSION, pinnerEthAmounts, promotionAuthorization } = await load('js/promotions.mjs');
   let campaignCheckpoint;
   const promotional = createPromotions({ ownerWallet: h.owner.address, routerAddress: h.router.target, provider: {},
     restore: async () => campaignCheckpoint, save: async value => { campaignCheckpoint = structuredClone(value); return `ipfs://${cid}`; },
@@ -170,11 +198,10 @@ test('campaign qualification preserves real daily probes across weekly payroll, 
     body.signature = await signer.signMessage(promotionAuthorization(body));
     return promotional.execute(body, origin);
   };
-  const draftQuote = { ethUsdMicros: '4000000000', quotedAt: request.joinedAt };
   const draft = (await execute({ action: 'save', campaign: { template: 'pinner',
     qualificationVersion: PINNER_CAMPAIGN_VERSION, asset: 'eth', title: 'Node bonus', criteria: 'Pin community music',
-    terms: 'Generated fixed terms', fund: 'dbusk-promotionals', maxAwards: 5, qualifyingDays: 2,
-    rewardUsdCents: 500, supporterRewards: [], draftQuote, ...pinnerPromotionAmounts(draftQuote.ethUsdMicros),
+    terms: 'Generated fixed terms', maxAwards: 5, qualifyingDays: 2,
+    supporterRewards: [], ...pinnerEthAmounts('1250000000000000', 5),
     startsAt: request.startsAt, endsAt: request.endsAt, claimDeadline: '2026-12-11T05:00:00Z' } })).campaigns[0];
   await execute({ action: 'status', campaignId: draft.id, status: 'published' });
   await execute({ action: 'join', campaignId: draft.id, acceptTerms: true, termsVersion: 1 }, h.member);
@@ -209,7 +236,7 @@ test('campaign qualification preserves real daily probes across weekly payroll, 
   await execute({ action: 'review', claimId: claim.id, decision: 'approved', reason: 'Independent probes verified' });
   assert.equal((await promotional.publicState()).participantProfiles[0].approvedUnits, draft.rewardUnits);
   assert.equal(h.network.getState().receipts[0].allocation.fundSlug, 'dbusk-pinners');
-  assert.equal(campaignCheckpoint.claims[0].fund, 'dbusk-promotionals');
+  assert.equal(campaignCheckpoint.claims[0].fund, 'dbusk-pinner-campaigns');
   assert.ok(h.snapshot().checks.every(check => Date.parse(check.at) >= Date.parse(progress.completedAt)));
   const restored = createPinnerNetwork(h.options);
   await restored.initialize();
@@ -225,13 +252,17 @@ test('campaign qualification preserves real daily probes across weekly payroll, 
 });
 
 test('peer lookup filters private addresses and never treats routing outages as successful proofs', async () => {
-  const { resolvePinnerAddresses, normalizePinnerPeerId, verifyPinnerBlock } = await load('discord-bot/pinner-probe.js');
+  const { resolvePinnerAddresses, normalizePinnerPeerId, normalizePinnerAddresses, verifyPinnerBlock } = await load('discord-bot/pinner-probe.js');
   const peer = normalizePinnerPeerId(await peerFor('one'));
   const addresses = await resolvePinnerAddresses(peer, { fetchImpl: async () => new Response(JSON.stringify({
     Peers: [{ ID: peer, Addrs: ['/ip4/127.0.0.1/tcp/4001', '/ip4/10.0.0.1/tcp/4001',
       '/ip6/::1/tcp/4001', '/dns4/internal.example/tcp/4001', '/ip4/8.8.8.8/tcp/4001'] }],
   })) });
   assert.deepEqual(addresses, [`/ip4/8.8.8.8/tcp/4001/p2p/${peer}`]);
+  assert.deepEqual(normalizePinnerAddresses(['/ip4/192.168.1.1/tcp/4001', '/ip4/8.8.8.8/tcp/10599', '/dns4/localhost/tcp/4001'], peer),
+    [`/ip4/8.8.8.8/tcp/10599/p2p/${peer}`]);
+  assert.deepEqual(normalizePinnerAddresses([`/ip4/8.8.8.8/tcp/10599/p2p/${normalizePinnerPeerId(await peerFor('two'))}`], peer), []);
+  assert.throws(() => normalizePinnerAddresses(['x'.repeat(1025)], peer), /Invalid IPFS peer addresses/);
   await assert.rejects(resolvePinnerAddresses(peer, { fetchImpl: async () => new Response('', { status: 503 }) }), /routing service unavailable/);
   assert.throws(() => verifyPinnerBlock(cid, Buffer.from('wrong')), /does not match/);
 });
@@ -271,7 +302,12 @@ test('isolated Kubo probes require the marker and selected content from that pee
   const identity = JSON.parse((await command(['id'])).stdout);
   const peerAddress = identity.Addresses.find(address => address.startsWith('/ip4/127.0.0.1/tcp/'));
   assert.ok(peerAddress);
-  const args = { peerAddress, rootCid, ownershipCid, executable, choose: (first, second) => second === undefined ? 0 : first };
+  // Loopback peers normally get wants even when public strangers would not.
+  // Make Kubo apply the public-peer policy to this test's local connection.
+  const wrapper = path.join(directory, 'kubo-with-public-peer-policy');
+  const binary = "'" + executable.replaceAll("'", "'\\''") + "'";
+  await writeFile(wrapper, `#!/bin/sh\nif [ "$1" = init ]; then\n  ${binary} "$@" || exit $?\n  exec ${binary} config --json Internal.Bitswap.BroadcastControl.LocalPeers true\nfi\nexec ${binary} "$@"\n`, { mode: 0o700 });
+  const args = { peerAddress, rootCid, ownershipCid, executable: wrapper, choose: (first, second) => second === undefined ? 0 : first };
   const success = await probeKuboPeer(args);
   assert.equal(success.ok, true);
   assert.notEqual(success.blockCid, rootCid);
@@ -308,4 +344,41 @@ test('pinner payroll validates frozen amounts and skips completed references on 
   const tampered = structuredClone(record); tampered.allocation.entries[0].amountUnits = '123457';
   await assert.rejects(settlePinnerReceipt({ ...options, record: tampered }), /Invalid pinner receipt/);
   await assert.rejects(settlePinnerReceipt({ ...options, now: Date.parse('2026-11-30T04:59:59Z') }), /Only a closed/);
+});
+
+test('active pinner nodes join open pinning campaigns automatically and qualified claims are filed for review', async () => {
+  const h = await harness();
+  const { newYorkDayPeriod } = await load('js/payroll-week.mjs');
+  await h.command('enroll'); await h.command('approve', h.owner);
+  const { createPromotions } = await load('discord-bot/promotions.js');
+  const { PINNER_CAMPAIGN_VERSION, pinnerEthAmounts, promotionAuthorization } = await load('js/promotions.mjs');
+  let campaignCheckpoint;
+  const promotional = createPromotions({ ownerWallet: h.owner.address, routerAddress: h.router.target, provider: {},
+    restore: async () => campaignCheckpoint, save: async value => { campaignCheckpoint = structuredClone(value); return `ipfs://${cid}`; },
+    readFunding: async () => 100000000000000000n, readPinnerProgress: h.network.campaignProgress,
+    listPinners: h.network.listPinners, now: h.options.now });
+  const execute = async (command, signer = h.owner) => {
+    const body = { command: { revision: campaignCheckpoint?.revision || 0, ...command }, address: signer.address,
+      origin, issuedAt: new Date(h.options.now()).toISOString() };
+    body.signature = await signer.signMessage(promotionAuthorization(body));
+    return promotional.execute(body, origin);
+  };
+  const draft = (await execute({ action: 'save', campaign: { template: 'pinner',
+    qualificationVersion: PINNER_CAMPAIGN_VERSION, asset: 'eth', title: 'Node bonus', criteria: 'Pin community music',
+    terms: 'Generated fixed terms', maxAwards: 5, qualifyingDays: 1,
+    supporterRewards: [], ...pinnerEthAmounts('1250000000000000', 5),
+    startsAt: '2026-11-23T12:00:00Z', endsAt: '2026-12-04T05:00:00Z', claimDeadline: '2026-12-11T05:00:00Z' } })).campaigns[0];
+  assert.deepEqual(await promotional.syncCampaigns(), { joined: 0, claimed: 0 }, 'drafts never enroll anyone');
+  await execute({ action: 'status', campaignId: draft.id, status: 'published' });
+  assert.deepEqual(await promotional.syncCampaigns(), { joined: 1, claimed: 0 });
+  const member = campaignCheckpoint.members.find(m => m.campaignId === draft.id);
+  assert.equal(member.wallet, h.member.address.toLowerCase());
+  assert.equal(member.enrollment, 'pinner-node');
+  assert.deepEqual(await promotional.syncCampaigns(), { joined: 0, claimed: 0 }, 'enrollment is idempotent');
+  const day = newYorkDayPeriod('2026-11-24');
+  for (let hour = 0; hour < 20; hour++) { h.setClock(Date.parse(day.startAt) + hour * 3600000); await h.network.tick(); }
+  h.setClock(Date.parse(day.endAt)); await h.network.tick();
+  assert.deepEqual(await promotional.syncCampaigns(), { joined: 0, claimed: 1 });
+  assert.equal(campaignCheckpoint.claims[0].status, 'submitted', 'the owner still reviews and pays');
+  assert.equal(campaignCheckpoint.claims[0].qualification.days.length, 1);
 });

@@ -10,6 +10,9 @@ import { utcToNewYorkInput } from './radio-calendar.mjs';
 import { isAdminWallet } from './admin-access.mjs';
 import { publishLiveBookingState } from './live-booking-notifications.mjs?v=20261113-one-action-release';
 import { liveAudioRoomUrl } from './live-audio.mjs?v=20261114-allocated-stage';
+import { depositEscrowLot, reclaimEscrowLot } from './nft-escrow.mjs?v=20261201-nft-escrow';
+import { getBaseReadProvider } from './base-chain.mjs?v=20261018-shared-provider';
+import { LIVE_GIFT_SCOPE, pilotGiftToken, liveGiftDeadline, liveGiftEscrowView, readLiveGiftLot, releaseLiveGift } from './live-gift-escrow.mjs?v=20261202-live-gift-escrow';
 import { afterpartyRows } from './live-afterparty.mjs?v=20261117-release-party';
 import { guaranteedReleaseState, guidedGuaranteedRelease, liveBroadcastCompletionPending } from './live-escrow-release.mjs?v=20261115-afterparty';
 import { readAssetApprovalInput, pinAssetReview } from './live-asset-review.mjs?v=20261121-typed-review';
@@ -273,6 +276,7 @@ function render() {
    const booking = state.bookings.find(b => b.id === card.dataset.liveActions);
    card.classList.toggle('is-calendar-selected', !!selectedCalendarEventId && booking?.eventId === selectedCalendarEventId);
  }
+ hydrateGiftEscrow();
 }
 export function renderLivePerformanceAdminBooking(b, now = Date.now()) {
  const roomUrl = liveAudioRoomUrl(b, now) || (b.broadcastCompletion?.known && b.broadcastCompletion?.pending &&
@@ -297,7 +301,7 @@ export function renderLivePerformanceAdminBooking(b, now = Date.now()) {
  const lifecycle = `<ol class="live-calendar-lifecycle" aria-label="Live Performance lifecycle">
    ${calendarLifecycle.steps.map(step => `<li data-state="${step.state}">${escapeLive(step.text)}</li>`).join('')}
  </ol>`;
- return `${liveBookingRows([b])}${lifecycle}${renderLiveBroadcastCompletion(b)}${renderAfterpartyStatus(b, now)}${room}<div data-live-actions="${escapeLive(b.id)}">${releaseCard}<details class="live-booking-actions"><summary>${release ? 'Advanced · booking & manual review' : '🛠️ Booking actions'}</summary><div>${bookingActionButtons(b)}</div></details><output class="live-action-status" data-live-action-status role="status" aria-live="polite"></output></div>`;
+ return `${liveBookingRows([b])}${lifecycle}${renderLiveBroadcastCompletion(b)}${renderAfterpartyStatus(b, now)}${room}<div data-live-actions="${escapeLive(b.id)}">${releaseCard}${renderLiveGiftEscrow(b, giftLots.get(b.id), now)}<details class="live-booking-actions"><summary>${release ? 'Advanced · booking & manual review' : '🛠️ Booking actions'}</summary><div>${bookingActionButtons(b)}</div></details><output class="live-action-status" data-live-action-status role="status" aria-live="polite"></output></div>`;
 }
 export function renderLiveBroadcastCompletion(b) {
  if (!Object.hasOwn(b, 'broadcastCompletion')) return '';
@@ -374,7 +378,51 @@ async function review(b, bps, cancellation = false) {
  if (!remainderDisposition) return;
  await command({ action:'decision', id:b.id, payoutBps:bps, liveMusicMinutes, verifiedSeconds, verifiedStart, reason, reportUri, reportHash, remainderDisposition, cancellation });
 }
+const giftLots = new Map();
+let giftHydration = 0;
+export function renderLiveGiftEscrow(b, lot, now = Date.now()) {
+ const view = liveGiftEscrowView({ b, lot, now });
+ if (!view) return '';
+ return `<section class="live-gift-escrow" data-live-gift-escrow aria-label="Supporter success gift escrow"><p>${escapeLive(view.text)}</p>${
+  view.actions.map(([name, label]) => `<button type="button" data-live-action="${name}">${escapeLive(label)}</button>`).join(' ')}</section>`;
+}
+function hydrateGiftEscrow() {
+ const run = ++giftHydration;
+ for (const card of section.querySelectorAll('[data-live-actions]')) {
+  const b = state.bookings.find(item => item.id === card.dataset.liveActions);
+  if (!pilotGiftToken(b)) continue;
+  readLiveGiftLot({ ethers: window.ethers, provider: getBaseReadProvider(), b })
+   .catch(error => ({ error: error.shortMessage || error.message }))
+   .then(lot => {
+    if (run !== giftHydration) return;
+    giftLots.set(b.id, lot);
+    card.querySelector('[data-live-gift-escrow]')?.replaceWith(document.createRange().createContextualFragment(renderLiveGiftEscrow(b, lot)));
+   });
+ }
+}
+async function giftEscrowAction(name, b) {
+ const token = pilotGiftToken(b);
+ const lot = giftLots.get(b.id);
+ if (!token || !lot || lot.error) throw Object.assign(new Error('Gift escrow state is not loaded'), { nothingSent: true });
+ const w = await wallet();
+ const step = message => showStatus(b.id, message);
+ let hash;
+ if (name === 'giftEscrowDeposit') {
+  if (!confirm(`Lock ${token.quantity} × Supporter #${token.tokenId} in the shared NFT escrow for ${b.displayName || b.wallet}? It is released only by your later approval and returns to you after ${new Date(liveGiftDeadline(b)).toLocaleString()} if unearned. Administrator recovery remains enabled.`)) return 'Nothing was sent.';
+  hash = await depositEscrowLot({ w, scope: LIVE_GIFT_SCOPE, id: b.id, token, quantity: token.quantity, claimDeadline: liveGiftDeadline(b), onStep: step });
+ } else if (name === 'giftEscrowRelease') {
+  if (!confirm(`Steward review: were all success-gift conditions met?\n\n${b.additionalOffer}\n\nRelease Supporter #${token.tokenId} from escrow to ${b.wallet}?`)) return 'Nothing was sent.';
+  step('🦊 Confirm the escrow release in your wallet');
+  hash = await releaseLiveGift({ w, b });
+ } else {
+  if (!confirm(`Return ${lot.held} × Supporter #${token.tokenId} from this booking's escrow to the admin wallet?`)) return 'Nothing was sent.';
+  hash = await reclaimEscrowLot({ w, scope: LIVE_GIFT_SCOPE, id: b.id, token, quantity: lot.held, onStep: step });
+ }
+ hydrateGiftEscrow();
+ return `Confirmed on Base: ${hash}`;
+}
 async function action(name, b) {
+ if (['giftEscrowDeposit','giftEscrowRelease','giftEscrowReclaim'].includes(name)) return giftEscrowAction(name, b);
  if (b.escrowVersion === LIVE_ASSET_VERSION && ['fund','assetApprove','giftRelease','assetFault','assetNoShow','assetUnperformed','assetRefund','giftReturn'].includes(name)) {
    if (!state.assetEscrowConfigured || state.assetEscrowAddress?.toLowerCase() !== b.escrowAddress?.toLowerCase()) throw new Error('Exact asset escrow is unavailable; do not send a transaction');
    const w = await wallet();

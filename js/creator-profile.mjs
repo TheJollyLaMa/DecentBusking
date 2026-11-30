@@ -13,14 +13,13 @@ import { audioCid, isMusicNft } from './nft-loader.js?v=20261025-song-identity';
 import { createSplitEditor } from './creator-split-editor.mjs?v=20261025-song-splits';
 import { renderCreatorSplitPie } from './creator-split-pie.mjs?v=20261123-split-admin-pies';
 import { PENCIL_ICON } from './artwork-edit-badge.mjs';
+import { confetti, replayClass } from './celebrate.mjs?v=20261204-ipfs-canopy';
 import { supportsDjukeAlbumsAndGas, DJUKE_SIGNING_DOMAIN_VERSION } from './djuke-version.mjs';
 import { getCreatorWatchlistState, removeCreatorWatchlist, syncCreatorWatchlist } from './watchlist.mjs?v=20261030-ad-cutoff';
 import { groupWatchlistByArtist } from './djuke-playlists.mjs?v=20261030-ad-cutoff';
 import { FUND_LABELS, fetchWorkerEarnings, formatAmount, groupLogEarnings, readContractEarnings, scanLogEarnings,
   summarizeEarnings, verifyGroupedEarningsProofs } from './creator-earnings.mjs?v=20261023-djuke-v05';
 import { renderTipLedger } from './tip-ledger-ui.mjs?v=20261123-song-splits';
-import { promotionMoney, campaignAsset } from './promotions.mjs?v=20261126-eth-gifts';
-import { pinnerCampaignStatsCard } from './promotions-ui.mjs?v=20261126-pinner-dashboard';
 import { createProfileInbox, activeReferralInvites, renderReferralInviteCard, activePinnerCampaigns, renderPinnerCampaignCard } from './profile-inbox.mjs?v=20261127-for-you';
 import { renderReferredBadge } from './inviter-prompt.mjs?v=20261125-inviter';
 
@@ -41,21 +40,6 @@ export function renderMusicianCareSummary(container, profile) {
     status.textContent = 'Public logged totals (all time) - DecentBusking widget';
     list.hidden = false;
   } catch (error) { status.textContent = `Activity unavailable: ${error.message}`; }
-}
-
-export function renderPromotionProfileSummary(container, state, wallet, ensName = '') {
-  const target = container.querySelector('[data-profile-promotions]');
-  if (!target) return;
-  const profiles = (state?.participantProfiles || []).filter(item => item.wallet?.toLowerCase() === wallet?.toLowerCase());
-  if (!profiles.length) {
-    target.textContent = 'No promotional campaign participation is recorded.';
-    return;
-  }
-  const walletLink = address => `<a href="https://basescan.org/address/${address}" target="_blank" rel="noopener">${address.slice(0, 6)}…${address.slice(-4)}</a>`;
-  target.innerHTML = profiles.map(item => item.template === 'pinner' ? pinnerCampaignStatsCard(item) : `<strong>${ensName || walletLink(wallet)} · Referral Campaign</strong><br>` +
-    `${item.qualifiedCount} qualified · pending ${promotionMoney(item.pendingUnits || '0', campaignAsset(item))} · approved ${promotionMoney(item.approvedUnits || '0', campaignAsset(item))} · paid ${promotionMoney(item.paidUnits || '0', campaignAsset(item))} · ` +
-    `maximum ${promotionMoney(item.maxEarningsUnits || '0', campaignAsset(item))}<br>${item.referred.map(ref => `${walletLink(ref.wallet)}: ${ref.voteProgress}/10 votes, ${ref.trackState}`).join('<br>')}` +
-    `<br>Supporter token: ${item.supporterToken.eligible ? (item.supporterToken.delivery === 'delivered' ? '🎖 delivered' : '🎖 earned, queued for delivery') : 'not yet earned'}.`).join('<hr>');
 }
 
 export const CREATOR_ALBUM_ABI = [
@@ -792,7 +776,10 @@ export function initCreatorProfile() {
   const renderDiscordLinkFlow = () => {
     if (!discordCode || !discordCopy || !discordSteps || !discordExpiry) return;
     const active = discordLinkExpiryAt > Date.now() && !!discordCode.textContent;
-    discordSteps.hidden = !active;
+    const linkButton = dialog.querySelector('[data-discord-link]');
+    if (linkButton) linkButton.textContent = profile.discord
+      ? `✓ Linked as ${profile.discord.displayName || 'Discord member'} · relink` : active ? 'Get a new code' : 'Link Discord · free signature';
+    discordSteps.hidden = !!profile.discord && !active;
     discordCode.hidden = !active;
     discordCopy.hidden = !active;
     if (!active) {
@@ -822,7 +809,7 @@ export function initCreatorProfile() {
         discordLinkExpiryAt = 0;
         clearDiscordLinkTimers();
         renderDiscordLinkFlow();
-        if (profile.discord) message('Discord linked');
+        if (profile.discord) { message('Discord linked'); document.dispatchEvent(new CustomEvent('creator-discord-linked', { detail: { address } })); }
         return;
       }
       try {
@@ -831,6 +818,7 @@ export function initCreatorProfile() {
           clearDiscordLinkTimers();
           renderDiscordLinkFlow();
           message('Discord linked');
+          document.dispatchEvent(new CustomEvent('creator-discord-linked', { detail: { address } }));
         }
       } catch {}
     }, 10_000);
@@ -907,7 +895,9 @@ export function initCreatorProfile() {
     renderWallet(dialog.querySelector('[data-profile-wallet]'), address);
     const altName = profile.displayName && profile.displayName !== heading ? profile.displayName : '';
     dialog.querySelector('[data-profile-ens]').textContent = altName;
-    dialog.querySelector('[data-profile-discord]').textContent = profile.discord ? `Discord ${profile.discord.displayName}` : 'Discord not linked';
+    const discordChip = dialog.querySelector('[data-profile-discord]');
+    discordChip.textContent = profile.discord ? `Discord ${profile.discord.displayName}` : 'Discord not linked';
+    discordChip.classList.toggle('is-unlinked', !profile.discord);
     const ensChip = dialog.querySelector('[data-profile-ens-chip]');
     if (ensChip) {
       ensChip.hidden = !ens?.name;
@@ -924,18 +914,6 @@ export function initCreatorProfile() {
     for (const field of ['displayName', 'bio']) form.elements.namedItem(field).value = profile[field] || '';
     renderDiscordLinkFlow();
     renderMusicianCareSummary(dialog, profile);
-    const promotionsTarget = dialog.querySelector('[data-profile-promotions]');
-    if (promotionsTarget && service()) {
-      promotionsTarget.textContent = 'Loading public promotion state…';
-      void fetch(`${service()}/api/promotions`, { cache: 'no-store', signal: AbortSignal.timeout(15000) })
-        .then(response => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
-        .then(state => {
-          renderPromotionProfileSummary(dialog, state, address, ens?.name || '');
-          renderInboxReferrals(state, address);
-          void renderReferredBadge(referredBadge, { wallet: address, own: viewingOwnProfile, state });
-        })
-        .catch(() => { promotionsTarget.textContent = 'Promotion state is unavailable; no reward status is being asserted.'; });
-    }
     setControls();
     renderWatchlist();
     void renderMyNFTs();
@@ -1026,7 +1004,7 @@ export function initCreatorProfile() {
     }
     return avatarLookups.get(wallet);
   };
-  let inboxReferralKey = '';
+  let inboxReferralKey = '', campaignState;
   const renderInboxReferrals = (state, wallet) => {
     const invites = viewingOwnProfile ? activeReferralInvites(state, wallet) : [];
     const pinning = viewingOwnProfile ? activePinnerCampaigns(state, wallet) : [];
@@ -1178,6 +1156,18 @@ export function initCreatorProfile() {
     clearDiscordLinkTimers();
     discordLinkExpiryAt = 0;
     const check = ++revision;
+    campaignState = undefined;
+    if (service()) void fetch(`${service()}/api/promotions`, { cache: 'no-store', signal: AbortSignal.timeout(15000) })
+      .then(response => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
+      .then(state => {
+        if (check !== revision || !dialog.open) return;
+        campaignState = state;
+        renderInboxReferrals(state, target);
+        void renderReferredBadge(referredBadge, { wallet: target, own: viewingOwnProfile, state });
+      })
+      .catch(error => {
+        if (check === revision && dialog.open) message(`Campaign invitations unavailable: ${error.message}`);
+      });
     void loadAlbumShelf();
     livePerformances.hidden = false;
     livePerformances.replaceChildren(liveHeading, liveStatus);
@@ -1187,6 +1177,7 @@ export function initCreatorProfile() {
       isCurrent: () => check === revision && target === address });
     if (!dialog.open) dialog.showModal();
     if (!liveReleaseTimer) liveReleaseTimer = setInterval(() => {
+      if (campaignState && dialog.open && viewingOwnProfile && !document.hidden) renderInboxReferrals(campaignState, address);
       if (!dialog.open || !viewingOwnProfile || document.hidden ||
           paymentFocused() || paymentBusy()) return;
       void loadLivePayments(revision, undefined, true);
@@ -1781,6 +1772,22 @@ export function initCreatorProfile() {
     await loadAlbum();
   }));
   document.addEventListener('open-creator-profile', event => { run(() => open(event.detail)); });
+  document.addEventListener('open-discord-link', () => run(async () => {
+    await open({});
+    if (!editable()) return;
+    openEditor();
+    const section = dialog.querySelector('.creator-profile-discord');
+    section?.scrollIntoView({ block: 'center' });
+    section?.classList.add('is-highlighted');
+    dialog.querySelector('[data-discord-link]')?.focus({ preventScroll: true });
+  }));
+  document.addEventListener('creator-discord-linked', () => {
+    const editor = dialog.querySelector('[data-profile-edit-dialog]');
+    const host = editor?.open ? editor : dialog;
+    replayClass(host, 'is-celebrating', 1400);
+    replayClass(host.querySelector('.creator-profile-discord') || host, 'is-linked-burst', 1600);
+    void confetti(host, { items: ['🎉', '💬', '✨', '🎵', '🎶', '💜'], count: 22 });
+  });
   document.addEventListener('musician-care-updated', event => {
     if (!address || event.detail.address !== address.toLowerCase()) return;
     careRevision++;

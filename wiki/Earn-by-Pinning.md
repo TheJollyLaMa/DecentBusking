@@ -35,8 +35,11 @@ Rewards come from your own node answering our independent checks.
 
 ### Extra campaign bonuses
 
-Watch **right ankh → DCal** for a published **Pin Reward Campaign**. Open it and
-register with your wallet (clicking it on DCal also shows your progress); keep using the same approved node setup below.
+Watch **right ankh → DCal** for a published **Pin Reward Campaign**. There is
+nothing to sign up for: while a campaign is open, every approved node is in it
+automatically from the later of the campaign start and its approval, and a
+qualifying bonus claim files itself for admin review. Pinning with no campaign
+running still earns your share of the weekly fund.
 Your **Profile → ✨ For you** banner card shows your qualifying days, daily checks
 and any pending, approved or paid bonus. Campaigns have their own dates, required
 days and limited winner slots. A full New York day needs at least 20 independent
@@ -44,7 +47,7 @@ checks and 90% availability; days before joining and partial days do not count.
 
 These optional promotional ETH payments (and NFT gifts only when explicitly
 offered) are **in addition to**, not a replacement for, ordinary weekly USDC
-pinning rewards. Joining alone is not a payment; verified qualification and
+pinning rewards. Being in a campaign is not a payment; verified qualification and
 admin review/signing are still required.
 
 ## Choose your path
@@ -134,19 +137,38 @@ routers open the way automatically (UPnP). Give a freshly started node about
 
 ### 4. Pin the shared music
 
-The header's IPFS button opens a network dashboard first. **Network** shows real
-registered nodes, recent verification and the weekly pot; it is a schematic,
-not a geographic tracker or a live peer-to-peer connection graph. **Keep a copy**
-contains the pinning controls. **My node & rewards** contains enrollment,
-approval status, check availability, estimates and closed-week awards.
-The optional electricity/hosting calculator is a rough cost estimate, not a
-profit promise. Network size and participants' costs are not inferred.
+The header's IPFS button briefly reports the upload connection, then dismisses
+that popup after four seconds; the result remains in the button's tooltip and
+status dot. An online Pinata worker does **not** mean your own node is verified
+or earning. The button opens a network dashboard first. **Network** shows real
+registered nodes, recent verification and the weekly pot (tap ⓘ for the rules
+and verifier snapshot time) as a DecentCanopy-style constellation: the DBusk
+archive at the centre, shared Pinata on the inner orbit and one star per
+registered node. It is a schematic, not a geographic tracker or a live
+peer-to-peer connection graph. Tap a star to inspect it. When your node is
+verified, a pin run finishes or you join, IPFS logos burst into the header.
+The **◎ Network** and **📡 My node** buttons sit in the header, which stays at
+the top at a stable size while you scroll; it does not shrink or expand with
+scroll position. **📡 My node** holds a wallet/Discord/music/node
+checklist, joining, your checks and awards and **🎵 Pin the music**, the step
+the verifier relies on: it spot-checks that your node serves random songs, and
+joining alone only pins your ownership marker. **Pinata backup** is an optional
+extra copy in your own Pinata account and is not rewarded, because the shared
+archive already lives on Pinata.
+
+The glowing **$** IPFS orb in the header opens the cost & earnings calculator:
+computer (one-time), internet bill and share, power, other costs, the weekly
+pot and the number of pinners sharing it, all editable. It draws a 1- or
+2-year cumulative curve, green above zero and red below. It simply repeats this
+week's pot and pinner count. The fund and the number of pinners change weekly, so
+it is informational only, not a profit promise; each pinner decides when it is
+worth staying online.
 
 Pick one:
 
 - **Easy:** open [DecentBusking](https://thejollylama.github.io/DecentBusking/),
-  press the **IPFS** button on the left of the header → **Keep a copy**, choose **IPFS Desktop**
-  and press **Pin to IPFS Desktop**. Keep the tab open. The first run downloads
+  press the **IPFS** button on the left of the header → **📡 My node** → **🎵 Pin the music**, choose **My node**
+  and press **Pin music to my node**. Keep the tab open. The first run downloads
   about 2.2 GB and can take an hour or more; later runs only fetch what's new.
   Press it again about **once a week** to pick up new songs.
 - **Hands-free (recommended):** run the [sync helper](#the-sync-helper). It
@@ -156,13 +178,53 @@ Pinning never deletes anything. You can stop and resume at any time.
 
 ### 5. Join and get approved
 
-1. Connect your Base wallet in the header and link Discord in **Profile**.
-2. Open the **IPFS** button → **My node & rewards** → **Join pinner rewards** and sign. It's free, with
-   no gas. Your node pins a small, random *ownership marker* that never leaves
-   your computer.
+1. Connect your Base wallet (MetaMask or similar) in the header. The **📡 My node**
+   checklist shows whether Discord is linked; **Connect Discord** opens Profile at the
+   link step (sign, then send the `/creator-link` command in Discord).
+2. Open the **IPFS** button → **📡 My node** → **Join with this node** and sign. It's free, with
+   no gas. Your node pins a small, random *ownership marker* locally, not on
+   shared Pinata. The verifier must fetch that marker directly from your node.
 3. Tell an admin in the DecentBusking Discord that you've joined. When they
    press **Verify node & approve**, our checker connects directly to your node
-   and must find your marker. If approval fails, revisit step 3.
+   and must find your marker. If approval fails, use **Check my setup** first.
+
+### Ownership verification failed: Check my setup
+
+If you see **Node ownership could not be verified** or **Peer could not serve
+the selected IPFS blocks**, open **IPFS → My node → Check my setup**.
+This signs a message, not a payment. It does not reset or approve the node.
+
+The setup report separates your local peer ID, locally pinned enrollment
+marker, IPFS's reachability estimate, the verifier's marker fetch and a music
+sample. **Pinned locally is not the same as externally verified.** Even
+**Public** reachability does not prove the verifier can transfer blocks.
+
+When the verifier retrieves the music, **My node** lights the music note and
+hides the pin prompt. **Manage pins and backups** still lets you update your
+copy after a release. The lit note confirms a recent sample, not the entire
+archive or a payroll award. After approval, the stats show when the next
+independent reward check is due (New York time).
+
+- **Different peer:** use the registered IPFS Desktop node, or deliberately
+  enroll its replacement.
+- **Marker missing:** use **Replace missing node marker** and then request
+  owner approval again. Your music and existing awards are not deleted.
+- **Marker pinned, verifier fails:** keep the marker. Do not keep resetting it
+  or sending payments. Allow IPFS through your firewall and router swarm
+  TCP/UDP ports; never expose the API on port **5001**.
+- **Public + pinned, but still failing:** keep the existing marker. A successful
+  connection is not a successful block read. The verifier must send its block
+  request to your peer even on its first connection. This is a verifier setting,
+  not a change to make in IPFS Desktop. Give DBusker the report or follow
+  [the verifier investigation](https://github.com/TheJollyLaMa/DecentBusking/issues/546).
+  Setup tests do not count as failed weekly checks. Even the founding node
+  starts accumulating weekly checks only after independent verification and owner approval.
+- **Marker passes, music fails:** pin/update the music, then check again.
+
+DBusker can explain these steps and help file a bug report, but cannot approve
+nodes, sign for you or certify live reachability from his knowledge snapshot.
+Only the owner wallet can approve. Reward checks start after approval; merely
+pinning the original archive does not create retroactive campaign credit.
 
 ### 6. Stay on and earn
 

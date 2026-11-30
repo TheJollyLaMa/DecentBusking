@@ -78,6 +78,11 @@ const FFMPEG_BIN = process.env.FFMPEG_PATH || 'ffmpeg';
 const FADE_IN_SECONDS = 0.6;
 const NEXT_TRACK_READY_TIMEOUT_MS = 20_000;
 export const PLAYBACK_RECOVERY_TIMEOUT_MS = 120_000;
+// @discordjs/voice ends a resource after 5 empty 20 ms frames by default, which turned brief
+// decoder stalls into song cut-offs. A stall now plays silence and the song resumes; a real
+// end of file still ends the resource immediately.
+export const RADIO_MAX_MISSED_FRAMES = 750;
+const ROTATION_MEDIA_BUFFER_TIMEOUT_MS = 45_000;
 /** Intentional recovery padding between ordinary songs. Paid playlists stay gapless. */
 export const CHANGEOVER_GAP_MS = 6_000;
 export const GONG_GAP_ASSET_COUNT = 5;
@@ -669,7 +674,7 @@ export function createJukeLoopSession(guildId, opts) {
  * @param {string} url
  * @returns {{ stream: import('stream').Readable, ffmpegProcess: import('child_process').ChildProcess }}
  */
-export function createFFmpegStream(url, { ad = false } = {}) {
+export function createFFmpegStream(url, { ad = false, loop = false } = {}) {
   const args = [
     '-nostdin', '-hide_banner', '-loglevel', 'warning', '-xerror',
     ...(/^https?:\/\//.test(url) ? [
@@ -677,6 +682,7 @@ export function createFFmpegStream(url, { ad = false } = {}) {
     '-reconnect_streamed',  '1',
     '-reconnect_delay_max', '5',
     ] : []),
+    ...(loop ? ['-stream_loop', '-1'] : []),
     '-i',                   url,
     ...(ad ? ['-t', String(DEVERT_MAX_AD_SECONDS)] : []),
     '-analyzeduration',     '0',
@@ -693,6 +699,40 @@ export function createFFmpegStream(url, { ad = false } = {}) {
     console.error('[jukeloop] FFmpeg spawn error:', err.message),
   );
   return { stream: ffmpegProcess.stdout, ffmpegProcess };
+}
+
+/**
+ * Decode radio media from a complete local copy. Streaming a remote file through a real-time
+ * decoder backpressures the gateway for the whole song, and a dropped or reset connection then
+ * cuts the song's final seconds. A failed transfer must stay in preparation, never go on air.
+ */
+export async function createRadioSource(url, options = {}, { signal, isDestroyed = () => false,
+  buffer = bufferRadioMedia, decode = createFFmpegStream, log = console } = {}) {
+  signal?.throwIfAborted();
+  if (!/^https?:\/\//.test(url)) return decode(url, options);
+  let media;
+  // Paid playlists already have durable retries. Rotation gets two attempts within its existing budget.
+  const attempts = options.playlist ? 1 : 2;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      media = await buffer(url, { signal,
+        ...(options.playlist ? {} : { timeoutMs: ROTATION_MEDIA_BUFFER_TIMEOUT_MS / attempts }) });
+      break;
+    } catch (error) {
+      if (attempt === attempts || isDestroyed() || signal?.aborted) throw error;
+      log.warn('[jukeloop] Radio media download failed; retrying before playback:', error.message);
+    }
+  }
+  if (isDestroyed() || signal?.aborted) {
+    await media.dispose();
+    signal?.throwIfAborted();
+    throw new Error('Radio stopped during media download');
+  }
+  let source;
+  try { source = decode(media.path, options); } catch (error) { await media.dispose(); throw error; }
+  source.ffmpegProcess.once('close', () => media.dispose()
+    .catch(error => log.error('[jukeloop] Radio media cleanup failed:', error.message)));
+  return source;
 }
 
 export function monitorAudioCompletion(input, process) {
@@ -858,19 +898,8 @@ export class JukeLoopSession {
     this._djukeCooldownUntil = 0;
     this._paidFetchNotices = new Set();
     this._mediaAbort = new AbortController();
-    this._createStream = createStream || (async (url, options) => {
-      if (!options.playlist) return createFFmpegStream(url, options);
-      const media = await bufferRadioMedia(url, { signal: this._mediaAbort.signal });
-      if (this._destroyed) {
-        await media.dispose();
-        throw new Error('Radio stopped during media download');
-      }
-      const source = createFFmpegStream(media.path, options);
-      const cleanup = () => media.dispose()
-        .catch(error => console.error('[jukeloop] Paid media cleanup failed:', error.message));
-      source.ffmpegProcess.once('close', cleanup);
-      return source;
-    });
+    this._createStream = createStream || ((url, options) => createRadioSource(url, options, {
+      signal: this._mediaAbort.signal, isDestroyed: () => this._destroyed }));
 
     this._destroyed   = false;
     this._ffmpeg      = null;
@@ -894,9 +923,10 @@ export class JukeLoopSession {
     this._breakAwaitingUnlock = false;
     this.connection   = null;
     this._voiceConnection = null;
-    this.player       = audioPlayer || createAudioPlayer(websitePlayback
-      ? { behaviors: { noSubscriber: NoSubscriberBehavior.Play } }
-      : {});
+    this.player       = audioPlayer || createAudioPlayer({ behaviors: {
+      maxMissedFrames: RADIO_MAX_MISSED_FRAMES,
+      ...(websitePlayback ? { noSubscriber: NoSubscriberBehavior.Play } : {}),
+    } });
 
     /** Shuffled queue for the current loop pass */
     this._queue      = [];
@@ -1008,11 +1038,10 @@ export class JukeLoopSession {
       this._nowPlaying = null;
       const activeShow = this._resolveShow();
       if (!this._destroyed && activeShow.type !== 'live_performance') {
-        if (!gapAllowed || !this._startChangeoverGap()) {
-          this._playNext().catch((err) =>
-            console.error('[jukeloop] Unhandled error in _playNext:', err),
-          );
-        }
+        if (gapAllowed) this._startChangeoverGap();
+        this._playNext().catch((err) =>
+          console.error('[jukeloop] Unhandled error in _playNext:', err),
+        );
       }
     });
 
@@ -1446,6 +1475,7 @@ export class JukeLoopSession {
    *   allowAds=false prepares music only and leaves any selected advert queued.
    */
   async _prepareNextPlayback(forcedPaid = null, options = {}) {
+    options = { ...options, attemptedRotation: options.attemptedRotation || new Set() };
     const { projectedMusicSinceAd = null } = options;
     const playlistOwnsRadio = this.djuke?.hasActivePlaylist?.() === true;
     const allowAds = options.allowAds !== false && !playlistOwnsRadio;
@@ -1571,6 +1601,8 @@ export class JukeLoopSession {
     if (!isHype && !playlistSelection && !paid && !devertAd && this._queueIndex >= this._queue.length) {
       this._refreshQueue();
     }
+    while (this._queueIndex < this._queue.length &&
+        options.attemptedRotation.has(this._queue[this._queueIndex].trackId)) this._queueIndex++;
 
     if (!isHype && activeShow.type === 'normal_rotation' && !paid && !devertAd &&
         (!this._deploymentDraining() || playlistOwnsRadio) && this.djuke?.hasPendingPlaylist?.()) {
@@ -1591,6 +1623,13 @@ export class JukeLoopSession {
 
     const track = hypeSelection ? hypeSelection.track : playlistSelection ? playlistSelection.track : paid ? paid.track
       : devertAd ? devertAd.track : priorityMint || liveReplay || this._queue[this._queueIndex];
+    if (!track) {
+      console.warn('[jukeloop] No rotation recording could be prepared; waiting to retry.');
+      return null;
+    }
+    if (!hypeSelection && !playlistSelection && !paid && !devertAd && !liveReplay) {
+      options.attemptedRotation.add(track.trackId);
+    }
     const queueIndex = !hypeSelection && !playlistSelection && !paid && !devertAd && !priorityMint && !liveReplay
       ? this._queueIndex : null;
     const longForm = !!playlistSelection &&
@@ -1647,8 +1686,8 @@ export class JukeLoopSession {
         await this._retryPlaylistMedia(paid.record, error);
         return null;
       }
-      if (!devertAd || devertAd.paidRequest) throw error;
-      console.warn('[devert] Advert media lookup failed; skipping:', error.message);
+      if (paid) throw error;
+      console.warn('[jukeloop] Media lookup failed; skipping:', error.message);
       url = null;
     }
     if (this._destroyed) {
@@ -1993,6 +2032,7 @@ export class JukeLoopSession {
     if (this._ffmpeg && this._ffmpeg !== prepared.ffmpegProcess) {
       try { this._ffmpeg.kill(); } catch {}
     }
+    this._changeoverGapPlaying = false;
     this._ffmpeg = prepared.ffmpegProcess;
     this._activeAudio = prepared.completion ? { completion: prepared.completion, resource: prepared.resource } : null;
     this._currentPaid = prepared.paid?.record || null;
@@ -2087,7 +2127,7 @@ export class JukeLoopSession {
     if (!this._discordOutputsAttached && !this.publicBroadcast?.enabled) return false;
     let source;
     try {
-      source = createFFmpegStream(gongGapAssetPath(this._changeoverGapIndex++), {});
+      source = createFFmpegStream(gongGapAssetPath(this._changeoverGapIndex++), { loop: true });
     } catch (error) {
       console.warn('[jukeloop] Inter-song gap asset unavailable:', error.message);
       return false;
@@ -2105,6 +2145,7 @@ export class JukeLoopSession {
       };
     }
     this._changeoverGapPlaying = true;
+    this._ffmpeg = source.ffmpegProcess;
     this.player.play(resource);
     return true;
   }

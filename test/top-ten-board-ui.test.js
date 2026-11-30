@@ -45,6 +45,10 @@ test('Hype pins the real chart, updates live ranks independently, and restores d
       return paymentNode;
     }
     getBoundingClientRect() { return { top: 0, bottom: 60, left: 0, width: 400, height: 60 }; }
+    getAnimations() {
+      return this.classList.contains('top-ten-song-title-text')
+        ? [this.titleAnimation ||= { currentTime: 0 }] : [];
+    }
     focus() { document.activeElement = this; }
     showModal() { this.open = true; }
     close() { this.open = false; this.dispatchEvent(new Event('close')); }
@@ -120,9 +124,12 @@ test('Hype pins the real chart, updates live ranks independently, and restores d
   assert.equal(panel.querySelector('.top-ten-playlist-add').textContent, '+');
   assert.equal(panel.querySelector('.top-ten-watchlist-add').textContent, '👀');
   assert.match(panel.querySelector('.top-ten-prize').innerHTML, /\$10\.00/, 'latest ledger balance, not stale payroll budget');
+  panel.querySelector('.top-ten-song-title-text').getAnimations()[0].currentTime = 8200;
   funds = { ...funds, funds: { 'dbusk-top10': { balanceUnits: '31000000', balanceAvailable: true } } };
   doc.dispatchEvent(new CustomEvent('fund-state-updated', { detail: { ...funds, weekly } }));
   assert.match(panel.querySelector('.top-ten-prize').innerHTML, /\$15\.00/, 'header refresh immediately updates the visible chart');
+  assert.equal(panel.querySelector('.top-ten-song-title-text').getAnimations()[0].currentTime, 8200,
+    'chart refresh preserves title scrolling so the end remains reachable');
   doc.dispatchEvent(new CustomEvent('fund-state-updated', { detail: { funds: {
     'dbusk-top10': { balanceUnits: null, balanceAvailable: false },
   }, weekly } }));

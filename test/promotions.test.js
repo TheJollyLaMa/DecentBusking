@@ -236,13 +236,37 @@ test('custom campaign drafts reuse the promotion checkpoint and are publicly bro
   assert.equal(duplicate.paidUnits, '0');
   await assert.rejects(f.exec({ action: 'save', campaign: input({ template: 'custom' }) }, alice), /owner|admin/i);
 });
+
+test('calendar campaign projection exposes only lightweight dates, status, link and announcement state', async () => {
+  const f = await fixture({ siteUrl: origin });
+  const campaign = await f.create(input({ template: 'custom', title: 'Calendar campaign' }));
+  const { createPromotions } = await import('../discord-bot/promotions.js');
+  const restarted = createPromotions({ ...f.cfg, restore: async () => f.stored() });
+  const event = (await restarted.calendarEvents()).find(item => item.id === campaign.id);
+  assert.deepEqual(event, {
+    id: campaign.id, title: campaign.title, status: 'draft',
+    startUtc: campaign.startsAt, endUtc: campaign.endsAt, announcementStatus: '',
+    campaignLink: `${origin}/?promotion=${campaign.id}`,
+  });
+});
 test('pinning campaigns publish funded fixed bonuses with editable timeboxes, no implicit NFT and immutable terms', async () => {
   const f = await fixture({ readPinnerProgress: () => ({ status: 'not-enrolled', days: [], completedDays: 0 }) });
-  const draftQuote = { ethUsdMicros: '4000000000', quotedAt: new Date(epoch).toISOString() };
   const campaignInput = input({ template: 'pinner', qualificationVersion: f.shared.PINNER_CAMPAIGN_VERSION,
-    asset: 'eth', maxAwards: 5, qualifyingDays: 3, rewardUsdCents: 500, supporterRewards: [],
-    draftQuote, ...f.shared.pinnerPromotionAmounts(draftQuote.ethUsdMicros) });
+    asset: 'eth', maxAwards: 5, qualifyingDays: 3, supporterRewards: [], fund: 'dbusk-promotionals',
+    rewardUsdCents: 500, draftQuote: { ethUsdMicros: '4000000000', quotedAt: new Date(epoch).toISOString() },
+    ...f.shared.pinnerEthAmounts('2000000000000000', 5) });
   const c = await f.create(campaignInput);
+  assert.equal(c.fund, f.shared.PINNER_CAMPAIGN_FUND, 'pinner bonuses always draw from their own allocation');
+  assert.equal(c.rewardUnits, '2000000000000000');
+  assert.equal(c.budgetUnits, '10000000000000000');
+  assert.equal(c.draftQuote, undefined);
+  assert.equal(c.rewardUsdCents, undefined);
+  assert.match(c.terms, /0\.002 ETH per approved participant\. The ETH amount is fixed/);
+  assert.match(c.terms, /from dbusk-pinner-campaigns/);
+  await assert.rejects(f.create({ ...campaignInput, budgetUnits: '20000000000000000' }), /Invalid fixed bonus/);
+  const huge = f.shared.pinnerEthAmounts('100000000000000000000', 1);
+  await assert.rejects(f.create({ ...campaignInput, maxAwards: 1, rewardUnits: `${huge.rewardUnits}1`, budgetUnits: `${huge.budgetUnits}1` }), /at most 100 ETH/);
+  await assert.rejects(f.create(input({ fund: f.shared.PINNER_CAMPAIGN_FUND })), /dedicated/);
   assert.match(c.terms, /3 qualifying full New York calendar days/);
   assert.match(c.terms, /No NFT gift is promised/);
   assert.match(c.terms, /separately from ordinary weekly USDC/);
@@ -255,9 +279,11 @@ test('pinning campaigns publish funded fixed bonuses with editable timeboxes, no
   assert.equal(publicCalendarData({}, publicState).campaigns[0].portal.id, c.id);
   assert.deepEqual(f.shared.supporterRewardQueue(publicState.campaigns), []);
   await assert.rejects(f.exec({ action: 'save', campaignId: c.id, campaign: campaignInput }), /immutable/);
-  const stale = await f.create(campaignInput);
-  f.setTime(epoch + 300001);
-  await assert.rejects(f.publish(stale), /Refresh the ETH quote/);
+  const later = await f.create(campaignInput);
+  f.setTime(epoch + 3600000);
+  f.setBalance(BigInt(c.budgetUnits) * 2n);
+  await f.publish(later);
+  assert.equal((await f.view()).campaigns.find(x => x.id === later.id).status, 'published', 'fixed ETH bonuses need no quote refresh');
   f.setTime(epoch);
   await assert.rejects(f.create({ ...campaignInput, qualifyingDays: 30 }), /fit inside/);
   const unconfigured = await fixture();
@@ -267,6 +293,38 @@ test('pinning campaigns publish funded fixed bonuses with editable timeboxes, no
   const invalid = structuredClone(f.stored());
   invalid.campaigns[0].rewardUnits = '1';
   assert.throws(() => validatePromotionCheckpoint(invalid), /Invalid promotions checkpoint/);
+});
+
+test('pinning campaigns can promise a fixed USDC bonus from the same pinner fund without changing ETH terms', async () => {
+  const f = await fixture({ readPinnerProgress: () => ({ status: 'not-enrolled', days: [], completedDays: 0 }) });
+  assert.deepEqual((await f.view()).features.pinnerCampaignAssets, ['eth', 'usdc']);
+  const usdc = input({ template: 'pinner', qualificationVersion: f.shared.PINNER_CAMPAIGN_VERSION,
+    asset: 'usdc', maxAwards: 4, qualifyingDays: 3, supporterRewards: [],
+    ...f.shared.pinnerCampaignAmounts('5000000', 4, 'usdc') });
+  const c = await f.create(usdc);
+  assert.equal(c.asset, 'usdc');
+  assert.equal(c.fund, f.shared.PINNER_CAMPAIGN_FUND);
+  assert.equal(c.budgetUnits, '20000000');
+  assert.match(c.terms, /5\.00 USDC per approved participant\. The USDC amount is fixed\./);
+  assert.doesNotMatch(c.terms, /live estimate/);
+  await assert.rejects(f.create({ ...usdc, asset: 'dai' }), /ETH or USDC/);
+  await assert.rejects(f.create({ ...usdc, budgetUnits: '20000001' }), /Invalid fixed bonus/);
+  f.setBalance(20000000n);
+  await f.publish(c);
+  assert.equal((await f.view()).campaigns.find(x => x.id === c.id).status, 'published');
+  const eth = { ...usdc, asset: 'eth', ...f.shared.pinnerEthAmounts('2000000000000000', 4) };
+  assert.match((await f.create(eth)).terms, /0\.002 ETH per approved participant\. The ETH amount is fixed; any USD value shown is a live estimate/);
+  const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
+  assert.doesNotThrow(() => validatePromotionCheckpoint(structuredClone(f.stored())));
+});
+
+test('pinning requirements default to about 90% of the full New York days in the timebox', async () => {
+  const shared = await import('../js/promotions.mjs');
+  assert.equal(shared.pinnerCampaignFullDays('2026-11-28T17:00:00.000Z', '2026-12-05T17:00:00.000Z'), 6);
+  assert.equal(shared.pinnerDefaultQualifyingDays('2026-11-28T17:00:00.000Z', '2026-12-05T17:00:00.000Z'), 6);
+  assert.equal(shared.pinnerDefaultQualifyingDays('2026-12-01T05:00:00.000Z', '2026-12-31T05:00:00.000Z'), 27);
+  assert.equal(shared.pinnerDefaultQualifyingDays('2026-12-01T05:00:00.000Z', '2026-12-11T05:00:00.000Z'), 9);
+  assert.equal(shared.pinnerDefaultQualifyingDays('2026-12-01T05:00:00.000Z', '2026-12-01T12:00:00.000Z'), 1);
 });
 
 test('pinning bonuses use first-finisher order, deduplicate identities, expose profile stats and permit separate repeat campaigns', async () => {
@@ -280,10 +338,9 @@ test('pinning bonuses use first-finisher order, deduplicate identities, expose p
     return row ? { ...row, participantKey: id(`${request.campaignId}:${row.identity}`) } :
       { status: 'not-enrolled', completedDays: 0, days: [], completedAt: null };
   } });
-  const draftQuote = { ethUsdMicros: '4000000000', quotedAt: new Date(epoch).toISOString() };
   const c = await f.create(input({ template: 'pinner', qualificationVersion: f.shared.PINNER_CAMPAIGN_VERSION,
-    asset: 'eth', maxAwards: 5, qualifyingDays: 1, rewardUsdCents: 500, supporterRewards: [],
-    draftQuote, ...f.shared.pinnerPromotionAmounts(draftQuote.ethUsdMicros) }));
+    asset: 'eth', maxAwards: 5, qualifyingDays: 1, supporterRewards: [],
+    ...f.shared.pinnerEthAmounts('1250000000000000', 5) }));
   f.setBalance(1000000000000000000n);
   await f.publish(c);
   for (const who of wallets) await f.join(c, who);
@@ -303,7 +360,7 @@ test('pinning bonuses use first-finisher order, deduplicate identities, expose p
   await assert.rejects(f.claim(c, last), /first campaign bonus slots/);
   const claim = await f.claim(c, winner);
   const approved = await f.exec({ action: 'review', claimId: claim.id, decision: 'approved', reason: 'Verified daily probe journal' });
-  assert.equal(approved.claims[0].fund, 'dbusk-promotionals');
+  assert.equal(approved.claims[0].fund, 'dbusk-pinner-campaigns');
   assert.equal((await f.view(winner)).participantStats.find(p => p.campaignId === c.id).approvedUnits, claim.amountUnits);
   assert.deepEqual(f.shared.supporterRewardQueue(approved.campaigns), []);
   unavailable = true;
@@ -319,9 +376,8 @@ test('pinning bonuses use first-finisher order, deduplicate identities, expose p
   const restored = createPromotions({ ...f.cfg, restore: async () => f.stored() });
   assert.equal((await restored.publicState()).participantProfiles.find(p => p.wallet === winner.address.toLowerCase()).approvedUnits, claim.amountUnits);
   // A second campaign is a new offer, not another draw from weekly pinning USDC.
-  const quote = { ...draftQuote, quotedAt: '2026-11-06T05:00:00Z' };
-  const next = await f.create({ ...c, id: undefined, draftQuote: quote, title: 'Second pinning campaign',
-    startsAt: quote.quotedAt, endsAt: '2026-11-09T05:00:00Z', claimDeadline: '2026-11-16T05:00:00Z' });
+  const next = await f.create({ ...c, id: undefined, title: 'Second pinning campaign',
+    startsAt: '2026-11-06T05:00:00Z', endsAt: '2026-11-09T05:00:00Z', claimDeadline: '2026-11-16T05:00:00Z' });
   await f.publish(next); await f.join(next, winner);
   const day = { ...newYorkDayPeriod('2026-11-07'), successfulChecks: 20, failedChecks: 0, qualified: true };
   progress.set(winner.address.toLowerCase(), { status: 'active', identity: winner.address.toLowerCase(),
@@ -339,10 +395,9 @@ test('optional pinning NFTs require sufficient inventory and enter the existing 
   const f = await fixture({ readSupporterInventory: async () => ({ erc1155: true, balanceUnits: stock }),
     readPinnerProgress: ({ wallet }) => ({ status: 'active', participantKey: id(wallet),
       completedDays: 1, completedAt: day.endAt, days: [day] }) });
-  const draftQuote = { ethUsdMicros: '4000000000', quotedAt: new Date(epoch).toISOString() };
   const c = await f.create(input({ template: 'pinner', qualificationVersion: f.shared.PINNER_CAMPAIGN_VERSION,
-    asset: 'eth', maxAwards: 5, qualifyingDays: 1, rewardUsdCents: 500,
-    supporterRewards: [f.shared.SUPPORTER_REWARD], draftQuote, ...f.shared.pinnerPromotionAmounts(draftQuote.ethUsdMicros) }));
+    asset: 'eth', maxAwards: 5, qualifyingDays: 1,
+    supporterRewards: [f.shared.SUPPORTER_REWARD], ...f.shared.pinnerEthAmounts('1250000000000000', 5) }));
   f.setBalance(BigInt(c.budgetUnits));
   await assert.rejects(f.publish(c), /inventory cannot cover 5/);
   stock = 5n;
@@ -355,6 +410,47 @@ test('optional pinning NFTs require sufficient inventory and enter the existing 
   await f.exec({ action: 'prepare-supporter', campaignId: c.id, wallet: alice.address,
     tokenKey: f.shared.supporterRewardKey() });
   await assert.rejects(f.exec({ action: 'review', claimId: claim.id, decision: 'rejected', reason: 'Cannot reverse pending NFT' }), /NFT transfer/);
+});
+test('pinning campaigns can add fixed USDC and Ommm extras with per-asset funding and their own payout ledger', async () => {
+  const { newYorkDayPeriod } = await import('../js/payroll-week.mjs');
+  const { OMMM_V1_BASE } = await import('../js/promotions.mjs');
+  const balances = { eth: 0n, usdc: 0n, ommm: 0n };
+  const day = { ...newYorkDayPeriod('2026-10-31'), successfulChecks: 20, failedChecks: 0, qualified: true };
+  const f = await fixture({ ommmAddress: OMMM_V1_BASE,
+    readFunding: async (_, asset) => balances[asset],
+    readPinnerProgress: ({ wallet }) => ({ status: 'active', participantKey: id(wallet), completedDays: 1, completedAt: day.endAt, days: [day] }) });
+  assert.deepEqual((await f.view()).features.pinnerExtraRewards, ['eth', 'usdc', 'ommm']);
+  const base = input({ template: 'pinner', qualificationVersion: f.shared.PINNER_CAMPAIGN_VERSION, asset: 'eth', maxAwards: 2,
+    qualifyingDays: 1, supporterRewards: [], ...f.shared.pinnerEthAmounts('1000000000000000', 2) });
+  const ommm = '500000000000000000000';
+  const extraRewards = [{ asset: 'usdc', rewardUnits: '3000000' }, { asset: 'ommm', rewardUnits: ommm }];
+  await assert.rejects(f.create({ ...base, extraRewards: [{ asset: 'eth', rewardUnits: '1' }] }), /once/);
+  const c = await f.create({ ...base, extraRewards });
+  assert.deepEqual(c.extraRewards.map(x => x.budgetUnits), ['6000000', '1000000000000000000000']);
+  assert.match(c.terms, /Plus 3\.00 USDC and 500 Ommm per approved participant; these amounts are also fixed\./);
+  assert.doesNotMatch((await f.create(base)).terms, /Plus/, 'terms without extras stay unchanged');
+  Object.assign(balances, { eth: 2000000000000000n, usdc: 6000000n, ommm: 999n });
+  await assert.rejects(f.publish(c), /Ommm fund balance/);
+  balances.ommm = 1000000000000000000000n;
+  await f.publish(c); await f.join(c);
+  f.setTime(Date.parse(day.endAt));
+  const claim = await f.claim(c);
+  const approved = await f.exec({ action: 'review', claimId: claim.id, decision: 'approved', reason: 'Verified node campaign' });
+  const awards = approved.campaigns.find(x => x.id === c.id).bonusAwards;
+  assert.deepEqual(awards.map(a => [a.id, a.asset, a.amountUnits, a.status]),
+    [[`usdc-${claim.id}`, 'usdc', '3000000', 'approved'], [`ommm-${claim.id}`, 'ommm', ommm, 'approved']]);
+  const stats = (await f.view(alice)).participantStats.find(p => p.campaignId === c.id);
+  assert.deepEqual(stats.extraRewards.map(x => [x.asset, x.status]), [['usdc', 'approved'], ['ommm', 'approved']]);
+  const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
+  assert.doesNotThrow(() => validatePromotionCheckpoint(f.stored()));
+  const tampered = structuredClone(f.stored());
+  tampered.campaigns.find(x => x.id === c.id).bonusAwards[1].amountUnits = '1';
+  assert.throws(() => validatePromotionCheckpoint(tampered), /Invalid promotions checkpoint/);
+  balances.ommm = 1n;
+  await assert.rejects(f.exec({ action: 'prepare-gift', campaignId: c.id, giftId: `ommm-${claim.id}`, wallet: alice.address }), /cover/);
+  balances.ommm = 1000000000000000000000n;
+  await f.exec({ action: 'prepare-gift', campaignId: c.id, giftId: `ommm-${claim.id}`, wallet: alice.address });
+  await assert.rejects(f.exec({ action: 'review', claimId: claim.id, decision: 'rejected', reason: 'Too late' }), /extra bonus payment/);
 });
 async function matchFixture({ slots = 1, gifts = [], rewards, stock = 11n } = {}) {
   const musician = Wallet.createRandom();
@@ -1389,6 +1485,31 @@ test('wallet-pass radio votes count toward joined musician campaigns with the si
   assert.deepEqual(f.stored().votes.map(v => [v.wallet, v.subjectWallet, v.playId]), [[musician.address.toLowerCase(), musician.address.toLowerCase(), 'song-1']]);
 });
 
+test('a whitelisted referrer sees invited musicians on radar; their first signed vote enrolls them and qualification files the claim', async () => {
+  const musician = Wallet.createRandom();
+  const f = await fixture({ readPlaylist: () => [{ trackId: 'track', title: 'Minted', mintStatus: 'minted', tokenId: '1', mintRecipient: musician.address }] });
+  const c = await f.create(input({ template: 'musician-referral', rewardUnits: '25000000', budgetUnits: '150000000', maxAwards: 6,
+    curatedReferrers: [alice.address] }));
+  f.setBalance(150000000n); await f.publish(c);
+  await f.exec({ action: 'set-inviter', referrer: alice.address, source: 'link' }, musician);
+  const radar = (await f.service.publicState()).participantProfiles.find(p => p.wallet === alice.address.toLowerCase());
+  assert.deepEqual(radar.referred.map(r => [r.wallet, r.radar, r.trackState]),
+    [[musician.address.toLowerCase(), true, 'minted']]);
+  const voterId = 'browser-musician-0000';
+  for (let vote = 0; vote < 10; vote++) {
+    const [result] = await f.service.recordRadioVote({ wallet: musician.address, voterId, playId: `song-${vote}` });
+    assert.equal(result.outcome, 'counted');
+  }
+  const stored = f.stored();
+  assert.deepEqual(stored.members.map(m => [m.wallet, m.referrer, m.enrollment]), [
+    [alice.address.toLowerCase(), '', 'whitelisted-referrer'],
+    [musician.address.toLowerCase(), alice.address.toLowerCase(), 'invited-musician']]);
+  assert.deepEqual(stored.claims.map(claim => [claim.wallet, claim.subjectWallet, claim.status]),
+    [[alice.address.toLowerCase(), musician.address.toLowerCase(), 'submitted']]);
+  const card = (await f.service.publicState()).participantProfiles.find(p => p.wallet === alice.address.toLowerCase());
+  assert.deepEqual(card.referred.filter(r => !r.self).map(r => [r.wallet, r.voteProgress, !!r.radar]), [[musician.address.toLowerCase(), 10, false]]);
+});
+
 test('ETH campaigns fund, reserve gifts and reconcile native gift payouts separately from USDC', async () => {
   const musician = Wallet.createRandom();
   const playlist = [{ trackId: 'eth-track', title: 'Minted', mintStatus: 'minted', tokenId: '9', mintRecipient: musician.address }];
@@ -1528,6 +1649,47 @@ test('earned Supporter tokens queue for admin delivery and settle only on an exa
   assert.equal(profile.supporterToken.delivery, 'delivered');
   const restarted = (await import('../discord-bot/promotions.js')).createPromotions(f.cfg);
   assert.equal(supporterRewardQueue((await restarted.publicState()).campaigns)[0].status, 'delivered');
+});
+
+test('Supporter deliveries released from the shared NFT escrow settle only with the exact Released event', async () => {
+  const escrowAddress = '0x' + '5e'.repeat(20);
+  const musician = Wallet.createRandom();
+  const playlist = [{ trackId: 'esc-track', title: 'Minted', mintStatus: 'minted', tokenId: '9', mintRecipient: musician.address }];
+  const f = await fixture({ readPlaylist: () => playlist, nftEscrow: { address: escrowAddress, version: 'reward-nft-escrow-v1' } });
+  const { SUPPORTER_REWARD, SUPPORTER_REWARD_ABI, supporterRewardQueue } = f.shared;
+  const { NFT_ESCROW_ABI, nftEscrowLabel, supporterWorkLabel } = await import('../js/nft-escrow.mjs');
+  assert.equal((await f.service.publicState()).features.nftEscrow, 'reward-nft-escrow-v1');
+  const legAmounts = { referrer: '1000000', musician: '1000000', 'dbusk-top10': '0', 'dbusk-playback': '0' };
+  const campaign = await f.create(input({ template: 'musician-referral', title: 'Escrowed', legAmounts, requiredVotes: 1,
+    rewardUnits: '2000000', budgetUnits: '2000000', maxAwards: 1,
+    gifts: [{ trigger: 'top', amountUnits: '0', supporter: true }], curatedReferrers: [alice.address] }));
+  await f.publish(campaign);
+  await f.join(campaign, alice);
+  await f.exec({ action: 'join', campaignId: campaign.id, referrer: alice.address, trackId: 'esc-track',
+    acceptTerms: true, termsVersion: campaign.version }, musician);
+  await f.exec({ action: 'vote', campaignId: campaign.id, playId: 'esc-song', subjectWallet: musician.address,
+    voterId: 'browser-esc-000000000', vote: 1 }, musician);
+  const conversion = (await f.exec({ action: 'claim', campaignId: campaign.id, musicianWallet: musician.address,
+    evidence: 'Minted playlist evidence' }, alice)).claims[0];
+  await f.exec({ action: 'review', claimId: conversion.id, decision: 'approved', reason: 'Verified' });
+  await f.exec({ action: 'award-gifts', campaignId: campaign.id });
+  const target = { campaignId: campaign.id, wallet: alice.address };
+  await f.exec({ action: 'prepare-supporter', ...target });
+
+  const token = new Interface(SUPPORTER_REWARD_ABI), escrow = new Interface(NFT_ESCROW_ABI);
+  const escrowId = id(nftEscrowLabel('campaign', campaign.id));
+  const workRef = id(supporterWorkLabel(campaign.id, alice.address, `${SUPPORTER_REWARD.contract}:75`));
+  const moved = { address: SUPPORTER_REWARD.contract,
+    ...token.encodeEventLog('TransferSingle', [escrowAddress, escrowAddress, alice.address, 75n, 1n]) };
+  const released = ref => ({ address: escrowAddress,
+    ...escrow.encodeEventLog('Released', [escrowId, SUPPORTER_REWARD.contract, 75n, alice.address, 1n, ref]) });
+  for (const logs of [[moved], [moved, released(id('other-work'))], [released(workRef)]]) {
+    f.setReceipt({ status: 1, to: escrowAddress, blockNumber: 99, logs });
+    await assert.rejects(f.exec({ action: 'reconcile-supporter', ...target, txHash }), /from the campaign escrow/);
+  }
+  f.setReceipt({ status: 1, to: escrowAddress, blockNumber: 99, logs: [moved, released(workRef)] });
+  const delivered = (await f.exec({ action: 'reconcile-supporter', ...target, txHash })).campaigns[0];
+  assert.equal(supporterRewardQueue([delivered])[0].status, 'delivered');
 });
 
 test('approved Supporter gifts enter payroll immediately, deduplicate, and survive preparation', async () => {
