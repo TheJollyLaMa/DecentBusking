@@ -78,6 +78,11 @@ const FFMPEG_BIN = process.env.FFMPEG_PATH || 'ffmpeg';
 const FADE_IN_SECONDS = 0.6;
 const NEXT_TRACK_READY_TIMEOUT_MS = 20_000;
 export const PLAYBACK_RECOVERY_TIMEOUT_MS = 120_000;
+// @discordjs/voice ends a resource after 5 empty 20 ms frames by default, which turned brief
+// decoder stalls into song cut-offs. A stall now plays silence and the song resumes; a real
+// end of file still ends the resource immediately.
+export const RADIO_MAX_MISSED_FRAMES = 750;
+const ROTATION_MEDIA_BUFFER_TIMEOUT_MS = 45_000;
 /** Intentional recovery padding between ordinary songs. Paid playlists stay gapless. */
 export const CHANGEOVER_GAP_MS = 6_000;
 export const GONG_GAP_ASSET_COUNT = 5;
@@ -695,6 +700,34 @@ export function createFFmpegStream(url, { ad = false } = {}) {
   return { stream: ffmpegProcess.stdout, ffmpegProcess };
 }
 
+/**
+ * Decode radio media from a complete local copy. Streaming a remote file through a real-time
+ * decoder backpressures the gateway for the whole song, and a dropped or reset connection then
+ * cuts the song's final seconds. Paid playlist items must buffer; other items fall back to the
+ * direct stream when the download fails (for example, recordings above the size limit).
+ */
+export async function createRadioSource(url, options = {}, { signal, isDestroyed = () => false,
+  buffer = bufferRadioMedia, decode = createFFmpegStream, log = console } = {}) {
+  if (!/^https?:\/\//.test(url)) return decode(url, options);
+  let media;
+  try {
+    media = await buffer(url, { signal, ...(options.playlist ? {} : { timeoutMs: ROTATION_MEDIA_BUFFER_TIMEOUT_MS }) });
+  } catch (error) {
+    if (options.playlist || isDestroyed() || signal?.aborted) throw error;
+    log.warn('[jukeloop] Radio media prefetch failed; streaming directly:', error.message);
+    return decode(url, options);
+  }
+  if (isDestroyed()) {
+    await media.dispose();
+    throw new Error('Radio stopped during media download');
+  }
+  let source;
+  try { source = decode(media.path, options); } catch (error) { await media.dispose(); throw error; }
+  source.ffmpegProcess.once('close', () => media.dispose()
+    .catch(error => log.error('[jukeloop] Radio media cleanup failed:', error.message)));
+  return source;
+}
+
 export function monitorAudioCompletion(input, process) {
   let decodedBytes = 0, sourceEnded = false, streamError = false, interrupted = null;
   let exitCode = process.exitCode ?? null, signal = process.signalCode ?? null;
@@ -858,19 +891,8 @@ export class JukeLoopSession {
     this._djukeCooldownUntil = 0;
     this._paidFetchNotices = new Set();
     this._mediaAbort = new AbortController();
-    this._createStream = createStream || (async (url, options) => {
-      if (!options.playlist) return createFFmpegStream(url, options);
-      const media = await bufferRadioMedia(url, { signal: this._mediaAbort.signal });
-      if (this._destroyed) {
-        await media.dispose();
-        throw new Error('Radio stopped during media download');
-      }
-      const source = createFFmpegStream(media.path, options);
-      const cleanup = () => media.dispose()
-        .catch(error => console.error('[jukeloop] Paid media cleanup failed:', error.message));
-      source.ffmpegProcess.once('close', cleanup);
-      return source;
-    });
+    this._createStream = createStream || ((url, options) => createRadioSource(url, options, {
+      signal: this._mediaAbort.signal, isDestroyed: () => this._destroyed }));
 
     this._destroyed   = false;
     this._ffmpeg      = null;
@@ -894,9 +916,10 @@ export class JukeLoopSession {
     this._breakAwaitingUnlock = false;
     this.connection   = null;
     this._voiceConnection = null;
-    this.player       = audioPlayer || createAudioPlayer(websitePlayback
-      ? { behaviors: { noSubscriber: NoSubscriberBehavior.Play } }
-      : {});
+    this.player       = audioPlayer || createAudioPlayer({ behaviors: {
+      maxMissedFrames: RADIO_MAX_MISSED_FRAMES,
+      ...(websitePlayback ? { noSubscriber: NoSubscriberBehavior.Play } : {}),
+    } });
 
     /** Shuffled queue for the current loop pass */
     this._queue      = [];

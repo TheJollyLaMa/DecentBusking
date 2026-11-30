@@ -405,6 +405,67 @@ test('real audio frames advance from an ad back to music without a Discord voice
   assert.notEqual(getActiveJukeLoopSession(), session, 'headless sessions unregister without a voice guild');
 });
 
+test('a decoder stall mid-song plays through to the end instead of cutting the song', async t => {
+  const { createJukeLoopSession, monitorAudioCompletion } = await import('../discord-bot/jukeloop.js');
+  const voice = require('../discord-bot/node_modules/@discordjs/voice');
+  const session = createJukeLoopSession('decoder-stall-test', {
+    websitePlayback: true, client: { isReady: () => false },
+  });
+  session._primeNext = () => {};
+  session._prepareNextPlayback = async () => null;
+  session._voiceConnection = { getState: () => ({ voiceConnected: false }), stop() {} };
+  t.after(() => session.destroy());
+  const pcm = Buffer.alloc(48000 * 2 * 2 * 0.3);
+  const decoder = new PassThrough(), ffmpegProcess = new EventEmitter();
+  ffmpegProcess.exitCode = null; ffmpegProcess.kill = () => decoder.destroy();
+  const completion = monitorAudioCompletion(decoder, ffmpegProcess);
+  let result;
+  const finish = completion.finish.bind(completion);
+  completion.finish = async resource => (result = await finish(resource));
+  const resource = voice.createAudioResource(completion.stream, { inputType: voice.StreamType.Raw });
+  const idle = new Promise(resolve => session.player.once(voice.AudioPlayerStatus.Idle, resolve));
+  decoder.write(pcm);
+  session._startPrepared({ track: verifiedRecording({ trackId: 'stalled-song', title: 'Stalled song', ipfsCid: 'stall' }),
+    resource, completion, ffmpegProcess, queueIndex: null });
+  await voice.entersState(session.player, voice.AudioPlayerStatus.Playing, 5000);
+  // A gateway reconnect pauses decoded audio for longer than the library's 100 ms default.
+  await new Promise(resolve => setTimeout(resolve, 700));
+  assert.equal(session.player.state.status, voice.AudioPlayerStatus.Playing, 'a stall is not the end of the song');
+  decoder.end(pcm);
+  ffmpegProcess.exitCode = 0; ffmpegProcess.emit('exit', 0, null);
+  await idle;
+  await session._audioCompletionTask;
+  assert.equal(result.reason, 'clean_eof');
+  assert.equal(result.finished, true);
+  assert.ok(result.playedMs >= 580, `the song tail after the stall was played (${result.playedMs} ms)`);
+});
+
+test('remote radio media is decoded from a complete local copy, with a direct fallback only outside paid playlists', async () => {
+  const { createRadioSource } = await import('../discord-bot/jukeloop.js');
+  const decoded = [];
+  let disposed = 0;
+  const decode = input => {
+    const ffmpegProcess = new EventEmitter();
+    decoded.push(input);
+    return { stream: new PassThrough(), ffmpegProcess };
+  };
+  const buffer = async () => ({ path: '/tmp/complete-song', dispose: async () => { disposed++; } });
+  const log = { warn() {}, error() {} };
+  const source = await createRadioSource('https://gateway.example/ipfs/song', {}, { buffer, decode, log });
+  assert.deepEqual(decoded, ['/tmp/complete-song'], 'ordinary rotation never decodes from the network');
+  source.ffmpegProcess.emit('close');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(disposed, 1);
+
+  const failing = async () => { throw new Error('Radio media download exceeds the size limit'); };
+  await createRadioSource('https://gateway.example/ipfs/huge', {}, { buffer: failing, decode, log });
+  assert.equal(decoded.at(-1), 'https://gateway.example/ipfs/huge', 'an unbufferable recording still plays');
+  await assert.rejects(createRadioSource('https://gateway.example/ipfs/paid', { playlist: true },
+    { buffer: failing, decode, log }), /size limit/);
+  await createRadioSource('/app/gong.wav', {}, { buffer: () => assert.fail('local files are not downloaded'), decode, log });
+  assert.equal(decoded.at(-1), '/app/gong.wav');
+});
+
 test('a freshly minted track replaces only an ordinary prepared next slot', async () => {
   const { JukeLoopSession } = await import('../discord-bot/jukeloop.js');
   const { EventEmitter } = require('node:events');
