@@ -7,7 +7,8 @@ import { PROMOTIONS_FUND, REFERRALS_FUND, referralCampaignTitle, PROMOTIONS_USDC
   campaignGiftWinners, musicianReferralLegs, musicianReferralConfig, SUPPORTER_REWARD, SUPPORTER_REWARD_ABI,
   campaignSupporterRewards, supporterRewardKey, REFERRAL_SETTLEMENT_VERSION, referralFundMatchUnits, referralFundMatchQueue,
   isPromotionsFund, promotionAnnouncementDraft, promotionAuthorization, promotionWorkReference, promotionLink,
-  PINNER_PROMOTION_DRAFT, PINNER_CAMPAIGN_VERSION, pinnerPromotionAmounts, pinnerCampaignAmounts, pinnerCampaignTerms, pinnerExtraRewards, rewardAsset,
+  PINNER_PROMOTION_DRAFT, PINNER_CAMPAIGN_VERSION, pinnerPromotionAmounts, pinnerCampaignAmounts, pinnerCampaignTerms, pinnerExtraRewards,
+  campaignExtraRewards, rewardAsset,
   PINNER_CAMPAIGN_FUND, campaignFundFor,
   promotionSupporterRewards, pinnerCampaignFullDays } from '../js/promotions.mjs';
 import { newYorkDayPeriod } from '../js/payroll-week.mjs';
@@ -56,6 +57,12 @@ const paymentTargets = next => [
 ];
 function validateReferralSettlement(campaign) {
   if (campaign.template === 'pinner' && campaign.qualificationVersion === PINNER_CAMPAIGN_VERSION) return;
+  if (!isMusicianReferralCampaign(campaign)) {
+    if (campaign.settlementVersion !== undefined || campaign.fundMatchQuote !== undefined || campaign.settlementWallet !== undefined) {
+      throw new Error('Referral settlement terms are only supported by musician-referral campaigns');
+    }
+    return;
+  }
   if (campaign.settlementVersion === undefined) {
     if (campaign.supporterRewards !== undefined || campaign.fundMatchQuote !== undefined || campaign.settlementWallet !== undefined) {
       throw new Error('New referral settlement terms require a supported version');
@@ -78,6 +85,33 @@ function validateReferralSettlement(campaign) {
       }
     }
   } else if (campaign.fundMatchQuote !== undefined) throw new Error('USDC campaigns do not use an ETH quote');
+}
+function campaignSupportsExtras(campaign) {
+  return campaign.template === 'first-project' || campaign.template === 'referral' ||
+    isMusicianReferralCampaign(campaign) ||
+    campaign.template === 'pinner' && campaign.qualificationVersion === PINNER_CAMPAIGN_VERSION;
+}
+function campaignExtras(campaign) {
+  if (!campaignSupportsExtras(campaign) && campaign.extraRewards !== undefined) {
+    throw new Error('Extra reward assets are not supported by this campaign template');
+  }
+  return campaignExtraRewards(campaign);
+}
+function configuredSupporterRewards(value) {
+  if (value === undefined || Array.isArray(value) && value.length === 0) return [];
+  const rewards = campaignSupporterRewards(value);
+  if (!rewards) throw new Error('Invalid Base Supporter reward basket');
+  return rewards;
+}
+function campaignSupporterBasket(campaign) {
+  if (campaign.template === 'pinner') return promotionSupporterRewards(campaign);
+  if (isMusicianReferralCampaign(campaign) && campaign.settlementVersion) {
+    return campaignSupporterRewards(campaign.supporterRewards);
+  }
+  if (isMusicianReferralCampaign(campaign) && campaign.gifts?.some(gift => gift.supporter)) {
+    return campaignSupporterRewards(campaign.supporterRewards);
+  }
+  return configuredSupporterRewards(campaign.supporterRewards);
 }
 const paymentInterface = new Interface([
   ...PAYMENT_EVENT_ABI,
@@ -171,9 +205,22 @@ export function validatePromotionCheckpoint(value) {
         c.supporterToken.eligibleWallets.some(w => !validWallet(w)))) fail();
     if (c.curatedReferrers && c.curatedReferrers.some(w => !validWallet(w))) fail();
     if (c.asset !== undefined && (!['usdc', 'eth', 'ommm'].includes(c.asset) ||
-        c.asset === 'eth' && !isMusicianReferralCampaign(c) && c.template !== 'pinner' ||
+        c.asset === 'eth' && !isMusicianReferralCampaign(c) && c.template !== 'pinner' && c.template !== 'referral' ||
         c.asset === 'ommm' && c.template !== 'custom')) fail();
     campaignAsset(c);
+    if (c.extraRewards !== undefined) {
+      try {
+        const extras = campaignExtras(c);
+        if (!extras.length || JSON.stringify(extras) !== JSON.stringify(c.extraRewards)) fail();
+      } catch { fail(); }
+    }
+    if (c.supporterRewards !== undefined) {
+      if (!['first-project', 'referral', 'pinner'].includes(c.template) && !isMusicianReferralCampaign(c)) fail();
+      try {
+        const rewards = campaignSupporterBasket(c);
+        if (!rewards || JSON.stringify(rewards) !== JSON.stringify(c.supporterRewards)) fail();
+      } catch { fail(); }
+    }
     if (c.asset !== 'ommm' && c.ommm !== undefined) fail();
     if (c.gifts !== undefined && (!(isMusicianReferralCampaign(c) || c.template === 'custom') ||
         JSON.stringify(campaignGifts(c.gifts)) !== JSON.stringify(c.gifts) ||
@@ -205,13 +252,14 @@ export function validatePromotionCheckpoint(value) {
       }
     }
     if (c.bonusAwards !== undefined) {
-      const extras = c.template === 'pinner' && c.qualificationVersion === PINNER_CAMPAIGN_VERSION ? pinnerExtraRewards(c) : [];
+      const extras = campaignExtras(c);
       if (!Array.isArray(c.bonusAwards) || !extras.length || c.bonusAwards.length > c.maxAwards * extras.length) fail();
       const seen = new Set();
       for (const award of c.bonusAwards) {
         const extra = extras.find(x => x.asset === award?.asset);
         const claim = value.claims.find(q => q.id === award?.claimId);
-        if (!award || !extra || award.kind !== 'pinner-bonus' || award.id !== `${award.asset}-${award.claimId}` || seen.has(award.id) ||
+        const kind = c.template === 'pinner' ? 'pinner-bonus' : 'campaign-bonus';
+        if (!award || !extra || award.kind !== kind || award.id !== `${award.asset}-${award.claimId}` || seen.has(award.id) ||
             !claim || claim.campaignId !== c.id || claim.wallet !== award.wallet || !validWallet(award.wallet) ||
             award.amountUnits !== extra.rewardUnits || !['approved', 'payment-pending', 'paid'].includes(award.status) ||
             award.txHash && (!/^0x[0-9a-f]{64}$/.test(award.txHash) || transactionHashes.has(award.txHash)) ||
@@ -467,6 +515,13 @@ export function validatePromotionCheckpoint(value) {
       !promotionSupporterRewards(campaign)?.length ||
       !value.claims.some(c => c.campaignId === campaign.id && c.wallet === wallet && held(c)))) fail();
   }
+  for (const campaign of value.campaigns.filter(c => ['first-project', 'referral'].includes(c.template) &&
+      campaignSupporterBasket(c)?.length)) {
+    const eligible = campaign.supporterToken?.eligibleWallets;
+    if (!Array.isArray(eligible) || new Set(eligible).size !== eligible.length ||
+       eligible.some(wallet => !validWallet(wallet) ||
+         !value.claims.some(c => c.campaignId === campaign.id && c.wallet === wallet && held(c)))) fail();
+  }
   for (const v of value.votes) {
     const campaign = campaigns.get(v?.campaignId);
     const key = `${v?.campaignId}:${v?.wallet}:${isMusicianReferralCampaign(campaign) ? `${v?.subjectWallet}:${v?.playId}` : v?.week}`;
@@ -491,6 +546,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
   const escrowAddress = nftEscrow?.address ? lower(nftEscrow.address) : '';
   const features = () => ({ referralSettlement: REFERRAL_SETTLEMENT_VERSION, pinnerCampaign: PINNER_CAMPAIGN_VERSION,
     pinnerCampaignAssets: ['eth', 'usdc'], pinnerExtraRewards: ['eth', 'usdc', 'ommm'],
+    campaignExtraRewards: ['eth', 'usdc', 'ommm'], campaignSupporterRewards: true,
     autoEnrollment: AUTO_ENROLLMENT_VERSION,
     ...(escrowAddress ? { nftEscrow: nftEscrow.version, nftEscrowAddress: escrowAddress } : {}) });
   // Supporter copies already locked for this campaign in the shared RewardNftEscrow sidecar.
@@ -574,8 +630,12 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     }
   };
   function supporterEarners(next, campaign) {
-    if (campaign.template === 'pinner') return promotionSupporterRewards(campaign)?.length
+    if (campaign.template === 'pinner') return campaignSupporterBasket(campaign)?.length
       ? next.claims.filter(c => c.campaignId === campaign.id && held(c)).map(c => c.wallet) : [];
+    if (campaign.template === 'first-project' || campaign.template === 'referral') {
+      return campaignSupporterBasket(campaign)?.length
+        ? next.claims.filter(c => c.campaignId === campaign.id && held(c)).map(c => c.wallet) : [];
+    }
     if (!isMusicianReferralCampaign(campaign)) return [];
     const recorded = campaign.supporterToken?.eligibleWallets || [];
     if (campaign.giftAwards) return recorded;
@@ -593,8 +653,10 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     const legTotal = status => claims.flatMap(c => c.legs || []).filter(leg => leg.kind === 'wallet' && leg.status === status)
       .reduce((n, leg) => n + BigInt(leg.amountUnits), 0n);
     const special = isMusicianReferralCampaign(campaign);
+    const supporterRewards = campaignSupporterBasket(campaign);
     return { ...offer, ...(admin && announcement ? { announcement } : {}),
-      ...(special ? { supporterToken: { ...campaign.supporterToken, eligibleWallets: supporterEarners(state, campaign) } } : {}),
+      ...(supporterRewards?.length ? { supporterToken: { ...campaign.supporterToken,
+        eligibleWallets: supporterEarners(state, campaign) } } : {}),
       ...(isMusicianReferralCampaign(campaign) || campaign.template === 'custom' ? { giftReserveUnits: giftReserve(campaign).toString(),
         giftPaidUnits: giftPaid(campaign).toString() } : {}),
       committedUnits: committed.toString(), approvedUnits: special ? legTotal('approved').toString() : total('approved').toString(),
@@ -645,18 +707,19 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
         if (!stock.erc1155 || BigInt(stock.balanceUnits) < 1n) throw new Error(`Admin must hold Base ERC-1155 Supporter #${reward.tokenId}`);
       }
     }
-    if (campaign.template === 'pinner') {
-      for (const reward of promotionSupporterRewards(campaign)) {
+    if (['pinner', 'first-project', 'referral'].includes(campaign.template)) {
+      for (const reward of campaignSupporterBasket(campaign) || []) {
         const token = new Contract(reward.contract, SUPPORTER_REWARD_ABI, provider);
         const stock = readSupporterInventory ? await readSupporterInventory(reward, owner) : {
           erc1155: await token.supportsInterface('0xd9b67a26'), balanceUnits: await token.balanceOf(owner, reward.tokenId) };
         const key = supporterRewardKey(reward);
         let obligations = 0n;
         for (const c of next.campaigns.filter(c => c.id === campaign.id || ['published', 'paused', 'closed'].includes(c.status))) {
-          if (!promotionSupporterRewards(c)?.some(t => supporterRewardKey(t) === key)) continue;
+          if (!campaignSupporterBasket(c)?.some(t => supporterRewardKey(t) === key)) continue;
           const delivered = (c.supporterToken?.deliveries || []).filter(d =>
             (d.tokenKey || supporterRewardKey()) === key && d.status === 'delivered').length;
-          const open = BigInt(Math.max(0, (c.template === 'pinner' ? c.maxAwards : supporterEarners(next, c).length) - delivered));
+          const open = BigInt(Math.max(0, (['pinner', 'first-project', 'referral'].includes(c.template)
+            ? c.maxAwards : supporterEarners(next, c).length) - delivered));
           const locked = await escrowHeld(c.id, reward);
           obligations += open > locked ? open - locked : 0n;
         }
@@ -669,7 +732,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     if (now() >= Date.parse(campaign.endsAt)) throw new Error('Offer has expired');
     const paid = c => next.claims.filter(q => q.campaignId === c.id)
       .reduce((sum, q) => sum + (c.settlementVersion ? sourcePaidUnits(q) : q.status === 'paid' ? BigInt(q.amountUnits) : 0n), 0n) + giftPaid(c);
-    const extras = c => c.template === 'pinner' && c.qualificationVersion === PINNER_CAMPAIGN_VERSION ? pinnerExtraRewards(c) : [];
+    const extras = c => campaignExtras(c);
     const committed = next.campaigns.filter(c => c.fund === campaign.fund &&
       (c.id === campaign.id || ['published', 'paused', 'closed'].includes(c.status)));
     const primaryAsset = campaignAsset(campaign);
@@ -1475,7 +1538,9 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             if (!PROMOTION_ACTIVITY_WINDOWS.some(window => window.id === input.activityWindow)) {
               throw new Error('Choose a supported referral activity window');
             }
-            qualification = { requiredReferrals: input.requiredReferrals, activityWindow: input.activityWindow };
+            const asset = input.asset === undefined ? campaign?.asset || 'usdc' : input.asset;
+            if (!['usdc', 'eth'].includes(asset)) throw new Error('Referral campaign currency must be USDC or ETH');
+            qualification = { asset, requiredReferrals: input.requiredReferrals, activityWindow: input.activityWindow };
           } else if (input.template === MUSICIAN_REFERRAL_PILOT.template) {
             if (campaign?.amendments?.length && units(input.budgetUnits) !== campaign.budgetUnits) {
               throw new Error('Amended budgets change only through an explicit amendment');
@@ -1503,7 +1568,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             let settlement = {};
             if (input.settlementVersion !== undefined || input.supporterRewards !== undefined || input.fundMatchQuote !== undefined) {
               const supporterRewards = campaignSupporterRewards(input.supporterRewards);
-              settlement = { settlementVersion: input.settlementVersion, supporterRewards, settlementWallet: owner,
+              settlement = { settlementVersion: input.settlementVersion || REFERRAL_SETTLEMENT_VERSION, supporterRewards, settlementWallet: owner,
                 ...(asset === 'eth' ? { fundMatchQuote: input.fundMatchQuote } : {}) };
               validateReferralSettlement({ ...input, asset, gifts, ...settlement, legAmounts: config.amounts });
             }
@@ -1519,6 +1584,25 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             const target = text(input.matchTargetFund, 'Artist fund', 64);
             if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(target) || target === fund) throw new Error('Choose a different valid artist fund');
             qualification = { matchTargetFund: target, minContributionUnits: units(input.minContributionUnits) };
+          }
+          if (campaignSupportsExtras({ template: input.template, qualificationVersion: input.qualificationVersion || campaign?.qualificationVersion })) {
+            const extraRewards = campaignExtras({ template: input.template,
+              qualificationVersion: qualification.qualificationVersion || input.qualificationVersion || campaign?.qualificationVersion,
+              asset: qualification.asset || input.asset || campaign?.asset || 'usdc',
+              maxAwards: input.maxAwards, extraRewards: input.extraRewards === undefined ? campaign?.extraRewards || [] : input.extraRewards });
+            if (extraRewards.length && campaign?.bonusAwards?.length &&
+                JSON.stringify(extraRewards) !== JSON.stringify(campaign.extraRewards)) {
+              throw new Error('Bonus awards already exist; extra bonus terms are locked');
+            }
+            if (extraRewards.length) qualification.extraRewards = extraRewards;
+            const rawSupporterRewards = input.supporterRewards === undefined ? campaign?.supporterRewards : input.supporterRewards;
+            const supporterRewards = configuredSupporterRewards(rawSupporterRewards);
+            if (supporterRewards.length) {
+              qualification.supporterRewards = supporterRewards;
+              qualification.supporterToken = campaign?.supporterToken || { status: 'payroll-queue', eligibleWallets: [] };
+            }
+          } else if (input.extraRewards !== undefined || input.supporterRewards !== undefined) {
+            throw new Error('Extra reward assets and Supporter rewards are not supported by this campaign template');
           }
           if (input.template === 'custom') {
             const asset = input.asset ?? campaign?.asset ?? 'usdc';
@@ -1600,11 +1684,12 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           if (!allowed[campaign.status].includes(command.status)) throw new Error('Invalid campaign transition');
           if (command.status === 'published') await assertPublishable(next, campaign);
           if (command.status === 'archived' && next.claims.some(c => c.campaignId === campaign.id && c.status !== 'paid' && c.status !== 'rejected')) throw new Error('Resolve outstanding claims before archiving');
-          if (command.status === 'archived' && campaign.template === 'pinner' &&
-              supporterEarners(next, campaign).some(wallet => promotionSupporterRewards(campaign).some(token =>
-                !campaign.supporterToken.deliveries?.some(d => d.wallet === wallet &&
-                  d.tokenKey === supporterRewardKey(token) && d.status === 'delivered')))) {
-            throw new Error('Deliver owed NFT gifts before archiving this pinning campaign');
+          if (command.status === 'archived' && ['pinner', 'first-project', 'referral'].includes(campaign.template) &&
+              campaignSupporterBasket(campaign)?.length &&
+              supporterEarners(next, campaign).some(wallet => campaignSupporterBasket(campaign).some(token =>
+                !campaign.supporterToken?.deliveries?.some(d => d.wallet === wallet &&
+                  (d.tokenKey || supporterRewardKey()) === supporterRewardKey(token) && d.status === 'delivered')))) {
+            throw new Error('Deliver owed Supporter rewards before archiving this campaign');
           }
           campaign.status = command.status;
           campaign.updatedAt = at;
@@ -1835,14 +1920,16 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
               throw new Error('Do not reverse conversion evidence after a wallet leg has payment evidence or pending reconciliation');
             }
             const reason = text(command.reason, 'Review reason');
-            if (campaign.template === 'pinner' && command.decision !== 'approved' &&
-                campaign.supporterToken.deliveries?.some(d => d.wallet === claim.wallet &&
+            if (campaignSupportsExtras(campaign) && command.decision !== 'approved' &&
+                campaign.supporterToken?.deliveries?.some(d => d.wallet === claim.wallet &&
                   ['transfer-pending', 'delivered'].includes(d.status))) {
-              throw new Error('Do not reverse a pinning award after its NFT transfer is pending or delivered');
+              throw new Error(campaign.template === 'pinner'
+                ? 'Do not reverse a pinning award after its NFT transfer is pending or delivered'
+                : 'Do not reverse an award after its Supporter transfer is pending or delivered');
             }
-            if (campaign.template === 'pinner' && command.decision !== 'approved' &&
+            if (campaignSupportsExtras(campaign) && command.decision !== 'approved' &&
                 campaign.bonusAwards?.some(a => a.claimId === claim.id && a.status !== 'approved')) {
-              throw new Error('Do not reverse a pinning award after an extra bonus payment is pending or paid');
+              throw new Error('Do not reverse an award after an extra bonus payment is pending or paid');
             }
             if (command.decision === 'approved') {
               if (campaign.template === 'first-project') {
@@ -1866,7 +1953,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
               const balance = await funding(campaign.fund, campaignAsset(campaign));
               const reserved = reservedIn(next, campaign);
               if (balance < reserved + BigInt(claim.amountUnits)) throw new Error('Promotionals balance cannot cover reward commitments');
-              for (const extra of campaign.template === 'pinner' ? campaign.extraRewards || [] : []) {
+              for (const extra of campaignExtras(campaign)) {
                 const asset = rewardAsset(extra.asset);
                 if (await funding(campaign.fund, asset) < reservedIn(next, campaign, extra.asset) + BigInt(extra.rewardUnits)) {
                   throw new Error(`${asset.symbol} fund balance cannot cover the extra bonus`);
@@ -1884,11 +1971,15 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
               }
             }
             claim.status = command.decision;
-            if (campaign.template === 'pinner') {
+            if (campaign.template === 'pinner' ||
+                ['first-project', 'referral'].includes(campaign.template) && campaignSupporterBasket(campaign)?.length) {
               campaign.supporterToken.eligibleWallets = supporterEarners(next, campaign);
+            }
+            if (campaignSupportsExtras(campaign)) {
               const others = (campaign.bonusAwards || []).filter(a => a.claimId !== claim.id);
-              const mine = command.decision === 'approved' ? (campaign.extraRewards || []).map(x => ({ id: `${x.asset}-${claim.id}`,
-                kind: 'pinner-bonus', claimId: claim.id, wallet: claim.wallet, asset: x.asset, amountUnits: x.rewardUnits, status: 'approved' })) : [];
+              const kind = campaign.template === 'pinner' ? 'pinner-bonus' : 'campaign-bonus';
+              const mine = command.decision === 'approved' ? campaignExtras(campaign).map(x => ({ id: `${x.asset}-${claim.id}`,
+                kind, claimId: claim.id, wallet: claim.wallet, asset: x.asset, amountUnits: x.rewardUnits, status: 'approved' })) : [];
               if (others.length || mine.length) campaign.bonusAwards = [...others, ...mine];
               else delete campaign.bonusAwards;
             }
@@ -2003,7 +2094,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           const recipient = lower(command.wallet);
           if (!campaign || !supporterEarners(next, campaign).includes(recipient)) throw new Error('No Supporter token is owed to this wallet');
           const tokenKey = command.tokenKey || supporterRewardKey();
-          const reward = promotionSupporterRewards(campaign)?.find(token => supporterRewardKey(token) === tokenKey);
+          const reward = campaignSupporterBasket(campaign)?.find(token => supporterRewardKey(token) === tokenKey);
           if (!reward) throw new Error('This Supporter DNFT is not in the published campaign basket');
           campaign.supporterToken.deliveries ||= [];
           let delivery = campaign.supporterToken.deliveries.find(item => item.wallet === recipient &&

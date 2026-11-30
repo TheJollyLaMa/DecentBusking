@@ -452,6 +452,98 @@ test('pinning campaigns can add fixed USDC and Ommm extras with per-asset fundin
   await f.exec({ action: 'prepare-gift', campaignId: c.id, giftId: `ommm-${claim.id}`, wallet: alice.address });
   await assert.rejects(f.exec({ action: 'review', claimId: claim.id, decision: 'rejected', reason: 'Too late' }), /extra bonus payment/);
 });
+test('First Project reserves ETH/Ommm extras and queues its configured Supporter basket only after review', async () => {
+  const { OMMM_V1_BASE } = await import('../js/promotions.mjs');
+  let stock = 12n;
+  const fundedAssets = [];
+  const balances = { usdc: 60000000n, eth: 12000000000000000n, ommm: 60000000000000000000n };
+  const f = await fixture({ application: 'decentcanopy', ommmAddress: OMMM_V1_BASE,
+    readFirstProject: async args => verifiedProject(args),
+    readSupporterInventory: async () => ({ erc1155: true, balanceUnits: stock }),
+    readFunding: async (_, asset) => { fundedAssets.push(asset); return balances[asset]; } });
+  const c = await f.create({ ...firstProjectInput(),
+    extraRewards: [{ asset: 'eth', rewardUnits: '1000000000000000' },
+      { asset: 'ommm', rewardUnits: '5000000000000000000' }],
+    supporterRewards: [f.shared.SUPPORTER_REWARD] });
+  assert.throws(() => f.shared.campaignExtraRewards({ asset: 'usdc', maxAwards: 12,
+    extraRewards: [{ asset: 'usdc', rewardUnits: '1' }] }), /once/);
+  assert.deepEqual(c.extraRewards.map(x => [x.asset, x.budgetUnits]),
+    [['eth', '12000000000000000'], ['ommm', '60000000000000000000']]);
+  balances.ommm--;
+  fundedAssets.length = 0;
+  let publishError;
+  try { await f.publish(c); } catch (error) { publishError = error; }
+  assert.match(publishError?.message || '', /Ommm fund balance/);
+  assert.ok(fundedAssets.includes('ommm'), JSON.stringify(fundedAssets));
+  balances.ommm++;
+  stock = 11n;
+  await assert.rejects(f.publish(c), /inventory cannot cover 12/);
+  stock = 12n;
+  await f.publish(c); await f.join(c);
+  const claim = await f.claim(c);
+  const approved = await f.exec({ action: 'review', claimId: claim.id, decision: 'approved',
+    reason: 'Reviewed the participant and published project', confirmParticipantReview: true });
+  const saved = approved.campaigns.find(item => item.id === c.id);
+  assert.deepEqual(saved.bonusAwards.map(a => [a.kind, a.asset, a.amountUnits, a.status]),
+    [['campaign-bonus', 'eth', '1000000000000000', 'approved'],
+      ['campaign-bonus', 'ommm', '5000000000000000000', 'approved']]);
+  assert.deepEqual(f.shared.supporterRewardQueue(approved.campaigns).map(x => [x.wallet, x.status]),
+    [[alice.address.toLowerCase(), 'owed']]);
+  await f.exec({ action: 'prepare-supporter', campaignId: c.id, wallet: alice.address });
+  await assert.rejects(f.exec({ action: 'review', claimId: claim.id, decision: 'rejected', reason: 'Too late' }), /Supporter transfer/);
+  await f.exec({ action: 'release-supporter-preparation', campaignId: c.id, wallet: alice.address,
+    confirmNoBroadcast: true, reason: 'Wallet history shows no transfer' });
+  await f.exec({ action: 'prepare-gift', campaignId: c.id, giftId: `ommm-${claim.id}`, wallet: alice.address });
+  await assert.rejects(f.exec({ action: 'review', claimId: claim.id, decision: 'rejected', reason: 'Too late' }), /extra bonus payment/);
+  const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
+  assert.doesNotThrow(() => validatePromotionCheckpoint(f.stored()));
+  const tampered = structuredClone(f.stored());
+  tampered.campaigns.find(item => item.id === c.id).extraRewards[0].budgetUnits = '1';
+  assert.throws(() => validatePromotionCheckpoint(tampered), /Invalid promotions checkpoint/);
+});
+test('Referral campaigns can fund and approve ETH, USDC, Ommm and a Supporter basket', async () => {
+  const { OMMM_V1_BASE } = await import('../js/promotions.mjs');
+  const balances = { usdc: 6000000n, eth: 2000000000000000n, ommm: 2000000000000000000n };
+  const f = await fixture({ ommmAddress: OMMM_V1_BASE,
+    readSupporterInventory: async () => ({ erc1155: true, balanceUnits: 2n }),
+    readFunding: async (_, asset) => balances[asset] });
+  const c = await f.create(input({ template: 'referral', asset: 'eth',
+    rewardUnits: '1000000000000000', budgetUnits: '2000000000000000', maxAwards: 2,
+    extraRewards: [{ asset: 'usdc', rewardUnits: '3000000' }, { asset: 'ommm', rewardUnits: '1000000000000000000' }],
+    supporterRewards: [f.shared.SUPPORTER_REWARD] }));
+  assert.deepEqual((await f.view()).features.campaignExtraRewards, ['eth', 'usdc', 'ommm']);
+  assert.deepEqual(c.extraRewards.map(x => [x.asset, x.budgetUnits]),
+    [['usdc', '6000000'], ['ommm', '2000000000000000000']]);
+  await f.publish(c); await f.join(c, alice);
+  for (const [person, voterId] of [[bob, 'browser_ref_bob_0000'], [carol, 'browser_ref_carol_00']]) {
+    await f.join(c, person, alice.address);
+    await f.exec({ action: 'vote', campaignId: c.id, playId: `song-${voterId}`, voterId, vote: 1 }, person);
+  }
+  const claim = await f.claim(c, alice);
+  const approved = await f.exec({ action: 'review', claimId: claim.id, decision: 'approved', reason: 'Reviewed referral evidence' });
+  const saved = approved.campaigns.find(item => item.id === c.id);
+  assert.equal(saved.asset, 'eth');
+  assert.deepEqual(saved.bonusAwards.map(a => [a.asset, a.amountUnits, a.status]),
+    [['usdc', '3000000', 'approved'], ['ommm', '1000000000000000000', 'approved']]);
+  assert.deepEqual(f.shared.supporterRewardQueue(approved.campaigns).map(x => x.wallet), [alice.address.toLowerCase()]);
+  assert.doesNotThrow(() => f.shared.campaignExtraRewards(saved));
+});
+test('Musician referrals can opt into extra assets and preserve their versioned Supporter settlement', async () => {
+  const { OMMM_V1_BASE } = await import('../js/promotions.mjs');
+  const balances = { usdc: 150000000n, eth: 6000000000000000n, ommm: 0n };
+  const f = await fixture({ ommmAddress: OMMM_V1_BASE,
+    readSupporterInventory: async () => ({ erc1155: true, balanceUnits: 6n }),
+    readFunding: async (_, asset) => balances[asset] });
+  const c = await f.create(input({ template: 'musician-referral', asset: 'usdc',
+    rewardUnits: '25000000', budgetUnits: '150000000', maxAwards: 6,
+    extraRewards: [{ asset: 'eth', rewardUnits: '1000000000000000' }],
+    supporterRewards: [f.shared.SUPPORTER_REWARD] }));
+  assert.equal(c.settlementVersion, f.shared.REFERRAL_SETTLEMENT_VERSION);
+  assert.deepEqual(c.extraRewards.map(x => [x.asset, x.budgetUnits]), [['eth', '6000000000000000']]);
+  await f.publish(c);
+  const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
+  assert.doesNotThrow(() => validatePromotionCheckpoint(f.stored()));
+});
 async function matchFixture({ slots = 1, gifts = [], rewards, stock = 11n } = {}) {
   const musician = Wallet.createRandom();
   const f = await fixture({ readPlaylist: () => [{ trackId: 'match-track', title: 'Trial song', mintStatus: 'minted', tokenId: '7',

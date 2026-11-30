@@ -282,20 +282,28 @@ export const PINNER_PROMOTION_DRAFT = Object.freeze({
   qualifyingDays: 30, rewardUsdCents: 500, budgetUsdCents: 2500, maxAwards: 5, nftReward: null,
 });
 export const PINNER_CAMPAIGN_VERSION = 'pinner-eth-v2';
-const MAX_PINNER_REWARD = { eth: 100n * 10n ** 18n, usdc: 100000n * 10n ** 6n, ommm: 10000000n * 10n ** 18n };
+const MAX_CAMPAIGN_REWARD = { eth: 100n * 10n ** 18n, usdc: 100000n * 10n ** 6n, ommm: 10000000n * 10n ** 18n };
 const PINNER_REWARD_LIMIT_TEXT = { eth: 'Set a positive ETH bonus of at most 100 ETH',
   usdc: 'Set a positive USDC bonus of at most 100,000 USDC', ommm: 'Set a positive Ommm bonus of at most 10,000,000 Ommm' };
 // The asset amount is the fixed promise; any USD figure shown beside an ETH reward is a live, informational estimate.
 export function pinnerCampaignAmounts(rewardUnits, maxAwards, asset = 'eth') {
   const id = asset === 'usdc' || asset === 'ommm' ? asset : 'eth';
-  if (!/^[1-9]\d{0,29}$/.test(String(rewardUnits ?? '')) || BigInt(rewardUnits) > MAX_PINNER_REWARD[id]) {
+  if (!/^[1-9]\d{0,29}$/.test(String(rewardUnits ?? '')) || BigInt(rewardUnits) > MAX_CAMPAIGN_REWARD[id]) {
     throw new Error(PINNER_REWARD_LIMIT_TEXT[id]);
   }
   if (!Number.isSafeInteger(maxAwards) || maxAwards < 1 || maxAwards > 1000) throw new Error('Award cap must be 1–1000');
+  return campaignRewardAmounts(rewardUnits, maxAwards, id);
+}
+export function campaignRewardAmounts(rewardUnits, maxAwards, asset = 'eth') {
+  const id = asset === 'usdc' || asset === 'ommm' ? asset : 'eth';
+  if (!/^[1-9]\d{0,29}$/.test(String(rewardUnits ?? '')) || BigInt(rewardUnits) > MAX_CAMPAIGN_REWARD[id]) {
+    throw new Error(`Set a positive ${id.toUpperCase()} reward within the supported campaign limit`);
+  }
+  if (!Number.isSafeInteger(maxAwards) || maxAwards < 1 || maxAwards > 10000) throw new Error('Award cap must be 1–10000');
   return { rewardUnits: String(rewardUnits), budgetUnits: (BigInt(rewardUnits) * BigInt(maxAwards)).toString() };
 }
-// Optional extra fixed bonuses paid alongside the primary ETH or USDC bonus, one entry per other asset.
-export function pinnerExtraRewards(campaign) {
+// Optional fixed bonuses are budgeted and tracked independently from each campaign's primary asset.
+export function campaignExtraRewards(campaign) {
   const list = campaign?.extraRewards ?? [];
   if (!Array.isArray(list) || list.length > 2) throw new Error('Choose at most two extra bonus assets');
   const seen = new Set([campaignAsset(campaign).id]);
@@ -303,11 +311,12 @@ export function pinnerExtraRewards(campaign) {
     const asset = String(item?.asset || '');
     if (!PINNER_BONUS_ASSETS[asset] || seen.has(asset)) throw new Error('Each bonus asset can be chosen once');
     seen.add(asset);
-    const amounts = pinnerCampaignAmounts(item.rewardUnits, campaign.maxAwards, asset);
+    const amounts = campaignRewardAmounts(item.rewardUnits, campaign.maxAwards, asset);
     if (item.budgetUnits !== undefined && String(item.budgetUnits) !== amounts.budgetUnits) throw new Error('Extra bonus budget must equal bonus × award cap');
     return { asset, ...amounts };
   });
 }
+export const pinnerExtraRewards = campaignExtraRewards;
 export const pinnerEthAmounts = (rewardUnits, maxAwards) => pinnerCampaignAmounts(rewardUnits, maxAwards, 'eth');
 export const PINNER_DEFAULT_DAY_SHARE = 0.9;
 // Suggested required days: about 90% of the campaign's full New York days, at least one.
