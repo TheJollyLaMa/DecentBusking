@@ -1621,7 +1621,7 @@ body.djuke-open #djuke-tab { left: var(--djuke-width); }
 .pinner-map-node:hover circle { transform-box: fill-box; transform-origin: center; transform: scale(1.18); }
 .pinner-map-core-group.is-selected .pinner-map-core { stroke: white; stroke-width: 4; }
 .pinner-map-pulse { fill: none; stroke: #50edca55; stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: pinner-pulse 3s ease-out infinite; }
-.pinner-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; margin-top: -10px; font-size: .75rem; color: #c3ddd4; }
+.pinner-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; font-size: .75rem; color: #c3ddd4; }
 .pinner-legend-chip { display: inline-flex; align-items: center; gap: 6px; }
 .pinner-legend-chip i { width: 10px; height: 10px; border-radius: 50%; background: #f2b84b; }
 .pinner-legend-chip.is-verified i { background: #50edca; box-shadow: 0 0 6px #50edca; }
@@ -4660,6 +4660,7 @@ img.pinner-canopy-glyph.is-ipfs { width: 22px; height: 22px; opacity: .8; filter
 .pinner-map-core-ring { fill: none; stroke: #e9d7ff99; stroke-width: 1.5; }
 .pinner-map-badge { position: absolute; top: 12px; left: 14px; display: grid; gap: 2px; padding: 6px 12px; border-radius: 14px; background: #06121cc7; border: 1px solid #50edca33; color: #d3fff2; font: 700 .72rem system-ui; letter-spacing: .04em; pointer-events: none; }
 .pinner-map-badge small { color: #9fd9c5; font-weight: 500; }
+.pinner-map-footer { padding: 12px; background: #0c2027; border-top: 1px solid #50edca33; }
 .pinner-legend-chip.is-pinata i { background: #a78bfa; box-shadow: 0 0 6px #a78bfa; }
 .pinner-node-card.is-pinata { border-color: #a78bfa66; background: linear-gradient(150deg, #241d40, #14292a); }
 /* Shared celebration particles. */
@@ -4677,7 +4678,7 @@ img.celebrate-particle { width: 28px; height: 28px; filter: drop-shadow(0 0 8px 
   .pinner-canopy-glyph.is-operator { font-size: 10px; }
   .pinner-canopy-brand { padding: 6px 8px; }
   #community-pin-dialog .pinner-canopy-brand .pinner-subtitle { font-size: .66rem; letter-spacing: .1em; }
-  .pinner-map-badge { position: static; justify-items: center; margin: 10px auto 0; width: fit-content; font-size: .64rem; }
+  .pinner-map-badge { position: static; justify-items: center; margin: 0 auto 12px; width: fit-content; font-size: .64rem; }
 }
 
 /* Edit profile: warm glass panel, pill controls, Discord card and link celebration. */

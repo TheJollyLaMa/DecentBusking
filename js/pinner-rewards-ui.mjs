@@ -195,7 +195,8 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       status('Node joined. An admin can now verify and approve it. Keep IPFS Desktop running.');
       doc.dispatchEvent(new CustomEvent('pinner-node-joined', { detail: { wallet: w.address } }));
     }, actions);
-    join.classList.add('is-primary');
+    if (!mine) join.classList.add('is-primary');
+    if (mine && diagnostics?.wallet === wallet && diagnostics.local?.markerPinned) join.hidden = true;
     if (!mine && (!wallet || discord.checked && !discord.linked)) join.disabled = true;
     const guide = element('a', '📖 Pinner guide', 'pinner-pill');
     guide.href = 'https://github.com/TheJollyLaMa/DecentBusking/blob/main/wiki/Earn-by-Pinning.md';
@@ -215,8 +216,17 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       row(diagnostics.ownershipCheck.ok, diagnostics.ownershipCheck.ok ? 'Verifier fetched the ownership marker.' : `Verifier could not fetch the marker: ${diagnostics.ownershipCheck.reason || 'request failed'}.`);
       row(diagnostics.contentCheck?.ok ?? null, diagnostics.contentCheck === null ? 'Music sample not tested because ownership verification failed.'
         : diagnostics.contentCheck.ok ? 'Verifier fetched a sampled music block.' : `Music sample failed: ${diagnostics.contentCheck.reason || 'request failed'}. Pin the music and retry.`);
-      if (diagnostics.local?.markerPinned && !diagnostics.ownershipCheck.ok) report.append(element('p',
-        'Keep your existing marker. Allow IPFS through your firewall and router swarm TCP/UDP ports; never expose port 5001. If public reachability is reported but this test still fails, ask DBusker to investigate the verifier/block-transfer path—do not keep resetting or paying.', 'pinner-help'));
+      if (diagnostics.local?.markerPinned && !diagnostics.ownershipCheck.ok) {
+        if (mine?.status === 'pending') report.append(element('strong', 'Not earning yet: weekly checks start after owner approval. This setup test does not count as a reward check.'));
+        report.append(element('p', diagnostics.local.reachability === 'Public'
+          ? 'Keep your marker. Your node reports Public, but the verifier could not read from it. This is a block-transfer problem, not a missing pin. No payment or reset is needed.'
+          : 'Keep your marker. Check that the IPFS swarm TCP/UDP ports are reachable. Never expose the API on port 5001.', 'pinner-help'));
+        if (diagnostics.local.reachability === 'Public') {
+          const issue = element('a', 'Follow the verifier investigation · #546', 'pinner-pill');
+          issue.href = 'https://github.com/TheJollyLaMa/DecentBusking/issues/546'; issue.target = '_blank'; issue.rel = 'noopener';
+          report.append(issue);
+        }
+      }
       root.append(report);
     }
   }

@@ -1,4 +1,4 @@
-import { fetchPinnerState } from './pinner-rewards-ui.mjs?v=20261130-pinner-stations';
+import { fetchPinnerState } from './pinner-rewards-ui.mjs?v=20261130-station-inbox';
 import { PINNER_POLICY } from './pinner-rewards.mjs';
 import { formatUsdcUnits } from './usdc-format.mjs';
 import { infoTip } from './pinner-tip.mjs?v=20261205-pinner-calc';
@@ -240,9 +240,11 @@ export function createPinnerNetworkView({ root, fetchImpl = fetch, onLoad = () =
     const midX = (bounds.x0 + bounds.x1) / 2, midY = (bounds.y0 + bounds.y1) / 2;
     svg.setAttribute('viewBox', `${(midX - fitW / 2).toFixed(1)} ${(midY - fitH / 2).toFixed(1)} ${fitW.toFixed(1)} ${fitH.toFixed(1)}`);
     const figure = el('figure', undefined, 'pinner-network-map');
-    const badge = el('figcaption', undefined, 'pinner-map-badge');
+    const badge = el('span', undefined, 'pinner-map-badge');
     badge.append(el('span', '◎ DecentBusking data canopy'), el('small', `${nodes.length + 1} holder${nodes.length ? 's' : ''} · ${pinnerNetworkSummary(state).verified} verified`));
-    figure.append(svg, badge);
+    const caption = el('figcaption', undefined, 'pinner-map-footer');
+    caption.append(badge, legend());
+    figure.append(svg, caption);
     return figure;
   }
   function render() {
@@ -262,7 +264,6 @@ export function createPinnerNetworkView({ root, fetchImpl = fetch, onLoad = () =
     }
     root.append(stats);
     root.append(constellation());
-    root.append(legend());
     if (state.participants.length > MAX_NODES) root.append(el('p', `Showing ${MAX_NODES} of ${state.participants.length} nodes.`, 'pinner-help'));
     const mine = state.participants.find(pinner => pinner.wallet === selected);
     if (selected === 'archive') root.append(archiveCard());
@@ -277,7 +278,6 @@ export function createPinnerNetworkView({ root, fetchImpl = fetch, onLoad = () =
       state = await fetchPinnerState({ fetchImpl });
       const you = window._wallet?.address?.toLowerCase();
       const mine = state.participants.find(pinner => pinner.wallet === you);
-      if (!selected && mine) selected = you;
       render();
       onLoad({ mineHealth: mine ? pinnerHealth(mine) : null, state });
     } catch (error) {

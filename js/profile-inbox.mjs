@@ -82,15 +82,14 @@ export function createProfileInbox({ doc = document, slots = [], isOwnProfile = 
   };
 }
 
+function activeForWallet(item, wallet, now) {
+  return !!wallet && item.wallet?.toLowerCase() === wallet.toLowerCase() &&
+    item.status === 'published' && Date.parse(item.startsAt) <= now && now < Date.parse(item.endsAt) &&
+    (item.registered === true || item.invited === true);
+}
+
 export function activeReferralInvites(state, wallet, now = Date.now()) {
-  const lower = String(wallet || '').toLowerCase();
-  if (!lower) return [];
-  return (state?.participantProfiles || []).filter(item => {
-    if (item.template === 'pinner') return false;
-    const active = ['published', 'paused'].includes(item.status) && now < Date.parse(item.claimDeadline || item.endsAt);
-    const owed = item.status !== 'draft' && item.supporterToken?.eligible && item.supporterToken.delivery !== 'delivered';
-    return item.wallet?.toLowerCase() === lower && (active || owed);
-  });
+  return (state?.participantProfiles || []).filter(item => item.template !== 'pinner' && activeForWallet(item, wallet, now));
 }
 
 function ring(doc, fraction, label) {
@@ -189,15 +188,7 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
 const PINNER_GUIDE = 'https://github.com/TheJollyLaMa/DecentBusking/wiki/Earn-by-Pinning';
 
 export function activePinnerCampaigns(state, wallet, now = Date.now()) {
-  const lower = String(wallet || '').toLowerCase();
-  if (!lower) return [];
-  return (state?.participantProfiles || []).filter(item => {
-    if (item.template !== 'pinner' || item.wallet?.toLowerCase() !== lower || item.status === 'archived') return false;
-    const open = now < Date.parse(item.claimDeadline || item.endsAt);
-    const owed = BigInt(item.pendingUnits || 0) + BigInt(item.approvedUnits || 0) > 0n ||
-      (item.nftGifts || []).some(token => !['delivered', 'not-earned'].includes(token.status));
-    return open || owed;
-  });
+  return (state?.participantProfiles || []).filter(item => item.template === 'pinner' && activeForWallet(item, wallet, now));
 }
 
 export function renderPinnerCampaignCard(stats, { doc = document, now = Date.now(), site = globalThis.location?.href } = {}) {

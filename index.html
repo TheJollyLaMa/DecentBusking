@@ -24,7 +24,7 @@
   <title>Decent🦚Busking</title>
   <link rel="icon" type="image/svg+xml" href="./img/hat.svg" />
   <link href="https://fonts.googleapis.com/css2?family=Bungee&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=20261130-pinner-stations" />
+  <link rel="stylesheet" href="css/styles.css?v=20261130-station-inbox" />
   <link rel="stylesheet" href="css/dmtv.css?v=20261118-dmtv-escrow" />
   <link rel="stylesheet" href="css/live-audio.css?v=20261116-booth" />
   <link rel="stylesheet" href="css/live-feedback.css?v=20261115-listener-feedback" />
@@ -99,7 +99,7 @@
       "./js/settlement-funds.mjs?v=20261116-promotions":"./js/settlement-funds.mjs?v=20261128-pinner-eth",
       "./js/settlement-funds.mjs?v=20261124-admin-funds":"./js/settlement-funds.mjs?v=20261128-pinner-eth",
       "./js/pinner-rewards.mjs":"./js/pinner-rewards.mjs?v=20261129-pinner-diagnostics",
-      "./js/pinner-rewards-ui.mjs?v=20261126-pinner-dashboard":"./js/pinner-rewards-ui.mjs?v=20261130-pinner-stations",
+      "./js/pinner-rewards-ui.mjs?v=20261126-pinner-dashboard":"./js/pinner-rewards-ui.mjs?v=20261130-station-inbox",
       "./js/radio-payroll.mjs?v=20261123-song-splits":"./js/radio-payroll.mjs?v=20261125-pinner-rewards",
       "./js/fund-guide.mjs?v=20261124-fund-bunny-keys":"./js/fund-guide.mjs?v=20261128-pinner-eth",
       "./js/referral-campaign-editor.mjs?v=20261126-eth-gifts":"./js/referral-campaign-editor.mjs?v=20261201-nft-escrow",
@@ -109,8 +109,8 @@
       "./js/fund-contribution.mjs?v=20261124-verified-funds":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
       "./js/fund-contribution.mjs?v=20261124-fund-bunny":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
       "./js/fund-contribution.mjs?v=20261124-fund-bunny-keys":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
-      "./js/profile-inbox.mjs?v=20261127-for-you":"./js/profile-inbox.mjs?v=20261203-pinner-auto",
-      "./js/profile-inbox.mjs?v=20261128-pinner-eth":"./js/profile-inbox.mjs?v=20261203-pinner-auto",
+      "./js/profile-inbox.mjs?v=20261127-for-you":"./js/profile-inbox.mjs?v=20261130-station-inbox",
+      "./js/profile-inbox.mjs?v=20261128-pinner-eth":"./js/profile-inbox.mjs?v=20261130-station-inbox",
       "./js/fund-admin.mjs?v=20261124-admin-funds":"./js/fund-admin.mjs?v=20261128-fund-create",
       "./js/fund-admin.mjs":"./js/fund-admin.mjs?v=20261128-fund-create",
       "./js/eth-usd-quote.mjs":"./js/eth-usd-quote.mjs?v=20261128-pinner-eth"
@@ -1442,11 +1442,11 @@
   <script type="module" src="js/top-ten-board.mjs?v=20261123-song-splits"></script>
   <script type="module" src="js/djuke.mjs?v=20261112-playlist-continuity"></script>
   <script type="module" src="js/devert-site.mjs?v=20261107-review"></script>
-  <script type="module" src="js/creator-profile.mjs?v=20261204-ipfs-canopy"></script>
+  <script type="module" src="js/creator-profile.mjs?v=20261130-station-inbox"></script>
   <script type="module" src="js/artwork-editor.mjs?v=20261118-artist-artwork"></script>
   <script type="module" src="js/listens.mjs?v=20261025-seamless-handoff"></script>
   <script type="module" src="js/djuke-playlists-ui.mjs?v=20261025-scheduling-info"></script>
-  <script type="module" src="js/community-pinning.mjs?v=20261130-pinner-stations"></script>
+  <script type="module" src="js/community-pinning.mjs?v=20261130-station-inbox"></script>
   <script type="module" src="js/worker-gas.mjs?v=20261126-pinner-dashboard"></script>
   <script type="module" src="js/panel-equalizers.mjs?v=20261025-seamless-handoff"></script>
   <script type="module" src="js/top-ten-live-meter.mjs?v=20261025-seamless-handoff"></script>
@@ -1515,10 +1515,6 @@
         <div><dt>Chanting</dt><dd data-profile-care-chanting></dd></div>
         <div><dt>Vocal practice</dt><dd data-profile-care-vocal></dd></div>
       </dl>
-    </section>
-    <section class="creator-care-summary" aria-labelledby="creator-promotions-title">
-      <h3 id="creator-promotions-title">Campaign participation</h3>
-      <div data-profile-promotions>Public campaign participation stats will appear when available.</div>
     </section>
     <details class="creator-dropdown" data-profile-earnings aria-labelledby="creator-earnings-title">
       <summary><span id="creator-earnings-title" class="creator-dropdown-title">Total earnings</span><strong class="creator-earnings-total" data-earnings-total>—</strong></summary>
