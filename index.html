@@ -24,7 +24,7 @@
   <title>Decent🦚Busking</title>
   <link rel="icon" type="image/svg+xml" href="./img/hat.svg" />
   <link href="https://fonts.googleapis.com/css2?family=Bungee&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=20261130-pinner-music-ready" />
+  <link rel="stylesheet" href="css/styles.css?v=20261207-reconnect" />
   <link rel="stylesheet" href="css/dmtv.css?v=20261118-dmtv-escrow" />
   <link rel="stylesheet" href="css/live-audio.css?v=20261116-booth" />
   <link rel="stylesheet" href="css/live-feedback.css?v=20261115-listener-feedback" />
@@ -105,9 +105,10 @@
       "./js/settlement-funds.mjs?v=20261116-promotions":"./js/settlement-funds.mjs?v=20261128-pinner-eth",
       "./js/settlement-funds.mjs?v=20261124-admin-funds":"./js/settlement-funds.mjs?v=20261128-pinner-eth",
       "./js/pinner-rewards.mjs":"./js/pinner-rewards.mjs?v=20261129-pinner-diagnostics",
-      "./js/pinner-rewards-ui.mjs?v=20261126-pinner-dashboard":"./js/pinner-rewards-ui.mjs?v=20261206-qualifying",
-      "./js/pinner-rewards-ui.mjs?v=20261130-station-inbox":"./js/pinner-rewards-ui.mjs?v=20261206-qualifying",
-      "./js/pinner-rewards-ui.mjs?v=20261130-music-ready":"./js/pinner-rewards-ui.mjs?v=20261206-qualifying",
+      "./js/pinner-rewards-ui.mjs?v=20261126-pinner-dashboard":"./js/pinner-rewards-ui.mjs?v=20261207-reconnect",
+      "./js/pinner-rewards-ui.mjs?v=20261130-station-inbox":"./js/pinner-rewards-ui.mjs?v=20261207-reconnect",
+      "./js/pinner-rewards-ui.mjs?v=20261130-music-ready":"./js/pinner-rewards-ui.mjs?v=20261207-reconnect",
+      "./js/pinner-rewards-ui.mjs?v=20261206-qualifying":"./js/pinner-rewards-ui.mjs?v=20261207-reconnect",
       "./js/pinner-network-view.mjs?v=20261130-station-inbox":"./js/pinner-network-view.mjs?v=20261206-qualifying",
       "./js/pinner-network-view.mjs?v=20261205-pinner-calc":"./js/pinner-network-view.mjs?v=20261206-qualifying",
       "./js/radio-payroll.mjs?v=20261123-song-splits":"./js/radio-payroll.mjs?v=20261125-pinner-rewards",
@@ -603,7 +604,7 @@
     </section>
     <section id="pinner-page-mine" data-pinner-panel="mine" aria-label="My node and rewards" hidden>
       <section id="community-pinner-rewards" class="pinner-rewards" aria-label="Join and track pinner rewards"></section>
-      <section id="pinner-music-step" class="pinner-copy" aria-labelledby="pinner-copy-title">
+      <section id="pinner-music-step" class="pinner-copy" aria-labelledby="pinner-copy-title" hidden>
         <div class="pinner-mine-head"><h4 id="pinner-copy-title"><span class="pinner-copy-icon" aria-hidden="true">🎵</span> <span id="pinner-copy-label">Pin the music</span></h4><span id="community-pin-music-tip"></span><span id="community-pin-summary" class="pinner-chip">Loading manifest…</span></div>
         <details id="pinner-manage-pins" open>
           <summary hidden>Manage pins and backups</summary>
@@ -1420,7 +1421,7 @@
   <script type="module" src="js/components/header-right-ankh-override.js?v=20261127-dcal"></script>
 
   <!-- Load DecentHead components without its legacy IPFS status widget -->
-  <script type="module" src="js/components/header.js?v=20261130-ipfs-toast"></script>
+  <script type="module" src="js/components/header.js?v=20261207-reconnect"></script>
 
   <!-- Inject 💸 Payroll link into left ankh header dropdown -->
   <script type="module" src="js/components/header-payroll-inject.js?v=20261118-verified-backlog"></script>
@@ -1461,7 +1462,7 @@
   <script type="module" src="js/artwork-editor.mjs?v=20261118-artist-artwork"></script>
   <script type="module" src="js/listens.mjs?v=20261025-seamless-handoff"></script>
   <script type="module" src="js/djuke-playlists-ui.mjs?v=20261025-scheduling-info"></script>
-  <script type="module" src="js/community-pinning.mjs?v=20261206-qualifying"></script>
+  <script type="module" src="js/community-pinning.mjs?v=20261207-reconnect"></script>
   <script type="module" src="js/worker-gas.mjs?v=20261126-pinner-dashboard"></script>
   <script type="module" src="js/panel-equalizers.mjs?v=20261025-seamless-handoff"></script>
   <script type="module" src="js/top-ten-live-meter.mjs?v=20261025-seamless-handoff"></script>

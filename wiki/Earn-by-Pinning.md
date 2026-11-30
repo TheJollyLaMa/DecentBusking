@@ -212,6 +212,21 @@ copy after a release. The lit note confirms a recent sample, not the entire
 archive or a payroll award. After approval, the stats show when the next
 independent reward check is due (New York time).
 
+**Returning after an outage:** Start IPFS Desktop on the original node (enable
+launch at login if you want it to restart with your computer). Approval, the
+marker and existing pins do not need to be recreated. The website recognizes
+your approved wallet with a **green header dot**. The map shows a different
+thing: whether the verifier could recently retrieve data. An amber music note
+means **awaiting a successful check**, not “pin the archive again.”
+
+Leave IPFS Desktop running; the website and wallet can be closed. The next
+scheduled check tries the saved address and, if it cannot connect, looks for
+a new public address for the same peer. If **Check my setup** says *Private*,
+*marker pinned*, and *music not tested*, your local setup survived but inbound
+access hasn't been established. If it persists, check the router's mapping for
+the **swarm** TCP/UDP port to this computer. Never forward the API port **5001**.
+Reconnecting the wallet cannot start Desktop, change the router, or earn a check.
+
 - **Different peer:** use the registered IPFS Desktop node, or deliberately
   enroll its replacement.
 - **Marker missing:** use **Replace missing node marker** and then request
