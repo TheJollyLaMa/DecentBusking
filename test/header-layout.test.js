@@ -70,23 +70,25 @@ test('header wallet uses the app connection path once and reflects account chang
   assert.equal(listeners.size, 0);
 });
 
-test('IPFS result dismisses after four seconds, resets on retry, and preserves errors in the tooltip', async t => {
+test('IPFS header recognizes approved wallets independently of provider status and dismisses provider results', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const source = fs.readFileSync('js/components/header.js', 'utf8');
   const install = source.slice(source.indexOf('  _installIpfsStatus() {'), source.indexOf('  _installEnergyNetwork('));
   const disconnect = source.slice(source.indexOf('  disconnectedCallback() {'), source.indexOf('  _installBuskerAvatar('));
   let click, finish;
-  const dotClasses = new Set(), events = [];
-  const button = { addEventListener: (_, handler) => { click = handler; } };
+  const dotClasses = new Set(), events = [], listeners = new Map(), pending = [];
+  const button = { addEventListener: (_, handler) => { click = handler; }, setAttribute() {} };
   const status = { hidden: true };
   const nodes = { '.header-ipfs-button': button, '.header-ipfs-status': status,
     '.header-ipfs-dot': { classList: {
-      add: value => dotClasses.add(value), remove: (...values) => values.forEach(value => dotClasses.delete(value)),
+      toggle: (value, enabled) => enabled ? dotClasses.add(value) : dotClasses.delete(value),
     } } };
   const context = {
-    setTimeout, clearTimeout,
-    window: { DecentConfig: { ipfsUploadServiceUrl: 'https://worker.test' }, dispatchEvent: event => events.push(event) },
-    document: { removeEventListener() {} },
+    setTimeout, clearTimeout, AbortSignal,
+    window: { DecentConfig: { ipfsUploadServiceUrl: 'https://worker.test' }, dispatchEvent: event => events.push(event),
+      addEventListener() {}, removeEventListener() {} },
+    document: { addEventListener: (key, fn) => listeners.set(key, fn), removeEventListener: key => listeners.delete(key) },
+    readPinnerRegistry: () => new Promise(resolve => pending.push(resolve)),
     CustomEvent,
     fetch: () => new Promise(resolve => { finish = resolve; }),
   };
@@ -102,7 +104,21 @@ test('IPFS result dismisses after four seconds, resets on retry, and preserves e
   };
   await succeed();
   assert.equal(status.hidden, false);
+  assert.ok(!dotClasses.has('ready'), 'shared Pinata cannot recognize a wallet');
+  context.window._wallet = { address: 'A' };
+  const obsolete = listeners.get('wallet-connected')();
+  context.window._wallet.address = 'B';
+  const current = listeners.get('wallet-connected')();
+  pending[1]({ ready: true, participants: [{ wallet: 'b', status: 'pending' }] });
+  await current;
+  pending[0]({ ready: true, participants: [{ wallet: 'a', status: 'active' }] });
+  await obsolete;
+  assert.ok(!dotClasses.has('ready'), 'ignore the previous wallet’s delayed response');
+  const approved = listeners.get('wallet-connected')();
+  pending[2]({ ready: true, participants: [{ wallet: 'b', status: 'active', lastCheck: { ok: false } }] });
+  await approved;
   assert.ok(dotClasses.has('ready'));
+  assert.match(button.title, /Approved community pinner/);
   t.mock.timers.tick(3999);
   assert.equal(status.hidden, false);
   t.mock.timers.tick(1);
@@ -116,15 +132,18 @@ test('IPFS result dismisses after four seconds, resets on retry, and preserves e
   assert.equal(button.disabled, true);
   finish({ ok: false, json: async () => ({}) });
   await retry;
-  assert.ok(dotClasses.has('error'));
+  assert.ok(dotClasses.has('ready'), 'an upload failure does not revoke approval');
   assert.equal(button.disabled, false);
-  assert.match(status.textContent, /IPFS unavailable/);
+  assert.match(status.textContent, /Upload provider unavailable/);
   t.mock.timers.tick(4000);
   assert.equal(status.hidden, true);
-  assert.match(button.title, /IPFS unavailable/);
+  assert.match(button.title, /Upload provider unavailable/);
   assert.equal(events.filter(event => event.type === 'open-community-pinning').length, 3);
 
   await succeed();
+  context.window._wallet = null;
+  await listeners.get('wallet-disconnected')();
+  assert.ok(!dotClasses.has('ready'));
   header.disconnectedCallback();
   t.mock.timers.tick(4000);
   assert.equal(status.hidden, false, 'disconnect cancels the outstanding DOM update');

@@ -100,6 +100,28 @@ test('enrollment needs member identity, owner approval and actual node ownership
   assert.equal(h.network.getState().participants.find(pinner => pinner.wallet === other.address.toLowerCase()).status, 'pending');
 });
 
+test('an approved offline node resumes scheduled checks after restore without enrollment or backfill', async () => {
+  const h = await harness();
+  await h.command('enroll'); await h.command('approve', h.owner);
+  const registered = h.snapshot().pinners[0];
+  await h.network.tick();
+  h.setClock(Date.parse(h.network.getState().participants[0].nextCheckAt));
+  h.setProof(false); await h.network.tick();
+  const failed = h.network.getState().participants[0];
+  assert.equal(failed.status, 'active');
+  assert.equal(failed.lastCheck.ok, false);
+  h.setClock(Date.parse(failed.nextCheckAt) + 3600000);
+  h.setProof(true);
+  const { createPinnerNetwork } = await load('discord-bot/pinner-network.js');
+  const restored = createPinnerNetwork(h.options);
+  await restored.initialize(); await restored.tick();
+  const back = restored.getState().participants[0];
+  assert.deepEqual([back.status, back.lastCheck.ok, back.successfulChecks, back.failedChecks, back.qualified],
+    ['active', true, 2, 1, false]);
+  assert.equal(h.snapshot().pinners[0].ownershipCid, registered.ownershipCid);
+  assert.deepEqual(h.snapshot().pinners[0].statusEvents, registered.statusEvents);
+});
+
 test('qualifying peer checks freeze once per NY week, archive evidence and reserve every unpaid award', async () => {
   const h = await harness();
   await h.command('enroll'); await h.command('approve', h.owner);
@@ -308,11 +330,20 @@ test('isolated Kubo probes require the marker and selected content from that pee
   const binary = "'" + executable.replaceAll("'", "'\\''") + "'";
   await writeFile(wrapper, `#!/bin/sh\nif [ "$1" = init ]; then\n  ${binary} "$@" || exit $?\n  exec ${binary} config --json Internal.Bitswap.BroadcastControl.LocalPeers true\nfi\nexec ${binary} "$@"\n`, { mode: 0o700 });
   const args = { peerAddress, rootCid, ownershipCid, executable: wrapper, choose: (first, second) => second === undefined ? 0 : first };
-  const success = await probeKuboPeer(args);
+  const success = await probeKuboPeer({ ...args, rediscover: async () => assert.fail('known address already worked') });
   assert.equal(success.ok, true);
   assert.notEqual(success.blockCid, rootCid);
   const missing = await checkpointContentCid(randomBytes(64));
   assert.equal((await probeKuboPeer({ ...args, ownershipCid: missing, timeoutMs: 8000 })).ok, false);
+  const oldAddress = peerAddress.replace(/\/tcp\/\d+/, '/tcp/1');
+  let lookups = 0;
+  const recovered = await probeKuboPeer({ ...args, peerAddress: oldAddress,
+    rediscover: async () => { lookups++; return [oldAddress, peerAddress]; } });
+  assert.equal(lookups, 1);
+  assert.equal(recovered.ok, true, 'a stale endpoint must not hide a new endpoint for the same peer');
+  assert.equal(recovered.blockCid, success.blockCid, 'the recovered peer served the same verified music sample');
+  await assert.rejects(probeKuboPeer({ ...args, peerAddress: oldAddress, rediscover: async () => { throw Error('lookup down'); } }),
+    /rediscovery unavailable; no availability result/);
   daemon.kill('SIGTERM'); await closed;
   assert.equal((await probeKuboPeer({ ...args, timeoutMs: 8000 })).ok, false);
 });

@@ -13,6 +13,7 @@ import { decode } from 'multiformats/hashes/digest';
 
 const run = promisify(execFile);
 class PinnerUnavailableError extends Error {}
+class PinnerRoutingError extends Error {}
 const unavailable = (error, signal) => error instanceof PinnerUnavailableError || signal.aborted ||
   error?.code === 'ABORT_ERR' || (error?.killed && error?.signal === 'SIGTERM') ||
   /deadline exceeded|timed? out|timeout|failed to dial|dial backoff|all dials failed|no good addresses|connection refused|block.*not found/i.test(String(error?.stderr || ''));
@@ -51,10 +52,10 @@ function publicPeerAddress(value, peerId) {
   return `${value.replace(/\/p2p\/[^/]+$/, '')}/p2p/${peerId}`;
 }
 
-export async function resolvePinnerAddresses(peerId, { fetchImpl = fetch } = {}) {
+export async function resolvePinnerAddresses(peerId, { fetchImpl = fetch, signal = AbortSignal.timeout(15000) } = {}) {
   peerId = normalizePinnerPeerId(peerId);
   const response = await fetchImpl(`https://delegated-ipfs.dev/routing/v1/peers/${peerId}`, {
-    headers: { accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(15000),
+    headers: { accept: 'application/json' }, redirect: 'error', signal,
   });
   if (response.status === 404) return [];
   if (!response.ok) throw new Error(`Pinner peer-routing service unavailable (${response.status})`);
@@ -90,7 +91,7 @@ export function verifyPinnerBlock(cid, bytes) {
 
 // Every probe has an empty repo and exactly one authenticated peer; cached blocks,
 // Pinata, discovery, bootstrap peers and content-routing fallbacks cannot satisfy it.
-export async function probeKuboPeer({ peerAddress, rootCid, ownershipCid, executable = kubo.path({ autoDownload: false }),
+export async function probeKuboPeer({ peerAddress, rediscover, rootCid, ownershipCid, executable = kubo.path({ autoDownload: false }),
   choose = randomInt, timeoutMs = 45000 }) {
   CID.parse(rootCid);
   const directory = await mkdtemp(join(tmpdir(), 'dbusk-pinner-probe-'));
@@ -138,12 +139,26 @@ export async function probeKuboPeer({ peerAddress, rootCid, ownershipCid, execut
     });
     const started = Date.now();
     try {
-      let connected = false;
-      for (const address of Array.isArray(peerAddress) ? peerAddress : [peerAddress]) {
-        try { await command(['swarm', 'connect', address], 'utf8', 10000); connected = true; break; }
-        catch (error) {
-          if (signal.aborted || daemon.exitCode !== null || !unavailable(error, signal)) throw error;
+      const tried = new Set();
+      const connect = async addresses => {
+        const remaining = [...new Set(addresses)].filter(address => !tried.has(address));
+        const dialMs = rediscover ? Math.min(10000, Math.floor(14000 / Math.max(1, remaining.length))) : 10000;
+        for (const address of remaining) {
+          tried.add(address);
+          try { await command(['swarm', 'connect', address], 'utf8', dialMs); return true; }
+          catch (error) {
+            if (signal.aborted || daemon.exitCode !== null || !unavailable(error, signal)) throw error;
+          }
         }
+        return false;
+      };
+      let connected = await connect(Array.isArray(peerAddress) ? peerAddress : [peerAddress]);
+      if (!connected && rediscover) {
+        // Same peer, same isolated repo and proof; an address lookup is not a content provider.
+        let addresses;
+        try { addresses = await rediscover(AbortSignal.any([signal, AbortSignal.timeout(6000)])); }
+        catch (cause) { throw new PinnerRoutingError('Pinner address rediscovery unavailable; no availability result was recorded', { cause }); }
+        connected = await connect(addresses);
       }
       if (!connected) return { ok: false, blockCid: '', latencyMs: Date.now() - started, reason: 'Registered IPFS peer is not reachable' };
       if (ownershipCid) {
@@ -163,6 +178,7 @@ export async function probeKuboPeer({ peerAddress, rootCid, ownershipCid, execut
       }
       return { ok: true, blockCid: cid, latencyMs: Date.now() - started };
     } catch (error) {
+      if (error instanceof PinnerRoutingError) throw error;
       if (daemon.exitCode !== null) throw new Error('Isolated pinner probe stopped unexpectedly', { cause: error });
       if (!unavailable(error, signal)) throw new Error('Pinner probe infrastructure failed; no availability result was recorded', { cause: error });
       return { ok: false, blockCid: '', latencyMs: Date.now() - started, reason: 'Peer could not serve the selected IPFS blocks' };
@@ -184,9 +200,10 @@ export function createPinnerProbe({ fetchImpl = fetch } = {}) {
     initialize: () => run(executable, ['version'], { timeout: 15000 }),
     async check({ peerId, rootCid, ownershipCid, peerAddresses = [] }) {
       const current = normalizePinnerAddresses(peerAddresses, peerId);
-      const addresses = current.length ? current : await resolvePinnerAddresses(peerId, { fetchImpl });
+      const lookup = signal => resolvePinnerAddresses(peerId, { fetchImpl, signal });
+      const addresses = current.length ? current : await lookup();
       if (!addresses.length) return { ok: false, blockCid: '', latencyMs: 0, reason: 'No public TCP or QUIC address is advertised by this peer' };
-      return probeKuboPeer({ peerAddress: addresses, rootCid, ownershipCid, executable });
+      return probeKuboPeer({ peerAddress: addresses, rediscover: current.length ? lookup : undefined, rootCid, ownershipCid, executable });
     },
   };
 }

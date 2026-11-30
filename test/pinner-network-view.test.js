@@ -122,25 +122,36 @@ test('pinner header and controls stay fixed when scrolling across the former col
       page.on('pageerror', error => errors.push(error.message));
       await page.route('**/*', async route => {
         const url = new URL(route.request().url());
-        if (url.origin !== 'http://pinner.test') return route.abort();
+        if (url.origin !== 'https://pinner.test') return route.abort();
         if (url.pathname === '/') return route.fulfill({ contentType: 'text/html',
           body: `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">${importMap}<link rel="stylesheet" href="/css/styles.css">${dialog}` });
         if (!/^\/(?:js|css|img)\/[\w.-]+$/.test(url.pathname)) return route.fulfill({ status: 404 });
         return route.fulfill({ path: join(root, url.pathname),
           contentType: /\.(mjs|js)$/.test(url.pathname) ? 'text/javascript' : undefined });
       });
-      await page.goto('http://pinner.test/');
+      await page.goto('https://pinner.test/');
       await page.evaluate(async () => {
         window.DecentConfig = { ipfsUploadServiceUrl: location.origin };
-        window._wallet = { address: `0x${'12'.repeat(20)}` };
+        window._wallet = { address: `0x${'12'.repeat(20)}`, signer: {
+          signMessage: async () => 'mock-signature', provider: { getNetwork: async () => ({ chainId: 8453 }) },
+        } };
         const { PINNER_FUND, PINNER_POLICY } = await import('/js/pinner-rewards.mjs');
         const { SETTLEMENT_ROUTER_ADDRESS } = await import('/js/fund-admin.mjs');
         const { initCommunityPinning } = await import('/js/community-pinning.mjs');
-        initCommunityPinning({ fetchImpl: async url => Response.json(String(url).endsWith('/manifest')
-          ? { schemaVersion: 1, entries: [], entryCount: 0, rewardStatus: 'active' }
-          : { ready: true, rewardStatus: 'active', chainId: 8453, fundSlug: PINNER_FUND, policy: PINNER_POLICY,
+        initCommunityPinning({ fetchImpl: async (url, options) => {
+          const path = new URL(url).pathname;
+          const marker = 'bafy' + 'x'.repeat(40);
+          if (path === '/api/v0/id') return Response.json({ ID: window.testPinners[0].peerId });
+          if (path === '/api/v0/pin/ls') return Response.json({ Keys: { [marker]: { Type: 'recursive' } } });
+          if (path === '/api/v0/swarm/addrs/autonat') return Response.json({ reachability: 'Private' });
+          if (path.endsWith('/manifest')) return Response.json({ schemaVersion: 1, entries: [], entryCount: 0, rewardStatus: 'active' });
+          const command = options?.body && JSON.parse(options.body);
+          return Response.json({ ready: true, rewardStatus: 'active', features: { nodeDiagnostics: true }, chainId: 8453, fundSlug: PINNER_FUND, policy: PINNER_POLICY,
             routerAddress: SETTLEMENT_ROUTER_ADDRESS, nextCloseAt: new Date().toISOString(),
-            participants: window.testPinners || [], receipts: [], fund: { availableUnits: '0', reservedUnits: '0' } }) });
+            participants: window.testPinners || [], receipts: [], fund: { availableUnits: '0', reservedUnits: '0' },
+            ...(command?.action === 'diagnose' ? { diagnostics: { ownershipCid: marker,
+              ownershipCheck: { ok: false, reason: 'Registered IPFS peer is not reachable' }, contentCheck: null } } : {}) });
+        } });
         window.dispatchEvent(new CustomEvent('open-community-pinning'));
       });
       await page.locator('.pinner-network-map').waitFor();
@@ -179,7 +190,7 @@ test('pinner header and controls stay fixed when scrolling across the former col
         await page.locator('[data-pinner-page="mine"]').click();
         await page.getByRole('button', { name: 'Pin music', exact: true }).waitFor();
         await page.evaluate(() => {
-          window.testPinners = [{ wallet: window._wallet.address, peerId: 'peer', status: 'active',
+          window.testPinners = [{ wallet: window._wallet.address, peerId: '12D3' + 'x'.repeat(44), status: 'active',
             successfulChecks: 1, failedChecks: 0, availabilityBps: 10000, estimatedUnits: '0',
             lastVerifiedAt: new Date().toISOString(), lastCheck: { ok: true, at: new Date().toISOString() },
             nextCheckAt: new Date(Date.now() + 60_000).toISOString() }];
@@ -192,6 +203,27 @@ test('pinner header and controls stay fixed when scrolling across the former col
         assert.match(await page.locator('.pinner-personal').first().textContent(), /Next check due:/);
         await page.getByText('Manage pins and backups', { exact: true }).click();
         assert.equal(await page.locator('#community-pin-start').isVisible(), true);
+        await page.getByText('Manage pins and backups', { exact: true }).click();
+        await page.evaluate(() => {
+          window.testPinners[0].failedChecks++;
+          window.testPinners[0].lastCheck = { ok: false, at: new Date().toISOString(), reason: 'Registered IPFS peer is not reachable' };
+        });
+        await page.locator('#community-pinner-network-refresh').click();
+        await page.locator('.pinner-checklist .is-waiting').filter({ hasText: 'awaiting a successful music check' }).waitFor();
+        assert.equal(await page.locator('#pinner-music-step.is-verified').count(), 0);
+        assert.equal(await page.getByRole('button', { name: 'Pin music', exact: true }).count(), 0);
+        assert.equal(await page.locator('#community-pin-start').isVisible(), false);
+        await page.getByRole('button', { name: 'Check my setup' }).click();
+        await page.locator('.pinner-setup-report, .pinner-status.is-error').first().waitFor({ timeout: 5000 });
+        assert.ok(await page.locator('.pinner-setup-report').count(), await page.locator('.pinner-status.is-error').allTextContents());
+        assert.match(await page.locator('.pinner-setup-report').textContent(), /Music was not tested.*You are still approved/s);
+        assert.equal(await page.getByRole('button', { name: 'Pin music', exact: true }).count(), 0);
+        await page.evaluate(() => {
+          window.testPinners[0].lastCheck = { ok: true, at: new Date().toISOString() };
+          window.dispatchEvent(new Event('online'));
+        });
+        await page.locator('#pinner-music-step.is-verified').waitFor();
+        assert.equal(await page.locator('.pinner-setup-report').count(), 0);
         await page.evaluate(() => { window._wallet = null; document.dispatchEvent(new Event('wallet-disconnected')); });
         await page.getByRole('button', { name: 'Pin music', exact: true }).waitFor();
         assert.equal(await page.locator('#pinner-music-step.is-verified').count(), 0);

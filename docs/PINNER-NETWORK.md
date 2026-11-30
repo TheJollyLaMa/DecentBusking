@@ -79,8 +79,12 @@ authorization nonce and current public TCP/QUIC addresses, not approval,
 reward checks or status events. Addresses are part of the signed message and
 pass the existing public-IP/peer-ID safety filter. Fresh addresses take priority
 over delegated routing, which may still advertise a previous router mapping
-after IPFS restarts. Marker
-inspection metadata is returned only to the signing pinner.
+after IPFS restarts. When every saved address fails to dial, the isolated
+verifier makes one bounded lookup for the same peer and tries previously
+untried, filtered public addresses within the same probe deadline. A route
+is not proof: only a direct, CID-checked transfer passes. A routing-service
+failure is not scored as a node failure. Marker inspection metadata is
+returned only to the signing pinner.
 
 Local pins and AutoNAT's **Public** estimate are separate from a successful
 external block transfer. Do not infer "marker missing" from a transfer timeout,
