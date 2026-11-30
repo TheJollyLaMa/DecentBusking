@@ -336,9 +336,20 @@ Other unexpected contract failures still surface as errors.
 At track transitions, overdue adverts are checked again before prefetched music
 starts, because a slot can unlock after prefetch. Already prepared paid DJuke
 requests retain priority; lookup failures keep music playing and are logged.
-Between ordinary songs the bot plays one of five gentle six-second gong gaps,
-rotated in order, and waits `CHANGEOVER_GAP_MS` (6 s) before starting the next
-prepared track. The gap assets live under `discord-bot/gong-gap-assets/`.
+Before playback, remote recordings must download completely to a bounded local
+file (256 MB maximum); the decoder never falls back to live HTTP streaming.
+Ordinary media gets two download attempts within a 45-second total transfer
+budget. If both fail, selection moves to another recording and requires its
+complete download too. A preparation pass does not revisit failed rotation
+tracks; if none can be prepared, it logs the outage and retries later.
+Paid playlists retain their existing durable retry/payment handling.
+
+Between ordinary songs the bot plays one of five gentle gong gaps, rotated in
+order, and waits at least `CHANGEOVER_GAP_MS` (6 s). The gong loops while the next
+recording downloads or retries; only gong padding is replaced when the complete
+next recording is ready. Songs still run to their decoded EOF, never to a metadata
+deadline. Decoder stalls have a 15-second tolerance rather than ending the song
+after 100 ms. The gap assets live under `discord-bot/gong-gap-assets/`.
 Paid playlists remain gapless. Live performances and active songs are not
 replaced or shortened. `GET /api/radio` publishes the prepared item as `upNext` (`trackId`,
 `title`, `ipfsCid`, `mediaType`, `videoUrl`, `isDevert`, plus `startsAt` /

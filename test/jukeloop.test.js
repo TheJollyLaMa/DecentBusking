@@ -440,7 +440,7 @@ test('a decoder stall mid-song plays through to the end instead of cutting the s
   assert.ok(result.playedMs >= 580, `the song tail after the stall was played (${result.playedMs} ms)`);
 });
 
-test('remote radio media is decoded from a complete local copy, with a direct fallback only outside paid playlists', async () => {
+test('remote radio media retries a full download but never falls back to decoding the network', async () => {
   const { createRadioSource } = await import('../discord-bot/jukeloop.js');
   const decoded = [];
   let disposed = 0;
@@ -458,12 +458,65 @@ test('remote radio media is decoded from a complete local copy, with a direct fa
   assert.equal(disposed, 1);
 
   const failing = async () => { throw new Error('Radio media download exceeds the size limit'); };
-  await createRadioSource('https://gateway.example/ipfs/huge', {}, { buffer: failing, decode, log });
-  assert.equal(decoded.at(-1), 'https://gateway.example/ipfs/huge', 'an unbufferable recording still plays');
+  await assert.rejects(createRadioSource('https://gateway.example/ipfs/huge', {},
+    { buffer: failing, decode, log }), /size limit/);
   await assert.rejects(createRadioSource('https://gateway.example/ipfs/paid', { playlist: true },
     { buffer: failing, decode, log }), /size limit/);
+  assert.deepEqual(decoded, ['/tmp/complete-song'], 'failed transfers never reach the decoder');
+  let attempts = 0;
+  const retried = await createRadioSource('https://gateway.example/ipfs/retry', {}, {
+    buffer: async () => {
+      if (++attempts === 1) throw new Error('connection reset');
+      return buffer();
+    }, decode, log,
+  });
+  assert.equal(attempts, 2);
+  assert.deepEqual(decoded, ['/tmp/complete-song', '/tmp/complete-song']);
+  retried.ffmpegProcess.emit('close');
   await createRadioSource('/app/gong.wav', {}, { buffer: () => assert.fail('local files are not downloaded'), decode, log });
   assert.equal(decoded.at(-1), '/app/gong.wav');
+});
+
+test('aborting radio preparation never retries or starts a decoder and disposes a completed download', async () => {
+  const { createRadioSource } = await import('../discord-bot/jukeloop.js');
+  for (const downloaded of [false, true]) {
+    const controller = new AbortController();
+    let attempts = 0, disposed = 0;
+    await assert.rejects(createRadioSource('https://media.example/song', {}, {
+      signal: controller.signal,
+      buffer: async () => {
+        attempts++;
+        controller.abort();
+        if (!downloaded) throw controller.signal.reason;
+        return { path: '/tmp/complete-song', dispose: async () => { disposed++; } };
+      },
+      decode: () => assert.fail('an aborted preparation must not decode'),
+    }), { name: 'AbortError' });
+    assert.equal(attempts, 1);
+    assert.equal(disposed, downloaded ? 1 : 0);
+  }
+});
+
+test('unavailable rotation media gets one bounded pass, then can be retried on the next preparation', async t => {
+  const { JukeLoopSession } = await import('../discord-bot/jukeloop.js');
+  const tracks = ['first', 'second'].map(trackId => verifiedRecording({ trackId, title: trackId }));
+  let attempts = 0;
+  const stream = new PassThrough(), child = new EventEmitter();
+  stream.write(Buffer.alloc(3840));
+  child.kill = () => stream.destroy();
+  const session = new JukeLoopSession({ client: {}, schedule: [], createStream: async () => {
+    if (++attempts <= tracks.length) throw new Error('download unavailable');
+    return { stream, ffmpegProcess: child };
+  } });
+  t.after(() => { session.destroy(); stream.destroy(); });
+  session._queue = tracks;
+  session._refreshQueue = () => { session._queue = tracks; session._queueIndex = 0; };
+  session._getFreshUrl = async track => `https://media.example/${track.trackId}`;
+  assert.equal(await session._prepareNextPlayback(), null);
+  assert.equal(attempts, 2, 'do not continually reshuffle and retry the same failed files');
+  const prepared = await session._prepareNextPlayback();
+  assert.equal(prepared.track.trackId, 'first', 'failure does not permanently remove a recording');
+  session._disposePrepared(prepared);
 });
 
 test('a freshly minted track replaces only an ordinary prepared next slot', async () => {
@@ -1667,6 +1720,12 @@ test('an unfetchable paid request stays queued while free rotation keeps the rad
     voiceChannel: { guild: { id: 'djuke-unfetchable-test' } },
     textChannel: { send: async message => { sent.push(message.content); return {}; } },
     client: {},
+    createStream: () => {
+      const stream = new PassThrough(), child = new EventEmitter();
+      stream.write(Buffer.alloc(3840));
+      child.kill = () => stream.destroy();
+      return { stream, ffmpegProcess: child };
+    },
     djuke: {
       nextPaid: async () => { paidChecks++; return { record: { requestId: 'req-1' }, track: paidTrack }; },
       fail: async (record, error) => { failed.push([record.requestId, error.message]); },
@@ -1675,22 +1734,25 @@ test('an unfetchable paid request stays queued while free rotation keeps the rad
   t.after(() => session.destroy());
   session._queue = [verifiedRecording({ trackId: 'regular-track', title: 'Regular Track' })];
   session._queueIndex = 0;
-  session._getFreshUrl = async track => {
-    if (track.trackId === 'regular-track') throw new Error('stop after selection');
-    return null;
+  session._getFreshUrl = async track => track.trackId === 'regular-track' ? 'https://media.example/regular' : null;
+  const prepareFree = async () => {
+    const prepared = await session._prepareNextPlayback();
+    assert.equal(prepared.track.trackId, 'regular-track');
+    assert.equal(prepared.paid, null);
+    session._disposePrepared(prepared);
   };
 
-  await assert.rejects(session._prepareNextPlayback(), /stop after selection/);
+  await prepareFree();
   assert.deepEqual(failed, [['req-1', 'Paid recording could not be fetched']]);
   assert.equal(paidChecks, 1);
   assert.ok(session._djukeCooldownUntil > Date.now());
   assert.equal(sent.length, 1);
   assert.match(sent[0], /stays queued/);
 
-  await assert.rejects(session._prepareNextPlayback(), /stop after selection/);
+  await prepareFree();
   assert.equal(paidChecks, 1, 'paid picks pause during the cooldown');
   session._djukeCooldownUntil = 0;
-  await assert.rejects(session._prepareNextPlayback(), /stop after selection/);
+  await prepareFree();
   assert.equal(paidChecks, 2);
   assert.equal(sent.length, 1, 'the channel is notified once per request');
 });
