@@ -302,7 +302,12 @@ test('isolated Kubo probes require the marker and selected content from that pee
   const identity = JSON.parse((await command(['id'])).stdout);
   const peerAddress = identity.Addresses.find(address => address.startsWith('/ip4/127.0.0.1/tcp/'));
   assert.ok(peerAddress);
-  const args = { peerAddress, rootCid, ownershipCid, executable, choose: (first, second) => second === undefined ? 0 : first };
+  // Loopback peers normally get wants even when public strangers would not.
+  // Make Kubo apply the public-peer policy to this test's local connection.
+  const wrapper = path.join(directory, 'kubo-with-public-peer-policy');
+  const binary = "'" + executable.replaceAll("'", "'\\''") + "'";
+  await writeFile(wrapper, `#!/bin/sh\nif [ "$1" = init ]; then\n  ${binary} "$@" || exit $?\n  exec ${binary} config --json Internal.Bitswap.BroadcastControl.LocalPeers true\nfi\nexec ${binary} "$@"\n`, { mode: 0o700 });
+  const args = { peerAddress, rootCid, ownershipCid, executable: wrapper, choose: (first, second) => second === undefined ? 0 : first };
   const success = await probeKuboPeer(args);
   assert.equal(success.ok, true);
   assert.notEqual(success.blockCid, rootCid);

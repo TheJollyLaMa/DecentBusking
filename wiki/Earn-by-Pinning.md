@@ -207,7 +207,9 @@ sample. **Pinned locally is not the same as externally verified.** Even
   or sending payments. Allow IPFS through your firewall and router swarm
   TCP/UDP ports; never expose the API on port **5001**.
 - **Public + pinned, but still failing:** keep the existing marker. A successful
-  connection is not a successful block read. Give DBusker the report or follow
+  connection is not a successful block read. The verifier must send its block
+  request to your peer even on its first connection. This is a verifier setting,
+  not a change to make in IPFS Desktop. Give DBusker the report or follow
   [the verifier investigation](https://github.com/TheJollyLaMa/DecentBusking/issues/546).
   Setup tests do not count as failed weekly checks. Even the founding node
   starts accumulating weekly checks only after independent verification and owner approval.

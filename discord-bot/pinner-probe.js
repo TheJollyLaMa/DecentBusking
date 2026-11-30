@@ -106,6 +106,12 @@ export async function probeKuboPeer({ peerAddress, rootCid, ownershipCid, execut
     config.Discovery.MDNS.Enabled = false;
     config.Routing.Type = 'none';
     if (config.AutoConf) config.AutoConf.Enabled = false;
+    // Kubo normally suppresses initial wants to unfamiliar public peers. In this
+    // empty, outbound-only repo the registered peer is the only possible target.
+    config.Internal ??= {};
+    config.Internal.Bitswap ??= {};
+    config.Internal.Bitswap.BroadcastControl ??= {};
+    config.Internal.Bitswap.BroadcastControl.Enable = false;
     config.Addresses.Swarm = [];
     config.Addresses.Gateway = '';
     config.Addresses.API = `/unix${join(directory, 'api.sock')}`;
