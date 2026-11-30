@@ -24,6 +24,23 @@ test('cost estimate uses incremental electricity plus hosting and rejects invali
   }
 });
 
+test('a fresh scheduled sample or same-node setup proof lights music, but approval alone does not', async () => {
+  const { musicSampleVerified } = await import('../js/pinner-rewards-ui.mjs');
+  const now = Date.parse('2026-11-30T13:26:00Z');
+  const node = { status: 'active', wallet: 'owner', peerId: 'original' };
+  const report = { ...node, at: now - 60_000, ownershipCheck: { ok: true }, contentCheck: { ok: true } };
+  assert.equal(musicSampleVerified(node, undefined, now), false);
+  assert.equal(musicSampleVerified({ ...node, status: 'pending' }, report, now), true);
+  for (const mismatch of [{ wallet: 'other' }, { peerId: 'replacement' }, { contentCheck: null }]) {
+    assert.equal(musicSampleVerified(node, { ...report, ...mismatch }, now), false);
+  }
+  const checked = { ...node, lastCheck: { at: new Date(now).toISOString(), ok: true } };
+  assert.equal(musicSampleVerified(checked, undefined, now), true);
+  assert.equal(musicSampleVerified(checked, undefined, now + 86_400_001), false);
+  assert.equal(musicSampleVerified({ ...checked, lastCheck: { ...checked.lastCheck, ok: false } }, report, now), false);
+  assert.equal(musicSampleVerified({ ...checked, status: 'suspended' }, report, now), false);
+});
+
 test('earnings projection splits the pot, adds hardware and internet, and finds break-even', async () => {
   const { projectPinnerEarnings } = await import('../js/pinner-network-view.mjs');
   const base = { weeklyPot: 24, pinners: 2, hardware: 260, internet: 60, internetShare: 50, watts: 0, hoursPerDay: 24, pricePerKwh: 0.15, otherMonthly: 4, months: 24 };
@@ -101,7 +118,7 @@ test('pinner header and controls stay fixed when scrolling across the former col
           ? { schemaVersion: 1, entries: [], entryCount: 0, rewardStatus: 'active' }
           : { ready: true, rewardStatus: 'active', chainId: 8453, fundSlug: PINNER_FUND, policy: PINNER_POLICY,
             routerAddress: SETTLEMENT_ROUTER_ADDRESS, nextCloseAt: new Date().toISOString(),
-            participants: [], receipts: [], fund: { availableUnits: '0', reservedUnits: '0' } }) });
+            participants: window.testPinners || [], receipts: [], fund: { availableUnits: '0', reservedUnits: '0' } }) });
         window.dispatchEvent(new CustomEvent('open-community-pinning'));
       });
       await page.locator('.pinner-network-map').waitFor();
@@ -135,6 +152,27 @@ test('pinner header and controls stay fixed when scrolling across the former col
           }
           assert.ok(Math.abs(actual[3] - target) <= 1, `${tab}: scroll jumped from ${target} to ${actual[3]}`);
         }
+      }
+      if (width === 390 && reducedMotion === 'reduce') {
+        await page.locator('[data-pinner-page="mine"]').click();
+        await page.getByRole('button', { name: 'Pin music', exact: true }).waitFor();
+        await page.evaluate(() => {
+          window.testPinners = [{ wallet: window._wallet.address, peerId: 'peer', status: 'active',
+            successfulChecks: 1, failedChecks: 0, availabilityBps: 10000, estimatedUnits: '0',
+            lastVerifiedAt: new Date().toISOString(), lastCheck: { ok: true, at: new Date().toISOString() },
+            nextCheckAt: new Date(Date.now() + 60_000).toISOString() }];
+        });
+        await page.locator('#community-pinner-network-refresh').click();
+        await page.locator('#pinner-music-step.is-verified').waitFor();
+        assert.equal(await page.getByRole('button', { name: 'Pin music', exact: true }).count(), 0);
+        assert.equal(await page.locator('#community-pin-start').isVisible(), false);
+        assert.equal(await page.locator('.pinner-checklist .is-done').filter({ hasText: 'Music verified' }).count(), 1);
+        assert.match(await page.locator('.pinner-personal').first().textContent(), /Next check due:/);
+        await page.getByText('Manage pins and backups', { exact: true }).click();
+        assert.equal(await page.locator('#community-pin-start').isVisible(), true);
+        await page.evaluate(() => { window._wallet = null; document.dispatchEvent(new Event('wallet-disconnected')); });
+        await page.getByRole('button', { name: 'Pin music', exact: true }).waitFor();
+        assert.equal(await page.locator('#pinner-music-step.is-verified').count(), 0);
       }
       assert.deepEqual(errors, []);
       await page.close();

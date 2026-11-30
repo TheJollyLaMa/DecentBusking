@@ -199,6 +199,12 @@ marker, IPFS's reachability estimate, the verifier's marker fetch and a music
 sample. **Pinned locally is not the same as externally verified.** Even
 **Public** reachability does not prove the verifier can transfer blocks.
 
+When the verifier retrieves the music, **My node** lights the music note and
+hides the pin prompt. **Manage pins and backups** still lets you update your
+copy after a release. The lit note confirms a recent sample, not the entire
+archive or a payroll award. After approval, the stats show when the next
+independent reward check is due (New York time).
+
 - **Different peer:** use the registered IPFS Desktop node, or deliberately
   enroll its replacement.
 - **Marker missing:** use **Replace missing node marker** and then request

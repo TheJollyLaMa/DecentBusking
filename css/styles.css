@@ -1667,6 +1667,11 @@ body.djuke-open #djuke-tab { left: var(--djuke-width); }
 #community-pin-dialog button.is-primary, #community-pin-start { color: #0f2420; background: linear-gradient(#9ff5dc, #50edca); border-color: #50edca; font-weight: 700; }
 #community-pin-dialog .pinner-pill, .pinner-rewards a { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 6px 14px; border-radius: 999px; color: #d3fff2; background: #ffffff10; border: 1px solid #5b998d; text-decoration: none; font-size: .8rem; }
 .pinner-copy { display: grid; gap: 14px; padding-top: 22px; border-top: 1px solid #ffffff1a; }
+.pinner-copy.is-verified .pinner-copy-icon, .pinner-checklist .is-done .pinner-check-mark { box-shadow: 0 0 10px #50edca80; }
+.pinner-copy-icon { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; }
+.pinner-copy.is-verified .pinner-copy-icon { background: #50edca; }
+#pinner-manage-pins > summary { cursor: pointer; color: #a5edda; }
+#pinner-manage-pins[open] > :not(:first-child) { margin-top: 10px; }
 #community-pin-dialog .community-pin-providers { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; border: 0; }
 .community-pin-providers label { padding: 8px 14px; border-radius: 999px; background: #ffffff0a; border: 1px solid #ffffff22; }
 .community-pin-providers img { width: 18px; height: 18px; }

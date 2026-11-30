@@ -56,7 +56,17 @@ export async function settlePinnerReceipt({ record, router, signer, owner, hashR
     workReferenceFor: entry => `${PINNER_FUND}:${allocation.week}:${entry.wallet.toLowerCase()}`, ...callbacks });
 }
 
-export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = fetch, getWallet = promotionWallet,
+export function musicSampleVerified(mine, report, now = Date.now()) {
+  if (!mine || mine.status === 'suspended') return false;
+  const checkAt = mine.status === 'active' ? Date.parse(mine.lastCheck?.at) : NaN;
+  const ownReport = report?.wallet === mine.wallet && report?.peerId === mine.peerId;
+  const useReport = ownReport && (!Number.isFinite(checkAt) || report.at >= checkAt);
+  const age = now - (useReport ? report.at : checkAt);
+  return age >= 0 && age <= PINNER_POLICY.staleAfterMs && (useReport
+    ? report.ownershipCheck?.ok === true && report.contentCheck?.ok === true : mine.lastCheck?.ok === true);
+}
+
+export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = fetch, getWallet = promotionWallet, onMusicVerified = () => {},
   isBusy = () => false, setBusy = () => {} }) {
   let state, busy = false, line, diagnostics, discord = { wallet: '', linked: false, checked: false };
   const doc = root.ownerDocument;
@@ -103,12 +113,14 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
     });
     return strip;
   }
-  function checklist(mine) {
+  function checklist(mine, served) {
     const wallet = window._wallet?.address?.toLowerCase();
     const list = element('ul', '', 'pinner-checklist');
     const item = (done, icon, text, extra) => {
       const row = element('li', '', done ? 'is-done' : '');
-      row.append(element('span', done ? '✓' : icon, 'pinner-check-mark'), element('span', text));
+      const mark = element('span', done && icon !== '🎵' ? '✓' : icon, 'pinner-check-mark');
+      mark.setAttribute('aria-hidden', 'true');
+      row.append(mark, element('span', text));
       if (extra) row.append(extra);
       list.append(row);
     };
@@ -124,14 +136,13 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
     }
     let pinnedAt = '';
     try { pinnedAt = wallet ? window.localStorage?.getItem(`pinner-music-pinned:${wallet}`) || '' : ''; } catch {}
-    const served = mine?.lastCheck?.ok === true;
     const jump = element('button', 'Pin music', 'pinner-pill');
     jump.type = 'button';
     jump.addEventListener('click', () => {
       doc.getElementById('pinner-music-step')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       doc.getElementById('community-pin-start')?.focus({ preventScroll: true });
     });
-    item(served || !!pinnedAt, '🎵', served ? 'Music served to the verifier' : pinnedAt ? 'Music pinned on this device' : 'Pin the music on your node',
+    item(served, '🎵', served ? 'Music verified on your node' : pinnedAt ? 'Music pinned on this device · not verified' : 'Pin the music on your node',
       served || pinnedAt ? null : jump);
     item(mine?.status === 'active', '📡', mine ? `Node ${mine.status === 'active' ? 'approved' : mine.status}` : 'Node not joined yet',
       mine ? null : infoTip(doc, 'Join signs a free message and pins a private node-ownership marker in IPFS Desktop. An admin then verifies and approves the node.'));
@@ -149,11 +160,17 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
     ], 'How pinner rewards work'));
     root.append(head);
     if (wallet) root.append(stationHeader(doc, wallet, { mine: true, health: mine ? mine.status : '', fetchImpl }));
-    root.append(processStrip(), checklist(mine));
+    const served = musicSampleVerified(mine, diagnostics);
+    onMusicVerified(served);
+    root.append(processStrip(), checklist(mine, served));
     if (mine) {
       const card = element('div', '', 'pinner-personal');
       card.append(element('strong', `${mine.successfulChecks} ✓ · ${mine.failedChecks} ✕ · ${(mine.availabilityBps / 100).toFixed(1)}%`),
         element('span', mine.qualified ? `≈ ${formatUsdcUnits(mine.estimatedUnits)} USDC this week` : 'not qualified yet this week'));
+      if (mine.status === 'active' && Number.isFinite(Date.parse(mine.nextCheckAt))) {
+        const due = new Date(mine.nextCheckAt).toLocaleString('en-US', { timeZone: 'America/New_York', timeZoneName: 'short' });
+        card.append(element('span', `Next check due: ${due}`));
+      }
       if (mine.lastCheck?.reason) card.append(infoTip(doc, `Last check: ${mine.lastCheck.reason}`, 'Last check'));
       root.append(card);
       for (const record of state.receipts) {
@@ -176,7 +193,7 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
         local = await inspectLocalPinnerSetup({ peerId: mine.peerId, ownershipCid: report.ownershipCid,
           ipfsApiUrl: window.DecentConfig?.ipfsApiUrl || 'http://127.0.0.1:5001', fetchImpl });
       } catch (error) { localError = error.message; }
-      diagnostics = { wallet, local, localError, ownershipCheck: report.ownershipCheck, contentCheck: report.contentCheck };
+      diagnostics = { wallet, peerId: mine.peerId, at: Date.now(), local, localError, ownershipCheck: report.ownershipCheck, contentCheck: report.contentCheck };
       const passed = !localError && local?.markerPinned && report.ownershipCheck.ok && report.contentCheck?.ok;
       status(passed ? 'Marker and sampled music were fetched by the verifier. Owner approval is still required for a pending node.'
         : 'Setup report is below. No node was reset or approved, and no payment was requested.', !passed);
@@ -190,6 +207,7 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       status('Detecting your IPFS Desktop peer...');
       const identity = await readLocalPinnerIdentity({ ipfsApiUrl, fetchImpl });
       state = await signedPinnerCommand({ action: 'enroll', wallet: w.address, ...identity, fetchImpl, getWallet });
+      diagnostics = undefined;
       status('Pinning your private node-ownership marker locally...');
       await pinPinnerOwnership({ ownership: state.ownership, ipfsApiUrl, fetchImpl });
       status('Node joined. An admin can now verify and approve it. Keep IPFS Desktop running.');
@@ -203,7 +221,7 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
     guide.target = '_blank'; guide.rel = 'noopener';
     actions.append(guide);
     root.append(actions);
-    if (diagnostics?.wallet === wallet) {
+    if (mine && diagnostics?.wallet === wallet && diagnostics.peerId === mine.peerId) {
       const report = element('section', '', 'pinner-setup-report pinner-node-card');
       report.append(element('h4', 'Setup report'));
       const row = (ok, text) => report.append(element('p', `${ok === null ? '○' : ok ? '✓' : '✕'} ${text}`, ok === false ? 'is-error' : ''));
@@ -238,6 +256,7 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       line = element('p', '', 'pinner-status'); line.setAttribute('role', 'status'); line.setAttribute('aria-live', 'polite'); root.append(line);
       return;
     }
+    if (enrollment) onMusicVerified(false);
     root.replaceChildren(element('h4', enrollment ? 'My node' : 'Community pinner rewards'),
       element('p', 'Admin-approved musicians and listeners earn Base USDC for independently serving our shared IPFS content. Shared Pinata stays primary.', 'pinner-help'));
     if (!state?.ready || state.rewardStatus !== 'active') {
@@ -323,7 +342,7 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       if (enrollment) void discordStatus().then(() => { if (!busy && state) render(); });
       state = await fetchPinnerState({ fetchImpl }); render();
     }
-    catch (error) { root.textContent = `Pinner rewards unavailable: ${error.message}`; }
+    catch (error) { state = undefined; onMusicVerified(false); root.textContent = `Pinner rewards unavailable: ${error.message}`; }
   }
   return { load };
 }
