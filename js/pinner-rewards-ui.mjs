@@ -13,11 +13,19 @@ const service = () => {
   if (!value) throw new Error('Platform service is not configured');
   return value.replace(/\/$/, '');
 };
+const OUTAGE_HINT = 'After a power outage or router restart: quit and reopen IPFS Desktop, wait for Public reachability, then Check my setup.';
+const OUTAGE_STEPS = [
+  'Quit and reopen IPFS Desktop so your router maps a fresh public swarm port.',
+  'Wait a minute or two until IPFS Desktop reports Public reachability.',
+  'Click Check my setup. It saves your new address for scheduled checks.',
+  'Keep your marker: do not replace it, re-enroll or pay. Never expose port 5001.',
+];
+const unreachable = reason => String(reason || '').startsWith('Registered IPFS peer is not reachable');
 
 export async function fetchPinnerState({ fetchImpl = fetch, body } = {}) {
   const response = await fetchImpl(`${service()}/api/pinners`, body ? {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-    signal: AbortSignal.timeout(120000),
+    signal: AbortSignal.timeout(180000),
   } : { cache: 'no-store', signal: AbortSignal.timeout(15000) });
   const state = await response.json();
   if (!response.ok) throw new Error(state.error || `Pinner rewards unavailable (${response.status})`);
@@ -73,6 +81,12 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
   const doc = root.ownerDocument;
   const element = (tag, text = '', className = '') => {
     const node = doc.createElement(tag); node.textContent = text; node.className = className; return node;
+  };
+  const outagePlaybook = () => {
+    const steps = element('ol', '', 'pinner-help pinner-outage-steps');
+    steps.setAttribute('aria-label', 'After a power outage or router restart');
+    steps.append(...OUTAGE_STEPS.map(step => element('li', step)));
+    return steps;
   };
   const status = (text, error = false) => {
     if (line) { line.textContent = text; line.classList.toggle('is-error', error); }
@@ -181,6 +195,7 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
         card.append(element('span', `Next check due: ${due}`));
       }
       if (mine.lastCheck?.reason) card.append(infoTip(doc, `Last check: ${mine.lastCheck.reason}`, 'Last check'));
+      if (!mine.lastCheck?.ok && unreachable(mine.lastCheck?.reason)) card.append(element('span', OUTAGE_HINT, 'pinner-help'));
       root.append(card);
       for (const record of state.receipts) {
         const entry = record.allocation.entries.find(entry => entry.wallet === wallet);
@@ -204,9 +219,10 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       } catch (error) { localError = error.message; }
       diagnostics = { wallet, peerId: mine.peerId, at: Date.now(), local, localError, ownershipCheck: report.ownershipCheck, contentCheck: report.contentCheck };
       const passed = !localError && local?.markerPinned && report.ownershipCheck.ok && report.contentCheck?.ok;
-      status(passed ? (approved ? 'Marker and sampled music verified. Scheduled reward checks continue automatically.'
+      status(passed && report.ownershipCheck.path === 'hole-punch' ? 'Marker and sampled music verified through a relay introduction. Reward checks need a direct route; see the setup report.'
+        : passed ? (approved ? 'Marker and sampled music verified. Scheduled reward checks continue automatically.'
         : 'Marker and sampled music verified. Owner approval is still required.')
-        : 'Setup report is below. No node was reset or approved, and no payment was requested.', !passed);
+        : 'Setup report is below. No node was reset or approved, and no payment was requested.', !passed || report.ownershipCheck.path === 'hole-punch');
     }, actions);
     const join = button(mine ? 'Replace missing node marker' : '📡 Join with this node', async () => {
       if (mine && !window.confirm('Only replace the marker if Check my setup says it is missing or you are replacing the computer. This creates a new marker and returns the node to pending approval. Existing awards are kept; new eligibility pauses until reapproved. Continue?')) {
@@ -243,15 +259,24 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
         row(diagnostics.local.markerPinned, diagnostics.local.markerPinned ? 'Enrollment marker is pinned locally.' : 'Enrollment marker is missing. Replace it, then retry approval.');
         row(diagnostics.local.reachability === 'Public' ? true : null, `IPFS reports ${diagnostics.local.reachability} reachability. This alone does not prove block transfers work.`);
       }
-      row(diagnostics.ownershipCheck.ok, diagnostics.ownershipCheck.ok ? 'Verifier fetched the ownership marker.' : `Verifier could not fetch the marker: ${diagnostics.ownershipCheck.reason || 'request failed'}.`);
+      const punched = diagnostics.ownershipCheck.path === 'hole-punch';
+      row(diagnostics.ownershipCheck.ok, diagnostics.ownershipCheck.ok
+        ? `Verifier fetched the ownership marker${punched ? ' after a relay introduction opened a direct hole-punched connection' : ''}.`
+        : `Verifier could not fetch the marker: ${diagnostics.ownershipCheck.reason || 'request failed'}.`);
       row(diagnostics.contentCheck?.ok ?? null, diagnostics.contentCheck === null ? 'Music was not tested because the marker could not be fetched. This does not mean your music is missing.'
         : diagnostics.contentCheck.ok ? 'Verifier fetched a sampled music block.' : `Music sample failed: ${diagnostics.contentCheck.reason || 'request failed'}. Pin the music and retry.`);
+      if (punched && diagnostics.ownershipCheck.ok) {
+        report.append(element('p', 'Your node answered, but only after a relay introduction. Weekly reward checks still dial your node directly, so follow the outage steps below until Check my setup passes without the relay.', 'pinner-help'));
+        report.append(outagePlaybook());
+      }
       if (diagnostics.local?.markerPinned && !diagnostics.ownershipCheck.ok) {
         if (mine?.status === 'pending') report.append(element('strong', 'Not earning yet: weekly checks start after owner approval. This setup test does not count as a reward check.'));
         const blockFailure = diagnostics.ownershipCheck.reason === 'Peer could not serve the selected IPFS blocks';
-        report.append(element('p', blockFailure
-          ? 'Keep your marker. The verifier could not read the block; this is not evidence that your pin is missing.'
-          : 'Keep IPFS Desktop running. After an outage, your router may need to restore its public IPFS swarm port mapping. Other outbound peers do not prove the verifier can dial in. Never expose the API on port 5001.', 'pinner-help'));
+        if (blockFailure) report.append(element('p', 'Keep your marker. The verifier could not read the block; this is not evidence that your pin is missing.', 'pinner-help'));
+        else {
+          if (diagnostics.ownershipCheck.path === 'relay') report.append(element('p', 'A relay reached your node, but your router or firewall blocked the direct connection that reward checks need.', 'pinner-help'));
+          report.append(outagePlaybook());
+        }
         if (approved) report.append(element('p', 'You are still approved. Scheduled checks retry automatically, even with this website closed. No re-pin, re-enrollment or payment is needed.'));
         if (blockFailure) {
           const issue = element('a', 'Follow the verifier investigation · #546', 'pinner-pill');

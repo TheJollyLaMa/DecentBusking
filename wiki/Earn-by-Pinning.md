@@ -221,11 +221,37 @@ means **awaiting a successful check**, not “pin the archive again.”
 
 Leave IPFS Desktop running; the website and wallet can be closed. The next
 scheduled check tries the saved address and, if it cannot connect, looks for
-a new public address for the same peer. If **Check my setup** says *Private*,
-*marker pinned*, and *music not tested*, your local setup survived but inbound
-access hasn't been established. If it persists, check the router's mapping for
-the **swarm** TCP/UDP port to this computer. Never forward the API port **5001**.
-Reconnecting the wallet cannot start Desktop, change the router, or earn a check.
+a new public address for the same peer. Reconnecting the wallet cannot start
+Desktop, change the router, or earn a check.
+
+#### After a power outage or router restart
+
+Your approval, marker and pins survive an outage. What usually breaks is the
+router's public port mapping: after a restart the router may give IPFS a new
+external port, or none until IPFS asks again. If the last check says
+**Registered IPFS peer is not reachable**:
+
+1. Quit and reopen IPFS Desktop so your router maps a fresh public swarm port.
+2. Wait a minute or two until IPFS reports **Public** reachability (the command
+   in [step 3](#3-check-that-the-internet-can-reach-you)).
+3. Click **Check my setup**. It saves your new address for scheduled checks.
+4. Keep your marker: do not replace it, re-enroll or pay. Never forward or
+   expose port **5001**.
+
+If **Check my setup** says *Private*, *marker pinned*, and *music not tested*,
+your local setup survived but inbound access hasn't been established. If that
+persists after a restart, check the router's mapping (UPnP) for the **swarm**
+TCP/UDP port to this computer.
+
+**Relay-assisted setup check.** If the verifier cannot dial your node
+directly, **Check my setup** also tries the relay routes your IPFS Desktop
+advertises. A relay only introduces the verifier to your node: the marker and
+music must then arrive over a direct, hole-punched connection from your own
+peer, never from the relay. The report says when this happened. Weekly reward
+checks still dial your node directly for now, so a relay-assisted pass means
+the outage steps above are still needed. *Relay reached the peer, but hole
+punching did not open a direct connection* means a strict router or firewall
+blocked the direct path.
 
 - **Different peer:** use the registered IPFS Desktop node, or deliberately
   enroll its replacement.
@@ -404,6 +430,7 @@ schtasks /Create /SC ONLOGON /TN "DecentBusking pinner" /TR "\"C:\Program Files\
 | --- | --- |
 | *Detecting your IPFS Desktop peer…* fails, or *Failed to fetch* | Redo [step 2](#2-let-decentbusking-talk-to-your-node), restart IPFS and allow local-network access in the browser. |
 | Approval says your node can't be reached | Redo [step 3](#3-check-that-the-internet-can-reach-you) until it says `Public`. |
+| *Registered IPFS peer is not reachable* after a power cut or router restart | Follow [After a power outage or router restart](#after-a-power-outage-or-router-restart). Keep your marker. |
 | *verified gateway copy failed: gateway returned 403* | That item isn't publicly downloadable yet. A few missing items won't stop you qualifying. |
 | *3 of 20 checks this week* | Normal for a new node or a new week. Checks run about hourly, so 20 takes about a day. Keep the computer awake and IPFS running; at 20 checks up to 2 may fail. |
 | You reinstalled IPFS or lost the marker | IPFS panel → **Reset lost node marker**, then ask for approval again. Earlier awards are kept. |

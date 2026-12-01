@@ -4,7 +4,7 @@ import { currentPayrollPeriod, payrollPeriodFromKey, newYorkDay, newYorkDayPerio
 import { BASE_USDC_ADDRESS } from '../js/settlement-funds.mjs';
 import { allocatePinnerRewards, buildPinnerCommandMessage, buildPinnerReceipt, PINNER_FUND, PINNER_POLICY,
   pinnerWeekStats, validatePinnerCheckpoint } from '../js/pinner-rewards.mjs';
-import { normalizePinnerPeerId, normalizePinnerAddresses } from './pinner-probe.js';
+import { normalizePinnerPeerId, normalizePinnerAddresses, normalizePinnerRelayAddresses } from './pinner-probe.js';
 import { checkpointContentCid } from './checkpoint-mirror.js';
 
 const statusAt = (pinner, at) => pinner.statusEvents.filter(event => Date.parse(event.at) <= at).at(-1)?.status || 'pending';
@@ -222,16 +222,22 @@ export function createPinnerNetwork({ restore, save, upload, router, ownerWallet
       if (action === 'diagnose') {
         if (!previous || previous.peerId !== peerId) throw new Error('Pinner registration changed; refresh before diagnosing');
         const currentAddresses = peerAddresses?.length ? peerAddresses : previous.peerAddresses;
-        const ownershipCheck = await probe.check({ peerId, rootCid: previous.ownershipCid, peerAddresses: currentAddresses });
+        // Setup checks may use a relay introduction plus hole punch; reward checks stay direct-only.
+        const relayAddresses = body.peerAddresses === undefined ? [] : normalizePinnerRelayAddresses(body.peerAddresses, peerId);
+        const ownershipCheck = await probe.check({ peerId, rootCid: previous.ownershipCid, peerAddresses: currentAddresses, relayAddresses });
         if (typeof ownershipCheck.ok !== 'boolean') throw new Error('Invalid ownership diagnostic result');
         let contentCheck = null;
         if (ownershipCheck.ok) {
           const manifest = await getManifest();
           if (!Array.isArray(manifest.entries) || !manifest.entries.length) throw new Error('No public content is available for pinner checks');
           const rootCid = manifest.entries[choose(manifest.entries.length)].cid;
-          contentCheck = await probe.check({ peerId, rootCid, peerAddresses: currentAddresses });
+          contentCheck = await probe.check({ peerId, rootCid, peerAddresses: currentAddresses, relayAddresses,
+            relayOnly: ownershipCheck.path === 'hole-punch' });
           if (typeof contentCheck.ok !== 'boolean') throw new Error('Invalid content diagnostic result');
         }
+        console.info(`[pinner-rewards] Setup check …${peerId.slice(-6)}: marker ${ownershipCheck.ok ? 'passed' : 'failed'} via ${ownershipCheck.path || 'direct'}` +
+          `${contentCheck ? `; music ${contentCheck.ok ? 'passed' : 'failed'} via ${contentCheck.path || 'direct'}` : ''}` +
+          `${relayAddresses.length ? ` (${relayAddresses.length} relay route${relayAddresses.length === 1 ? '' : 's'} offered)` : ''}`);
         await persist({ ...state,
           pinners: state.pinners.map(pinner => pinner.wallet === wallet && currentAddresses?.length ? { ...pinner, peerAddresses: currentAddresses } : pinner),
           nonces: [...state.nonces, { hash: nonceHash, expiresAt: now() + 300000 }] });
