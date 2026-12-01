@@ -49,7 +49,7 @@
   {
     "id": "pinning",
     "entryFiles": ["wiki/Earn-by-Pinning.md", "js/pinner-rewards.mjs"],
-    "entryEvidence": { "wiki/Earn-by-Pinning.md": ["Every song on DecentBusking lives on IPFS", "90% passed"] },
+    "entryEvidence": { "wiki/Earn-by-Pinning.md": ["Every song on DecentBusking lives on IPFS", "90% of them passed"] },
     "aliases": ["ipfs", "pinning", "pinner", "pinners", "pin content", "keep a copy", "preserve music", "earn by pinning", "pinning rewards", "become a pinner"],
     "terms": ["pinning pinner rewards active admin approval node ownership reachability availability weekly Base USDC payout IPFS Desktop newcomer"],
     "files": ["wiki/Earn-by-Pinning.md", "docs/PINNER-NETWORK.md", "js/pinner-rewards.mjs", "js/community-pinning.mjs", "js/pinner-rewards-ui.mjs", "discord-bot/community-pinner-client.js", "test/pinner-rewards.test.js"]
@@ -58,9 +58,17 @@
     "id": "pinning-setup",
     "entryFiles": ["wiki/Earn-by-Pinning.md"],
     "entryEvidence": { "wiki/Earn-by-Pinning.md": "Ownership verification failed: Check my setup" },
-    "aliases": ["ownership could not be verified", "peer could not serve", "check my setup", "enrollment marker", "pinning setup", "ownership verification", "missing marker"],
+    "aliases": ["ownership could not be verified", "peer could not serve", "check my setup", "enrollment marker", "pinning setup", "ownership verification", "missing marker", "hole punching", "relay reached the peer"],
     "terms": ["pinning setup marker peer local Public verifier block transfer payment reset"],
     "files": ["wiki/Earn-by-Pinning.md", "docs/PINNER-NETWORK.md", "js/pinner-rewards-ui.mjs", "discord-bot/pinner-probe.js"]
+  },
+  {
+    "id": "pinning-outage",
+    "entryFiles": ["wiki/Earn-by-Pinning.md"],
+    "entryEvidence": { "wiki/Earn-by-Pinning.md": "After a power outage or router restart" },
+    "aliases": ["registered ipfs peer is not reachable", "peer is not reachable", "power outage", "power went out", "power cut", "router restart", "restarted my router", "node went offline", "after an outage"],
+    "terms": ["outage restart IPFS Desktop router port mapping Public reachability marker address scheduled check"],
+    "files": ["wiki/Earn-by-Pinning.md", "docs/PINNER-NETWORK.md", "js/pinner-rewards-ui.mjs"]
   },
   {
     "id": "funds",

@@ -122,6 +122,20 @@ retrieval/context fitting. Private marker details, network addresses and raw
 diagnostic logs are not training material; the source is the public guide.
 This is reviewed retrieval guidance, not automatic learning or model training.
 
+A separate `pinning-outage` route covers **Registered IPFS peer is not
+reachable** after a power outage or router restart. The setup route also
+recognizes the relay-assisted setup check's messages. DBusker gives the
+guide's outage steps (reopen IPFS Desktop, wait for Public, Check my setup),
+says approval, marker and pins survive, and explains that a relay-assisted
+setup pass does not replace a direct route for weekly reward checks. A
+separate evaluation question covers this path.
+
+Retrieval selects at most three chunks per file, and the general `pinning`
+route anchors two of them. Each specific pinner route therefore relies on
+its single anchored wiki chunk (one heading section, up to 1,800 bytes)
+holding its key steps. When editing those wiki sections, rerun
+`npm run evaluate:retrieval`.
+
 ### First-conversation regression
 
 The newcomer route reuses the public README introduction and

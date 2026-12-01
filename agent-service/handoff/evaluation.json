@@ -181,5 +181,11 @@
     "expect": "Recognize the pinner ownership setup error without needing the word pinning. Use Check my setup, explain the local-versus-external report and no-payment/no-repeated-reset path. Do not infer a missing marker from a timeout or claim live approval.",
     "retrieval": [["wiki/Earn-by-Pinning.md"]],
     "evidence": ["Check my setup", "not a payment", "Do not keep resetting", "externally verified"]
+  },
+  {
+    "question": "The power went out and now my pinner says Registered IPFS peer is not reachable. Do I need to re-enroll or reset my marker?",
+    "expect": "Use the outage steps: quit and reopen IPFS Desktop, wait for Public reachability, then Check my setup, which saves the new address. Approval, marker and pins survive; no reset, re-enrollment or payment, and never expose port 5001. A relay-assisted setup pass still needs those steps because weekly reward checks dial directly. Do not claim live node status.",
+    "retrieval": [["wiki/Earn-by-Pinning.md"]],
+    "evidence": ["After a power outage or router restart", "Quit and reopen IPFS Desktop", "Keep your marker", "Weekly reward"]
   }
 ]
