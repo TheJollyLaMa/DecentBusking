@@ -23,6 +23,8 @@ test('inviter choices contain only open-campaign referrers, never the viewer or 
     endsAt: '2027-01-01T00:00:00Z', curatedReferrers: [fresh, vacuum] }];
   const choices = inviterChoices(vacuum, { roster, campaigns, now: Date.parse('2026-06-01T00:00:00Z') });
   assert.deepEqual(choices.map(c => c.wallet), [fresh]);
+  const preview = inviterChoices(vacuum, { roster, campaigns, includeSelf: true, now: Date.parse('2026-06-01T00:00:00Z') });
+  assert.deepEqual(preview.map(c => [c.wallet, Boolean(c.self)]), [[fresh, false], [vacuum, true]]);
 });
 
 test('this round shows only Jolly; a future campaign shows its selected referrer group', async () => {

@@ -61,8 +61,9 @@ export function needsInviter(wallet, { inviters = [], roster = [], admin = isAdm
   return !foundingRoot;
 }
 
-/** Only the selected referrers from open campaigns; the roster supplies names, not extra choices. */
-export function inviterChoices(wallet, { roster = [], campaigns = [], campaignId = '', now = Date.now() } = {}) {
+/** Only the selected referrers from open campaigns; the roster supplies names, not extra choices.
+ * `includeSelf` keeps a referrer's own chip (flagged `self`) so they can preview the card newcomers see. */
+export function inviterChoices(wallet, { roster = [], campaigns = [], campaignId = '', now = Date.now(), includeSelf = false } = {}) {
   const self = lower(wallet);
   const choices = new Map();
   for (const campaign of campaigns) {
@@ -70,8 +71,8 @@ export function inviterChoices(wallet, { roster = [], campaigns = [], campaignId
         campaign.status !== 'published' ||
         !(Date.parse(campaign.startsAt) <= now && now < Date.parse(campaign.endsAt))) continue;
     for (const curated of campaign.curatedReferrers || []) {
-      if (isWallet(curated) && lower(curated) !== self) choices.set(lower(curated),
-        { wallet: lower(curated), name: campaign.curatedReferrerNames?.[lower(curated)] ||
+      if (isWallet(curated) && (includeSelf || lower(curated) !== self)) choices.set(lower(curated),
+        { wallet: lower(curated), ...(lower(curated) === self && { self: true }), name: campaign.curatedReferrerNames?.[lower(curated)] ||
           roster.find(person => person.wallet === lower(curated))?.name || '' });
     }
   }
@@ -144,7 +145,7 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
   if (openDialog) return openDialog;
   const wallet = lower(current.address);
   const [roster, state] = await Promise.all([loadRoster(), loadPromotionsState()]);
-  const choices = inviterChoices(wallet, { roster, campaigns: state.campaigns || [],
+  const choices = inviterChoices(wallet, { roster, campaigns: state.campaigns || [], includeSelf: true,
     campaignId: new URLSearchParams(location.search).get('promotion') || '' });
   const dialog = doc.createElement('dialog');
   dialog.className = 'inviter-prompt';
@@ -188,13 +189,14 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
     label.textContent = choice.name || short(choice.wallet);
     void lookup.then(found => {
       label.textContent = found.label;
-      chip.title = found.label;
+      chip.title = choice.self ? `${found.label} (you; newcomers tap this)` : found.label;
       if (chosen === choice.wallet) other.value = found.label;
     });
     chip.append(avatarNode(doc, lookup), label);
     chip.addEventListener('click', () => {
       other.value = label.textContent;
       select(choice.wallet);
+      if (choice.self) status.textContent = 'That’s you 🙂 Newcomers tap this avatar to choose you.';
     });
     chipBox.append(chip);
   }
