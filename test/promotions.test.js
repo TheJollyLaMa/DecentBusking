@@ -1899,6 +1899,92 @@ test('approved Supporter gifts enter payroll immediately, deduplicate, and survi
   assert.equal(state.participantProfiles.find(profile => profile.wallet === alice.address.toLowerCase()).supporterToken.delivery, 'owed');
 });
 
+test('ENS name gifts require recipient choice, admin price approval, and verified mainnet ownership', async () => {
+  const musician = Wallet.createRandom();
+  const ensCommitHash = '0x' + 'cd'.repeat(32);
+  const ensRegisterHash = '0x' + 'de'.repeat(32);
+  const ensCommitBlockHash = '0x' + '34'.repeat(32);
+  const ensRegisterBlockHash = '0x' + '56'.repeat(32);
+  let premium = 0n, commitState = 'active';
+  const f = await fixture({
+    readPlaylist: () => [{ trackId: 'ens-gift-track', title: 'Minted track', mintStatus: 'minted',
+      tokenId: '71', mintRecipient: musician.address }],
+    readSupporterInventory: async () => ({ erc1155: true, balanceUnits: 11n }),
+    quoteEnsGiftName: async () => ({ available: true, baseWei: '4000000000000000', premiumWei: premium.toString() }),
+    verifyEnsGiftCommit: async ({ txHash: hash }) => ({ txHash: hash.toLowerCase(),
+      blockNumber: 101, blockHash: ensCommitBlockHash,
+      committedAt: new Date(epoch).toISOString() }),
+    ensGiftCommitStatus: async () => commitState,
+    verifyEnsGiftRegistration: async ({ txHash: hash, owner: recipient, capWei }) => {
+      assert.equal(capWei, '5000000000000000');
+      return { txHash: hash.toLowerCase(), blockNumber: 102, blockHash: ensRegisterBlockHash,
+        deliveredAt: new Date(epoch + 1000).toISOString(),
+        expiresAt: new Date(epoch + (365 * 24 * 60 * 60 + 1) * 1000).toISOString(),
+        owner: recipient.toLowerCase() };
+    },
+  });
+  const { REFERRAL_SETTLEMENT_VERSION, SUPPORTER_REWARD } = f.shared;
+  const legAmounts = { referrer: '1000000', musician: '1000000', 'dbusk-top10': '0', 'dbusk-playback': '0' };
+  const campaign = await f.create(input({ template: 'musician-referral', title: 'ENS pilot gift',
+    rewardUnits: '2000000', budgetUnits: '2000000', maxAwards: 1, requiredVotes: 1, legAmounts,
+    curatedReferrers: [alice.address], settlementVersion: REFERRAL_SETTLEMENT_VERSION,
+    supporterRewards: [SUPPORTER_REWARD],
+    gifts: [{ trigger: 'participation', amountUnits: '0', supporter: false,
+      ensName: { capAsset: 'eth', capUnits: '5000000000000000', minLength: 5 } }] }));
+  await f.publish(campaign);
+  await f.join(campaign, alice);
+  await f.exec({ action: 'join', campaignId: campaign.id, referrer: alice.address, trackId: 'ens-gift-track',
+    acceptTerms: true, termsVersion: campaign.version }, musician);
+  await f.exec({ action: 'vote', campaignId: campaign.id, playId: 'ens-gift-song', subjectWallet: musician.address,
+    voterId: 'browser-ens-gift-0000000', vote: 1 }, musician);
+  const claim = (await f.exec({ action: 'claim', campaignId: campaign.id, musicianWallet: musician.address,
+    evidence: 'Verified minted playlist track' }, alice)).claims[0];
+  await f.exec({ action: 'review', claimId: claim.id, decision: 'approved', reason: 'Reviewed the pilot conversion' });
+  const awarded = (await f.exec({ action: 'award-gifts', campaignId: campaign.id })).campaigns[0];
+  let award = awarded.giftAwards[0];
+  assert.equal(award.ensName.status, 'owed');
+  await assert.rejects(f.exec({ action: 'choose-ens-name', campaignId: campaign.id, giftId: award.id,
+    label: 'myname' }, bob), /no selectable ENS name gift/);
+  await f.exec({ action: 'choose-ens-name', campaignId: campaign.id, giftId: award.id, label: 'myname.eth' }, alice);
+  premium = 1n;
+  await assert.rejects(f.exec({ action: 'approve-ens-name', campaignId: campaign.id,
+    giftId: award.id, wallet: alice.address }), /Premium ENS names/);
+  premium = 0n;
+  await f.exec({ action: 'approve-ens-name', campaignId: campaign.id, giftId: award.id, wallet: alice.address });
+  await f.exec({ action: 'prepare-ens-commit', campaignId: campaign.id, giftId: award.id, wallet: alice.address,
+    commitment: ensCommitHash });
+  award = (await f.view()).campaigns[0].giftAwards[0];
+  assert.equal(award.ensName.status, 'prepared');
+  assert.equal(JSON.stringify(award.ensName).includes('secret'), false, 'the ENS commit secret is never checkpointed');
+  await assert.rejects(f.exec({ action: 'reset-ens-commit', campaignId: campaign.id,
+    giftId: award.id, wallet: alice.address }), /Only an unbroadcast commitment or an expired ENS commit/);
+  await f.exec({ action: 'record-ens-commit', campaignId: campaign.id, giftId: award.id,
+    wallet: alice.address, txHash: ensCommitHash });
+  assert.equal((await f.view()).campaigns[0].giftAwards[0].ensName.status, 'committed');
+  commitState = 'expired';
+  await f.exec({ action: 'reset-ens-commit', campaignId: campaign.id, giftId: award.id, wallet: alice.address });
+  assert.equal((await f.view()).campaigns[0].giftAwards[0].ensName.status, 'approved');
+  await f.exec({ action: 'prepare-ens-commit', campaignId: campaign.id, giftId: award.id, wallet: alice.address,
+    commitment: '0x' + 'ef'.repeat(32) });
+  await f.exec({ action: 'record-ens-commit', campaignId: campaign.id, giftId: award.id,
+    wallet: alice.address, txHash: '0x' + 'ef'.repeat(32) });
+  const delivered = (await f.exec({ action: 'record-ens-registration', campaignId: campaign.id, giftId: award.id,
+    wallet: alice.address, txHash: ensRegisterHash })).campaigns[0].giftAwards[0].ensName;
+  assert.equal(delivered.status, 'delivered');
+  assert.equal(delivered.owner, alice.address.toLowerCase());
+  assert.equal(delivered.registerTxHash, ensRegisterHash);
+  const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
+  assert.doesNotThrow(() => validatePromotionCheckpoint(f.stored()));
+  const invalidReviewer = structuredClone(f.stored());
+  invalidReviewer.campaigns[0].giftAwards[0].ensName.approvedBy = 'not-a-wallet';
+  assert.throws(() => validatePromotionCheckpoint(invalidReviewer), /Invalid promotions checkpoint/);
+  f.setTime(Date.parse(campaign.claimDeadline) + 1);
+  const { activeReferralInvites } = await import('../js/profile-inbox.mjs');
+  const cards = activeReferralInvites(await f.service.publicState(), alice.address, Date.parse(campaign.claimDeadline) + 1);
+  assert.equal(cards.length, 1, 'the public profile keeps delivered-name instructions after claims close');
+  assert.equal(cards[0].giftAwards[0].ensName.name, 'myname.eth');
+});
+
 test('Canopy pinning campaigns draw from dcanopy-pinners, read Canopy node progress and carry Canopy work references', async () => {
   const { newYorkDayPeriod } = await import('../js/payroll-week.mjs');
   const day = { ...newYorkDayPeriod('2026-10-31'), successfulChecks: 20, failedChecks: 0, qualified: true };

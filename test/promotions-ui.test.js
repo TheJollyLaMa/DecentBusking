@@ -274,6 +274,10 @@ test('referral campaign blob titles, reuses templates and checks the referrals f
   assert.equal(payload.title, 'Jose Referral Campaign');
   assert.equal(payload.fund, 'dbusk-referrals');
   assert.equal(payload.budgetUnits, '150000000');
+  const ensGift = referralCampaignPayload({ title: 'ENS', startsAt, endsAt, claimDeadline, referrers: [wallet],
+    gifts: [{ trigger: 'participation', amountUnits: '0', supporter: false,
+      ensName: { capAsset: 'eth', capUnits: '5000000000000000', minLength: 5 } }] });
+  assert.match(ensGift.terms, /At most 6 names.*Ξ0\.03 total, plus mainnet gas/);
   assert.equal(referralCampaignPayload({ title: '', startsAt, endsAt, claimDeadline, referrers: [] }).title, 'Referral Campaign');
   assert.throws(() => referralCampaignPayload({ title: '', startsAt: endsAt, endsAt: startsAt, claimDeadline, referrers: [] }), /End must be after start/);
   const legAmounts = { referrer: '20000000', musician: '10000000', 'dbusk-top10': '5000000', 'dbusk-playback': '5000000' };
@@ -338,7 +342,8 @@ test('publication match rounding is integer-exact and basket identities reject m
   const { referralCampaignPayload } = await import('../js/referral-campaign-editor.mjs');
   const config = { startsAt: new Date(Date.now() + 86400000).toISOString(),
     endsAt: new Date(Date.now() + 2 * 86400000).toISOString(), claimDeadline: new Date(Date.now() + 3 * 86400000).toISOString(), referrers: [] };
-  assert.throws(() => referralCampaignPayload({ ...config, gifts: [{ trigger: 'top', amountUnits: '1000000', supporter: true }] }), /DNFTs only/);
+  assert.throws(() => referralCampaignPayload({ ...config, gifts: [{ trigger: 'top', amountUnits: '1000000', supporter: true }] }),
+    /Supporter DNFT or a one-year ENS name/);
 });
 
 test('Payroll resumes the USDC phase without re-paying the source and never treats approval as a deposit', async t => {
@@ -549,27 +554,37 @@ test('Supporter payroll sends one #75 from the admin wallet only after a journal
   assert.deepEqual(buttons(), []);
 });
 
-test('earned Supporters do not keep an expired referral invitation in For You', async () => {
+test('ENS awards keep name selection and renewal instructions in For You after the offer ends', async () => {
   const { activeReferralInvites, renderReferralInviteCard } = await import('../js/profile-inbox.mjs');
   const wallet = '0x' + '12'.repeat(20);
   const now = Date.parse('2026-11-15T00:00:00Z');
   const profile = { wallet, campaignId: 'offer-1', title: 'Referral', status: 'archived',
     endsAt: '2026-11-10T00:00:00Z', claimDeadline: '2026-11-11T00:00:00Z',
     supporterToken: { eligible: true, delivery: 'owed' },
-    gifts: [{ trigger: 'participation', amountUnits: '0', supporter: true }],
-    giftAwards: [{ trigger: 'participation', amountUnits: '0', status: 'supporter-only' }] };
-  assert.deepEqual(activeReferralInvites({ participantProfiles: [profile] }, wallet, now), []);
-  const node = tag => ({ tag, children: [], dataset: {}, style: { setProperty() {} },
+    gifts: [{ trigger: 'participation', amountUnits: '0', supporter: true,
+      ensName: { capAsset: 'eth', capUnits: '5000000000000000', minLength: 5 } }],
+    giftAwards: [{ trigger: 'participation', amountUnits: '0', status: 'supporter-only',
+      ensName: { status: 'owed', history: [] } }] };
+  assert.deepEqual(activeReferralInvites({ participantProfiles: [profile] }, wallet, now), [profile]);
+  assert.deepEqual(activeReferralInvites({ participantProfiles: [{ ...profile, giftAwards: [] }] }, wallet, now), [],
+    'a Supporter alone does not keep the expired invitation visible');
+  assert.deepEqual(activeReferralInvites({ participantProfiles: [profile] }, '0x' + '34'.repeat(20), now), []);
+  const node = tag => ({ tag, children: [], dataset: {}, style: { setProperty() {} }, content: { cloneNode: () => ({}) },
     classList: { add() {}, remove() {} }, append(...items) { this.children.push(...items); },
-    setAttribute() {}, addEventListener() {} });
+    setAttribute() {}, addEventListener() {}, querySelector: () => null });
   const doc = { createElement: node };
   const walk = n => [n, ...(n.children || []).flatMap(walk)];
   const card = renderReferralInviteCard(profile, { wallet, doc, now });
-  assert.ok(walk(card).some(n => n.textContent === '🎖 awaiting delivery'));
+  assert.ok(walk(card).some(n => n.textContent === '🪪 name gift pending'));
   assert.match(walk(card).find(n => n.className?.includes('inbox-gift')).textContent, /🎁$/);
   profile.supporterToken.delivery = 'delivered';
-  assert.deepEqual(activeReferralInvites({ participantProfiles: [profile] }, wallet, now), []);
+  assert.deepEqual(activeReferralInvites({ participantProfiles: [profile] }, wallet, now), [profile]);
+  const namePendingCard = renderReferralInviteCard(profile, { wallet, doc, now });
+  assert.match(walk(namePendingCard).find(n => n.className?.includes('inbox-gift')).textContent, /🎁$/);
+  profile.giftAwards[0].ensName.status = 'delivered';
+  assert.deepEqual(activeReferralInvites({ participantProfiles: [profile] }, wallet, now), [profile]);
   const deliveredCard = renderReferralInviteCard(profile, { wallet, doc, now });
+  assert.ok(walk(deliveredCard).some(n => n.textContent === '🪪 your .eth name'));
   assert.match(walk(deliveredCard).find(n => n.className?.includes('inbox-gift')).textContent, /✅$/);
 });
 

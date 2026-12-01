@@ -1,6 +1,7 @@
 import { MUSICIAN_REFERRAL_PILOT, REFERRALS_FUND, PROMOTIONS_USDC,
   referralCampaignTitle, musicianReferralConfig, CAMPAIGN_ASSETS, campaignAsset, formatAssetUnits, parseAssetAmount,
-  campaignGifts, campaignGiftReserveUnits, CAMPAIGN_GIFT_TRIGGERS, CAMPAIGN_GIFT_ICONS, CAMPAIGN_GIFT_LABELS } from './promotions.mjs?v=20261126-eth-gifts';
+  campaignGifts, campaignGiftReserveUnits, CAMPAIGN_GIFT_TRIGGERS, CAMPAIGN_GIFT_ICONS, CAMPAIGN_GIFT_LABELS,
+  ensNameGiftCapText, ENS_NAME_GIFT_DEFAULT_MIN_LENGTH } from './promotions.mjs?v=20261211-ens-name-gift';
 import { SUPPORTER_REWARD_ABI, campaignSupporterRewards, supporterRewardKey,
   REFERRAL_SETTLEMENT_VERSION, referralFundMatchUnits, referralSettlementTerms } from './promotions.mjs?v=20261126-eth-gifts';
 import { cachedEthUsd, loadEthUsd, weiToUsdText } from './eth-usd-quote.mjs?v=20261126-eth-gifts';
@@ -10,6 +11,7 @@ import { getBaseReadProvider } from './base-chain.mjs';
 import { depositSettlementUsdc } from './settlement-funds.mjs';
 import { fetchPromotionsState, signedPromotionCommand, promotionWallet, resolvePromotionWallet,
   openPromotionCalendarEditor, sendCampaignGift, reconcileCampaignGift, releaseCampaignGiftPreparation } from './promotions-ui.mjs?v=20261126-eth-gifts';
+import { ensGiftStatusText, runEnsGiftRegistration } from './ens-name-gift.mjs?v=20261211-ens-name-gift';
 
 export const REFERRAL_ROUTER_ADDRESS = '0x8ecca903e2a6Daa8CCbB933700e4F2C58C44A4B5';
 const ROUTER_ABI = [
@@ -94,7 +96,9 @@ export function referralCampaignPayload({ title, startsAt, endsAt, claimDeadline
   if (!config.valid) throw new Error('Budget must be an exact multiple of the per-musician total, with a referrer reward');
   const giftList = campaignGifts(gifts);
   if (!giftList) throw new Error('Each gift needs an amount or a 🎖 Supporter token');
-  if (giftList.some(gift => gift.amountUnits !== '0' || !gift.supporter)) throw new Error('New referral gifts are Supporter DNFTs only');
+  if (giftList.some(gift => gift.amountUnits !== '0' || !gift.supporter && !gift.ensName)) {
+    throw new Error('Referral gifts must include a Supporter DNFT or a one-year ENS name');
+  }
   const rewards = campaignSupporterRewards(supporterRewards);
   if (!rewards) throw new Error('Choose 1–8 distinct Base Supporter DNFTs');
   for (const id of ['dbusk-top10', 'dbusk-playback']) {
@@ -107,7 +111,8 @@ export function referralCampaignPayload({ title, startsAt, endsAt, claimDeadline
   if (Date.parse(claimDeadline) < Date.parse(endsAt)) throw new Error('Claim date must be on or after the end');
   return { template: MUSICIAN_REFERRAL_PILOT.template, title: referralCampaignTitle(title),
     criteria: `A verified minted playlist track and ${config.requiredVotes} distinct campaign-scoped signed song votes per new musician; subject to admin review.`,
-    terms: referralSettlementTerms({ ...config, asset, baseBudgetUnits: config.baseBudgetUnits, legAmounts: config.amounts, fundMatchQuote }),
+    terms: referralSettlementTerms({ ...config, asset, baseBudgetUnits: config.baseBudgetUnits, legAmounts: config.amounts,
+      fundMatchQuote, gifts: giftList, maxAwards: config.maxConversions }),
     rewardUnits: config.rewardUnits, budgetUnits: config.baseBudgetUnits,
     maxAwards: config.maxConversions, fund: REFERRALS_FUND, legAmounts: config.amounts, requiredVotes: config.requiredVotes,
     asset: asset === 'eth' ? 'eth' : 'usdc', gifts: giftList,
@@ -127,6 +132,7 @@ async function readReferralFund(budgetUnits = BUDGET, asset = CAMPAIGN_ASSETS.us
   const [fund, balance, state] = await Promise.all([router.funds(fundId), router.fundBalances(fundId, asset.address), fetchPromotionsState()]);
   return { exists: !!(fund.exists ?? fund[2]), active: !!(fund.active ?? fund[1]), revision: state.revision, asset: asset.id,
     supportsSettlement: state.features?.referralSettlement === REFERRAL_SETTLEMENT_VERSION,
+    supportsEnsGifts: state.features?.ensNameGift === true,
     ...referralFundAvailability({ balanceUnits: balance, campaigns: state.campaigns || [], budgetUnits, asset: asset.id }) };
 }
 
@@ -177,7 +183,7 @@ export function openReferralCampaignEditor({ startsAt, template = null, campaign
   const giftReserve = () => campaignGiftReserveUnits({ gifts: campaignGifts(values.gifts) || [], curatedReferrers: [...values.referrers] });
   const required = () => BigInt(values.budgetUnits) + giftReserve();
   const nameOf = wallet => values.names[wallet] || contributors.find(c => c.wallet === wallet)?.name || short(wallet);
-  const giftChip = gift => `${CAMPAIGN_GIFT_ICONS[gift.trigger]} ${gift.amountUnits !== '0' ? money(gift.amountUnits) : ''}${gift.supporter ? '🎖' : ''}`.trim();
+  const giftChip = gift => `${CAMPAIGN_GIFT_ICONS[gift.trigger]} ${gift.amountUnits !== '0' ? money(gift.amountUnits) : ''}${gift.supporter ? '🎖' : ''}${gift.ensName ? '🪪' : ''}`.trim();
   const config = () => musicianReferralConfig({ legAmounts: values.legAmounts, baseBudgetUnits: values.budgetUnits, requiredVotes: values.requiredVotes });
   let fund = null;
   let busy = false;
@@ -456,14 +462,85 @@ export function openReferralCampaignEditor({ startsAt, template = null, campaign
           changed();
         });
         toggle.append(on, el('span', 'rc-icon', CAMPAIGN_GIFT_ICONS[trigger]), el('span', '', trigger === 'top' ? 'Top referrer' : trigger === 'completion' ? 'Campaign filled' : 'Participation'));
-        line.append(toggle, el('small', 'rc-help', GIFT_HINTS[trigger]));
+        const options = el('div', 'rc-gift-options');
+        if (gift) {
+          const supporterLabel = el('label', 'rc-check');
+          const supporter = el('input');
+          supporter.type = 'checkbox';
+          supporter.checked = !!gift.supporter;
+          supporter.setAttribute('aria-label', `${trigger} Supporter DNFT gift`);
+          supporter.addEventListener('change', () => {
+            gift.supporter = supporter.checked;
+            if (!gift.supporter && !gift.ensName && gift.amountUnits === '0') values.gifts = values.gifts.filter(item => item !== gift);
+            changed();
+          });
+          supporterLabel.append(supporter, el('span', '', 'Supporter DNFT'));
+          options.append(supporterLabel);
+
+          const ensLabel = el('label', 'rc-check');
+          const ensEnabled = el('input');
+          ensEnabled.type = 'checkbox';
+          ensEnabled.checked = !!gift.ensName;
+          ensEnabled.setAttribute('aria-label', `${trigger} one-year ENS name gift`);
+          ensEnabled.addEventListener('change', () => {
+            gift.ensName = ensEnabled.checked
+              ? { capAsset: 'eth', capUnits: '', minLength: ENS_NAME_GIFT_DEFAULT_MIN_LENGTH }
+              : undefined;
+            if (!gift.supporter && !gift.ensName && gift.amountUnits === '0') values.gifts = values.gifts.filter(item => item !== gift);
+            rerenderGifts();
+            changed();
+          });
+          ensLabel.append(ensEnabled, el('span', '', 'One-year .eth name'));
+          options.append(ensLabel);
+          if (gift.ensName) {
+            const cap = el('input', 'rc-ens-cap');
+            cap.type = 'number';
+            cap.min = '0.000001';
+            cap.max = '1';
+            cap.step = '0.000001';
+            cap.placeholder = 'Per-name cap (ETH)';
+            cap.value = gift.ensName.capUnits
+              ? formatAssetUnits(gift.ensName.capUnits, CAMPAIGN_ASSETS.eth).replace(/ ETH$/, '') : '';
+            cap.setAttribute('aria-label', `Maximum mainnet ETH per ${trigger} ENS gift`);
+            cap.addEventListener('change', () => {
+              const capUnits = parseAssetAmount(cap.value, CAMPAIGN_ASSETS.eth);
+              gift.ensName.capUnits = capUnits || '';
+              changed();
+            });
+            const minLength = el('input', 'rc-ens-min-length');
+            minLength.type = 'number';
+            minLength.min = '5';
+            minLength.max = '63';
+            minLength.step = '1';
+            minLength.value = String(gift.ensName.minLength || ENS_NAME_GIFT_DEFAULT_MIN_LENGTH);
+            minLength.setAttribute('aria-label', `Minimum ENS name length for ${trigger} gift`);
+            minLength.addEventListener('change', () => {
+              gift.ensName.minLength = Number(minLength.value);
+              changed();
+            });
+            const help = el('small', 'rc-help', 'Maximum 1 ETH per name. Mainnet ETH is paid separately from the Base campaign fund; choose the cap and minimum before publishing.');
+            options.append(cap, minLength, help);
+          }
+        }
+        line.append(toggle, el('small', 'rc-help', GIFT_HINTS[trigger]), options);
         return line;
       }), basketEditor(), reserve, pill('✓', 'Done', done));
       updateReserve();
     };
     updateReserve = () => {
       const valid = !!campaignGifts(values.gifts);
-      reserve.textContent = !valid ? '⚠️ Each gift needs an amount or 🎖' : values.gifts.length ? `🔒 ${both(giftReserve())} set aside` : '';
+      const ensGift = values.gifts.find(gift => gift.ensName);
+      let mainnetExposure = '';
+      if (ensGift) {
+        const c = config();
+        if (c.valid && ensGift.ensName.capUnits && /^[1-9]\d*$/.test(ensGift.ensName.capUnits)) {
+          const total = BigInt(ensGift.ensName.capUnits) * BigInt(c.maxConversions);
+          mainnetExposure = ` · 🪪 worst case ${c.maxConversions} name${c.maxConversions === 1 ? '' : 's'} × ${ensNameGiftCapText(ensGift.ensName)} = ${formatAssetUnits(total, CAMPAIGN_ASSETS.eth)} mainnet ETH, plus gas (admin wallet; separate from Base funds)`;
+        } else mainnetExposure = ' · 🪪 choose the per-name cap; mainnet ETH is funded separately by the admin';
+      }
+      reserve.textContent = !valid
+        ? '⚠️ Each gift needs an amount or gift, and each campaign may include only one ENS name gift with a valid ETH cap.'
+        : values.gifts.length ? `🔒 ${both(giftReserve())} set aside${mainnetExposure}` : '';
       reserve.dataset.tone = valid ? '' : 'error';
     };
     rerenderGifts();
@@ -579,8 +656,67 @@ export function openReferralCampaignEditor({ startsAt, template = null, campaign
       else items.push(...current.giftAwards.map(award => {
         const line = el('span', 'rc-chip rc-award');
         line.title = `${CAMPAIGN_GIFT_LABELS[award.trigger]} · ${award.wallet}`;
-        line.append(el('span', '', `${CAMPAIGN_GIFT_ICONS[award.trigger]} ${nameOf(award.wallet)} ${award.amountUnits !== '0' ? money(award.amountUnits) : '🎖'}`));
-        if (award.status === 'paid') {
+        line.append(el('span', '', `${CAMPAIGN_GIFT_ICONS[award.trigger]} ${nameOf(award.wallet)} ${award.amountUnits !== '0' ? money(award.amountUnits) : award.ensName ? '🪪' : '🎖'}`));
+        if (award.ensName) {
+          const ens = award.ensName;
+          line.append(el('span', 'rc-ens-gift-status', ensGiftStatusText(ens)));
+          if (isAdminWallet() && ens.status === 'chosen') {
+            const approve = pill('✓ Approve name', `Approve ${ens.name} after reviewing the recipient and current ENS price`);
+            approve.addEventListener('click', () => act(approve, () => adminCommand({
+              action: 'approve-ens-name', campaignId: current.id, giftId: award.id, wallet: award.wallet,
+            })));
+            const reject = pill('↻ Request new name', `Reject ${ens.name}; recipient may choose another name`);
+            reject.addEventListener('click', () => {
+              const reason = prompt('Why should the recipient choose a different ENS name?');
+              if (!reason?.trim()) return;
+              void act(reject, () => adminCommand({ action: 'reject-ens-name', campaignId: current.id,
+                giftId: award.id, wallet: award.wallet, reason }));
+            });
+            line.append(approve, reject);
+          } else if (isAdminWallet() && ['approved', 'prepared', 'committed'].includes(ens.status)) {
+            const register = pill('🪪 Register name', 'Commit, wait for the ENS anti-front-running delay, then register on Ethereum mainnet');
+            register.addEventListener('click', () => act(register, () => runEnsGiftRegistration({
+              campaign: current, award, command: adminCommand, adminAddress: window._wallet?.address,
+              onStatus: message => say(message, 'info'),
+            })));
+            line.append(register);
+            if (ens.status === 'prepared') {
+              const hash = el('input', 'rc-gift-hash');
+              hash.placeholder = 'Mainnet commit tx hash';
+              hash.setAttribute('aria-label', `Ethereum commit transaction hash for ${ens.name}`);
+              const reconcileCommit = pill('↻ Record commit', 'Verify and record a confirmed Ethereum mainnet ENS commit');
+              reconcileCommit.addEventListener('click', () => act(reconcileCommit, () => adminCommand({
+                action: 'record-ens-commit', campaignId: current.id, giftId: award.id,
+                wallet: award.wallet, txHash: hash.value.trim(),
+              })));
+              line.append(hash, reconcileCommit);
+            }
+            if (ens.status === 'committed') {
+              const hash = el('input', 'rc-gift-hash');
+              hash.placeholder = 'Mainnet registration tx hash';
+              hash.setAttribute('aria-label', `Ethereum registration transaction hash for ${ens.name}`);
+              const reconcileRegistration = pill('↻ Verify registration', 'Verify ownership and address resolution from a confirmed mainnet registration');
+              reconcileRegistration.addEventListener('click', () => act(reconcileRegistration, () => adminCommand({
+                action: 'record-ens-registration', campaignId: current.id, giftId: award.id,
+                wallet: award.wallet, txHash: hash.value.trim(),
+              })));
+              line.append(hash, reconcileRegistration);
+            }
+            if (['prepared', 'committed'].includes(ens.status)) {
+              const reset = pill('↻ Reset ENS commit', 'Reset only if the commit was never broadcast or its on-chain window expired');
+              reset.addEventListener('click', () => act(reset, () => adminCommand({
+                action: 'reset-ens-commit', campaignId: current.id, giftId: award.id, wallet: award.wallet,
+              })));
+              line.append(reset);
+            }
+          }
+          if (ens.status === 'delivered') {
+            const receipt = el('a', '', `✅ expires ${new Date(ens.expiresAt).toLocaleDateString()}`);
+            receipt.href = `https://etherscan.io/tx/${ens.registerTxHash}`;
+            receipt.target = '_blank'; receipt.rel = 'noopener';
+            line.append(receipt);
+          }
+        } else if (award.status === 'paid') {
           const receipt = el('a', '', '✅');
           receipt.href = `https://basescan.org/tx/${award.txHash}`;
           receipt.target = '_blank'; receipt.rel = 'noopener';
@@ -636,10 +772,11 @@ export function openReferralCampaignEditor({ startsAt, template = null, campaign
         BigInt(values.legAmounts[id]) > 0n && BigInt(referralFundMatchUnits(values.legAmounts[id], values.fundMatchQuote)) < 10000n)) {
       message = 'Each positive fund share must match at least one USDC cent.'; tone = 'error';
     }
-    else if (!campaignGifts(values.gifts)) { message = '⚠️ Each gift needs an amount or 🎖'; tone = 'error'; }
+    else if (!campaignGifts(values.gifts)) { message = '⚠️ Check the gift options; each campaign may include one ENS name gift with a valid per-name ETH cap.'; tone = 'error'; }
     else if (fund?.error) { message = `⚠️ ${fund.error}`; tone = 'error'; }
     else if (!ready) message = '⏳ Checking fund…';
     else if (!fund.supportsSettlement) { message = 'Campaign publication is paused until the new matching/basket backend is deployed. Do not use the older Run button.'; tone = 'error'; }
+    else if (values.gifts.some(gift => gift.ensName) && !fund.supportsEnsGifts) { message = 'Campaign publication is paused until Ethereum mainnet ENS gift verification is available.'; tone = 'error'; }
     else if (!fund.exists || !fund.active) { message = `🏦 Create or restore ${REFERRALS_FUND} in Admin Community Calendar → Fund Allocations`; tone = 'error'; }
     else {
       const giftNote = gifts > 0n ? ` incl. 🎁 ${money(gifts)}` : '';
@@ -683,6 +820,9 @@ export function openReferralCampaignEditor({ startsAt, template = null, campaign
       await refreshFund();
       if (fund.error || !fund.exists || !fund.active) throw new Error(fund.error || `Create ${REFERRALS_FUND} first`);
       if (!fund.supportsSettlement) throw new Error('The worker does not yet support verified fund matches and DNFT baskets');
+      if (payload.gifts.some(gift => gift.ensName) && !fund.supportsEnsGifts) {
+        throw new Error('The worker does not yet support verified Ethereum mainnet ENS gifts');
+      }
       for (const reward of payload.supporterRewards) {
         const token = new w.ethers.Contract(reward.contract, SUPPORTER_REWARD_ABI, w.signer);
         if (!await token.supportsInterface('0xd9b67a26') || await token.balanceOf(w.address, reward.tokenId) < 1n) {

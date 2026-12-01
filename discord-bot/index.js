@@ -15,6 +15,7 @@ import { createLiveRecorder, createLiveRecordingStore, downloadRecordingSegment,
 import { createRehearsalService } from './rehearsal.js';
 import { createRehearsalStore } from './rehearsal-store.js';
 import { createPromotions } from './promotions.js';
+import { createEnsNameGiftVerifier } from './ens-name-gift-verifier.js';
 import { OMMM_V1_BASE } from '../js/promotions.mjs';
 import { createFirstProjectVerifier } from './first-project.js';
 import { CANOPY_PINNER_LABELS, createCanopyCreatorVerifier, createCanopyManifestSource,
@@ -2147,9 +2148,14 @@ async function main() {
         beforeUpload: checkpointMirror ? (bytes, options) => checkpointMirror.mirror(bytes, options) : undefined });
       const promotionsStore = await createPromotionStore({ file: process.env.PROMOTIONS_STORAGE_PATH,
         checkpoint });
+      const ensNameGiftVerifier = createEnsNameGiftVerifier();
       promotions = createPromotions({ restore: promotionsStore.restore, save: promotionsStore.save,
         getCheckpointUri: promotionsStore.getCheckpointUri,
         provider: paymentProvider, routerAddress: payrollAssets.routerAddress, ownerWallet: config.mintOwnerWallet,
+        quoteEnsGiftName: ensNameGiftVerifier.quote,
+        verifyEnsGiftCommit: ensNameGiftVerifier.verifyCommit,
+        ensGiftCommitStatus: ensNameGiftVerifier.commitStatus,
+        verifyEnsGiftRegistration: ensNameGiftVerifier.verifyRegistration,
         ommmAddress: process.env.OMMM_V1_ADDRESS || OMMM_V1_BASE,
         readFirstProject: createFirstProjectVerifier({ provider: paymentProvider,
           collectionAddress: process.env.SUPPORTER_CREATOR_COLLECTION_ADDRESS,

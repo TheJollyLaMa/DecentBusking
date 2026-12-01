@@ -33,6 +33,13 @@
 .inbox-facts { display: flex; flex-wrap: wrap; gap: 5px; align-self: start; }
 .inbox-facts span { padding: 3px 9px; border-radius: 999px; background: #ffffff14; font-size: .75rem; }
 .inbox-facts .is-glow { background: #f4d38033; box-shadow: 0 0 12px #f4d38066; }
+.inbox-ens-gift { width: 100%; margin: 8px 0; }
+.inbox-ens-gift .ens-gift-card { padding: 12px; border: 1px solid #f4d38055; border-radius: 14px; background: #101b29aa; }
+.inbox-ens-gift .ens-gift-choose { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.inbox-ens-gift .ens-gift-choose label { grid-column: 1 / -1; display: grid; gap: 4px; }
+.inbox-ens-gift .ens-gift-choose input { min-width: 0; }
+.inbox-ens-gift .ens-gift-quote { grid-column: 1 / -1; margin: 0; color: #d3deeb; font-size: .82rem; }
+.inbox-ens-gift .ens-gift-instructions { padding-left: 20px; color: #d3deeb; }
 .inbox-aliens { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 40px; margin: 4px 0 8px; }
 .inbox-aliens small { color: #c3d0df; }
 .inbox-alien { display: grid; place-items: center; width: 38px; height: 38px; margin-left: -6px; border-radius: 999px; background: conic-gradient(#7ee0b5 calc(var(--p, 0) * 1turn), #ffffff22 0); animation: inbox-pop .4s cubic-bezier(.3, 1.4, .5, 1) both; transition: transform .2s; }

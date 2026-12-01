@@ -1,0 +1,69 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+test('ENS gifts require one recipient-owned name with a bounded mainnet ETH cap', async () => {
+  const { campaignGifts, ensNameGiftConfig, ensNameGiftTerms, campaignGiftWinners } =
+    await import('../js/promotions.mjs');
+  const config = { capAsset: 'eth', capUnits: '5000000000000000', minLength: 5 };
+  assert.deepEqual(ensNameGiftConfig(config), config);
+  assert.equal(ensNameGiftConfig({ ...config, capAsset: 'usd' }), null);
+  assert.equal(ensNameGiftConfig({ ...config, capUnits: '0' }), null);
+  assert.equal(ensNameGiftConfig({ ...config, minLength: 4 }), null);
+  assert.equal(ensNameGiftConfig({ ...config, minLength: 64 }), null);
+  const gifts = campaignGifts([{ trigger: 'participation', amountUnits: '0', supporter: false, ensName: config }]);
+  assert.deepEqual(gifts[0].ensName, config);
+  assert.equal(campaignGifts([
+    ...gifts, { trigger: 'top', amountUnits: '0', supporter: false, ensName: config },
+  ]), null, 'one wallet cannot earn two ENS gifts from one campaign');
+  assert.match(ensNameGiftTerms(gifts), /Ethereum mainnet/);
+  assert.match(ensNameGiftTerms(gifts, 6), /At most 6 names.*Ξ0\.03 total/);
+  const awards = campaignGiftWinners({ id: 'pilot', template: 'musician-referral', maxAwards: 1,
+    curatedReferrers: ['0x' + '11'.repeat(20)], gifts }, [{
+    campaignId: 'pilot', wallet: '0x' + '11'.repeat(20), status: 'approved',
+  }]);
+  assert.deepEqual(awards.map(item => item.ensName), [config]);
+});
+
+test('ENS labels are normalized and limited to one label', async () => {
+  const { normalizeEnsGiftLabel, ensGiftMaxValueWei, ensGiftCapWei, renderEnsGiftCard } =
+    await import('../js/ens-name-gift.mjs');
+  const normalize = value => value.toLowerCase();
+  assert.equal(normalizeEnsGiftLabel('  Musician.ETH ', 5, normalize), 'musician');
+  assert.throws(() => normalizeEnsGiftLabel('tiny.eth', 5, normalize), /at least 5/);
+  assert.throws(() => normalizeEnsGiftLabel('two.words.eth', 5, normalize), /single name/);
+  assert.throws(() => normalizeEnsGiftLabel('bad_name.eth', 5, () => { throw new Error('invalid code point'); }), /ENSIP-15/);
+  assert.equal(ensGiftCapWei({ capAsset: 'eth', capUnits: '1000' }), 1000n);
+  assert.equal(ensGiftMaxValueWei(100n, 105n), '105');
+  assert.throws(() => ensGiftMaxValueWei(106n, 105n), /above the gift cap/);
+  const markup = renderEnsGiftCard({ campaign: { id: 'x', title: '<script>' },
+    award: { ensName: { status: 'chosen', name: '<img>' } }, gift: { capText: '0.005 ETH', minLength: 5 } });
+  assert.doesNotMatch(markup, /<script>|<img>/);
+  assert.match(markup, /&lt;script&gt;/);
+});
+
+test('delivered ENS gifts retain expiry and renewal guidance without a name chooser', async () => {
+  const { renderEnsGiftCard, ensGiftStatusText } = await import('../js/ens-name-gift.mjs');
+  const markup = renderEnsGiftCard({ campaign: { id: 'offer', title: 'Welcome' },
+    award: { id: 'gift-participation', ensName: {
+      status: 'delivered', name: 'newmusician.eth', expiresAt: '2027-12-01T12:00:00Z',
+    } }, gift: { capText: '0.005 ETH', minLength: 5 } });
+  assert.match(markup, /newmusician\.eth is yours/);
+  assert.match(markup, /2027-12-01/);
+  assert.match(markup, /app\.ens\.domains/);
+  assert.match(markup, /Someone else can pay the renewal without taking ownership/);
+  assert.doesNotMatch(markup, /data-ens-gift-form/);
+  assert.match(ensGiftStatusText({ status: 'committed', name: 'newmusician.eth' }), /not reserved/);
+});
+
+test('ENS mainnet verifier refuses an RPC connected to another chain', async () => {
+  const { createEnsNameGiftVerifier } = await import('../discord-bot/ens-name-gift-verifier.js');
+  const calls = [];
+  const verifier = createEnsNameGiftVerifier({ provider: {
+    getNetwork: async () => ({ chainId: 8453n }),
+    getTransactionReceipt: async () => { calls.push('receipt'); },
+  } });
+  await assert.rejects(verifier.quote('example'), /not connected to Ethereum mainnet/);
+  await assert.rejects(verifier.verifyCommit({ txHash: '0x' + '11'.repeat(32), commitment: '0x' + '22'.repeat(32),
+    admin: '0x' + '33'.repeat(20) }), /not connected to Ethereum mainnet/);
+  assert.deepEqual(calls, []);
+});
