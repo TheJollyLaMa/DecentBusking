@@ -325,6 +325,9 @@ test('same-day payment blips retain every receipt and do not mix wallets, types 
   assert.ok(Date.parse(receipts.endUtc) - Date.parse(receipts.startUtc) <= 15 * 60000);
   const mixed = groupCalendarDay([{ ...payment, status: 'cancelled' }, { ...later, status: 'confirmed' }], '2026-11-24');
   assert.equal(mixed[0].status, 'multiple statuses');
+  const campaigns = groupCalendarDay([{ ...payment, type: 'referral_campaign', template: 'pinner' },
+    { ...later, type: 'referral_campaign', template: 'musician-referral' }], '2026-11-24');
+  assert.equal(campaigns[0].template, 'pinner musician-referral', 'the referral guide can find a grouped referral campaign');
   assert.equal(groupCalendarDay([payment, later], '2026-11-24', 'America/Los_Angeles').length, 1);
   assert.equal(groupCalendarDay([payment, later], '2026-11-23', 'America/Los_Angeles').length, 1);
   assert.equal(input[0].members, undefined);

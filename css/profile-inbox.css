@@ -22,6 +22,10 @@
 .inbox-badge { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 999px; background: #ffffff1a; font-size: 1.1rem; animation: inbox-pulse 2.4s ease-in-out infinite; }
 .inbox-referral-title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .inbox-chip { padding: 3px 10px; border-radius: 999px; background: #00000040; font-size: .75rem; }
+.inbox-guide { display: grid; place-items: center; width: 30px; height: 30px; min-height: 0; padding: 0; border: 1px solid #f4d38055; border-radius: 999px; background: #ffffff14; font-size: 1rem; cursor: pointer; animation: inbox-hop 3.2s ease-in-out infinite; }
+.inbox-guide:hover, .inbox-guide:focus-visible { background: #f4d38033; }
+@keyframes inbox-hop { 0%, 84%, 100% { transform: translateY(0); } 90% { transform: translateY(-5px); } }
+@media (prefers-reduced-motion: reduce) { .inbox-guide { animation: none; } }
 .inbox-referral-body { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 14px; margin: 12px 0 8px; }
 .inbox-ring { grid-row: span 2; display: grid; place-items: center; width: 82px; height: 82px; border-radius: 999px; background: radial-gradient(closest-side, #172334 78%, transparent 80% 100%), conic-gradient(#f4d380 calc(var(--p) * 1turn), #ffffff1c 0); transition: background 1s; }
 .inbox-ring strong { font-size: .95rem; }

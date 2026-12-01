@@ -114,6 +114,16 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
   head.append(el(doc, 'span', 'inbox-badge', '🤝'),
     el(doc, 'strong', 'inbox-referral-title', stats.title || 'Referral Campaign'),
     el(doc, 'span', 'inbox-chip', !claimsOpen && supporterOwed ? '🎖 awaiting delivery' : ended ? '⏳ claims open' : `⏳ ${days}d`));
+  const guide = el(doc, 'button', 'inbox-guide', '🐇');
+  guide.type = 'button';
+  guide.title = 'Referral campaign guide';
+  guide.setAttribute('aria-label', 'Open the referral campaign bunny guide');
+  guide.addEventListener('click', () => {
+    // The tour opens Profile itself and will not start over an open dialog.
+    card.closest?.('dialog[open]')?.close();
+    doc.dispatchEvent(new CustomEvent('dbusk:tutorial:start', { detail: { card: 'referrals' } }));
+  });
+  head.append(guide);
   const body = el(doc, 'div', 'inbox-referral-body');
   const money = units => formatAssetUnits(units || 0, campaignAsset(stats));
   const legs = stats.legAmounts || {};

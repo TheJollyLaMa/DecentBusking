@@ -1,11 +1,12 @@
 import { workerEnsProvider } from './ens-client.mjs?v=20261016-ens-worker';
 import { resolveCreatorENS, creatorImageURL } from './creator-profile-data.mjs?v=20261119-musician-care';
+import { isAdminWallet } from './admin-access.mjs';
 
 const lower = value => String(value || '').toLowerCase();
 const isWallet = value => /^0x[0-9a-f]{40}$/i.test(String(value || ''));
 const short = wallet => `${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
-const SKIP_KEY = wallet => `dbusk-inviter-skip:${lower(wallet)}`;
-const ASKED_KEY = 'dbusk-inviter-asked';
+// "Not yet" only snoozes for this page visit: every member needs an inviter, so the card returns.
+const snoozed = new Set();
 
 let rosterRequest;
 let stateRequest;
@@ -49,6 +50,15 @@ export function inviterFor(wallet, { inviters = [], roster = [] } = {}) {
   if (record) return { wallet: record.referrer, name: '', source: 'journal', at: record.at };
   const entry = roster.find(item => item.wallet === target && item.referredBy);
   return entry ? { wallet: entry.referredBy, name: entry.referredByName, source: 'founding' } : null;
+}
+
+/** Everyone needs a recorded inviter except the root admin and founding roots of the invitation tree. */
+// Invitation links need a signed journal record for campaign credit, so `journalOnly` ignores the founding roster.
+export function needsInviter(wallet, { inviters = [], roster = [], admin = isAdminWallet, journalOnly = false } = {}) {
+  const target = lower(wallet);
+  if (!isWallet(target) || admin(target) || inviterFor(target, { inviters, roster: journalOnly ? [] : roster })) return false;
+  const foundingRoot = roster.some(item => item.referredBy === target) && !roster.some(item => item.wallet === target);
+  return !foundingRoot;
 }
 
 /** Curated referrers from open referral campaigns first, then the roster; never the viewer. */
@@ -148,7 +158,7 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
       <label class="inviter-other"><span aria-hidden="true">🔎</span><input name="other" placeholder="name.eth / 0x…" autocomplete="off" spellcheck="false" aria-label="Inviter ENS or wallet"></label>
       <p class="inviter-status" role="status" aria-live="polite"></p>
       <div class="inviter-actions">
-        <button type="button" class="inviter-skip" value="skip">Skip</button>
+        <button type="button" class="inviter-skip" value="skip">Not yet</button>
         <button type="submit" class="inviter-confirm" value="confirm" disabled>👽 That’s them</button>
       </div>
     </form>`;
@@ -207,7 +217,7 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
       resolve(value);
     };
     dialog.querySelector('.inviter-skip').addEventListener('click', () => {
-      try { localStorage.setItem(SKIP_KEY(wallet), new Date().toISOString()); } catch {}
+      snoozed.add(wallet);
       finish('');
     });
     dialog.querySelector('.inviter-guide').addEventListener('click', () => finish('', true));
@@ -239,17 +249,14 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
   return openDialog;
 }
 
-/** One gentle ask per wallet: skipped, already known, or already asked this session → no prompt. */
-export async function maybePromptInviter(options = {}) {
+/** Asks until an inviter is recorded; "Not yet" waits for the next visit, wallet connection or finished tour. */
+export async function maybePromptInviter(options = {}, { ignoreSnooze = false, journalOnly = false } = {}) {
   try {
     const wallet = lower(window._wallet?.address);
-    if (!isWallet(wallet)) return '';
-    try {
-      if (localStorage.getItem(SKIP_KEY(wallet)) || sessionStorage.getItem(`${ASKED_KEY}:${wallet}`)) return '';
-      sessionStorage.setItem(`${ASKED_KEY}:${wallet}`, '1');
-    } catch {}
+    if (!isWallet(wallet) || (!ignoreSnooze && snoozed.has(wallet))) return '';
+    if (document.body?.classList?.contains('decentbusking-tutorial-open')) return '';
     const [roster, state] = await Promise.all([loadRoster(), loadPromotionsState()]);
-    if (inviterFor(wallet, { inviters: state.inviters || [], roster })) return '';
+    if (!needsInviter(wallet, { inviters: state.inviters || [], roster, journalOnly })) return '';
     return await openInviterPrompt(options);
   } catch {
     return '';
@@ -334,16 +341,20 @@ export function watchInviterLink({ doc = document, search = globalThis.location?
     }
   });
   doc.body.append(guide);
-  let asked = false;
-  const ask = async () => {
-    if (asked || !isWallet(window._wallet?.address)) return;
-    asked = true;
-    const state = await loadPromotionsState();
-    if (!(state.inviters || []).some(item => item.wallet === lower(window._wallet.address))) {
-      await openInviterPrompt({ source: 'discord', doc });
-    }
-  };
-  doc.addEventListener('wallet-connected', () => { void ask(); });
+  const ask = ignoreSnooze => maybePromptInviter({ source: 'discord', doc }, { ignoreSnooze, journalOnly: true });
+  doc.addEventListener('wallet-connected', () => { snoozed.clear(); void ask(); });
+  doc.addEventListener('dbusk:tutorial:ended', () => { void ask(true); });
   void ask();
 }
-if (typeof document !== 'undefined') watchInviterLink();
+
+export function watchInviterNeeded({ doc = document, search = globalThis.location?.search || '' } = {}) {
+  if (new URLSearchParams(search).get('inviter') === '1') return;
+  const ask = ignoreSnooze => maybePromptInviter({ source: 'profile', doc }, { ignoreSnooze });
+  doc.addEventListener('wallet-connected', () => { snoozed.clear(); void ask(); });
+  doc.addEventListener('dbusk:tutorial:ended', () => { void ask(true); });
+  void ask();
+}
+if (typeof document !== 'undefined') {
+  watchInviterLink();
+  watchInviterNeeded();
+}
