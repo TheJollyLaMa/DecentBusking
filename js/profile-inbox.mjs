@@ -1,5 +1,8 @@
-import { promotionLink, campaignAsset, formatAssetUnits, pinnerCampaignWindow, CAMPAIGN_GIFT_ICONS, CAMPAIGN_GIFT_LABELS } from './promotions.mjs?v=20261126-eth-gifts';
+import { promotionLink, campaignAsset, formatAssetUnits, pinnerCampaignWindow, CAMPAIGN_GIFT_ICONS, CAMPAIGN_GIFT_LABELS,
+  ensNameGiftCapText } from './promotions.mjs?v=20261211-ens-name-gift';
 import { cachedEthUsd, ethWithUsd, loadEthUsd } from './eth-usd-quote.mjs?v=20261128-pinner-eth';
+import { normalizeEnsGiftLabel, quoteEnsGiftName, ensGiftEthText, renderEnsGiftCard } from './ens-name-gift.mjs?v=20261211-ens-name-gift';
+import { signedPromotionCommand } from './promotions-ui.mjs?v=20261209-referral-guide';
 
 const short = wallet => `${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
 
@@ -8,6 +11,64 @@ function el(doc, tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+function renderEnsGiftSection(stats, award, gift, doc) {
+  const section = el(doc, 'section', 'inbox-ens-gift');
+  const template = doc.createElement('template');
+  template.innerHTML = renderEnsGiftCard({
+    campaign: { id: stats.campaignId, title: stats.title },
+    award,
+    gift: { ...gift.ensName, capText: ensNameGiftCapText(gift.ensName) },
+  });
+  section.append(template.content.cloneNode(true));
+  const form = section.querySelector('[data-ens-gift-form]');
+  if (!form) return section;
+  const input = form.elements.namedItem('label');
+  const message = form.querySelector('[data-ens-gift-quote]');
+  const checkButton = form.querySelector('[data-ens-gift-check]');
+  const query = async () => {
+    const normalize = globalThis.window?.ethers?.ensNormalize;
+    if (typeof normalize !== 'function') throw new Error('ENS name normalisation is unavailable');
+    const label = normalizeEnsGiftLabel(input.value, gift.ensName.minLength, normalize);
+    const quote = await quoteEnsGiftName(label);
+    const priceWei = quote.baseWei + quote.premiumWei;
+    if (!quote.available) throw new Error('That .eth name is already taken; choose another');
+    if (quote.premiumWei > 0n) throw new Error('Premium names are not covered by this gift');
+    if (priceWei > BigInt(gift.ensName.capUnits)) {
+      throw new Error(`One-year price ${ensGiftEthText(priceWei)} exceeds the published cap`);
+    }
+    return { label, priceWei };
+  };
+  checkButton?.addEventListener('click', async () => {
+    checkButton.disabled = true;
+    try {
+      const { label, priceWei } = await query();
+      message.textContent = `${label}.eth is available; current one-year price: ${ensGiftEthText(priceWei)}. The admin will recheck before approval.`;
+      message.dataset.label = label;
+    } catch (error) {
+      message.textContent = error.message || 'Could not check the ENS name';
+      message.dataset.label = '';
+    } finally { checkButton.disabled = false; }
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const submit = form.querySelector('[type="submit"]');
+    submit.disabled = true;
+    try {
+      const { label, priceWei } = await query();
+      await signedPromotionCommand({ action: 'choose-ens-name', campaignId: stats.campaignId,
+        giftId: award.id, label });
+      message.textContent = `${label}.eth selected. Current one-year price: ${ensGiftEthText(priceWei)}. The admin will review it and approve registration.`;
+      message.dataset.label = label;
+      document.dispatchEvent(new CustomEvent('promotions-changed', {
+        detail: { campaignId: stats.campaignId, giftId: award.id, ensName: `${label}.eth` },
+      }));
+    } catch (error) {
+      message.textContent = error.shortMessage || error.message || 'Could not save your ENS name choice';
+    } finally { submit.disabled = false; }
+  });
+  return section;
 }
 
 export function sparkle(target, doc = target.ownerDocument) {
@@ -89,7 +150,9 @@ function activeForWallet(item, wallet, now) {
 }
 
 export function activeReferralInvites(state, wallet, now = Date.now()) {
-  return (state?.participantProfiles || []).filter(item => item.template !== 'pinner' && activeForWallet(item, wallet, now));
+  return (state?.participantProfiles || []).filter(item => item.template !== 'pinner' &&
+    (activeForWallet(item, wallet, now) || !!wallet &&
+      item.wallet?.toLowerCase() === wallet.toLowerCase() && item.giftAwards?.some(award => award.ensName)));
 }
 
 function ring(doc, fraction, label) {
@@ -109,11 +172,15 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
   const claimsOpen = ['published', 'paused'].includes(stats.status) &&
     now < Date.parse(stats.claimDeadline || stats.endsAt);
   const supporterOwed = stats.supporterToken?.eligible && stats.supporterToken.delivery !== 'delivered';
+  const ensAwards = (stats.giftAwards || []).filter(award => award.ensName);
+  const ensStatus = ensAwards.length ? ensAwards.every(award => award.ensName.status === 'delivered')
+    ? '🪪 your .eth name' : '🪪 name gift pending' : '';
   const days = Math.max(0, Math.ceil((Date.parse(stats.endsAt) - now) / 86400000));
   const head = el(doc, 'header', 'inbox-referral-head');
   head.append(el(doc, 'span', 'inbox-badge', '🤝'),
     el(doc, 'strong', 'inbox-referral-title', stats.title || 'Referral Campaign'),
-    el(doc, 'span', 'inbox-chip', !claimsOpen && supporterOwed ? '🎖 awaiting delivery' : ended ? '⏳ claims open' : `⏳ ${days}d`));
+    el(doc, 'span', 'inbox-chip', !claimsOpen && ensStatus ? ensStatus :
+      !claimsOpen && supporterOwed ? '🎖 awaiting delivery' : ended ? '⏳ claims open' : `⏳ ${days}d`));
   const guide = el(doc, 'button', 'inbox-guide', '🐇');
   guide.type = 'button';
   guide.title = 'Referral campaign guide';
@@ -128,6 +195,7 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
   const money = units => formatAssetUnits(units || 0, campaignAsset(stats));
   const legs = stats.legAmounts || {};
   const facts = el(doc, 'div', 'inbox-facts');
+  const ensGiftCards = [];
   facts.append(el(doc, 'span', '', `🤝 ${money(legs.referrer)} each`),
     el(doc, 'span', '', `🎤 ${money(legs.musician)} them`),
     el(doc, 'span', '', `🗳 ${stats.requiredVotes ?? 10} votes`),
@@ -141,12 +209,24 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
   for (const gift of stats.gifts || []) {
     const mine = (stats.giftAwards || []).filter(award => award.trigger === gift.trigger);
     const amount = mine[0]?.amountUnits ?? gift.amountUnits;
-    const complete = mine.every(a => ['paid', 'supporter-only'].includes(a.status)) &&
+    const complete = mine.every(a => ['paid', 'supporter-only'].includes(a.status) &&
+      (!a.ensName || a.ensName.status === 'delivered')) &&
       (!gift.supporter || stats.supporterToken?.delivery === 'delivered');
     const chip = el(doc, 'span', mine.length ? 'is-glow inbox-gift' : 'inbox-gift',
       `${CAMPAIGN_GIFT_ICONS[gift.trigger]} ${amount !== '0' ? money(amount) : ''}${gift.supporter ? '🎖' : ''}${mine.length ? (complete ? ' ✅' : ' 🎁') : ''}`);
     chip.title = mine.length ? `You won: ${CAMPAIGN_GIFT_LABELS[gift.trigger]}` : `Gift: ${CAMPAIGN_GIFT_LABELS[gift.trigger]}`;
     facts.append(chip);
+    if (gift.ensName) {
+      const award = mine.find(item => item.ensName);
+      if (award) {
+        const status = award.ensName.status === 'delivered' ? '✅' : award.ensName.status;
+        const ensChip = el(doc, 'span', award.ensName.status === 'delivered' ? 'is-glow inbox-gift' : 'inbox-gift',
+          `🪪 ${award.ensName.name || 'Choose your .eth name'} · ${status}`);
+        ensChip.title = `One-year .eth name gift · ${award.ensName.status}`;
+        facts.append(ensChip);
+        ensGiftCards.push(renderEnsGiftSection(stats, award, gift, doc));
+      }
+    }
   }
   body.append(ring(doc, possible > 0n ? Number(earned) / Number(possible) : 0, `${money(earned)}`),
     el(doc, 'div', 'inbox-ring-label', `of ${money(possible)} possible`), facts);
@@ -191,7 +271,7 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
     }
   });
   actions.append(copy);
-  card.append(head, body, aliens, ...(journey ? [journey] : []), actions);
+  card.append(head, body, aliens, ...(journey ? [journey] : []), ...ensGiftCards, actions);
   return card;
 }
 

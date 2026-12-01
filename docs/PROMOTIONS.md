@@ -258,8 +258,8 @@ required. The source payout immediately reduces ETH commitments, but the
 target leg remains owed until its USDC deposit is proven. A deposit alone
 cannot settle a new-policy leg. See [Payroll recovery](PAYROLL.md#referral-fund-matches).
 
-**🎁 Gifts** for new campaigns are Supporter DNFTs only, one optional criterion
-per trigger:
+**🎁 Gifts** may include a Base Supporter DNFT, a one-year `.eth` name, or both
+for one optional criterion per trigger:
 
 | Gift | Who wins |
 | --- | --- |
@@ -273,6 +273,44 @@ Each eligible wallet receives one of each selected DNFT per campaign, even if
 multiple criteria overlap. Gifts reserve **zero ETH/USDC**. Publication checks
 ERC-1155 support and at least one admin-held copy of every selected token;
 inventory is not escrowed or guaranteed and may need replenishing for winners.
+
+#### One-year ENS name gifts
+
+A musician-referral campaign may add at most one **🪪 One-year `.eth` name**
+gift criterion (and may pair it with a Supporter DNFT on the same criterion).
+The default minimum name length is five characters; admins set the per-name
+maximum in ETH (up to 1 ETH) before publication. ENS registration is on **Ethereum mainnet**,
+separate from the Base campaign fund, and the admin must have enough mainnet
+ETH for registration and gas. No amount is reserved or transferred from
+`dbusk-referrals`; do not advertise the gift until the cap and mainnet funding
+are approved. The editor and published terms show the worst-case aggregate
+registration cap (`per-name cap × maximum conversions`), plus the separate gas
+requirement. Premium names are excluded.
+
+After winners are frozen, the recipient selects one ENSIP-15-normalized name in
+Profile → **For you**. Awarded ENS cards remain there after the campaign ends
+or is archived, including the delivered name's renewal instructions.
+The admin reviews the chosen wallet/name; approval
+rechecks availability, the one-year registrar price and the published cap.
+**🪪 Register name** uses the official ENSv1 ETH Registrar Controller on
+mainnet: the admin confirms a commit transaction, waits through ENS's
+anti-front-running delay, then confirms registration. The app records the
+commitment without claiming the name is reserved; availability can still change
+before registration. It records the registration
+receipt only after two confirmations and verifies the registrar owner, public
+resolver and address record all point to the recipient. The ENS commit secret
+stays in the admin browser's local storage and is never written to the public
+IPFS campaign ledger. If registration cannot be reconciled, stop and inspect
+wallet history before retrying.
+
+The name is registered directly to the recipient wallet, not to the admin or a
+community wrapper. After delivery, the recipient can set it as a primary name
+at [app.ens.domains](https://app.ens.domains) (separate mainnet transaction),
+and must renew it yearly. The profile card explains the expiry date, renewal
+path and 90-day ENS grace period. DecentBusking cannot recover a lost wallet or
+an expired name. This is the explicitly approved Ethereum-mainnet exception
+for `.eth` gifts; campaign payouts remain on Base. Controller and resolver
+addresses are taken from the [official ENS deployment list](https://docs.ens.domains/learn/deployments).
 
 Once the campaign fills or its claims close, and every claim has been reviewed,
 the admin presses **🎁 Award** on the campaign bar. That signed `award-gifts`
@@ -553,15 +591,13 @@ referrer**, enter its wallet (or ENS) and a public reason, and sign. This is an
 audited `curate-referrer` action, not a budget/date amendment. Existing capacity,
 funding and claim requirements still apply.
 
-ENS gifting is **not** a supported automatic campaign gift. Current gifts are
-the selected Base Supporter DNFTs. A sponsored name would need explicit
-eligibility, recipient name choice/consent, availability and cost limits,
-renewal/expiry terms, ownership/resolver permissions and separate delivery
-evidence before being advertised. A subname under a controlled community name
-is different from gifting an independently owned `.eth` name; setting an address
+One-year `.eth` campaign gifts are supported only by the ENS-enabled
+musician-referral flow described above. Other promotion templates must not
+advertise or accept them. A subname under a controlled community name is
+different from gifting an independently owned `.eth` name; setting an address
 record alone does not give the recipient ownership. Registration does not
-automatically set the recipient's primary name. Keep any non-Base registration
-outside the Base-only payout flow unless separately approved.
+automatically set the recipient's primary name. Keep all normal campaign
+payouts on Base.
 For a Base-native option, a sponsored **Basename** (`name.base.eth`) can cover a
 stated registration period plus gas. Check current availability and pricing at
 [Basenames](https://www.base.org/names); do not promise lifetime renewals.

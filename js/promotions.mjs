@@ -137,18 +137,44 @@ export const CAMPAIGN_GIFT_TRIGGERS = Object.freeze(['participation', 'completio
 export const CAMPAIGN_GIFT_ICONS = Object.freeze({ participation: '🎟', completion: '🏁', top: '🥇' });
 export const CAMPAIGN_GIFT_LABELS = Object.freeze({ participation: 'Every referrer who converts a musician',
   completion: 'Every converting referrer when the campaign fills', top: 'Referrer who converts the most musicians' });
+export const ENS_NAME_GIFT_DEFAULT_MIN_LENGTH = 5;
+const ENS_GIFT_CAP_LIMITS = Object.freeze({ eth: 10n ** 18n });
+// One year of a recipient-owned `.eth` name, capped per name in wei; null means invalid.
+export function ensNameGiftConfig(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.capAsset !== 'eth' ||
+      !/^[1-9]\d{0,29}$/.test(value.capUnits ?? '') || BigInt(value.capUnits) > ENS_GIFT_CAP_LIMITS[value.capAsset]) return null;
+  const minLength = value.minLength ?? ENS_NAME_GIFT_DEFAULT_MIN_LENGTH;
+  if (!Number.isSafeInteger(minLength) || minLength < ENS_NAME_GIFT_DEFAULT_MIN_LENGTH || minLength > 63) return null;
+  return { capAsset: value.capAsset, capUnits: value.capUnits, minLength };
+}
+export function ensNameGiftCapText(config) {
+  return formatAssetUnits(config.capUnits, CAMPAIGN_ASSETS.eth);
+}
+export function ensNameGiftTerms(gifts = [], maxNames = 0) {
+  const ens = (campaignGifts(gifts) || []).filter(gift => gift.ensName);
+  if (!ens.length) return '';
+  const caps = ens.map(gift => `${CAMPAIGN_GIFT_LABELS[gift.trigger].toLowerCase()}: up to ${ensNameGiftCapText(gift.ensName)} per name, ${gift.ensName.minLength}+ characters`).join('; ');
+  const maximumNames = Number.isSafeInteger(maxNames) && maxNames > 0 ? maxNames : 0;
+  const maximumWei = maximumNames ? BigInt(ens[0].ensName.capUnits) * BigInt(maximumNames) : 0n;
+  const exposure = maximumNames
+    ? ` At most ${maximumNames} ${maximumNames === 1 ? 'name' : 'names'} can be awarded; the worst-case registration value is ${formatAssetUnits(maximumWei, CAMPAIGN_ASSETS.eth)} total, plus mainnet gas, from the admin's separate wallet.`
+    : '';
+  return ` ENS name gift (${caps}): each winner may choose one available ENSIP-15 normalised .eth name, at most one per wallet per campaign.${exposure} After admin approval the admin wallet registers it for one year on Ethereum mainnet through the official ENS ETHRegistrarController, with the winner's wallet as owner and address record; DecentBusking never holds it. Names with a temporary premium or above the cap are not covered, and a name taken before registration must be chosen again. Renewal after one year is the owner's responsibility. Payouts stay on Base; mainnet is used only for this gift.`;
+}
 // Gifts are paid in the campaign asset from the same fund; null means invalid.
 export function campaignGifts(value = []) {
   if (!Array.isArray(value) || value.length > CAMPAIGN_GIFT_TRIGGERS.length) return null;
   const seen = new Set();
   const gifts = [];
   for (const gift of value) {
+    const ensName = gift?.ensName === undefined ? undefined : ensNameGiftConfig(gift.ensName);
     if (!gift || !CAMPAIGN_GIFT_TRIGGERS.includes(gift.trigger) || seen.has(gift.trigger) ||
         !/^(?:0|[1-9]\d{0,29})$/.test(gift.amountUnits ?? '') || typeof (gift.supporter ?? false) !== 'boolean' ||
-        gift.amountUnits === '0' && !gift.supporter) return null;
+        ensName === null || gift.amountUnits === '0' && !gift.supporter && !ensName) return null;
     seen.add(gift.trigger);
-    gifts.push({ trigger: gift.trigger, amountUnits: gift.amountUnits, supporter: !!gift.supporter });
+    gifts.push({ trigger: gift.trigger, amountUnits: gift.amountUnits, supporter: !!gift.supporter, ...(ensName ? { ensName } : {}) });
   }
+  if (gifts.filter(gift => gift.ensName).length > 1) return null;
   return gifts.sort((a, b) => CAMPAIGN_GIFT_TRIGGERS.indexOf(a.trigger) - CAMPAIGN_GIFT_TRIGGERS.indexOf(b.trigger));
 }
 // Most a campaign's gifts can ever pay, so Run can require it to be funded up front.
@@ -165,7 +191,8 @@ export function campaignGiftWinners(campaign, claims = [], members = []) {
   if (campaign.template === 'custom') {
     const winners = [...new Set(held.map(claim => claim.wallet))];
     return gifts.flatMap(gift => gift.trigger === 'participation' || gift.trigger === 'completion' && held.length >= campaign.maxAwards
-      ? winners.map(wallet => ({ id: `gift-${gift.trigger}`, trigger: gift.trigger, wallet, amountUnits: gift.amountUnits, supporter: false })) : []);
+      ? winners.map(wallet => ({ id: `gift-${gift.trigger}`, trigger: gift.trigger, wallet, amountUnits: gift.amountUnits, supporter: false,
+        ...(gift.ensName ? { ensName: gift.ensName } : {}) })) : []);
   }
   const stats = referrers.map(wallet => ({ wallet, conversions: held.filter(c => c.wallet === wallet).length,
     registered: members.filter(m => m.campaignId === campaign.id && m.referrer === wallet).length }));
@@ -184,7 +211,7 @@ export function campaignGiftWinners(campaign, claims = [], members = []) {
     const share = gift.trigger === 'top' && winners.length ? BigInt(gift.amountUnits) / BigInt(winners.length) : BigInt(gift.amountUnits);
     for (const winner of winners) {
       awards.push({ id: `gift-${gift.trigger}`, trigger: gift.trigger, wallet: winner.wallet,
-        amountUnits: share.toString(), supporter: gift.supporter });
+        amountUnits: share.toString(), supporter: gift.supporter, ...(gift.ensName ? { ensName: gift.ensName } : {}) });
     }
   }
   return awards;
@@ -250,7 +277,7 @@ export function referralSettlementTerms(campaign) {
   const quoteMicros = asset.id === 'eth' ? BigInt(campaign.fundMatchQuote.ethUsdMicros) : 0n;
   const quoteUsd = `${quoteMicros / 1000000n}.${(quoteMicros % 1000000n).toString().padStart(6, '0')}`.replace(/\.?0+$/, '');
   const quote = asset.id === 'eth' ? ` ETH/USD quote: $${quoteUsd} per ETH, captured ${campaign.fundMatchQuote.quotedAt}; each fund share is rounded to the nearest USDC cent, halves upward.` : '';
-  return `${config.maxConversions} successful newcomers maximum, ${formatAssetUnits(config.rewardUnits, asset)} per newcomer. A verified minted DecentBusking playlist track and ${config.requiredVotes} distinct campaign-signed song votes are required, with admin evidence review. Wallet rewards and fund shares all originate in ${REFERRALS_FUND}. After the campaign ends, closes or fills, Payroll releases each earned fund share to the configured admin wallet, then verifies its fixed-USDC deposit to Top10 or Playback.${quote} No automatic swap; admin arranges USDC and pays gas separately. Unfilled slots earn nothing. Supporter gifts are one of each selected Base ERC-1155 DNFT per eligible referrer per campaign, from admin inventory; not escrowed or minted. No self-referrals, guaranteed payout or silent term changes. Public wallet, activity, evidence and receipt records are checkpointed to IPFS; do not submit private information.`;
+  return `${config.maxConversions} successful newcomers maximum, ${formatAssetUnits(config.rewardUnits, asset)} per newcomer. A verified minted DecentBusking playlist track and ${config.requiredVotes} distinct campaign-signed song votes are required, with admin evidence review. Wallet rewards and fund shares all originate in ${REFERRALS_FUND}. After the campaign ends, closes or fills, Payroll releases each earned fund share to the configured admin wallet, then verifies its fixed-USDC deposit to Top10 or Playback.${quote} No automatic swap; admin arranges USDC and pays gas separately. Unfilled slots earn nothing. Supporter gifts are one of each selected Base ERC-1155 DNFT per eligible referrer per campaign, from admin inventory; not escrowed or minted. No self-referrals, guaranteed payout or silent term changes. Public wallet, activity, evidence and receipt records are checkpointed to IPFS; do not submit private information.${ensNameGiftTerms(campaign.gifts, campaign.maxAwards || config.maxConversions)}`;
 }
 const UNIT = /^(?:0|[1-9]\d{0,29})$/;
 // Campaigns saved before custom breakdowns existed fall back to the $150 pilot terms.

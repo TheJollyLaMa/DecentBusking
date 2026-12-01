@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { Contract, Interface, id, verifyMessage, isAddress } from 'ethers';
+import { Contract, Interface, id, verifyMessage, isAddress, ensNormalize } from 'ethers';
 import { PAYMENT_EVENT_ABI } from './payment-ledger.js';
 import { currentPayrollPeriod } from '../js/payroll-week.mjs';
 import { PROMOTIONS_FUND, REFERRALS_FUND, referralCampaignTitle, PROMOTIONS_USDC, PROMOTIONS_ROUTER_ABI, PROMOTION_TEMPLATES, PROMOTION_ACTIVITY_WINDOWS,
@@ -8,13 +8,14 @@ import { PROMOTIONS_FUND, REFERRALS_FUND, referralCampaignTitle, PROMOTIONS_USDC
   campaignSupporterRewards, supporterRewardKey, REFERRAL_SETTLEMENT_VERSION, referralFundMatchUnits, referralFundMatchQueue,
   isPromotionsFund, promotionAnnouncementDraft, promotionAuthorization, promotionWorkReference, promotionLink, pinnerPanelLink,
   PINNER_PROMOTION_DRAFT, PINNER_CAMPAIGN_VERSION, pinnerPromotionAmounts, pinnerCampaignAmounts, pinnerCampaignTerms, pinnerExtraRewards,
-  campaignExtraRewards, rewardAsset,
+  campaignExtraRewards, rewardAsset, ensNameGiftConfig,
   PINNER_CAMPAIGN_FUND, campaignFundFor, campaignRewardAmounts,
   CANOPY_APPLICATION, CANOPY_CAMPAIGN_FUNDS, CANOPY_REFERRAL_VERSION, pinnerCampaignFund, supporterReferralTerms,
   promotionSupporterRewards, pinnerCampaignFullDays } from '../js/promotions.mjs';
 import { newYorkDayPeriod } from '../js/payroll-week.mjs';
 import { FIRST_PROJECT_VERSION, FIRST_PROJECT_FUND, validateFirstProjectCampaign } from './first-project.js';
 import { NFT_ESCROW, NFT_ESCROW_ABI, nftEscrowLabel, supporterWorkLabel } from '../js/nft-escrow.mjs';
+import { ENS_GIFT_DURATION_SECONDS } from '../js/ens-name-gift.mjs';
 
 const address = value => {
   if (!isAddress(value) || /^0x0{40}$/i.test(value)) throw new Error('A valid nonzero wallet is required');
@@ -74,7 +75,7 @@ function validateReferralSettlement(campaign) {
       !campaignSupporterRewards(campaign.supporterRewards) || campaign.supporterRewards === undefined ||
       !isAddress(campaign.settlementWallet) || /^0x0{40}$/i.test(campaign.settlementWallet) ||
       campaign.settlementWallet !== campaign.settlementWallet.toLowerCase() ||
-      (campaign.gifts || []).some(gift => gift.amountUnits !== '0' || gift.supporter !== true)) {
+      (campaign.gifts || []).some(gift => gift.amountUnits !== '0' || gift.supporter !== true && !gift.ensName)) {
     throw new Error('Invalid versioned referral settlement or Supporter basket');
   }
   if (campaignAsset(campaign).id === 'eth') {
@@ -233,6 +234,7 @@ export function validatePromotionCheckpoint(value) {
     if (c.asset !== 'ommm' && c.ommm !== undefined) fail();
     if (c.gifts !== undefined && (!(isMusicianReferralCampaign(c) || c.template === 'custom') ||
         JSON.stringify(campaignGifts(c.gifts)) !== JSON.stringify(c.gifts) ||
+        c.gifts.some(gift => gift.ensName && !isMusicianReferralCampaign(c)) ||
         c.template === 'custom' && (c.gifts.length && c.maxAwards > 100 || c.gifts.some(g => g.supporter || g.trigger === 'top')))) fail();
     validateReferralSettlement(c);
     if (c.giftAwards !== undefined) {
@@ -250,6 +252,48 @@ export function validatePromotionCheckpoint(value) {
             award.status === 'paid' && (!award.txHash || !Number.isSafeInteger(award.paymentBlockNumber) ||
               !/^0x[0-9a-f]{64}$/i.test(award.paymentBlockHash || '') || !validDate(award.paidAt))) fail();
         if (award.txHash) transactionHashes.add(award.txHash);
+        if (gift.ensName) {
+          const ens = award.ensName;
+          let normalized = '';
+          try { normalized = ensNormalize(ens?.label || ''); } catch {}
+          const hasChoice = ens?.status !== 'owed';
+          if (!ens || 'secret' in ens || JSON.stringify(ensNameGiftConfig({
+            capAsset: ens.capAsset, capUnits: ens.capUnits, minLength: ens.minLength,
+          })) !== JSON.stringify(gift.ensName) ||
+              !['owed', 'chosen', 'approved', 'prepared', 'committed', 'delivered'].includes(ens.status) ||
+              !Array.isArray(ens.history) ||
+              hasChoice && (!normalized || normalized !== ens.label || ens.name !== `${ens.label}.eth`) ||
+              !hasChoice && (ens.label || ens.name) ||
+              ['chosen', 'approved', 'prepared', 'committed', 'delivered'].includes(ens.status) && !validDate(ens.chosenAt) ||
+              ['approved', 'prepared', 'committed', 'delivered'].includes(ens.status) &&
+                (!validDate(ens.approvedAt) || !validWallet(ens.approvedBy) ||
+                 !/^[1-9]\d{0,29}$/.test(ens.approvedPriceWei || '') ||
+                 !/^[1-9]\d{0,29}$/.test(ens.maxValueWei || '') ||
+                 BigInt(ens.approvedPriceWei) > BigInt(ens.maxValueWei) ||
+                 BigInt(ens.maxValueWei) > BigInt(ens.capUnits)) ||
+              ['prepared', 'committed', 'delivered'].includes(ens.status) &&
+                (!/^0x[0-9a-f]{64}$/i.test(ens.commitment || '') || !validDate(ens.preparedAt)) ||
+              ['committed', 'delivered'].includes(ens.status) &&
+                (!/^0x[0-9a-f]{64}$/.test(ens.commitTxHash || '') ||
+                 !Number.isSafeInteger(ens.commitBlockNumber) || ens.commitBlockNumber < 0 ||
+                 !/^0x[0-9a-f]{64}$/i.test(ens.commitBlockHash || '') || !validDate(ens.committedAt)) ||
+              ens.status === 'delivered' &&
+                (!/^0x[0-9a-f]{64}$/.test(ens.registerTxHash || '') ||
+                 !Number.isSafeInteger(ens.registrationBlockNumber) || ens.registrationBlockNumber < 0 ||
+                 !/^0x[0-9a-f]{64}$/i.test(ens.registrationBlockHash || '') ||
+                 !validDate(ens.deliveredAt) || !validDate(ens.expiresAt) ||
+                 ens.owner !== award.wallet || Date.parse(ens.expiresAt) <= Date.parse(ens.deliveredAt) ||
+                 Date.parse(ens.expiresAt) - Date.parse(ens.deliveredAt) < (ENS_GIFT_DURATION_SECONDS - 86400) * 1000)) fail();
+          for (const hash of [ens.commitTxHash, ens.registerTxHash].filter(Boolean)) {
+            if (!/^0x[0-9a-f]{64}$/.test(hash) || transactionHashes.has(hash)) fail();
+            transactionHashes.add(hash);
+          }
+          for (const entry of ens.history) {
+            if (!entry || !validDate(entry.at) || !validWallet(entry.reviewer) ||
+                !['rejected', 'reset-commit'].includes(entry.action)) fail();
+            text(entry.reason, 'Checkpoint ENS gift review reason', 500);
+          }
+        } else if (gift.ensName || award.ensName !== undefined) fail();
         if (award.paymentHistory !== undefined) {
           if (!Array.isArray(award.paymentHistory)) fail();
           for (const h of award.paymentHistory) {
@@ -559,12 +603,14 @@ const validateCheckpoint = validatePromotionCheckpoint;
 export function createPromotions({ restore, save, getCheckpointUri = () => '', provider, routerAddress, ownerWallet,
   voteOnRadio, readPlaylist = () => [], readFunding, readSupporterInventory, readPinnerProgress, listPinners,
   readFirstProject, readSupporterMint, canopyPinners = false, ommmAddress, announcements, siteUrl, devertContractAddress = '', now = Date.now,
-  verifySignature = verifyMessage, nftEscrow = NFT_ESCROW, readEscrowHeld }) {
+  verifySignature = verifyMessage, nftEscrow = NFT_ESCROW, readEscrowHeld,
+  quoteEnsGiftName, verifyEnsGiftCommit, ensGiftCommitStatus, verifyEnsGiftRegistration }) {
   const owner = address(ownerWallet);
   const escrowAddress = nftEscrow?.address ? lower(nftEscrow.address) : '';
   const features = () => ({ referralSettlement: REFERRAL_SETTLEMENT_VERSION, pinnerCampaign: PINNER_CAMPAIGN_VERSION,
     pinnerCampaignAssets: ['eth', 'usdc'], pinnerExtraRewards: ['eth', 'usdc', 'ommm'],
     campaignExtraRewards: ['eth', 'usdc', 'ommm'], campaignSupporterRewards: true,
+    ensNameGift: Boolean(quoteEnsGiftName && verifyEnsGiftCommit && ensGiftCommitStatus && verifyEnsGiftRegistration),
     autoEnrollment: AUTO_ENROLLMENT_VERSION,
     firstProject: readFirstProject ? FIRST_PROJECT_VERSION : null, supporterContracts: readFirstProject?.deployment || null,
     canopyPinnerCampaign: canopyPinners && readPinnerProgress ? PINNER_CAMPAIGN_VERSION : null,
@@ -734,6 +780,9 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       throw new Error('Supporter referrals are unavailable until the Base creator minter is configured');
     }
     validateReferralSettlement(campaign);
+    if (campaign.gifts?.some(gift => gift.ensName) && !features().ensNameGift) {
+      throw new Error('Ethereum mainnet ENS gift verification is not configured');
+    }
     if (campaign.settlementVersion) {
       if (campaign.status === 'draft' && campaignAsset(campaign).id === 'eth' &&
           Math.abs(now() - Date.parse(campaign.fundMatchQuote.quotedAt)) > 300000) throw new Error('Refresh the publication quote and review the fixed matches before signing');
@@ -1457,6 +1506,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
         const adminActions = ['save', 'run', 'amend', 'curate-referrer', 'correct-inviter', 'status', 'review', 'correct-attribution', 'prepare-payment', 'release-payment-preparation',
           'reconcile', 'reconcile-funding-leg', 'preview-discord', 'send-discord', 'reconcile-discord',
           'award-gifts', 'prepare-gift', 'reconcile-gift', 'release-gift-preparation',
+          'approve-ens-name', 'reject-ens-name', 'prepare-ens-commit', 'record-ens-commit', 'reset-ens-commit', 'record-ens-registration',
           'prepare-supporter', 'reconcile-supporter', 'release-supporter-preparation'];
         adminActions.push('prepare-fund-match-source', 'reconcile-fund-match-source', 'prepare-fund-match-deposit',
           'reconcile-fund-match-deposit', 'release-fund-match-preparation');
@@ -1619,7 +1669,10 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             const asset = input.asset === undefined ? campaign?.asset || 'usdc' : input.asset;
             if (!['usdc', 'eth'].includes(asset)) throw new Error('Campaign currency must be USDC or ETH');
             const gifts = campaignGifts(input.gifts === undefined ? campaign?.gifts || [] : input.gifts);
-            if (!gifts) throw new Error('Gifts need one entry per trigger with an amount or a Supporter token');
+            if (!gifts) throw new Error('Gifts need one entry per trigger, only one ENS name gift, and a valid per-name ETH cap');
+            if (gifts.some(gift => gift.ensName) && !features().ensNameGift) {
+              throw new Error('Ethereum mainnet ENS gift verification is not configured');
+            }
             let settlement = {};
             if (input.settlementVersion !== undefined || input.supporterRewards !== undefined || input.fundMatchQuote !== undefined) {
               const supporterRewards = campaignSupporterRewards(input.supporterRewards);
@@ -2150,8 +2203,11 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           }
           if (campaignClaims.some(c => ['submitted', 'needs-evidence'].includes(c.status))) throw new Error('Review open claims before awarding gifts');
           const winners = campaignGiftWinners(campaign, next.claims, next.members);
-          campaign.giftAwards = winners.map(({ supporter, ...award }) => ({ ...award,
-            status: award.amountUnits === '0' ? 'supporter-only' : 'approved' }));
+          campaign.giftAwards = winners.map(({ supporter, ...award }) => ({
+            ...award,
+            status: award.amountUnits === '0' ? 'supporter-only' : 'approved',
+            ...(award.ensName ? { ensName: { ...award.ensName, status: 'owed', history: [] } } : {}),
+          }));
           campaign.giftsAwardedAt = at;
           const supporters = winners.filter(award => award.supporter).map(award => award.wallet);
           if (supporters.length) {
@@ -2185,6 +2241,114 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             await reconcile(next, { id: `gift:${campaign.id}`, campaignId: campaign.id, wallet: award.wallet,
               fund: campaign.fund, legs: [award], ...giftApplication(campaign) }, command.txHash, award);
           }
+        } else if (command.action === 'choose-ens-name') {
+          if (!campaign || !isMusicianReferralCampaign(campaign)) throw new Error('ENS gifts are only available in referral campaigns');
+          const award = (campaign.giftAwards || []).find(item => item.id === command.giftId && item.wallet === wallet);
+          if (!award?.ensName || !['owed', 'chosen'].includes(award.ensName.status)) {
+            throw new Error('This wallet has no selectable ENS name gift');
+          }
+          if ((campaign.giftAwards || []).some(item => item.wallet === wallet && item !== award &&
+              ['chosen', 'approved', 'prepared', 'committed', 'delivered'].includes(item.ensName?.status))) {
+            throw new Error('Only one ENS name gift may be claimed per wallet in this campaign');
+          }
+          const label = String(command.label || '').trim().replace(/\.eth$/i, '');
+          if (!label || label.includes('.') || [...label].length < award.ensName.minLength ||
+              [...label].length > 63 || ensNormalize(label) !== label) {
+            throw new Error(`Choose one ENSIP-15 normalized name of ${award.ensName.minLength}–63 characters`);
+          }
+          award.ensName.label = label;
+          award.ensName.name = `${label}.eth`;
+          award.ensName.chosenAt = at;
+          award.ensName.status = 'chosen';
+          campaign.updatedAt = at;
+        } else if (command.action === 'approve-ens-name') {
+          const award = (campaign?.giftAwards || []).find(item => item.id === command.giftId &&
+            item.wallet === lower(command.wallet));
+          if (!award?.ensName || award.ensName.status !== 'chosen') throw new Error('Choose a name before approving it');
+          if (typeof quoteEnsGiftName !== 'function') throw new Error('Ethereum mainnet ENS price verification is not configured');
+          const quote = await quoteEnsGiftName(award.ensName.label);
+          const priceWei = BigInt(quote.baseWei) + BigInt(quote.premiumWei);
+          if (!quote.available) throw new Error('Name is no longer available; reject it so the recipient can choose another');
+          if (BigInt(quote.premiumWei) > 0n) throw new Error('Premium ENS names are not covered; ask the recipient to choose another');
+          if (priceWei <= 0n || priceWei > BigInt(award.ensName.capUnits)) {
+            throw new Error('Current one-year ENS price is above the published per-name cap');
+          }
+          Object.assign(award.ensName, { status: 'approved', approvedAt: at, approvedBy: owner,
+            approvedPriceWei: priceWei.toString(), maxValueWei: award.ensName.capUnits });
+          campaign.updatedAt = at;
+        } else if (command.action === 'reject-ens-name') {
+          const award = (campaign?.giftAwards || []).find(item => item.id === command.giftId &&
+            item.wallet === lower(command.wallet));
+          if (!award?.ensName || !['chosen', 'approved'].includes(award.ensName.status)) {
+            throw new Error('Only a chosen or approved ENS name can be rejected');
+          }
+          const reason = text(command.reason, 'ENS name rejection reason', 500);
+          award.ensName.history.push({ at, reviewer: owner, action: 'rejected', reason });
+          for (const key of ['label', 'name', 'chosenAt', 'approvedAt', 'approvedBy', 'approvedPriceWei', 'maxValueWei',
+            'commitment', 'preparedAt', 'commitTxHash', 'commitBlockNumber', 'commitBlockHash', 'committedAt']) {
+            delete award.ensName[key];
+          }
+          award.ensName.status = 'owed';
+          campaign.updatedAt = at;
+        } else if (command.action === 'prepare-ens-commit') {
+          const award = (campaign?.giftAwards || []).find(item => item.id === command.giftId &&
+            item.wallet === lower(command.wallet));
+          const ens = award?.ensName;
+          if (!ens || !['approved', 'prepared'].includes(ens.status) ||
+              ens.status === 'prepared' && ens.commitment !== command.commitment ||
+              !/^0x[0-9a-f]{64}$/i.test(command.commitment || '')) {
+            throw new Error('ENS registration is not approved or the commitment is invalid');
+          }
+          Object.assign(ens, { status: 'prepared', commitment: command.commitment.toLowerCase(), preparedAt: at });
+          campaign.updatedAt = at;
+        } else if (command.action === 'record-ens-commit') {
+          const award = (campaign?.giftAwards || []).find(item => item.id === command.giftId &&
+            item.wallet === lower(command.wallet));
+          const ens = award?.ensName;
+          if (!ens || !['prepared', 'committed'].includes(ens.status) || typeof verifyEnsGiftCommit !== 'function') {
+            throw new Error('ENS registration is not prepared or mainnet commit verification is unavailable');
+          }
+          if (ens.status === 'committed' && ens.commitTxHash === String(command.txHash || '').toLowerCase()) {
+            return snapshot(wallet, admin);
+          }
+          const proof = await verifyEnsGiftCommit({ txHash: command.txHash, commitment: ens.commitment, admin: owner });
+          Object.assign(ens, { status: 'committed', commitTxHash: proof.txHash,
+            commitBlockNumber: proof.blockNumber, commitBlockHash: proof.blockHash, committedAt: proof.committedAt });
+          campaign.updatedAt = at;
+        } else if (command.action === 'reset-ens-commit') {
+          const award = (campaign?.giftAwards || []).find(item => item.id === command.giftId &&
+            item.wallet === lower(command.wallet));
+          const ens = award?.ensName;
+          if (!ens || !['prepared', 'committed'].includes(ens.status) || typeof ensGiftCommitStatus !== 'function') {
+            throw new Error('ENS commit cannot be safely reset');
+          }
+          const status = await ensGiftCommitStatus(ens.commitment);
+          if (ens.status === 'prepared' && status !== 'missing' || ens.status === 'committed' && status !== 'expired') {
+            throw new Error('Only an unbroadcast commitment or an expired ENS commit can be reset; reconcile any registration first');
+          }
+          ens.history.push({ at, reviewer: owner, action: 'reset-commit',
+            reason: status === 'missing' ? 'Mainnet confirms no commitment was broadcast' : 'ENS commitment exceeded its on-chain maximum age' });
+          for (const key of ['commitment', 'preparedAt', 'commitTxHash', 'commitBlockNumber', 'commitBlockHash', 'committedAt']) {
+            delete ens[key];
+          }
+          ens.status = 'approved';
+          campaign.updatedAt = at;
+        } else if (command.action === 'record-ens-registration') {
+          const award = (campaign?.giftAwards || []).find(item => item.id === command.giftId &&
+            item.wallet === lower(command.wallet));
+          const ens = award?.ensName;
+          if (!ens || !['committed', 'delivered'].includes(ens.status) || typeof verifyEnsGiftRegistration !== 'function') {
+            throw new Error('ENS registration is not committed or mainnet registration verification is unavailable');
+          }
+          if (ens.status === 'delivered' && ens.registerTxHash === String(command.txHash || '').toLowerCase()) {
+            return snapshot(wallet, admin);
+          }
+          const proof = await verifyEnsGiftRegistration({ txHash: command.txHash, commitment: ens.commitment,
+            label: ens.label, owner: award.wallet, admin: owner, capWei: ens.maxValueWei });
+          Object.assign(ens, { status: 'delivered', registerTxHash: proof.txHash,
+            registrationBlockNumber: proof.blockNumber, registrationBlockHash: proof.blockHash,
+            deliveredAt: proof.deliveredAt, expiresAt: proof.expiresAt, owner: proof.owner });
+          campaign.updatedAt = at;
         } else if (['prepare-supporter', 'reconcile-supporter', 'release-supporter-preparation'].includes(command.action)) {
           const recipient = lower(command.wallet);
           if (!campaign || !supporterEarners(next, campaign).includes(recipient)) throw new Error('No Supporter token is owed to this wallet');
