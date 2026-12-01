@@ -280,6 +280,62 @@ command freezes the winners and adds 🎖 winners to the Supporter queue (see
 **🎖 Supporter tokens owed** below). New-policy full-campaign Supporter eligibility
 requires successful wallet rewards, not delayed fund-match deposits.
 
+### Live payout rehearsal before announcing
+
+Run one small, separate, one-conversion campaign with two wallets you control.
+This uses real Base transactions and gas; it is not a dry run. Do not recruit
+community participants until every step below has a matching ledger status and
+canonical receipt.
+
+1. Confirm the deployed worker and UI advertise the same
+   `eth-usdc-match-v1` settlement version. On Base, confirm `dbusk-referrals`
+   and each selected Top10/Playback target fund exist, are active, and have
+   enough uncommitted balance. Put the small fixed campaign budget in
+   `dbusk-referrals`; keep enough ETH for gas and the separate USDC match
+   deposits in the admin wallet. The Top10/Playback USDC is deposited from the
+   admin wallet, not converted automatically from referral-fund ETH.
+2. Confirm the exact Supporter basket and delivery authority/inventory shown in
+   the terms. Referral publication requires the configured Base ERC-1155
+   inventory; do not run the test if you cannot deliver what its terms promise.
+3. In Admin DCal, create a musician-referral campaign with one conversion,
+   one required vote, your first wallet as curated referrer, and a short but
+   usable claim window. Use the smallest leg amounts the editor accepts. For
+   each nonzero ETH fund-match leg, verify the displayed fixed quote produces
+   at least $0.01 USDC; fund the target with that exact match. Review the
+   immutable terms and total capacity, then sign **Run Campaign**.
+4. Open the campaign link with your second wallet, accept the displayed terms,
+   join through the first wallet's referral attribution, and upload an original
+   rights-cleared test track. Confirm it is minted to the second wallet. Cast
+   the required number of distinct campaign votes from that wallet while the
+   offer is open, then submit the conversion claim from the referrer wallet.
+5. In the admin review panel, verify the claim's subject wallet, minted-track
+   evidence, distinct vote list, recipients, assets and amounts. Approve only
+   if each matches. Pay each approved wallet leg through the promotion Payroll
+   controls; wait for confirmation and reconcile each transaction. Check the
+   exact `PayrollPaid` event and recipient transfer on BaseScan.
+6. Once the one-conversion campaign is filled, open **Payroll → Referral fund
+   matches owed**. For every Top10/Playback leg, use **Release & match**:
+   confirm the exact ETH source payout to the configured admin wallet, then
+   deposit the exact fixed USDC amount into the named target fund. Reconcile
+   both receipts and verify the `FundFunded` event and token transfer on
+   BaseScan. A source payout alone is not a completed match.
+7. If the Supporter basket becomes eligible, deliver it through the Supporter
+   payroll queue and verify the exact ERC-1155 contract, token ID, quantity and
+   recipient receipt. Confirm the conversion and every leg show **paid**, the
+   referral-fund and target-fund balances changed by the expected amounts, and
+   no payment remains pending. Save the campaign link, terms and transaction
+   hashes as the rehearsal record.
+
+If a wallet prompt or transaction has an uncertain outcome, stop: do not click
+Pay again or release a pending preparation. Reconcile the recorded hash first.
+Only release a preparation after checking wallet history and confirming no
+transaction was broadcast; record the reason. For a reverted or noncanonical
+receipt, follow [Payroll recovery](PAYROLL.md#referral-fund-matches), verify
+balances and work references, and resume only from the displayed owed phase.
+Do not announce a payday until this end-to-end rehearsal completes; campaign
+qualification still requires owner review, and publication does not guarantee
+a participant will qualify.
+
 **Legacy campaigns keep their original terms**, cash-gift reserves, separate
 owner-funded fund legs, and default #75 delivery identity. Each legacy money award has its own
 **🎁 Send** button: one router payout with work reference

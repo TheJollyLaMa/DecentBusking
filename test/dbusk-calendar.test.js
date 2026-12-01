@@ -28,6 +28,15 @@ test('public allowlist excludes drafts, privileged details and every other walle
   assert.equal(calendarEvents(publicData, personal, B, range, { now }).some(e => e.owner === A), false);
 });
 
+test('public referral calendar makes exhausted conversion capacity explicit', async () => {
+  const { publicCalendarData } = await load();
+  const full = { ...campaign, template: 'musician-referral', remainingAwards: 0 };
+  const open = { ...campaign, id: 'open-referral', template: 'musician-referral', remainingAwards: 1 };
+  const data = publicCalendarData({}, { campaigns: [full, open] });
+  assert.ok(data.campaigns[0].details.includes('Conversion capacity is filled; no more referral rewards are available.'));
+  assert.ok(!data.campaigns[1].details.includes('Conversion capacity is filled; no more referral rewards are available.'));
+});
+
 test('calendar weeks, leap months, NY day boundaries and DST use civil dates', async () => {
   const { calendarRange, localDate } = await load();
   assert.equal(localDate(Date.parse('2026-11-02T04:30:00Z')), '2026-11-01');
