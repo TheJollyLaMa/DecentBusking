@@ -16,22 +16,47 @@ test('founding roster supplies inviters until the public journal records one', a
   assert.equal(inviterFor(vacuum, { roster, inviters: [{ wallet: vacuum, referrer: fresh, at: 'x' }] }).wallet, fresh);
 });
 
-test('inviter choices put open-campaign referrers first and never offer the viewer', async () => {
+test('inviter choices contain only open-campaign referrers, never the viewer or the whole roster', async () => {
   const { inviterChoices } = await import('../js/inviter-prompt.mjs');
   const roster = [{ wallet: jolly, name: 'TheJollyLaMa' }, { wallet: vacuum, name: 'withinthevacuum' }];
   const campaigns = [{ template: 'musician-referral', status: 'published', startsAt: '2026-01-01T00:00:00Z',
     endsAt: '2027-01-01T00:00:00Z', curatedReferrers: [fresh, vacuum] }];
   const choices = inviterChoices(vacuum, { roster, campaigns, now: Date.parse('2026-06-01T00:00:00Z') });
-  assert.deepEqual(choices.map(c => c.wallet), [fresh, jolly]);
+  assert.deepEqual(choices.map(c => c.wallet), [fresh]);
 });
 
-test('Bobdub appears as an invitation choice without a payroll registration', async () => {
+test('this round shows only Jolly; a future campaign shows its selected referrer group', async () => {
   const { rosterPeople, inviterChoices } = await import('../js/inviter-prompt.mjs');
   const data = require('../contributor-accounts.json');
   const bobdub = '0xde21d925ee48ffaed8939ae8b75dd6e82310f8ea';
-  const choices = inviterChoices(fresh, { roster: rosterPeople(data) });
+  const roster = rosterPeople(data);
+  const campaigns = [
+    { id: 'pilot', template: 'musician-referral', status: 'published', startsAt: '2026-01-01',
+      endsAt: '2026-07-01', curatedReferrers: [jolly] },
+    { id: 'next', template: 'musician-referral', status: 'published', startsAt: '2026-07-01',
+      endsAt: '2027-01-01', curatedReferrers: [vacuum, bobdub] },
+  ];
+  assert.deepEqual(inviterChoices(fresh, { roster, campaigns, now: Date.parse('2026-06-01') }).map(c => c.wallet), [jolly]);
+  const choices = inviterChoices(fresh, { roster, campaigns, now: Date.parse('2026-08-01') });
+  assert.deepEqual(choices.map(c => c.wallet), [vacuum, bobdub]);
   assert.deepEqual(choices.find(person => person.wallet === bobdub), { wallet: bobdub, name: 'bobdub' });
   assert.equal(data.contributors.some(person => person.walletAddress?.toLowerCase() === bobdub), false);
+  assert.deepEqual(inviterChoices(fresh, { roster, campaigns: [] }), []);
+});
+
+test('campaign links scope avatars to that campaign and hide closed or invalid offers', async () => {
+  const { inviterChoices } = await import('../js/inviter-prompt.mjs');
+  const open = { template: 'musician-referral', status: 'published',
+    startsAt: '2026-01-01', endsAt: '2027-01-01' };
+  const campaigns = [{ ...open, id: 'a', curatedReferrers: [jolly] },
+    { ...open, id: 'b', curatedReferrers: [vacuum] },
+    { ...open, id: 'paused', status: 'paused', curatedReferrers: [agency] },
+    { ...open, id: 'bad-date', startsAt: 'invalid', curatedReferrers: [agency] }];
+  const options = { campaigns, now: Date.parse('2026-06-01') };
+  assert.deepEqual(inviterChoices(fresh, { ...options, campaignId: 'b' }).map(c => c.wallet), [vacuum]);
+  assert.deepEqual(inviterChoices(fresh, { ...options, campaignId: 'paused' }), []);
+  assert.deepEqual(inviterChoices(fresh, { ...options, campaignId: 'missing' }), []);
+  assert.deepEqual(inviterChoices(fresh, options).map(c => c.wallet), [jolly, vacuum]);
 });
 
 test('invitation prefill keeps ENS links and reverse-resolves wallet links without overwriting edits', async () => {
@@ -62,6 +87,83 @@ test('curated campaign names are retained when the wallet also appears in the ro
     roster: [{ wallet: jolly, name: 'TheJollyLaMa' }], now: Date.parse('2026-06-01'),
   });
   assert.equal(choices[0].name, 'thejollylama.eth');
+});
+
+test('clicking the campaign avatar restores its ENS input repeatedly without signing until confirmation', async t => {
+  const { openInviterPrompt } = await import('../js/inviter-prompt.mjs');
+  const { _resetEnsClientCache } = await import('../js/ens-client.mjs?v=20261016-ens-worker');
+  const previous = { window: global.window, location: global.location, fetch: global.fetch };
+  t.after(() => { Object.assign(global, previous); _resetEnsClientCache(); });
+  _resetEnsClientCache();
+  global.window = { _wallet: { address: fresh }, DecentConfig: { ipfsUploadServiceUrl: 'https://worker.example' } };
+  global.location = { search: '?inviter=1&ref=thejollylama.eth' };
+  const avatar = 'https://images.example/jolly.png';
+  const campaign = { id: 'pilot', template: 'musician-referral', status: 'published',
+    startsAt: '2020-01-01', endsAt: '2099-01-01', curatedReferrers: [jolly] };
+  global.fetch = async url => {
+    const path = String(url);
+    if (path.endsWith('contributor-accounts.json')) return { ok: true, json: async () => require('../contributor-accounts.json') };
+    if (path.endsWith('/api/promotions')) return { ok: true, json: async () => ({ campaigns: [campaign] }) };
+    if (path.includes('/api/ens/lookup?')) return { ok: true, json: async () => ({ results: { [jolly]: 'thejollylama.eth' } }) };
+    if (path.includes('/api/ens/records?')) return { ok: true, json: async () => ({ avatar, texts: {} }) };
+    throw new Error(`Unexpected request: ${path}`);
+  };
+  const node = () => ({ children: [], dataset: {}, value: '', listeners: {}, attributes: {},
+    classList: { add() {} }, append(...items) { this.children.push(...items); },
+    replaceChildren(...items) { this.children = items; },
+    setAttribute(key, value) { this.attributes[key] = value; },
+    addEventListener(type, fn) { this.listeners[type] = fn; },
+    close() {}, remove() {}, showModal() {} });
+  const selectors = Object.fromEntries(['.inviter-chips', '[name="other"]', '.inviter-confirm',
+    '.inviter-status', '.inviter-info-text', '.inviter-info', '.inviter-skip', '.inviter-guide', 'form']
+    .map(selector => [selector, node()]));
+  const events = [];
+  const doc = { body: node(), dispatchEvent: event => events.push(event),
+    createElement(tag) {
+      const element = node();
+      if (tag === 'dialog') element.querySelector = selector => selectors[selector];
+      return element;
+    } };
+  const result = openInviterPrompt({ record: false, doc });
+  await new Promise(resolve => setImmediate(resolve));
+  const chips = selectors['.inviter-chips'].children;
+  assert.equal(chips.length, 1);
+  const chip = chips[0], input = selectors['[name="other"]'];
+  assert.equal(chip.children[0].children[0].src, avatar);
+  input.value = 'wrong.eth';
+  input.listeners.input();
+  chip.listeners.click();
+  assert.equal(input.value, 'thejollylama.eth');
+  assert.equal(chip.attributes['aria-checked'], 'true');
+  chip.listeners.click();
+  assert.equal(input.value, 'thejollylama.eth');
+  assert.equal(selectors['.inviter-confirm'].disabled, false);
+  input.value = '';
+  input.listeners.input();
+  assert.equal(selectors['.inviter-confirm'].disabled, true);
+  chip.listeners.click();
+  assert.equal(input.value, 'thejollylama.eth');
+  assert.equal(events.length, 0, 'selection alone does not save attribution');
+  await selectors.form.listeners.submit({ preventDefault() {} });
+  assert.equal(await result, jolly);
+  assert.equal(events[0].detail.referrer, jolly);
+});
+
+test('campaign referrers without ENS still get their linked Discord name and avatar', async t => {
+  const { referrerLabel } = await import('../js/inviter-prompt.mjs');
+  const { _resetEnsClientCache } = await import('../js/ens-client.mjs?v=20261016-ens-worker');
+  const previous = { window: global.window, fetch: global.fetch };
+  t.after(() => { Object.assign(global, previous); _resetEnsClientCache(); });
+  _resetEnsClientCache();
+  global.window = { DecentConfig: { ipfsUploadServiceUrl: 'https://worker.example' } };
+  const avatar = 'https://images.example/vacuum.png';
+  global.fetch = async url => {
+    const path = String(url);
+    if (path.includes('/api/ens/lookup?')) return { ok: true, json: async () => ({ results: { [vacuum]: null } }) };
+    assert.ok(path.includes(`/api/creator/profile?address=${vacuum}`), path);
+    return { ok: true, json: async () => ({ discord: { displayName: 'withinthevacuum', avatarURI: avatar } }) };
+  };
+  assert.deepEqual(await referrerLabel(vacuum), { wallet: vacuum, label: 'withinthevacuum', avatar });
 });
 
 test('DBusker nudges a first-time Discord uploader once, and stays quiet when the inviter is known', async () => {
