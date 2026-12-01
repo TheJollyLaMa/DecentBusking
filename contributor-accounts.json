@@ -4,6 +4,13 @@
   "_invitationComment": "Wallet-only trial invitations are not GitHub payroll registrations or payout approvals. Verify identity and wallet ownership before promoting an invitation into contributors; no admin role or automatic reward is granted.",
   "invitedParticipants": [
     {
+      "displayName": "bobdub",
+      "github": null,
+      "walletAddress": "0xde21D925ee48fFAeD8939AE8B75dD6E82310f8Ea",
+      "status": "pending-github-registration",
+      "invitedBy": "TheJollyLaMa"
+    },
+    {
       "displayName": "GrannyLyn",
       "referredBy": "0x807061DF657A7697c04045dA7d16D941861cAABc",
       "referredByName": "thejollylama.eth",

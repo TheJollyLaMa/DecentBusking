@@ -94,6 +94,49 @@ const TUTORIAL_STEPS = [
   },
 ];
 
+const REFERRAL_STEPS = [
+  {
+    title: 'Bring a musician. Grow the village.',
+    prop: '🤝', propName: 'handshake',
+    body: 'Referral campaigns reward eligible introductions: a musician confirms who brought them, brings a song, and participates in the radio. Both the musician and referrer can earn the shares stated in that campaign. This bunny guide never connects a wallet, signs, uploads, votes, or pays for you. Follow at your own pace.',
+    target: null,
+  },
+  {
+    title: 'First, confirm who invited you',
+    prop: '🛸', propName: 'invitation',
+    body: 'Connect your artist wallet on Base. Open your invitation link or Profile → who invited you? Check the inviter’s ENS name or wallet, then choose That’s them and read the signature. This saves one public invitation, not an instant reward. Only eligible campaign referrers can earn; no self-referrals. Close this guide before signing.',
+    target: 'decent-header >>> app-title >>> right-ankh >>> .dropdown-menu',
+    surface: 'menu',
+  },
+  {
+    title: 'Bring a song you have the right to share',
+    prop: '🎤', propName: 'microphone',
+    body: 'Open the briefcase, read the public-upload notice, add your song and artist details, and submit for approval with that same wallet. A submission alone is not enough: the owner must approve and mint it into the verified music catalog. Already have a verified minted song, like withinthevacuum and Jose in our first pilot? Keep it; do not upload again.',
+    target: '#mint-modal-inner',
+    surface: 'briefcase',
+  },
+  {
+    title: 'Tune in. Make your vote count.',
+    prop: '🎧', propName: 'headphones',
+    body: 'With the same wallet connected, tune into the main radio and use thumbs up or down on the current song. Complete the distinct signed song-vote count displayed in your campaign while it is open. The first free sign-in lets the radio record wallet-backed votes; anonymous past votes cannot be credited retroactively. Either direction counts. Existing musicians still need these campaign votes. Disabled controls mean wait for an eligible song; the bunny never votes for you.',
+    target: '#radio-voting',
+  },
+  {
+    title: 'DCal holds the actual offer',
+    prop: '🗓️', propName: 'calendar',
+    body: 'Open the right ankh → DCal and select your referral campaign. Check its dates, required votes, remaining capacity, exact rewards and claim deadline. Those published terms—not this general tour—decide eligibility. Recording an inviter is separate from campaign enrollment; your first qualifying signed vote can enroll an eligible referral automatically. If enrollment or your song is missing, open the campaign participation controls or ask DBusker before the deadline.',
+    target: 'decent-header >>> app-title >>> right-ankh >>> .dropdown-menu',
+    surface: 'menu',
+  },
+  {
+    title: 'Profile → For you: follow your progress',
+    prop: '✨', propName: 'profile',
+    body: 'Open the right ankh → Profile → For you for your campaign card, next steps and progress. Referrers check their musicians and submit qualifying claims through the campaign before its claim deadline. Ask DBusker if anything is missing. Submitted, approved and payment-pending do not mean paid: admin review and confirmed Base payments still have to happen. Check the payment receipts. Never upload again or vote repeatedly to hide a missing record.',
+    target: 'decent-header >>> app-title >>> right-ankh >>> .dropdown-menu',
+    surface: 'menu',
+  },
+];
+
 const PLAYLIST_HOPS = [
   { title: 'Find your village soundtrack', target: '#djuke-search',
     body: 'Search by song or creator, then choose a song in the Song selector below. Follow the bunny to build a mix of up to 24 songs. This guide never selects songs, connects a wallet, pays, or starts audio for you.' },
@@ -178,6 +221,7 @@ let _journeyBusy = false;
 let _playlistHop = 0;
 let _playlistOnly = false;
 let _splitOnly = false;
+let _referralOnly = false;
 let _splitHop = 0;
 let _furthestSplitHop = 0;
 let _splitCompleted = false;
@@ -187,6 +231,7 @@ let _illustration = null;
 
 const DRAWERS = ['top-ten-tab', 'devert-tab', 'djuke-tab', 'dnft-archive-toggle'];
 const SURFACES = { chart: 'top-ten-tab', adverts: 'devert-tab', jukebox: 'djuke-tab', playlists: 'djuke-tab', archive: 'dnft-archive-toggle' };
+const _steps = () => _referralOnly ? REFERRAL_STEPS : TUTORIAL_STEPS;
 
 function _storage() {
   try {
@@ -224,6 +269,7 @@ function _readProgress() {
 }
 
 function _rememberProgress() {
+  if (_referralOnly) return;
   if (_splitOnly) {
     _furthestSplitHop = Math.max(_furthestSplitHop, _splitHop);
     _splitCompleted ||= _splitHop === SPLIT_HOPS.length - 1;
@@ -790,7 +836,7 @@ function _highlightTarget(target) {
   if (target.classList?.add) target.classList.add(TUTORIAL_HIGHLIGHT_CLASS);
   if (typeof target.scrollIntoView === 'function') {
     try {
-      target.scrollIntoView({ block: _splitOnly || TUTORIAL_STEPS[_currentStep].id === 'playlists' ? 'start' : 'nearest', inline: 'nearest', behavior: 'instant' });
+      target.scrollIntoView({ block: _splitOnly || _steps()[_currentStep].id === 'playlists' ? 'start' : 'nearest', inline: 'nearest', behavior: 'instant' });
     } catch {
       /* ignore scroll errors */
     }
@@ -900,7 +946,7 @@ function _positionScene() {
     _positionRabbit();
     return;
   }
-  const playlist = TUTORIAL_STEPS[_currentStep].id === 'playlists';
+  const playlist = _steps()[_currentStep].id === 'playlists';
   const stacked = playlist && (width <= 800 || (_panel.getBoundingClientRect().width + (bounds?.width || 0) + 60 > width));
   const wasStacked = document.body.classList.contains('tutorial-playlists-stacked');
   if (stacked) document.body.classList.add('tutorial-playlists-stacked');
@@ -959,7 +1005,7 @@ function _positionRabbit() {
     if (_rabbit.parentNode !== _overlay) _overlay.append(_rabbit);
     Object.assign(_rabbit.style, { position: 'fixed', ..._featurePosition });
   }
-  const following = TUTORIAL_STEPS[_currentStep].id === 'playlists' && !_rabbitAtHome && !!_featurePosition;
+  const following = _steps()[_currentStep].id === 'playlists' && !_rabbitAtHome && !!_featurePosition;
   if (following) {
     _mercury.classList.add('is-following');
     Object.assign(_mercury.style, {
@@ -1074,7 +1120,8 @@ function _renderStep() {
     _renderSplitStep();
     return;
   }
-  const step = TUTORIAL_STEPS[_currentStep] || TUTORIAL_STEPS[0];
+  const steps = _steps();
+  const step = steps[_currentStep] || steps[0];
   const hop = step.id === 'playlists' ? PLAYLIST_HOPS[_playlistHop] : null;
   _openSurface(step.surface);
   _titleEl.textContent = hop ? `DJuke playlists: ${hop.title}` : step.title;
@@ -1083,13 +1130,13 @@ function _renderStep() {
   _panel.scrollTop = 0;
   _propEl.textContent = step.prop;
   _propEl.setAttribute('data-instrument', step.propName);
-  _stepLabelEl.textContent = `${_currentStep + 1} / ${TUTORIAL_STEPS.length}`;
-  _stepLabelEl.setAttribute('aria-label', `Card ${_currentStep + 1} of ${TUTORIAL_STEPS.length}`);
+  _stepLabelEl.textContent = `${_currentStep + 1} / ${steps.length}`;
+  _stepLabelEl.setAttribute('aria-label', `Card ${_currentStep + 1} of ${steps.length}`);
   if (hop) _stepLabelEl.textContent += ` · Hop ${_playlistHop + 1} / ${PLAYLIST_HOPS.length}`;
-  _progressEl.textContent = TUTORIAL_STEPS.map((_, i) => i <= _currentStep ? '●' : '○').join(' ');
-  _progressEl.setAttribute('aria-label', `Stop ${_currentStep + 1} of ${TUTORIAL_STEPS.length}`);
+  _progressEl.textContent = steps.map((_, i) => i <= _currentStep ? '●' : '○').join(' ');
+  _progressEl.setAttribute('aria-label', `Stop ${_currentStep + 1} of ${steps.length}`);
   _backButton.disabled = _playlistOnly ? _playlistHop === 0 : _currentStep === 0;
-  _nextButton.textContent = _playlistOnly && _playlistHop === PLAYLIST_HOPS.length - 1 ? 'Go explore DJuke' : _currentStep === TUTORIAL_STEPS.length - 1 ? 'Go explore' : 'Follow →';
+  _nextButton.textContent = _playlistOnly && _playlistHop === PLAYLIST_HOPS.length - 1 ? 'Go explore DJuke' : _currentStep === steps.length - 1 ? 'Go explore' : 'Follow →';
   const target = _resolveTarget(hop?.target || step.target);
   if (hop && !target) _bodyEl.textContent += ' This control is unavailable in this page. Open the full DecentBusking site to follow this step.';
   _highlightTarget(target || document.getElementById(SURFACES[step.surface]) || (step.surface === 'briefcase' ? document.getElementById('guitar-case-btn') : null));
@@ -1165,9 +1212,17 @@ function _cancelAutoLaunch() {
 
 function _autoLaunch() {
   const params = new URLSearchParams(window.location?.search || '');
-  if (params.has('promotion') || params.has('pinning') || params.has('ispy')) return;
+  if (params.has('promotion') || params.has('pinning') || params.has('ispy') || params.has('inviter')) return;
   const requested = new URLSearchParams(window.location?.search || '').get('tutorial');
   if (requested === 'payroll') return;
+  if (requested === 'referrals') {
+    if (_dismissed || _autoLaunchTimer || _overlay?.hidden === false) return;
+    _autoLaunchTimer = setTimeout(() => {
+      _autoLaunchTimer = null;
+      startTutorial({ card: 'referrals' });
+    }, 0);
+    return;
+  }
   if (requested === 'splits') {
     if (_dismissed || _splitCompleted || _autoLaunchTimer || _overlay?.hidden === false) return;
     _autoLaunchTimer = setTimeout(() => {
@@ -1228,7 +1283,7 @@ export function initTutorial() {
   document.addEventListener('scroll', _schedulePosition, true);
   _overlay.addEventListener('transitionend', _schedulePosition);
   document.addEventListener('transitionend', _schedulePosition);
-  document.addEventListener('dbusk:tutorial:start', () => startTutorial({ source: 'event' }));
+  document.addEventListener('dbusk:tutorial:start', event => startTutorial({ card: event.detail?.card }));
   _syncButtonsIn();
   _autoLaunch();
 }
@@ -1268,9 +1323,10 @@ export function startTutorial({ card, resume = false } = {}) {
   if (_savedMint?.visible) mint.classList.add('hidden');
   _playlistOnly = card === 'playlists';
   _splitOnly = card === 'splits';
+  _referralOnly = card === 'referrals';
   _splitHop = resume && _splitOnly ? _furthestSplitHop : 0;
   _playlistHop = resume ? _playlistOnly ? _furthestPlaylistHop : _furthest.hop : 0;
-  _currentStep = _playlistOnly ? TUTORIAL_STEPS.findIndex(step => step.id === 'playlists') : resume ? _furthest.step : 0;
+  _currentStep = _playlistOnly ? TUTORIAL_STEPS.findIndex(step => step.id === 'playlists') : resume && !_referralOnly ? _furthest.step : 0;
   _overlay.hidden = false;
   _overlay.setAttribute('aria-hidden', 'false');
   document.body?.classList?.add(TUTORIAL_BODY_CLASS);
@@ -1287,12 +1343,12 @@ export function previousTutorialStep() {
     _renderStep();
     return;
   }
-  if (TUTORIAL_STEPS[_currentStep].id === 'playlists' && _playlistHop > 0) {
+  if (_steps()[_currentStep].id === 'playlists' && _playlistHop > 0) {
     _changeStep(_currentStep, _playlistHop - 1);
     return;
   }
   if (_playlistOnly) return;
-  if (TUTORIAL_STEPS[_currentStep - 1]?.id === 'playlists') {
+  if (_steps()[_currentStep - 1]?.id === 'playlists') {
     _changeStep(_currentStep - 1, PLAYLIST_HOPS.length - 1);
     return;
   }
@@ -1310,7 +1366,7 @@ export function nextTutorialStep() {
     }
     return;
   }
-  if (TUTORIAL_STEPS[_currentStep].id === 'playlists') {
+  if (_steps()[_currentStep].id === 'playlists') {
     if (_playlistHop < PLAYLIST_HOPS.length - 1) {
       _changeStep(_currentStep, _playlistHop + 1);
       return;
@@ -1325,15 +1381,16 @@ export function nextTutorialStep() {
       return;
     }
   }
-  if (_currentStep >= TUTORIAL_STEPS.length - 1) {
-    completeTutorial();
+  if (_currentStep >= _steps().length - 1) {
+    if (_referralOnly) _endTutorial();
+    else completeTutorial();
     return;
   }
   _changeStep(_currentStep + 1);
 }
 
 export function completeTutorial() {
-  if (_overlay?.hidden !== false || _playlistOnly || _splitOnly || _currentStep !== TUTORIAL_STEPS.length - 1) return;
+  if (_overlay?.hidden !== false || _playlistOnly || _splitOnly || _referralOnly || _currentStep !== TUTORIAL_STEPS.length - 1) return;
   try {
     _storage()?.setItem(TUTORIAL_COMPLETED_KEY, '1');
   } catch (error) {

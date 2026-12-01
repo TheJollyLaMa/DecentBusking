@@ -63,6 +63,44 @@ disabled. The fee-flow and radio illustrations are explanations, not payment
 receipts or a live takeover. Ending this linked guide leaves DJuke open to try;
 leaving early restores the original drawer and playlist disclosure state.
 
+### Join a referral campaign with the bunny
+
+[Open the referral tutorial](https://thejollylama.github.io/DecentBusking/?tutorial=referrals).
+Invitation links also show **🐇 Referral steps / confirm inviter**, before you connect a wallet,
+and **Who brought you here?** offers the same guide. Campaign panels have a
+referral-guide button. The six-stop bunny opens the real briefcase, radio vote
+controls and right ankh menu without connecting, signing, submitting or voting.
+Close the guide before taking those actions yourself.
+After the guide, use that same invitation button to return to the inviter
+confirmation with your wallet connected.
+
+1. Connect your artist wallet on **Base**, confirm your inviter's ENS name or
+   wallet, then sign **That's them**. This records a public introduction, not a
+   guaranteed reward.
+2. Submit music you have the right to share through the briefcase; wait for
+   owner approval and a verified catalog mint. An existing qualifying minted
+   song does not need re-uploading. This applies to withinthevacuum and Jose
+   in the founding pilot.
+3. Use that same wallet to cast the campaign's required number of distinct,
+   signed song votes on the main radio **during the campaign**. Both directions
+   count. Existing musicians still need the votes; anonymous old votes cannot
+   be credited. The radio's free sign-in enables wallet-backed voting.
+4. Open **Right Ankh → DCal** and select the campaign for actual dates, vote
+   requirements, remaining capacity, terms and claim deadline. Your first
+   qualifying signed vote can enroll an eligible referral automatically;
+   inviter confirmation alone is not enrollment.
+5. Open **Right Ankh → Profile → For you** for your campaign card and next
+   steps. Referrers use the campaign to submit qualifying claims before the
+   deadline. Ask DBusker if a song, vote or enrollment is missing.
+6. Follow review and payment separately. Submitted, approved and
+   payment-pending are not paid. Only confirmed Base receipts prove payment.
+
+ENS-friendly example:
+[`?inviter=1&ref=thejollylama.eth`](https://thejollylama.github.io/DecentBusking/?inviter=1&ref=thejollylama.eth).
+The name fills the inviter input and resolves to a wallet when confirmed.
+Address-based links display the wallet's verified primary ENS name when
+available. Always check whom you are crediting before signing.
+
 ## Three Names, One Community
 
 | Name | What you are looking at |

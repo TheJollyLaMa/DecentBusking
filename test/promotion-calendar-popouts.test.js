@@ -339,24 +339,40 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
     const musician = '0x405bb3cdf23833bb27bad6629b7cd4f01688235f';
     window._wallet.address = musician;
     window.mockState.inviters = [];
+    history.replaceState(null, '', '?pinning=1');
     const previousFetch = window.fetch;
     window.fetch = async (url, options) => {
       if (String(url).includes('contributor-accounts.json')) return Response.json({ contributors: [
         { walletAddress: musician, displayName: 'withinthevacuum', referredBy: inviter, referredByName: 'thejollylama.eth' },
-      ] });
+      ], invitedParticipants: [{ walletAddress: '0xde21D925ee48fFAeD8939AE8B75dD6E82310f8Ea', displayName: 'bobdub' }] });
+      if (String(url).includes('/api/ens/lookup')) return Response.json({ results: { [inviter]: 'thejollylama.eth' } });
+      if (String(url).includes('/api/ens/resolve')) return Response.json({ address: inviter });
+      if (String(url).includes('/api/ens/records') || String(url).includes('/api/creator/profile')) return Response.json({});
       if (options?.body) {
         const { command } = JSON.parse(options.body);
         if (command.action === 'set-inviter') window.mockState.inviters.push({ wallet: musician, referrer: command.referrer });
       }
       return previousFetch(url, options);
     };
+    const { initTutorial } = await import('/js/tutorial.js?v=20261123-split-admin-pies');
+    initTutorial();
     const { watchInviterLink } = await import('/js/inviter-prompt.mjs');
+    history.replaceState(null, '', '?inviter=1');
     watchInviterLink({ search: '?inviter=1' });
   });
   const inviterDialog = page.locator('dialog.inviter-prompt[open]');
   await inviterDialog.waitFor();
-  assert.equal(await inviterDialog.getByLabel('Inviter ENS or wallet').inputValue(),
-    '0x807061df657a7697c04045da7d16d941861caabc', 'founding attribution is offered for signed journal confirmation');
+  await page.waitForFunction(() => document.querySelector('.inviter-prompt [name="other"]').value === 'thejollylama.eth');
+  assert.equal(await inviterDialog.getByRole('radio', { name: /bobdub/ }).count(), 1);
+  const commandsBeforeGuide = await page.evaluate(() => window.commands.length);
+  await inviterDialog.getByRole('button', { name: /Show me the referral steps/ }).click();
+  await page.getByRole('heading', { name: 'Bring a musician. Grow the village.' }).waitFor();
+  assert.equal(await page.locator('dialog.inviter-prompt').count(), 0, 'prompt closes before the tutorial opens');
+  assert.equal(await page.evaluate(() => window.commands.length), commandsBeforeGuide, 'guide never signs or records an inviter');
+  await page.getByRole('button', { name: 'Leave tour', exact: true }).click();
+  await page.getByRole('button', { name: '🐇 Referral steps / confirm inviter', exact: true }).click();
+  await inviterDialog.waitFor();
+  await page.waitForFunction(() => document.querySelector('.inviter-prompt [name="other"]').value === 'thejollylama.eth');
   await inviterDialog.getByRole('button', { name: '👽 That’s them' }).click();
   await page.waitForFunction(() => window.commands.some(command => command.action === 'set-inviter'));
   const inviterCommand = await page.evaluate(() => window.commands.find(command => command.action === 'set-inviter'));
