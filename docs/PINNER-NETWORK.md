@@ -79,8 +79,36 @@ authorization nonce and current public TCP/QUIC addresses, not approval,
 reward checks or status events. Addresses are part of the signed message and
 pass the existing public-IP/peer-ID safety filter. Fresh addresses take priority
 over delegated routing, which may still advertise a previous router mapping
-after IPFS restarts. Marker
-inspection metadata is returned only to the signing pinner.
+after IPFS restarts. When every saved address fails to dial, the isolated
+verifier makes one bounded lookup for the same peer and tries previously
+untried, filtered public addresses within the same probe deadline. A route
+is not proof: only a direct, CID-checked transfer passes. A routing-service
+failure is not scored as a node failure. Marker inspection metadata is
+returned only to the signing pinner.
+
+**Relay-assisted setup checks (stage 1, diagnostics only).** The signed
+`diagnose` message also carries the node's advertised `/p2p-circuit` routes.
+They are filtered (public relay IP, valid relay ID that is not the pinner,
+final `/p2p/` equal to the registered peer, at most four) and never stored.
+If no direct address dials, the isolated verifier enables listeners, hole
+punching and a relay client with private-range address filters, opens a
+relayed introduction, and waits up to 10 s for DCUtR to upgrade it to a
+direct connection. It retries once after a disconnect, since fresh observed
+addresses often let the second attempt succeed. Bitswap never fetches over a
+limited relay connection, and the verifier disconnects every other peer
+before fetching. A pass also requires `bitswap stat` DataReceived to equal
+the registered peer's ledger `Recv`; any unattributed byte fails the check.
+When the marker passes this way, the music sample is fetched through the
+relay path only, so the report cannot mix routes. Results carry `path`
+(`direct`, `hole-punch`, `relay`, `none`). The worker logs only the path and a
+peer suffix. Scheduled reward checks and owner approval remain direct-only
+until a hole-punched pass from the Render worker is observed. If Render
+cannot hole-punch, the fallback is a DecentBusking-run relay with an ACL.
+
+After a power outage or router restart, the router often maps a new external
+swarm port. The pinner should reopen IPFS Desktop, wait for **Public**, then run
+**Check my setup**, which saves the new address. Approval, the marker and pins
+survive; resetting the marker, re-enrolling or paying never fixes this.
 
 Local pins and AutoNAT's **Public** estimate are separate from a successful
 external block transfer. Do not infer "marker missing" from a transfer timeout,
@@ -111,7 +139,8 @@ cannot bypass native permissions, configure every router or resolve CGNAT.
 Rewards require a publicly reachable **TCP or QUIC IPFS swarm address**, normally
 port 4001. The worker discovers advertised public numeric addresses via the
 standard IPFS HTTP peer-routing API, then connects directly to that peer.
-Private IPs, DNS addresses and relay-only nodes are not supported in this pilot.
+Private IPs, DNS addresses and relay-only nodes are not supported for reward
+checks in this pilot (relay routes only assist **Check my setup**, above).
 Router/NAT port forwarding may be needed; a node behind CGNAT may require a
 publicly reachable host. The panel reports failed checks rather than claiming
 that inaccessible pins earn rewards.

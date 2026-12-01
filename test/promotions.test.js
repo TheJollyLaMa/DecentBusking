@@ -250,7 +250,7 @@ test('calendar campaign projection exposes only lightweight dates, status, link 
   });
 });
 test('pinning campaigns publish funded fixed bonuses with editable timeboxes, no implicit NFT and immutable terms', async () => {
-  const f = await fixture({ readPinnerProgress: () => ({ status: 'not-enrolled', days: [], completedDays: 0 }) });
+  const f = await fixture({ siteUrl: 'https://site.example/DecentBusking/', readPinnerProgress: () => ({ status: 'not-enrolled', days: [], completedDays: 0 }) });
   const campaignInput = input({ template: 'pinner', qualificationVersion: f.shared.PINNER_CAMPAIGN_VERSION,
     asset: 'eth', maxAwards: 5, qualifyingDays: 3, supporterRewards: [], fund: 'dbusk-promotionals',
     rewardUsdCents: 500, draftQuote: { ethUsdMicros: '4000000000', quotedAt: new Date(epoch).toISOString() },
@@ -277,6 +277,8 @@ test('pinning campaigns publish funded fixed bonuses with editable timeboxes, no
   const { publicCalendarData } = await import('../js/dbusk-calendar-core.mjs');
   const publicState = await f.service.publicState();
   assert.equal(publicCalendarData({}, publicState).campaigns[0].portal.id, c.id);
+  assert.equal((await f.service.calendarEvents()).find(item => item.id === c.id).campaignLink, 'https://site.example/DecentBusking/?pinning=network',
+    'announcements send the public to the pinning map, not the claim page');
   assert.deepEqual(f.shared.supporterRewardQueue(publicState.campaigns), []);
   await assert.rejects(f.exec({ action: 'save', campaignId: c.id, campaign: campaignInput }), /immutable/);
   const later = await f.create(campaignInput);
@@ -325,6 +327,22 @@ test('pinning requirements default to about 90% of the full New York days in the
   assert.equal(shared.pinnerDefaultQualifyingDays('2026-12-01T05:00:00.000Z', '2026-12-31T05:00:00.000Z'), 27);
   assert.equal(shared.pinnerDefaultQualifyingDays('2026-12-01T05:00:00.000Z', '2026-12-11T05:00:00.000Z'), 9);
   assert.equal(shared.pinnerDefaultQualifyingDays('2026-12-01T05:00:00.000Z', '2026-12-01T12:00:00.000Z'), 1);
+});
+
+test('pinning campaign windows count only full days after joining and give the latest join-by time', async () => {
+  const shared = await import('../js/promotions.mjs');
+  // Live pilot: Nov 28 12:00 NY – Dec 6 12:00 NY has 7 full days (Nov 29 – Dec 5).
+  const start = '2026-11-28T17:00:00.000Z', end = '2026-12-06T17:00:00.000Z';
+  assert.deepEqual(shared.pinnerCampaignWindow(start, end, 7), { fullDays: 7, countableDays: 7, qualifyingDays: 7,
+    firstDayAt: '2026-11-29T05:00:00.000Z', joinBy: '2026-11-29T05:00:00.000Z', reachable: true });
+  const late = shared.pinnerCampaignWindow(start, end, 7, '2026-11-30T13:24:00.000Z');
+  assert.deepEqual([late.countableDays, late.reachable, late.firstDayAt], [5, false, '2026-12-01T05:00:00.000Z']);
+  assert.equal(shared.pinnerCampaignWindow(start, end, 5).joinBy, '2026-12-01T05:00:00.000Z');
+  assert.equal(shared.pinnerCampaignWindow(start, end, 8).joinBy, null);
+  assert.equal(shared.pinnerCampaignWindow(start, end, 5, '2026-12-01T05:00:00.000Z').reachable, true, 'joining at midnight counts that day');
+  assert.equal(shared.pinnerPanelLink('https://site.example/DecentBusking/?promotion=x#top'), 'https://site.example/DecentBusking/?pinning=network');
+  assert.equal(shared.pinnerPanelLink('https://site.example/', 'mine'), 'https://site.example/?pinning=mine');
+  assert.equal(shared.pinnerPanelLink('https://site.example/', 'bogus'), 'https://site.example/?pinning=network');
 });
 
 test('pinning bonuses use first-finisher order, deduplicate identities, expose profile stats and permit separate repeat campaigns', async () => {

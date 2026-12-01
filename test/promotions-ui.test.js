@@ -229,7 +229,7 @@ test('entry points expose the admin section and public offer while suppressing a
   assert.match(leftAnkh, /new CustomEvent\('open-radio-programming'\)/);
   assert.match(admin, /document\.addEventListener\('open-radio-programming'/);
   assert.match(admin, /_radioModal\.showModal\(\)/);
-  assert.match(tutorial, /\.has\('promotion'\)\) return/);
+  assert.match(tutorial, /\.has\('promotion'\) \|\| params\.has\('pinning'\) \|\| params\.has\('ispy'\)\) return/);
   assert.match(ui, /newYorkInputToUtc/);
   assert.match(ui, /data-promo-curated/);
   assert.match(ui, /\['referral', 'musician-referral'\]\.includes/);
@@ -582,8 +582,17 @@ test('For You pinner cards show verified day progress only during the campaign',
   const nodes = walk(card);
   assert.ok(nodes.some(n => n.textContent === '2/3'));
   assert.equal(nodes.filter(n => n.className === 'is-done').length, 2);
-  assert.ok(nodes.some(n => n.textContent === 'Keep pinning · 1 days to go'));
+  assert.ok(nodes.some(n => n.textContent === 'Keep pinning · 1 more qualifying day'));
   assert.ok(nodes.some(n => n.textContent === '🎁 Pin 3 days → get 0.001 ETH ($3.00)'));
+  assert.ok(nodes.some(n => n.textContent === '🛰 My node & map' && n.tag === 'button'), 'cards open the pinning map, not the public campaign page');
+  assert.ok(!nodes.some(n => n.href?.includes('?promotion=')), 'no claim link until the bonus is claimable');
+  const claimable = walk(renderPinnerCampaignCard({ ...stats, eligible: true, completedDays: 3 }, { doc: { createElement: node }, now, site: 'https://example.test/' }));
+  assert.ok(claimable.some(n => n.textContent === '🏁 Claim bonus' && n.href === 'https://example.test/?promotion=pin-1'));
+  const late = { ...stats, qualifyingDays: 7, completedDays: 0, days: [], startsAt: '2026-11-28T17:00:00Z', endsAt: '2026-12-06T17:00:00Z', joinedAt: '2026-11-30T13:24:00Z' };
+  const lateNodes = walk(renderPinnerCampaignCard(late, { doc: { createElement: node }, now: Date.parse('2026-12-01T15:00:00Z'), site: 'https://example.test/' }));
+  assert.ok(lateNodes.some(n => /^Joined too late to finish all 7 days \(5 possible\)/.test(n.textContent || '')));
+  const fits = walk(renderPinnerCampaignCard({ ...late, qualifyingDays: 5 }, { doc: { createElement: node }, now: Date.parse('2026-12-01T15:00:00Z'), site: 'https://example.test/' }));
+  assert.ok(fits.some(n => /^Your first full day starts Tue, Dec 1, 12:00 AM EST · joining day never counts$/.test(n.textContent || '')));
   const ended = Date.parse('2027-01-10T00:00:00Z');
   assert.deepEqual(activePinnerCampaigns({ participantProfiles: [stats] }, wallet, ended), []);
   const owed = { ...stats, approvedUnits: '1000000000000000' };

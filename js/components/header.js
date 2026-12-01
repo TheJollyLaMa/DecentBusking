@@ -1,6 +1,7 @@
 import './header-right-ankh-override.js?v=20261025-header-compat';
 import { DECENT_HEAD_BASE } from './header-source.mjs';
 import { connectWallet } from '../wallet.js';
+const readPinnerRegistry = async () => (await import('../pinner-rewards-ui.mjs?v=20261207-relay-outage')).fetchPinnerState();
 const DBUSKER_AVATAR_URL = new URL('../../img/D_Busker.jpeg', import.meta.url).href;
 const IPFS_LOGO_URL = new URL('../../img/IPFS_Logo.png', import.meta.url).href;
 const JAM_SUBTITLE_PARTS = [
@@ -442,7 +443,7 @@ class DecentBuskingHeader extends HTMLElement {
       <link rel="stylesheet" href="${DECENT_HEAD_BASE}css/header.css" />
       <style>${MOBILE_HEADER_SHELL_STYLE}</style>
       <div class="header-ipfs-control">
-        <button class="header-ipfs-button" type="button" aria-label="Connect IPFS" title="Check IPFS connection">
+        <button class="header-ipfs-button" type="button" aria-label="Open IPFS pinning" title="Open IPFS pinning">
           <img class="header-ipfs-glyph" src="${IPFS_LOGO_URL}" alt="" aria-hidden="true" />
           <span class="header-ipfs-label">IPFS</span>
           <span class="header-ipfs-dot" aria-hidden="true"></span>
@@ -490,6 +491,7 @@ class DecentBuskingHeader extends HTMLElement {
 
   disconnectedCallback() {
     clearTimeout(this._ipfsStatusTimer);
+    this._removePinnerListeners?.();
     document.removeEventListener('wallet-connected', this._syncWallet);
     document.removeEventListener('wallet-disconnected', this._syncWallet);
   }
@@ -545,41 +547,84 @@ class DecentBuskingHeader extends HTMLElement {
     const status = this.shadowRoot.querySelector('.header-ipfs-status');
     if (!button || !dot || !status) return;
 
+    let revision = 0, retry, membership = '', provider = '';
+    const label = () => {
+      button.title = [membership, provider, 'Open IPFS pinning'].filter(Boolean).join(' · ');
+      button.setAttribute('aria-label', button.title);
+    };
+    const paint = approved => {
+      dot.classList.toggle('ready', approved);
+      label();
+    };
+    const recognize = async () => {
+      clearTimeout(retry);
+      const request = ++revision;
+      const wallet = window._wallet?.address?.toLowerCase();
+      membership = wallet ? 'Checking pinner registration' : '';
+      paint(false);
+      if (!wallet) return;
+      try {
+        const state = await readPinnerRegistry();
+        if (request !== revision || wallet !== window._wallet?.address?.toLowerCase()) return;
+        const node = state.ready && state.participants.find(pinner => pinner.wallet === wallet);
+        membership = !state.ready ? 'Pinner registry is restoring' : node?.status === 'active'
+          ? 'Approved community pinner · see the map for service health'
+          : node ? `Pinner ${node.status}` : 'No approved node for this wallet';
+        paint(node?.status === 'active');
+        if (!state.ready) retry = setTimeout(recognize, 60000);
+      } catch (error) {
+        if (request !== revision) return;
+        membership = `Pinner registration unavailable: ${error.message}`; paint(false);
+        retry = setTimeout(recognize, 60000);
+      }
+    };
+    document.addEventListener('wallet-connected', recognize);
+    document.addEventListener('wallet-disconnected', recognize);
+    document.addEventListener('pinner-registration-changed', recognize);
+    window.addEventListener('online', recognize);
+    this._removePinnerListeners = () => {
+      revision++;
+      clearTimeout(retry);
+      document.removeEventListener('wallet-connected', recognize);
+      document.removeEventListener('wallet-disconnected', recognize);
+      document.removeEventListener('pinner-registration-changed', recognize);
+      window.removeEventListener('online', recognize);
+    };
+    void recognize();
     button.addEventListener('click', async () => {
       const config = window.DecentConfig || {};
       clearTimeout(this._ipfsStatusTimer);
       button.disabled = true;
       status.hidden = false;
-      status.textContent = 'Checking IPFS connection…';
-      dot.classList.remove('ready', 'error');
+      status.textContent = 'Checking the upload provider…';
+      window.dispatchEvent(new CustomEvent('open-community-pinning'));
       try {
         let providerName = '';
         if (config.ipfsUploadProvider === 'local') {
           const base = (config.ipfsApiUrl || 'http://127.0.0.1:5001').replace(/\/$/, '');
-          const response = await fetch(`${base}/api/v0/id`, { method: 'POST' });
+          const response = await fetch(`${base}/api/v0/id`, { method: 'POST', signal: AbortSignal.timeout(8000) });
           if (!response.ok) throw new Error(`Local Kubo returned HTTP ${response.status}`);
           providerName = 'Local Kubo';
         } else {
           if (!config.ipfsUploadServiceUrl) throw new Error('Render IPFS worker URL is not configured');
-          const response = await fetch(`${config.ipfsUploadServiceUrl.replace(/\/$/, '')}/health`);
+          const response = await fetch(`${config.ipfsUploadServiceUrl.replace(/\/$/, '')}/health`, { signal: AbortSignal.timeout(8000) });
           const health = await response.json();
           if (!response.ok || !health.ok || health.ipfsProvider !== 'pinata') {
             throw new Error('Pinata upload worker is unavailable');
           }
           providerName = 'Pinata via DecentBusking worker';
         }
-        dot.classList.add('ready');
-        status.textContent = `${providerName} is online. Opening community pin options…`;
+        provider = `${providerName} upload service is online`;
+        status.textContent = provider;
         window.dispatchEvent(new CustomEvent('ipfs-connection-changed', { detail: { connected: true, provider: providerName } }));
       } catch (error) {
-        dot.classList.add('error');
-        status.textContent = `IPFS unavailable: ${error.message}`;
+        provider = `Upload provider unavailable: ${error.message}`;
+        status.textContent = provider;
         window.dispatchEvent(new CustomEvent('ipfs-connection-changed', { detail: { connected: false, error: error.message } }));
       } finally {
         button.disabled = false;
-        button.title = status.textContent;
+        label();
         if (this.isConnected) this._ipfsStatusTimer = setTimeout(() => { status.hidden = true; }, 4000);
-        window.dispatchEvent(new CustomEvent('open-community-pinning'));
       }
     });
   }

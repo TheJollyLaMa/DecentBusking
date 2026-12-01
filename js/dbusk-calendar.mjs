@@ -41,6 +41,7 @@ export function calendarPortal(event, wallet, { pathname = '/' } = {}) {
   const portal = event.portal;
   if (!portal) return null;
   if (portal.kind === 'campaign') return { kind: 'link', href: `${pathname}?promotion=${encodeURIComponent(portal.id)}` };
+  if (portal.kind === 'pinning') return { kind: 'pinning', page: 'network' };
   if (['profile', 'stage'].includes(portal.kind)) return { kind: portal.kind, address: event.owner, bookingId: portal.bookingId, roomUrl: portal.roomUrl };
   if (portal.kind === 'advert') return { kind: 'advert', campaignId: portal.id, address: event.owner };
   return null;
@@ -322,6 +323,14 @@ export function mountDBuskCalendar(root, { dialog, status, serviceUrl, fetchImpl
     for (const proof of event.proofs || []) actions.append(link('↗ Base receipt', proof.url));
     const portal = calendarPortal(event, currentWallet(), { pathname: location.pathname });
     if (portal?.kind === 'link') actions.append(link(event.audience === 'personal' ? '✦ Open campaign · progress / claim' : '✦ Open campaign · join', portal.href));
+    if (portal?.kind === 'pinning') {
+      actions.append(button('🛰 Open the IPFS pinning map', () => {
+        if (!permitted(event)) return;
+        detail.close();
+        dialog?.close();
+        window.dispatchEvent(new CustomEvent('open-community-pinning', { detail: { page: portal.page } }));
+      }));
+    }
     if (event.details?.some(text => text.startsWith('📌'))) actions.append(link('📖 Earn by Pinning guide', PINNER_GUIDE_URL));
     if (portal && ['profile', 'stage'].includes(portal.kind)) {
       actions.append(button(event.type === 'payment' ? '◈ Your receipts / payments' : '✉ Your invitation / payment in Profile', () => {

@@ -26,12 +26,23 @@ export function initCommunityPinning({ fetchImpl = fetch } = {}) {
   const calcRoot = document.getElementById('pinner-page-cost');
   const calculator = calcRoot ? createPinnerCalculator({ root: calcRoot }) : null;
   const fuel = () => { if (dialog.open) void banner.fuel(dialog); };
+  let recheckTimer;
+  const refreshStanding = () => {
+    if (dialog.open && !document.hidden) {
+      if (busy) recheckTimer = setTimeout(refreshStanding, 15000);
+      else { void network?.load(); void rewardsView?.load(); }
+    }
+  };
   const network = networkRoot ? createPinnerNetworkView({ root: networkRoot, fetchImpl, onLoad: ({ mineHealth, state }) => {
     calculator?.update(state);
     const verified = mineHealth === 'verified';
     banner.setConnected(verified);
     const key = window._wallet?.address?.toLowerCase();
     if (verified && key && !celebrated.has(key)) { celebrated.add(key); fuel(); }
+    clearTimeout(recheckTimer);
+    const mine = state.participants.find(node => node.wallet === key && node.status === 'active');
+    const due = Date.parse(mine?.nextCheckAt);
+    if (dialog.open && Number.isFinite(due)) recheckTimer = setTimeout(refreshStanding, Math.max(60000, due - Date.now() + 15000));
   } }) : null;
   document.addEventListener('pinner-node-joined', fuel);
   const pages = [...dialog.querySelectorAll('[data-pinner-page]')];
@@ -57,11 +68,14 @@ export function initCommunityPinning({ fetchImpl = fetch } = {}) {
     finally { refresh.classList.remove('is-spinning'); updateProvider(); }
   });
   const rewardsView = rewardsRoot ? createPinnerRewardsView({ root: rewardsRoot, enrollment: true, fetchImpl,
-    onMusicVerified: verified => {
-      if (copy.classList.contains('is-verified') !== verified) manage.open = !verified;
-      copy.classList.toggle('is-verified', verified);
-      manage.querySelector('summary').hidden = !verified;
-      copyLabel.textContent = verified ? 'Music verified on your node' : 'Pin the music';
+    onMusicState: music => {
+      copy.hidden = !music;
+      if (!music) return;
+      if (copy.classList.contains('is-managed') !== music.manage) manage.open = !music.manage;
+      copy.classList.toggle('is-managed', music.manage);
+      copy.classList.toggle('is-verified', music.verified);
+      manage.querySelector('summary').hidden = !music.manage;
+      copyLabel.textContent = music.manage ? music.label : 'Pin the music';
     },
     isBusy: () => busy, setBusy: value => { busy = value; updateProvider(); } }) : null;
   const provider = () => document.querySelector('[name="community-pin-provider"]:checked')?.value || 'local';
@@ -117,7 +131,7 @@ export function initCommunityPinning({ fetchImpl = fetch } = {}) {
         if (wallet && selectedProvider === 'local') try { localStorage.setItem(`pinner-music-pinned:${wallet}`, new Date().toISOString()); } catch {}
         fuel();
       }
-      rewardStatus.textContent = 'Your pins add a community copy. Only joined, approved nodes with qualifying independent checks earn weekly awards.';
+      rewardStatus.textContent = 'Your pins add a community copy. Only approved nodes that pass enough independent checks earn a weekly share.';
     } catch (error) { progress.textContent = error.message; }
     finally { key.value = ''; busy = false; updateProvider(); }
     await rewardsView?.load();
@@ -126,8 +140,18 @@ export function initCommunityPinning({ fetchImpl = fetch } = {}) {
   for (const event of ['wallet-connected', 'wallet-disconnected', 'creator-discord-linked']) document.addEventListener(event, () => {
     if (dialog.open) { void rewardsView?.load(); void network?.load(); }
   });
-  dialog.addEventListener('close', () => { key.value = ''; });
+  document.addEventListener('visibilitychange', refreshStanding);
+  window.addEventListener('online', refreshStanding);
+  dialog.addEventListener('close', () => { clearTimeout(recheckTimer); key.value = ''; });
   updateProvider();
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('pinning')) {
+    const page = params.get('pinning');
+    params.delete('pinning');
+    const query = params.toString();
+    window.history?.replaceState?.(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+    window.dispatchEvent(new CustomEvent('open-community-pinning', { detail: { page } }));
+  }
 }
 
 if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', () => initCommunityPinning(), { once: true });

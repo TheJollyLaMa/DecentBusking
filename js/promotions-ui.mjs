@@ -1,7 +1,7 @@
 import { PROMOTION_TEMPLATES, PROMOTION_ACTIVITY_WINDOWS, MUSICIAN_REFERRAL_PILOT, MUSICIAN_REFERRAL_TERMS, PROMOTIONS_FUND, PROMOTIONS_USDC, PROMOTIONS_ROUTER_ABI, isPromotionsFund,
   promotionAuthorization, promotionWorkReference, promotionMoney, promotionUnits, promotionLink, campaignAsset, rewardAsset, musicianReferralConfig, parseAssetAmount,
-  pinnerEthAmounts, PINNER_CAMPAIGN_VERSION, promotionSupporterRewards, pinnerCampaignFullDays,
-  PINNER_CAMPAIGN_FUND, REFERRALS_FUND, CAMPAIGN_ASSETS } from './promotions.mjs?v=20261201-cal-announce';
+  pinnerEthAmounts, PINNER_CAMPAIGN_VERSION, promotionSupporterRewards, pinnerCampaignFullDays, pinnerCampaignWindow,
+  PINNER_CAMPAIGN_FUND, REFERRALS_FUND, CAMPAIGN_ASSETS } from './promotions.mjs?v=20261126-pinner-dashboard';
 import { cachedEthUsd, ethWithUsd, loadEthUsd } from './eth-usd-quote.mjs?v=20261126-eth-gifts';
 import { getBaseReadProvider } from './base-chain.mjs?v=20261018-shared-provider';
 import { loadSupporterInventory } from './supporter-inventory.mjs?v=20261129-pinner-fund-load';
@@ -147,7 +147,14 @@ export function pinnerCampaignStatsCard(stats) {
   const progress = unavailable ? `<p role="status">Verification unavailable: ${escape(stats.error || 'Independent checks are unavailable')}</p>`
     : `<p>📌 ${count} / ${stats.qualifyingDays} qualifying days · ${escape(stats.nodeStatus)}</p>
       <progress max="${stats.qualifyingDays}" value="${count}" aria-label="Qualifying pinning days"></progress>
-      <p>${stats.eligible ? '🏁 Qualified for bonus review' : stats.rank ? `Completion rank ${stats.rank} · first ${stats.maxAwards} bonus slots` : 'Keep pinning to qualify'} · ${escape(stats.claimStatus)}</p>`;
+      <p>${stats.eligible ? '🏁 Qualified for bonus review' : stats.rank ? `Completion rank ${stats.rank} · first ${stats.maxAwards} bonus slots` : 'Keep pinning to qualify'} · ${escape(stats.claimStatus)}</p>
+      <p>A qualifying day is a full New York day (midnight to midnight) with 20+ independent checks and 90%+ passing. The day you join never counts.${(() => {
+        try {
+          const fit = stats.joinedAt ? pinnerCampaignWindow(stats.startsAt, stats.endsAt, stats.qualifyingDays, stats.joinedAt) : null;
+          return fit && !fit.reachable && Date.parse(stats.endsAt) > Date.now()
+            ? ` <strong>You joined too late to finish all ${stats.qualifyingDays} days (${fit.countableDays} possible), so this bonus cannot be completed. Weekly pot rewards still count.</strong>` : '';
+        } catch { return ''; }
+      })()}</p>`;
   return `<article class="promotion-card pinner-campaign-card"><h3>📌 ${escape(stats.title)}</h3>
     <p>${date(stats.startsAt)} – ${date(stats.endsAt)}</p>${progress}
     <div class="pinner-campaign-amounts"><span>⏳ Pending<br>${reward(stats.pendingUnits, asset)}</span>

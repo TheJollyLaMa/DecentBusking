@@ -1589,6 +1589,7 @@ body.djuke-open #djuke-tab { left: var(--djuke-width); }
 .pinner-rewards { margin-top: 20px; padding-top: 16px; border-top: 1px solid #52675a; }
 .pinner-rewards h4, .pinner-rewards h5 { color: #b9f49b; margin: 0 0 12px; }
 .pinner-help { color: #bfd0c5; line-height: 1.55; }
+.pinner-outage-steps { display: grid; gap: 6px; margin: 8px 0 12px; padding-left: 22px; }
 .pinner-fund, .pinner-personal { padding: 12px; border-radius: 8px; background: #172d29; }
 .pinner-steps { display: grid; gap: 12px; padding-left: 24px; line-height: 1.5; }
 .pinner-row { display: grid; gap: 10px; margin: 14px 0; padding: 14px; border: 1px solid #52675a; border-radius: 8px; }
@@ -1670,6 +1671,8 @@ body.djuke-open #djuke-tab { left: var(--djuke-width); }
 .pinner-copy.is-verified .pinner-copy-icon, .pinner-checklist .is-done .pinner-check-mark { box-shadow: 0 0 10px #50edca80; }
 .pinner-copy-icon { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; }
 .pinner-copy.is-verified .pinner-copy-icon { background: #50edca; }
+.pinner-copy.is-managed:not(.is-verified) .pinner-copy-icon,
+.pinner-checklist li.is-waiting .pinner-check-mark { background: #edbd69; color: #281c09; }
 #pinner-manage-pins > summary { cursor: pointer; color: #a5edda; }
 #pinner-manage-pins[open] > :not(:first-child) { margin-top: 10px; }
 #community-pin-dialog .community-pin-providers { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; border: 0; }

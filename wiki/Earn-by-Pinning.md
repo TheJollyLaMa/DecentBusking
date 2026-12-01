@@ -26,7 +26,7 @@ flowchart LR
 | --- | --- |
 | **What you keep** | About **2.2 GB** today (November 2026): every song in the radio and jukebox catalogue (279), 17 Jones Drive Sessions albums and the public playlist record. It grows as musicians add songs. |
 | **What you need** | A computer that stays on most of the day, at least 10 GB free disk space, home internet, and a Base wallet linked to your Discord account in **Profile**. |
-| **What you earn** | A share of the weekly `dbusk-pinners` fund. It receives 8% of every song payment and a quarter of each radio fee. Each week, 100% of the fund's unreserved closing balance is split between qualifying pinners, weighted by passed checks. |
+| **What you earn** | A share of the weekly `dbusk-pinners` fund. It receives 8% of every song payment and a quarter of each radio fee. Each week, 100% of the fund's unreserved closing balance is split between qualified pinners, weighted by passed checks. |
 | **Who can join** | Musicians and listeners. One Discord member = one wallet = one node. An admin approves every node. |
 | **What it costs** | No fees and no gas. Joining is a free signature. You supply electricity, disk space and bandwidth. |
 
@@ -35,15 +35,22 @@ Rewards come from your own node answering our independent checks.
 
 ### Extra campaign bonuses
 
-Watch **right ankh → DCal** for a published **Pin Reward Campaign**. There is
+Watch **right ankh → DCal** for a published **Pin Reward Campaign**; its
+**🛰 Open the IPFS pinning map** button opens the IPFS panel. There is
 nothing to sign up for: while a campaign is open, every approved node is in it
 automatically from the later of the campaign start and its approval, and a
 qualifying bonus claim files itself for admin review. Pinning with no campaign
 running still earns your share of the weekly fund.
 Your **Profile → ✨ For you** banner card shows your qualifying days, daily checks
 and any pending, approved or paid bonus. Campaigns have their own dates, required
-days and limited winner slots. A full New York day needs at least 20 independent
-checks and 90% availability; days before joining and partial days do not count.
+days and limited winner slots.
+
+A **qualifying day** is one full midnight-to-midnight New York day with at
+least 20 independent checks and at least 90% of them passed. The day you join
+never counts (it is only partial), nor do partial opening or closing days, but
+the days need not be consecutive. Each campaign shows a **join-by** time: be
+approved and pinning by then, or the campaign may end before you can count
+enough days. Joining later still earns weekly USDC.
 
 These optional promotional ETH payments (and NFT gifts only when explicitly
 offered) are **in addition to**, not a replacement for, ordinary weekly USDC
@@ -199,12 +206,6 @@ marker, IPFS's reachability estimate, the verifier's marker fetch and a music
 sample. **Pinned locally is not the same as externally verified.** Even
 **Public** reachability does not prove the verifier can transfer blocks.
 
-When the verifier retrieves the music, **My node** lights the music note and
-hides the pin prompt. **Manage pins and backups** still lets you update your
-copy after a release. The lit note confirms a recent sample, not the entire
-archive or a payroll award. After approval, the stats show when the next
-independent reward check is due (New York time).
-
 - **Different peer:** use the registered IPFS Desktop node, or deliberately
   enroll its replacement.
 - **Marker missing:** use **Replace missing node marker** and then request
@@ -221,10 +222,55 @@ independent reward check is due (New York time).
   starts accumulating weekly checks only after independent verification and owner approval.
 - **Marker passes, music fails:** pin/update the music, then check again.
 
+When the verifier retrieves the music, **My node** lights the music note and
+hides the pin prompt. **Manage pins and backups** still lets you update your
+copy after a release. The lit note confirms a recent sample, not the entire
+archive or a payroll award. After approval, the stats show when the next
+independent reward check is due (New York time).
+
 DBusker can explain these steps and help file a bug report, but cannot approve
 nodes, sign for you or certify live reachability from his knowledge snapshot.
 Only the owner wallet can approve. Reward checks start after approval; merely
 pinning the original archive does not create retroactive campaign credit.
+
+#### After a power outage or router restart
+
+Your approval, marker and pins survive an outage; you do not need to recreate
+them. What usually breaks is the router's public port mapping: after a restart
+the router may give IPFS a new external port, or none until IPFS asks again. If
+the last check says **Registered IPFS peer is not reachable**:
+
+1. Quit and reopen IPFS Desktop (or start it on the original computer) so your
+   router maps a fresh public swarm port. Enable launch at login so it restarts
+   with your computer.
+2. Wait a minute or two until IPFS reports **Public** reachability (the command
+   in [step 3](#3-check-that-the-internet-can-reach-you)).
+3. Click **Check my setup**. It saves your new address for weekly reward checks.
+4. Keep your marker: do not replace it, re-enroll or pay. Never forward or
+   expose port **5001**.
+
+Leave IPFS Desktop running; the website and wallet can be closed. The next
+scheduled check tries the saved address and, if it cannot connect, looks for
+a new public address for the same peer. Reconnecting the wallet cannot start
+Desktop, change the router, or earn a check. The website recognizes your
+approved wallet with a **green header dot**. The map shows a different thing:
+whether the verifier could recently retrieve data. An amber music note means
+**awaiting a successful check**, not “pin the archive again.”
+
+If **Check my setup** says *Private*, *marker pinned*, and *music not tested*,
+your local setup survived but inbound access hasn't been established. If that
+persists after a restart, check the router's mapping (UPnP) for the **swarm**
+TCP/UDP port to this computer.
+
+**Relay-assisted setup check.** If the verifier cannot dial your node
+directly, **Check my setup** also tries the relay routes your IPFS Desktop
+advertises. A relay only introduces the verifier to your node: the marker and
+music must then arrive over a direct, hole-punched connection from your own
+peer, never from the relay. The report says when this happened. Weekly reward
+checks still dial your node directly for now, so a relay-assisted pass means
+the outage steps above are still needed. *Relay reached the peer, but hole
+punching did not open a direct connection* means a strict router or firewall
+blocked the direct path.
 
 ### 6. Stay on and earn
 
@@ -232,9 +278,11 @@ pinning the original archive does not create retroactive campaign credit.
   your node. It asks for your marker and random pieces of a random item from
   the shared list. Only your own node can pass. Public gateways and Pinata
   copies don't count.
-- The week closes **Monday 00:00 New York time**. To qualify, you need at
-  least **20 checks**, at least **90% passed**, and one passed check in the
-  final 24 hours.
+- The week closes **Monday 00:00 New York time**. You are **qualified** for
+  that week's split when you have at least **20 checks**, at least **90%
+  passed**, and one passed check in the final 24 hours. Until you have 20
+  checks the panel shows a count (for example *1 of 20 checks this week*), not
+  a percentage: one early pass is progress, not a 100% score.
 - **Your share** = your passed checks ÷ everyone's passed checks × the week's
   unreserved pinner fund. Watch your running estimate in the IPFS panel.
   Estimates can change until the week closes.
@@ -380,8 +428,9 @@ schtasks /Create /SC ONLOGON /TN "DecentBusking pinner" /TR "\"C:\Program Files\
 | --- | --- |
 | *Detecting your IPFS Desktop peer…* fails, or *Failed to fetch* | Redo [step 2](#2-let-decentbusking-talk-to-your-node), restart IPFS and allow local-network access in the browser. |
 | Approval says your node can't be reached | Redo [step 3](#3-check-that-the-internet-can-reach-you) until it says `Public`. |
+| *Registered IPFS peer is not reachable* after a power cut or router restart | Follow [After a power outage or router restart](#after-a-power-outage-or-router-restart). Keep your marker. |
 | *verified gateway copy failed: gateway returned 403* | That item isn't publicly downloadable yet. A few missing items won't stop you qualifying. |
-| *Not yet qualified* | You need 20 checks. Keep the computer awake and IPFS running. |
+| *3 of 20 checks this week* | Normal for a new node or a new week. Checks run about hourly, so 20 takes about a day. Keep the computer awake and IPFS running; at 20 checks up to 2 may fail. |
 | You reinstalled IPFS or lost the marker | IPFS panel → **Reset lost node marker**, then ask for approval again. Earlier awards are kept. |
 | You want to switch wallets | Ask an admin to suspend the old node first. Awards already frozen stay with the old wallet. |
 
