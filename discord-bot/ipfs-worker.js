@@ -304,6 +304,8 @@ export function createWorkerRequestHandler({
   onDevertLoopVote,
   getPinnerManifest,
   pinnerNetwork,
+  getCanopyPinnerManifest,
+  canopyPinnerNetwork,
   checkpointMirror,
   dmtvRadioVerification,
   authorizeDmtvRadioVerifier,
@@ -379,6 +381,7 @@ export function createWorkerRequestHandler({
   const batchTrackLimits = new Map();
   const splitProposalLimits = new Map();
   const pinnerLimits = new Map();
+  const canopyPinnerLimits = new Map();
   const paymentLimits = new Map();
   function limitWalletOperation(limits, address, message, cost = 1) {
     const time = now();
@@ -1231,21 +1234,25 @@ export function createWorkerRequestHandler({
         sendJson(response, 200, await onDevertLoopVote({ playId, voterId, vote }), corsOrigin);
         return;
       }
-      if (request.method === 'GET' && requestUrl.pathname === '/api/pinners/manifest') {
-        if (!getPinnerManifest) { sendJson(response, 404, { error: 'Pin manifest is not configured' }, '*'); return; }
-        sendJson(response, 200, await getPinnerManifest(), '*');
+      const pinnerRoutes = requestUrl.pathname.startsWith('/api/canopy/pinners')
+        ? { base: '/api/canopy/pinners', manifest: getCanopyPinnerManifest, network: canopyPinnerNetwork, limits: canopyPinnerLimits, name: 'Canopy pinners' }
+        : { base: '/api/pinners', manifest: getPinnerManifest, network: pinnerNetwork, limits: pinnerLimits, name: 'Pinner rewards' };
+      if (request.method === 'GET' && requestUrl.pathname === `${pinnerRoutes.base}/manifest`) {
+        if (!pinnerRoutes.manifest) { sendJson(response, 404, { error: 'Pin manifest is not configured' }, '*'); return; }
+        sendJson(response, 200, await pinnerRoutes.manifest(), '*');
         return;
       }
-      if (requestUrl.pathname === '/api/pinners' && ['GET', 'POST'].includes(request.method)) {
-        if (!pinnerNetwork) { sendJson(response, 503, { error: 'Pinner rewards are not configured' }, '*', 'no-store'); return; }
+      if (requestUrl.pathname === pinnerRoutes.base && ['GET', 'POST'].includes(request.method)) {
+        const network = pinnerRoutes.network;
+        if (!network) { sendJson(response, 503, { error: `${pinnerRoutes.name} are not configured` }, '*', 'no-store'); return; }
         if (request.method === 'GET') {
-          sendJson(response, 200, pinnerNetwork.getState(), '*', 'no-store');
+          sendJson(response, 200, network.getState(), '*', 'no-store');
         } else {
           if (!corsOrigin) throw new Error('Origin is not allowed');
           const body = await readJson(request);
           if (!/^0x[0-9a-fA-F]{40}$/.test(body.address || '')) throw new Error('Invalid pinner signing wallet');
-          limitWalletOperation(pinnerLimits, body.address, 'Pinner command limit reached; try again later');
-          sendJson(response, 200, await pinnerNetwork.command(body, origin), corsOrigin, 'no-store');
+          limitWalletOperation(pinnerRoutes.limits, body.address, 'Pinner command limit reached; try again later');
+          sendJson(response, 200, await network.command(body, origin), corsOrigin, 'no-store');
         }
         return;
       }

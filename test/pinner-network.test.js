@@ -21,7 +21,7 @@ async function peerFor(value) {
   return CID.createV1(0x72, await sha256.digest(new TextEncoder().encode(value))).toString();
 }
 
-async function harness() {
+async function harness(overrides = {}) {
   const { createPinnerNetwork } = await load('discord-bot/pinner-network.js');
   const { buildPinnerCommandMessage } = await load('js/pinner-rewards.mjs');
   const owner = Wallet.createRandom(), member = Wallet.createRandom();
@@ -46,14 +46,15 @@ async function harness() {
     },
     probe: { initialize: async () => {}, check: async () => ({ ok: proofOk, blockCid: proofOk ? cid : '',
       latencyMs: 5, reason: proofOk ? '' : 'Node cannot serve its ownership marker' }) },
-    getClosingBalance: async input => { closingCalls.push(input); return 10000000n; } };
+    getClosingBalance: async input => { closingCalls.push(input); return 10000000n; }, ...overrides };
   const network = createPinnerNetwork(options);
   await network.initialize();
   const command = async (action, signer = member, peerId, wallet = member.address, extra = {}) => {
     const body = { action, address: signer.address, wallet, peerId: peerId || await peerFor('one'),
       revision: network.getState().revision, nonce: randomBytes(16).toString('hex'),
       issuedAt: new Date(clock).toISOString(), ...extra };
-    body.signature = await signer.signMessage(buildPinnerCommandMessage({ ...body, origin }));
+    body.signature = await signer.signMessage(buildPinnerCommandMessage({ ...body, origin }, extra.signedApp || overrides.app));
+    delete body.signedApp;
     return network.command(body, origin);
   };
   return { network, owner, member, command, uploads, closingCalls, router, paid,
@@ -545,4 +546,35 @@ test('active pinner nodes join open pinning campaigns automatically and qualifie
   assert.deepEqual(await promotional.syncCampaigns(), { joined: 0, claimed: 1 });
   assert.equal(campaignCheckpoint.claims[0].status, 'submitted', 'the owner still reviews and pays');
   assert.equal(campaignCheckpoint.claims[0].qualification.days.length, 1);
+});
+
+test('Canopy pinner registries sign their own domain, name creator identity and keep no weekly pool', async () => {
+  const { buildPinnerCommandMessage } = await load('js/pinner-rewards.mjs');
+  const { CANOPY_PINNER_LABELS } = await load('discord-bot/canopy-campaigns.js');
+  const h = await harness({ app: 'decentcanopy', weeklyRewards: false, getClosingBalance: undefined, labels: CANOPY_PINNER_LABELS,
+    verifyMember: async () => id('decentcanopy-creator:shared') });
+  assert.match(buildPinnerCommandMessage({ action: 'enroll' }, 'decentcanopy'), /^DecentCanopy pinner command v1/);
+  assert.match(buildPinnerCommandMessage({ action: 'enroll' }), /^DecentBusking pinner command v1/);
+  assert.throws(() => buildPinnerCommandMessage({ action: 'enroll' }, 'elsewhere'), /Unknown pinner app/);
+  await assert.rejects(h.command('enroll', h.member, undefined, h.member.address, { signedApp: 'decentbusking' }), /signature does not match/);
+  await h.command('enroll');
+  await h.command('approve', h.owner);
+  const other = Wallet.createRandom();
+  await assert.rejects(h.command('enroll', other, await peerFor('two'), other.address), /This Canopy creator already has a registered pinner wallet/);
+  const state = h.network.getState();
+  assert.equal(state.app, 'decentcanopy');
+  assert.equal(state.features.weeklyRewards, false);
+  assert.equal(state.fundSlug, null);
+  h.setClock(Date.parse('2026-11-23T14:00:00Z'));
+  await h.network.tick();
+  assert.equal(h.snapshot().checks.length, 1);
+  h.setClock(Date.parse('2026-12-08T12:00:00Z'));
+  await h.network.tick();
+  assert.deepEqual(h.closingCalls, [], 'Canopy pinning never closes a weekly USDC pool');
+  assert.equal(h.snapshot().campaignDays.find(day => day.day === '2026-11-23').successfulChecks, 1,
+    'closed-week checks survive as campaign days before they are pruned');
+  assert.equal(h.snapshot().receipts?.length || 0, 0);
+  const { currentPayrollPeriod } = await load('js/payroll-week.mjs');
+  const period = currentPayrollPeriod(Date.parse('2026-12-08T12:00:00Z'));
+  assert.ok(h.snapshot().checks.every(check => Date.parse(check.at) >= Date.parse(period.startAt)));
 });

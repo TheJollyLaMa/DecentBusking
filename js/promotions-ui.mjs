@@ -232,7 +232,8 @@ export async function sendCampaignGift({ campaign, award, snapshot, command, sta
   await enablePromotionRecipient({ claim: { wallet: award.wallet, status: 'approved' }, snapshot, status });
   await routerPayout({ w, routerAddress: snapshot.routerAddress, fund: campaign.fund, asset: campaignAsset(campaign),
     recipientWallet: award.wallet, amountUnits: award.amountUnits, storage, status,
-    reference: promotionWorkReference({ campaignId: campaign.id, wallet: award.wallet }, award.id),
+    reference: promotionWorkReference({ campaignId: campaign.id, wallet: award.wallet,
+      ...(campaign.application && campaign.template !== 'first-project' ? { application: campaign.application } : {}) }, award.id),
     key: `decentbusking:promotion-gift:${campaign.id}:${award.id}:${award.wallet}`,
     prepare: () => command({ action: 'prepare-gift', ...target }),
     reconcile: txHash => command({ action: 'reconcile-gift', ...target, txHash }),
@@ -422,7 +423,7 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
     <div data-promo-workspace hidden>
       <details ${calendarOptions.calendarMode && !calendarOptions.campaignId ? 'open' : ''}><summary>Create or edit a draft</summary>
         <form data-promo-form>
-          <label>Offer template<select name="template">${PROMOTION_TEMPLATES.filter(t => t.id !== 'first-project').map(t => `<option value="${t.id}">${escape(t.title)}</option>`).join('')}</select></label>
+          <label>Offer template<select name="template">${PROMOTION_TEMPLATES.filter(t => !t.application && t.id !== 'first-project').map(t => `<option value="${t.id}">${escape(t.title)}</option>`).join('')}</select></label>
           ${field('title', 'Title')}
           <label>Qualification / required evidence<textarea name="criteria" maxlength="2000" required></textarea></label>
           <label>Terms, limits, rights, privacy, disputes / refunds<textarea name="terms" maxlength="2000" required></textarea></label>

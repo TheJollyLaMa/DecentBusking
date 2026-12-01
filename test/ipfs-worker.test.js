@@ -275,6 +275,29 @@ test('public community pin manifest does not expose credentials and stays unavai
   });
 });
 
+test('Canopy pinner routes reach only the Canopy registry and manifest', async () => {
+  const { createWorkerRequestHandler } = await import(moduleUrl);
+  const wallet = Wallet.createRandom().address, calls = [];
+  const network = app => ({ getState: () => ({ app }), command: async (body, origin) => { calls.push([app, origin]); return { app }; } });
+  const handler = createWorkerRequestHandler({ allowedOrigins: ['https://canopy.example'], ownerWallet: wallet,
+    pinnerNetwork: network('decentbusking'), canopyPinnerNetwork: network('decentcanopy'),
+    getPinnerManifest: () => ({ source: 'busking' }), getCanopyPinnerManifest: async () => ({ source: 'decentcanopy' }) });
+  await withServer(handler, async base => {
+    assert.equal((await (await fetch(`${base}/api/canopy/pinners`)).json()).app, 'decentcanopy');
+    assert.equal((await (await fetch(`${base}/api/pinners`)).json()).app, 'decentbusking');
+    assert.equal((await (await fetch(`${base}/api/canopy/pinners/manifest`)).json()).source, 'decentcanopy');
+    const posted = await fetch(`${base}/api/canopy/pinners`, { method: 'POST',
+      headers: { origin: 'https://canopy.example', 'content-type': 'application/json' }, body: JSON.stringify({ address: wallet }) });
+    assert.equal((await posted.json()).app, 'decentcanopy');
+    assert.deepEqual(calls, [['decentcanopy', 'https://canopy.example']]);
+  });
+  const unconfigured = createWorkerRequestHandler({ allowedOrigins: [], ownerWallet: wallet, pinnerNetwork: network('decentbusking') });
+  await withServer(unconfigured, async base => {
+    assert.equal((await fetch(`${base}/api/canopy/pinners`)).status, 503);
+    assert.equal((await fetch(`${base}/api/canopy/pinners/manifest`)).status, 404);
+  });
+});
+
 test('DeVert campaign snapshot is public read-only data and stays unavailable until configured', async () => {
   const { createWorkerRequestHandler } = await import(moduleUrl);
   const owner = Wallet.createRandom().address;

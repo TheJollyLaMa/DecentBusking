@@ -17,6 +17,8 @@ import { createRehearsalStore } from './rehearsal-store.js';
 import { createPromotions } from './promotions.js';
 import { OMMM_V1_BASE } from '../js/promotions.mjs';
 import { createFirstProjectVerifier } from './first-project.js';
+import { CANOPY_PINNER_LABELS, createCanopyCreatorVerifier, createCanopyManifestSource,
+  createSupporterReferralVerifier } from './canopy-campaigns.js';
 import { createInviterNudge } from './inviter-nudge.js';
 import { createPromotionStore } from './promotions-store.js';
 import { createPromotionAnnouncements } from './promotion-announcements.js';
@@ -1296,6 +1298,47 @@ async function main() {
     setInterval(budgetPaced(refreshPinners), 60000).unref();
     void refreshPinners();
   }
+  // DecentCanopy runs its own pinner registry: creator-profile membership, the Canopy manifest, campaign bonuses only.
+  let canopyPinnerNetwork = null;
+  const getCanopyPinnerManifest = createCanopyManifestSource({ fallback: async () => getCommunityManifest() });
+  if (process.env.CANOPY_PINNER_ENABLED === 'true') {
+    if (!config.pinataJwt || !config.mintOwnerWallet) throw new Error('Canopy pinners require durable Pinata storage and the configured owner wallet');
+    const canopyPinnerStore = createPinataStateStore({ ...config.checkpointStorage, pinataJwt: config.pinataJwt,
+      uploadUrl: config.pinataApiUrl, filesApiUrl: config.pinataFilesApiUrl, gateway: config.ipfsGateway,
+      name: 'decentcanopy-pinner-network.json', tags: { app: 'decentcanopy', kind: 'pinner-network', schema: '1' },
+      restoreLatestOnly: true, serialize: value => value, deserialize: value => value,
+      beforeUpload: checkpointMirror ? (bytes, options) => checkpointMirror.mirror(bytes, options) : undefined });
+    const canopyPinnerUpload = createIpfsUploader({ provider: 'pinata', pinataJwt: config.pinataJwt,
+      pinataApiUrl: config.pinataApiUrl, ipfsApiUrl: config.ipfsApiUrl });
+    canopyPinnerNetwork = createPinnerNetwork({ restore: canopyPinnerStore.restore, save: canopyPinnerStore.save,
+      upload: async (...args) => {
+        const uri = await canopyPinnerUpload(...args);
+        if (checkpointMirror) {
+          try { await checkpointMirror.mirror(args[0], { required: false }); }
+          catch (error) { console.warn('[canopy-pinners] Independent evidence mirror unavailable:', error.message); }
+        }
+        return uri;
+      },
+      router: payflowRouter, ownerWallet: config.mintOwnerWallet, getManifest: getCanopyPinnerManifest,
+      probe: createPinnerProbe(), verifyMember: createCanopyCreatorVerifier(),
+      app: 'decentcanopy', weeklyRewards: false, labels: CANOPY_PINNER_LABELS });
+    let canopyPinnerReady = false, canopyPinnerTask = null;
+    const refreshCanopyPinners = () => {
+      if (!canopyPinnerTask) canopyPinnerTask = (canopyPinnerReady ? canopyPinnerNetwork.tick() : canopyPinnerNetwork.initialize())
+        .then(() => {
+          if (!canopyPinnerReady) console.info('[canopy-pinners] Enrollment and independent Canopy data checks are active');
+          canopyPinnerReady = true;
+          let campaigns = null;
+          try { campaigns = promotions; } catch { /* promotions not initialised yet */ }
+          return campaigns?.syncCampaigns().catch(error => console.warn('[promotions] Canopy campaign sync skipped:', error.message));
+        })
+        .catch(error => console.error('[canopy-pinners]', error.message))
+        .finally(() => { canopyPinnerTask = null; });
+      return canopyPinnerTask;
+    };
+    setInterval(budgetPaced(refreshCanopyPinners), 60000).unref();
+    void refreshCanopyPinners();
+  }
 
   const payrollReportStore = config.pinataJwt ? createPinataStateStore({ ...config.checkpointStorage,
     pinataJwt: config.pinataJwt, uploadUrl: config.pinataApiUrl, filesApiUrl: config.pinataFilesApiUrl,
@@ -2115,11 +2158,19 @@ async function main() {
         devertContractAddress: process.env.DEVERT_CONTRACT_ADDRESS,
         siteUrl: config.siteUrl,
         readPlaylist: getPlaybackPlaylist,
-        readPinnerProgress: input => {
-          if (!pinnerNetwork) throw new Error('Independent pinner rewards are not enabled');
-          return pinnerNetwork.campaignProgress(input);
+        readSupporterMint: createSupporterReferralVerifier({ provider: paymentProvider,
+          collectionAddress: process.env.SUPPORTER_CREATOR_COLLECTION_ADDRESS,
+          minterAddress: process.env.SUPPORTER_CREATOR_MINTER_ADDRESS }),
+        canopyPinners: Boolean(canopyPinnerNetwork),
+        readPinnerProgress: ({ application, ...input }) => {
+          const network = application === 'decentcanopy' ? canopyPinnerNetwork : pinnerNetwork;
+          if (!network) throw new Error(application === 'decentcanopy' ? 'Canopy pinners are not enabled' : 'Independent pinner rewards are not enabled');
+          return network.campaignProgress(input);
         },
-        listPinners: () => pinnerNetwork ? pinnerNetwork.listPinners() : [],
+        listPinners: application => {
+          const network = application === 'decentcanopy' ? canopyPinnerNetwork : pinnerNetwork;
+          return network ? network.listPinners() : [];
+        },
         announcements: createPromotionAnnouncements({ channelId: config.announceChannelId,
           getClient: () => config.getDiscordClient?.() || client,
           canAnnounce: () => discordDiagnostics.bot('dbusker').notBefore() <= Date.now() }),
@@ -2263,6 +2314,8 @@ async function main() {
     },
     getPinnerManifest: getCommunityManifest,
     pinnerNetwork,
+    getCanopyPinnerManifest,
+    canopyPinnerNetwork,
     getDjukeGasQuote,
     onReviewedAlbumImport: async () => {
       if (!playlistReady) throw new Error('Playlist is restoring; retry shortly');
