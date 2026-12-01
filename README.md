@@ -795,12 +795,20 @@ engine and extracted `routerPayout` from this uncommitted branch, base `1c3a7a6`
 Current local receiving tests include the twelve/thirteenth registration boundary,
 exact Ommm rewards/gifts and cross-app mint/list/five-USDC settlement.
 
-Deploy/configure the sidecar and listings first; the collection remains the existing
-Base v0.2 Supporter contract. Grant the sidecar `DEFAULT_ADMIN_ROLE` on that collection
-and configure it as the listings `creatorSource`; then upgrade this worker while
-preserving its journal, set `SUPPORTER_CREATOR_COLLECTION_ADDRESS`,
-`SUPPORTER_CREATOR_MINTER_ADDRESS` and `SUPPORTER_SELLER_LISTINGS_ADDRESS`, allow the actual Canopy/Market ENS or IPFS origins
-through `IPFS_ALLOWED_ORIGINS`, then configure matching frontend addresses. The shared
+The sidecar and listings are deployed, verified, configured as the listings
+`creatorSource` and granted `DEFAULT_ADMIN_ROLE` on the existing Base v0.2 Supporter
+collection ([Market deployment record](https://github.com/TheJollyLaMa/DecentMarket/blob/feat/supporter-community-integration/DEPLOYMENTS.md)):
+
+| Variable | Base address |
+| --- | --- |
+| `SUPPORTER_CREATOR_COLLECTION_ADDRESS` | `0xe63EC9f8228720bAAC2fD528C0A6d06B3Dc5439B` |
+| `SUPPORTER_CREATOR_MINTER_ADDRESS` | `0x3E62Ef3E204799fFD658B37b32Ff8A359c0AF4aD` |
+| `SUPPORTER_SELLER_LISTINGS_ADDRESS` | `0x77a4D39E1926dB9870De6172aB8079c2CfA68946` |
+
+When this worker is upgraded, preserve its journal, set those three variables, allow
+the actual Canopy/Market ENS or IPFS origins through `IPFS_ALLOWED_ORIGINS`, and
+confirm `/api/promotions` reports matching `features.supporterContracts`. Canopy and
+Market already carry the same addresses. The shared
 GitHub Pages origin is already permitted. Radio-only origins do not authorize
 promotion mutations. Funding and publication remain explicit later actions.
 
