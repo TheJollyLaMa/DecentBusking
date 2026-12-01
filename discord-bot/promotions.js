@@ -548,6 +548,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     pinnerCampaignAssets: ['eth', 'usdc'], pinnerExtraRewards: ['eth', 'usdc', 'ommm'],
     campaignExtraRewards: ['eth', 'usdc', 'ommm'], campaignSupporterRewards: true,
     autoEnrollment: AUTO_ENROLLMENT_VERSION,
+    firstProject: readFirstProject ? FIRST_PROJECT_VERSION : null, supporterContracts: readFirstProject?.deployment || null,
     ...(escrowAddress ? { nftEscrow: nftEscrow.version, nftEscrowAddress: escrowAddress } : {}) });
   // Supporter copies already locked for this campaign in the shared RewardNftEscrow sidecar.
   const escrowHeld = async (campaignId, reward) => {
@@ -1123,9 +1124,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       catch (error) { return { ...result, balanceUnits: null, error: error.message }; }
     }));
     const defaultFund = funds.find(fund => fund.slug === PROMOTIONS_FUND && fund.asset === 'usdc');
-    return structuredClone({ revision: state.revision, features: { ...features(),
-      firstProject: readFirstProject ? FIRST_PROJECT_VERSION : null, supporterContracts: readFirstProject?.deployment || null,
-      ommm: ommmAsset }, viewerWallet: wallet, campaigns, fundSlug: PROMOTIONS_FUND, routerAddress,
+    return structuredClone({ revision: state.revision, features: { ...features(), ommm: ommmAsset }, viewerWallet: wallet, campaigns, fundSlug: PROMOTIONS_FUND, routerAddress,
       funds, fundBalanceUnits: defaultFund?.balanceUnits ?? null, fundingError: defaultFund?.error || '', storageError: fault,
       checkpointUri: getCheckpointUri(),
       claims: state.claims,

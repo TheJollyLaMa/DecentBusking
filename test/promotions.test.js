@@ -60,7 +60,12 @@ const verifiedProject = ({ wallet, projectKey = 'first-project', mintTxHash = tx
   mintTxHash, listingId, sourceRevision: 'a'.repeat(40),
 });
 test('First Project uses its signed Canopy domain, separate allocation and fixed twelve-by-five policy', async () => {
-  const f = await fixture({ application: 'decentcanopy', readFirstProject: async args => verifiedProject(args) });
+  const readFirstProject = Object.assign(async args => verifiedProject(args), { deployment: { chainId: 8453 } });
+  const f = await fixture({ application: 'decentcanopy', readFirstProject });
+  // Canopy re-reads features over unsigned GET before approving, so the public view must carry them too.
+  const { features } = await f.service.publicState();
+  assert.equal(features.firstProject, 'canopy-first-project-v1');
+  assert.deepEqual(features.supporterContracts, { chainId: 8453 });
   const c = await f.create(firstProjectInput());
   assert.equal(c.application, 'decentcanopy');
   assert.equal(c.fund, 'decentcanopy-promotionals');
