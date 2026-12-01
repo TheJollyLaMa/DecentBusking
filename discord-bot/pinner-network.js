@@ -9,11 +9,16 @@ import { checkpointContentCid } from './checkpoint-mirror.js';
 
 const statusAt = (pinner, at) => pinner.statusEvents.filter(event => Date.parse(event.at) <= at).at(-1)?.status || 'pending';
 
+const BUSKING_LABELS = Object.freeze({ verifier: 'Discord membership verifier', member: 'Discord member',
+  identity: 'Discord identity', content: 'music' });
+
 export function createPinnerNetwork({ restore, save, upload, router, ownerWallet, getManifest,
-  verifyMember, probe, getClosingBalance, now = () => Date.now(), choose = randomInt }) {
+  verifyMember, probe, getClosingBalance, app = 'decentbusking', weeklyRewards = true, labels = BUSKING_LABELS,
+  now = () => Date.now(), choose = randomInt }) {
   const routerAddress = String(router.target).toLowerCase();
   if (!/^0x[0-9a-f]{40}$/.test(routerAddress) || !/^0x[0-9a-fA-F]{40}$/.test(ownerWallet || '') ||
-    typeof getClosingBalance !== 'function') throw new Error('Pinner rewards require the configured owner, router and closing-balance verifier');
+    weeklyRewards && typeof getClosingBalance !== 'function') throw new Error('Pinner rewards require the configured owner, router and closing-balance verifier');
+  labels = { ...BUSKING_LABELS, ...labels };
   let state, ready = false, task = Promise.resolve(), lastError = '', lastCheckedAt = null;
   let paidReferences = new Set();
   let fund = { balanceUnits: '0', reservedUnits: '0', availableUnits: '0', exists: false, active: false };
@@ -85,11 +90,18 @@ export function createPinnerNetwork({ restore, save, upload, router, ownerWallet
       await refreshFund();
     }
   }
+  // Without weekly pool rewards no receipts advance the week cursor; archived campaign days keep closed-week evidence.
+  async function pruneClosedWeeks() {
+    const startAt = Date.parse(currentPayrollPeriod(now()).startAt);
+    const checks = state.checks.filter(check => Date.parse(check.at) >= startAt);
+    if (checks.length !== state.checks.length) await persist({ ...state, checks });
+  }
   async function update() {
     requireReady();
-    await refreshFund();
+    if (weeklyRewards) await refreshFund();
     await archiveCampaignDays();
-    await closeWeeks();
+    if (weeklyRewards) await closeWeeks();
+    else await pruneClosedWeeks();
     const due = state.pinners.find(pinner => statusAt(pinner, now()) === 'active' && Date.parse(pinner.nextCheckAt) <= now());
     if (due) {
       const manifest = await getManifest();
@@ -165,8 +177,8 @@ export function createPinnerNetwork({ restore, save, upload, router, ownerWallet
       pinners: participants.filter(pinner => pinner.status === 'active'), ...PINNER_POLICY, now: now() });
     return structuredClone({ ready, rewardStatus: !ready ? 'restoring' : lastError ? 'unavailable' : 'active',
       revision: state?.revision || 0, chainId: 8453, routerAddress, ownerWallet: ownerWallet.toLowerCase(),
-      features: { nodeDiagnostics: true },
-      fundSlug: PINNER_FUND, policy: { ...PINNER_POLICY }, currentPeriod: period, nextCloseAt: period.endAt,
+      app, features: { nodeDiagnostics: true, weeklyRewards },
+      fundSlug: weeklyRewards ? PINNER_FUND : null, policy: { ...PINNER_POLICY }, currentPeriod: period, nextCloseAt: period.endAt,
       startedAt: state?.startedAt, fund, participants: participants.map(pinner => ({ ...pinner,
         estimatedUnits: estimate.eligible.find(entry => entry.wallet === pinner.wallet)?.amountUnits.toString() || '0' })),
       receipts: (state?.receipts || []).map(record => ({ ...record,
@@ -213,7 +225,7 @@ export function createPinnerNetwork({ restore, save, upload, router, ownerWallet
         Math.abs(now() - Date.parse(issuedAt)) > 300000) throw new Error('Invalid, stale or expired pinner authorization; refresh and sign again');
       const peerId = normalizePinnerPeerId(body.peerId);
       const peerAddresses = body.peerAddresses === undefined ? undefined : normalizePinnerAddresses(body.peerAddresses, peerId);
-      const message = buildPinnerCommandMessage({ ...body, origin });
+      const message = buildPinnerCommandMessage({ ...body, origin }, app);
       if (verifyMessage(message, body.signature).toLowerCase() !== address) throw new Error('Pinner signature does not match the signing wallet');
       const nonceHash = id(`${address}:${nonce}`);
       if (state.nonces.some(item => item.hash === nonceHash && item.expiresAt > now())) throw new Error('Pinner authorization already used');
@@ -236,7 +248,7 @@ export function createPinnerNetwork({ restore, save, upload, router, ownerWallet
           if (typeof contentCheck.ok !== 'boolean') throw new Error('Invalid content diagnostic result');
         }
         console.info(`[pinner-rewards] Setup check …${peerId.slice(-6)}: marker ${ownershipCheck.ok ? 'passed' : 'failed'} via ${ownershipCheck.path || 'direct'}` +
-          `${contentCheck ? `; music ${contentCheck.ok ? 'passed' : 'failed'} via ${contentCheck.path || 'direct'}` : ''}` +
+          `${contentCheck ? `; ${labels.content} ${contentCheck.ok ? 'passed' : 'failed'} via ${contentCheck.path || 'direct'}` : ''}` +
           `${relayAddresses.length ? ` (${relayAddresses.length} relay route${relayAddresses.length === 1 ? '' : 's'} offered)` : ''}`);
         await persist({ ...state,
           pinners: state.pinners.map(pinner => pinner.wallet === wallet && currentAddresses?.length ? { ...pinner, peerAddresses: currentAddresses } : pinner),
@@ -246,9 +258,9 @@ export function createPinnerNetwork({ restore, save, upload, router, ownerWallet
       let next, ownership;
       if (action === 'enroll') {
         const memberHash = await verifyMember(wallet);
-        if (!/^0x[0-9a-f]{64}$/.test(memberHash || '')) throw new Error('Discord membership verifier did not confirm a stable identity');
+        if (!/^0x[0-9a-f]{64}$/.test(memberHash || '')) throw new Error(`${labels.verifier} did not confirm a stable identity`);
         if (state.pinners.some(pinner => pinner.wallet !== wallet && pinner.memberHash === memberHash &&
-          statusAt(pinner, now()) !== 'suspended')) throw new Error('This Discord member already has a registered pinner wallet; ask the admin to suspend the old node before changing wallets');
+          statusAt(pinner, now()) !== 'suspended')) throw new Error(`This ${labels.member} already has a registered pinner wallet; ask the admin to suspend the old node before changing wallets`);
         if (state.pinners.some(pinner => pinner.wallet !== wallet && pinner.peerId === peerId &&
           statusAt(pinner, now()) !== 'suspended')) throw new Error('This IPFS peer is already registered to another wallet');
         if (!previous && state.pinners.length >= 1000) throw new Error('Pinner registration capacity reached; contact the admin');
@@ -259,7 +271,7 @@ export function createPinnerNetwork({ restore, save, upload, router, ownerWallet
       } else {
         if (!previous || previous.peerId !== peerId) throw new Error('Pinner registration changed; refresh before approval');
         if (action === 'approve') {
-          if (await verifyMember(wallet) !== previous.memberHash) throw new Error('Discord identity changed; enroll again before approval');
+          if (await verifyMember(wallet) !== previous.memberHash) throw new Error(`${labels.identity} changed; enroll again before approval`);
           const ownershipCheck = await probe.check({ peerId, rootCid: previous.ownershipCid, peerAddresses: previous.peerAddresses });
           if (ownershipCheck.ok !== true) throw new Error(`Node ownership could not be verified: ${ownershipCheck.reason || 'marker unavailable'}. Run Check my setup in My node to distinguish a missing marker from an external connection problem. Do not reset a marker that is already pinned.`);
         }

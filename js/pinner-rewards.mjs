@@ -229,8 +229,12 @@ export const PINNER_FUND = 'dbusk-pinners';
 export const PINNER_POLICY = Object.freeze({ fundShareBps: 10000, minimumChecks: 20,
   minimumAvailabilityBps: 9000, staleAfterMs: 86400000 });
 
-export function buildPinnerCommandMessage({ action, address, wallet, peerId, peerAddresses, revision, nonce, issuedAt, origin }) {
-  return `DecentBusking pinner command v1\n${JSON.stringify({ action, address: String(address).toLowerCase(),
+export const PINNER_APPS = Object.freeze({ decentbusking: 'DecentBusking', decentcanopy: 'DecentCanopy' });
+
+export function buildPinnerCommandMessage({ action, address, wallet, peerId, peerAddresses, revision, nonce, issuedAt, origin },
+  app = 'decentbusking') {
+  if (!PINNER_APPS[app]) throw new Error('Unknown pinner application');
+  return `${PINNER_APPS[app]} pinner command v1\n${JSON.stringify({ action, address: String(address).toLowerCase(),
     wallet: String(wallet).toLowerCase(), peerId, revision, nonce, issuedAt, origin,
     ...(peerAddresses === undefined ? {} : { peerAddresses }) })}`;
 }

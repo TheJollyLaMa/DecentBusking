@@ -47,6 +47,14 @@ export function validateFirstProjectCampaign(campaign) {
 
 export function signedPublicProject(index, wallet, key) {
   if (!validAddress(wallet) || !/^[a-zA-Z0-9_-]{1,50}$/.test(key || '')) throw new Error('Valid creator wallet and Canopy project key required');
+  const { entry, record } = signedPublicCreator(index, wallet);
+  const projects = record.projects.filter(project => project.key === key);
+  if (projects.length !== 1 || !projects[0].name?.trim()) throw new Error("Project is not in this wallet's published Canopy profile");
+  return { entry, projectId: `decent-project:${wallet.toLowerCase()}:${key}` };
+}
+
+export function signedPublicCreator(index, wallet) {
+  if (!validAddress(wallet)) throw new Error('Valid creator wallet required');
   if (index?.version !== 1 || !Array.isArray(index.creators)) throw new Error('Public Canopy creator index is unavailable');
   const entries = index.creators.filter(entry => equal(entry.record?.wallet, wallet));
   if (entries.length !== 1) throw new Error('Exactly one published creator profile is required; local drafts do not qualify');
@@ -54,17 +62,54 @@ export function signedPublicProject(index, wallet, key) {
   if (Records.message(entry.record) !== entry.message ||
       !/^(Qm[1-9A-HJ-NP-Za-km-z]{44}|baf[a-z2-7]{20,100})$/.test(entry.cid || '') ||
       !Number.isFinite(Date.parse(entry.publishedAt))) throw new Error('Public Canopy profile signature or publication evidence is invalid');
-  const projects = record.projects.filter(project => project.key === key);
-  if (projects.length !== 1 || !projects[0].name?.trim()) throw new Error("Project is not in this wallet's published Canopy profile");
-  return { entry, projectId: `decent-project:${wallet.toLowerCase()}:${key}` };
+  return { entry, record };
 }
 
-async function publicJson(url, fetchImpl) {
+export async function publicJson(url, fetchImpl) {
   const response = await fetchImpl(url, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000) });
   if (!response.ok) throw new Error(`Public Canopy evidence unavailable (HTTP ${response.status})`);
   const text = await response.text();
   if (Buffer.byteLength(text) > 5_000_000) throw new Error('Public Canopy evidence exceeds its response limit');
   return JSON.parse(text);
+}
+
+// Reads the creator index at one pinned GitHub revision so evidence cannot change mid-check.
+export async function publicCanopyCreators(fetchImpl = fetch) {
+  const head = await publicJson(`https://api.github.com/repos/${REPOSITORY}/commits/main`, fetchImpl);
+  if (!/^[0-9a-f]{40}$/.test(head.sha || '')) throw new Error('Public Canopy source revision unavailable');
+  const source = `https://raw.githubusercontent.com/${REPOSITORY}/${head.sha}/data/decent-creators.json`;
+  return { sha: head.sha, index: await publicJson(source, fetchImpl) };
+}
+
+const minterEvents = new Interface(MINTER_ABI);
+const collectionEvents = new Interface(COLLECTION_ABI);
+// Proves one canonical sidecar mint by `wallet` inside [max(joinedAt, startsAt), endsAt); projectHash is optional.
+export async function verifyCreatorMintReceipt({ provider, collectionAddress, minterAddress, wallet, projectHash,
+  mintTxHash, joinedAt, startsAt, endsAt }) {
+  const receipt = await provider.getTransactionReceipt(mintTxHash);
+  const block = await provider.getBlockNumber();
+  if (!receipt || Number(receipt.status) !== 1 || block - receipt.blockNumber + 1 < 2 ||
+      !equal(receipt.to, minterAddress)) throw new Error('Mint needs two successful Base confirmations on the configured creator minter');
+  const mintBlock = await provider.getBlock(receipt.blockNumber);
+  if (!Number.isFinite(Date.parse(joinedAt)) || mintBlock?.hash !== receipt.blockHash ||
+      mintBlock.timestamp * 1000 < Math.max(Date.parse(joinedAt), Date.parse(startsAt)) ||
+      mintBlock.timestamp * 1000 >= Date.parse(endsAt)) throw new Error('Mint must be canonical and occur after joining, inside this campaign');
+  const minterLogs = receipt.logs.filter(log => equal(log.address, minterAddress))
+    .map(log => minterEvents.parseLog(log)).filter(Boolean);
+  const collectionLogs = receipt.logs.filter(log => equal(log.address, collectionAddress))
+    .map(log => collectionEvents.parseLog(log)).filter(Boolean);
+  const linked = minterLogs.find(event => event.name === 'CreatorProjectLinked' &&
+    equal(event.args.creator, wallet) && (projectHash === undefined || event.args.projectHash === projectHash));
+  const tokenId = linked?.args.tokenId;
+  const registered = collectionLogs.find(event => event.name === 'TokenRegistered' &&
+    event.args.tokenId === tokenId && equal(event.args.creator, minterAddress) && event.args.kind === 0n);
+  if (tokenId === undefined || !registered || !collectionLogs.some(event => event.name === 'TransferSingle' &&
+      equal(event.args.operator, minterAddress) &&
+      equal(event.args.from, '0x0000000000000000000000000000000000000000') &&
+      equal(event.args.to, wallet) && event.args.id === tokenId && event.args.value > 0n)) {
+    throw new Error("Mint receipt does not register and mint this creator's approved Canopy project");
+  }
+  return { receipt, block, mintBlock, tokenId, registered, projectHash: linked.args.projectHash };
 }
 
 export function createFirstProjectVerifier({ provider, collectionAddress, minterAddress, listingsAddress, fetchImpl = fetch }) {
@@ -75,41 +120,17 @@ export function createFirstProjectVerifier({ provider, collectionAddress, minter
   const collection = new Contract(collectionAddress, COLLECTION_ABI, provider);
   const minter = new Contract(minterAddress, MINTER_ABI, provider);
   const listings = new Contract(listingsAddress, LISTINGS_ABI, provider);
-  const minterEvents = new Interface(MINTER_ABI);
-  const collectionEvents = new Interface(COLLECTION_ABI);
   async function verifyFirstProject({ wallet, projectKey, mintTxHash, listingId, campaign, joinedAt }) {
     validateFirstProjectCampaign(campaign);
     if (!transactionHash.test(mintTxHash || '') || !/^(0|[1-9]\d{0,77})$/.test(String(listingId)) ||
         BigInt(listingId) >= 2n ** 256n) throw new Error('Mint receipt and a valid listing ID are required');
     if ((await provider.getNetwork()).chainId !== 8453n) throw new Error('First Project evidence must be on Base');
-    const head = await publicJson(`https://api.github.com/repos/${REPOSITORY}/commits/main`, fetchImpl);
-    if (!/^[0-9a-f]{40}$/.test(head.sha || '')) throw new Error('Public Canopy source revision unavailable');
-    const source = `https://raw.githubusercontent.com/${REPOSITORY}/${head.sha}/data/decent-creators.json`;
-    const { entry, projectId } = signedPublicProject(await publicJson(source, fetchImpl), wallet, projectKey);
+    const { sha, index } = await publicCanopyCreators(fetchImpl);
+    const head = { sha };
+    const { entry, projectId } = signedPublicProject(index, wallet, projectKey);
     const projectHash = id(projectId);
-    const receipt = await provider.getTransactionReceipt(mintTxHash);
-    const block = await provider.getBlockNumber();
-    if (!receipt || Number(receipt.status) !== 1 || block - receipt.blockNumber + 1 < 2 ||
-        !equal(receipt.to, minterAddress)) throw new Error('Mint needs two successful Base confirmations on the configured creator minter');
-    const mintBlock = await provider.getBlock(receipt.blockNumber);
-    if (!Number.isFinite(Date.parse(joinedAt)) || mintBlock?.hash !== receipt.blockHash ||
-        mintBlock.timestamp * 1000 < Math.max(Date.parse(joinedAt), Date.parse(campaign.startsAt)) ||
-        mintBlock.timestamp * 1000 >= Date.parse(campaign.endsAt)) throw new Error('Mint must be canonical and occur after joining, inside this campaign');
-    const minterLogs = receipt.logs.filter(log => equal(log.address, minterAddress))
-      .map(log => minterEvents.parseLog(log)).filter(Boolean);
-    const collectionLogs = receipt.logs.filter(log => equal(log.address, collectionAddress))
-      .map(log => collectionEvents.parseLog(log)).filter(Boolean);
-    const linked = minterLogs.find(event => event.name === 'CreatorProjectLinked' &&
-      equal(event.args.creator, wallet) && event.args.projectHash === projectHash);
-    const tokenId = linked?.args.tokenId;
-    const registered = collectionLogs.find(event => event.name === 'TokenRegistered' &&
-      event.args.tokenId === tokenId && equal(event.args.creator, minterAddress) && event.args.kind === 0n);
-    if (tokenId === undefined || !registered || !collectionLogs.some(event => event.name === 'TransferSingle' &&
-        equal(event.args.operator, minterAddress) &&
-        equal(event.args.from, '0x0000000000000000000000000000000000000000') &&
-        equal(event.args.to, wallet) && event.args.id === tokenId && event.args.value > 0n)) {
-      throw new Error("Mint receipt does not register and mint this creator's approved Canopy project");
-    }
+    const { receipt, block, tokenId, registered } = await verifyCreatorMintReceipt({ provider, collectionAddress,
+      minterAddress, wallet, projectHash, mintTxHash, joinedAt, startsAt: campaign.startsAt, endsAt: campaign.endsAt });
     const overrides = { blockTag: block };
     const [creator, collectionMinter, collectionCreator, maxSupply, boundProject, approved, authorized, listing, allowed, paused, metadataURI] = await Promise.all([
       minter.productCreator(tokenId, overrides), minter.collection(),

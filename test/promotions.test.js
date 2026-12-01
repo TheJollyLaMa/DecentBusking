@@ -1860,3 +1860,97 @@ test('approved Supporter gifts enter payroll immediately, deduplicate, and survi
   assert.equal(supporterRewardQueue(state.campaigns)[0].status, 'owed');
   assert.equal(state.participantProfiles.find(profile => profile.wallet === alice.address.toLowerCase()).supporterToken.delivery, 'owed');
 });
+
+test('Canopy pinning campaigns draw from dcanopy-pinners, read Canopy node progress and carry Canopy work references', async () => {
+  const { newYorkDayPeriod } = await import('../js/payroll-week.mjs');
+  const day = { ...newYorkDayPeriod('2026-10-31'), successfulChecks: 20, failedChecks: 0, qualified: true };
+  const apps = new Set();
+  const f = await fixture({ application: 'decentcanopy', canopyPinners: true,
+    readPinnerProgress: ({ wallet, application }) => { apps.add(application);
+      return { status: 'active', participantKey: id(wallet), completedDays: 1, completedAt: day.endAt, days: [day] }; } });
+  const campaignInput = input({ template: 'pinner', qualificationVersion: f.shared.PINNER_CAMPAIGN_VERSION,
+    asset: 'eth', maxAwards: 2, qualifyingDays: 1, supporterRewards: [], fund: 'dbusk-promotionals',
+    ...f.shared.pinnerEthAmounts('30000000000000', 2) });
+  assert.equal((await f.service.publicState()).features.canopyPinnerCampaign, f.shared.PINNER_CAMPAIGN_VERSION);
+  const c = await f.create(campaignInput);
+  assert.equal(c.application, 'decentcanopy');
+  assert.equal(c.fund, 'dcanopy-pinners');
+  assert.match(c.terms, /one bonus per published Canopy creator profile/);
+  assert.match(c.terms, /from dcanopy-pinners; Canopy pinning has no separate weekly pool/);
+  await assert.rejects(f.create(input()), /restricted to the Canopy campaign flow/);
+  f.setBalance(10n ** 15n);
+  await f.publish(c); await f.join(c);
+  const { publicCalendarData } = await import('../js/dbusk-calendar-core.mjs');
+  assert.equal(publicCalendarData({}, await f.service.publicState()).campaigns.length, 0, 'Busking calendars hide Canopy offers');
+  f.setTime(Date.parse(day.endAt));
+  const claim = await f.claim(c);
+  assert.equal(claim.application, 'decentcanopy');
+  await f.exec({ action: 'review', claimId: claim.id, decision: 'approved', reason: 'Verified Canopy node' });
+  assert.deepEqual([...apps], ['decentcanopy']);
+  assert.equal(f.shared.promotionWorkReference(claim), `decentcanopy:promotions:v1:8453:${c.id}:${alice.address.toLowerCase()}`);
+  const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
+  assert.doesNotThrow(() => validatePromotionCheckpoint(f.stored()));
+  const moved = structuredClone(f.stored());
+  moved.campaigns[0].fund = 'dbusk-pinner-campaigns';
+  assert.throws(() => validatePromotionCheckpoint(moved), /Invalid promotions checkpoint/);
+  const busking = await fixture();
+  await assert.rejects(busking.create(input({ fund: 'dcanopy-pinners' })), /funds are reserved/);
+});
+
+const supporterReferralInput = (extra = {}) => input({ template: 'supporter-referral', title: 'Bring a creator', asset: 'eth',
+  maxAwards: 2, rewardUnits: '30000000000000', budgetUnits: '60000000000000', ...extra });
+test('Canopy Supporter referrals reward the referrer once per referred creator mint, stack, and recheck the mint before payment', async () => {
+  let available = true;
+  const readSupporterMint = Object.assign(async ({ wallet, mintTxHash }) => {
+    if (!available) throw new Error('Creator or project approval is missing or revoked');
+    return { version: 'canopy-supporter-referral-v1', wallet: wallet.toLowerCase(), mintTxHash, tokenId: '7',
+      projectHash: id(`decent-project:${wallet.toLowerCase()}:first`), mintBlockNumber: 90, mintBlockHash: blockHash,
+      mintedAt: new Date(epoch + 60000).toISOString(), checkedBlock: 100 };
+  }, { deployment: { chainId: 8453 } });
+  const f = await fixture({ application: 'decentcanopy', readSupporterMint });
+  f.setBalance(10n ** 15n);
+  assert.equal((await f.service.publicState()).features.supporterReferral, 'canopy-supporter-referral-v1');
+  const c = await f.create(supporterReferralInput());
+  assert.equal(c.fund, 'dcanopy-referral');
+  assert.equal(c.application, 'decentcanopy');
+  assert.match(c.terms, /mints their own approved Supporter series/);
+  assert.match(c.terms, /0\.00003 ETH per approved referral/);
+  assert.match(c.terms, /Rewards come from dcanopy-referral/);
+  await assert.rejects(f.create(supporterReferralInput({ budgetUnits: '1' })), /Budget must cover|Invalid fixed referral/);
+  await f.publish(c);
+  await f.join(c, alice); await f.join(c, carol);
+  await f.join(c, bob, alice.address); await f.join(c, dave, alice.address);
+  const submit = (who, subject) => f.exec({ action: 'claim', campaignId: c.id, subjectWallet: subject.address, mintTxHash: txHash }, who);
+  await assert.rejects(submit(carol, bob), /Only the referred creator or their referrer/);
+  await assert.rejects(submit(carol, carol), /did not join this offer through a referral link/);
+  const claim = (await submit(alice, bob)).claims.at(-1);
+  assert.equal(claim.wallet, alice.address.toLowerCase());
+  assert.equal(claim.subjectWallet, bob.address.toLowerCase());
+  assert.equal(claim.application, 'decentcanopy');
+  await assert.rejects(submit(bob, bob), /already recorded/);
+  await assert.rejects(f.exec({ action: 'review', claimId: claim.id, decision: 'approved', reason: 'Reviewed' }), /Review the referrer/);
+  available = false;
+  await assert.rejects(f.exec({ action: 'review', claimId: claim.id, decision: 'approved', reason: 'Reviewed',
+    confirmParticipantReview: true }), /revoked/);
+  available = true;
+  await f.exec({ action: 'review', claimId: claim.id, decision: 'approved', reason: 'Reviewed', confirmParticipantReview: true });
+  const second = (await submit(dave, dave)).claims.at(-1);
+  await f.exec({ action: 'review', claimId: second.id, decision: 'approved', reason: 'Second creator', confirmParticipantReview: true });
+  assert.equal((await f.view()).claims.filter(item => item.status === 'approved').length, 2, 'one referrer may earn once per referred creator');
+  available = false;
+  await assert.rejects(f.exec({ action: 'prepare-payment', claimId: claim.id }), /revoked/);
+  available = true;
+  await f.exec({ action: 'prepare-payment', claimId: claim.id });
+  assert.equal(f.shared.promotionWorkReference(claim),
+    `decentcanopy:promotions:v1:8453:${c.id}:${alice.address.toLowerCase()}:${bob.address.toLowerCase()}`);
+  const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
+  assert.doesNotThrow(() => validatePromotionCheckpoint(f.stored()));
+  const forged = structuredClone(f.stored());
+  forged.claims[0].subjectWallet = carol.address.toLowerCase();
+  assert.throws(() => validatePromotionCheckpoint(forged), /Invalid promotions checkpoint/);
+  const busking = await fixture();
+  await assert.rejects(busking.create(supporterReferralInput()), /restricted/);
+  const unconfigured = await fixture({ application: 'decentcanopy' });
+  unconfigured.setBalance(10n ** 15n);
+  await assert.rejects(unconfigured.publish(await unconfigured.create(supporterReferralInput())), /unavailable until/);
+});

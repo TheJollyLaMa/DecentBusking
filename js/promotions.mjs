@@ -5,6 +5,12 @@ export { isPromotionsFund };
 export const PROMOTIONS_FUND = 'dbusk-promotionals';
 export const REFERRALS_FUND = 'dbusk-referrals';
 export const PINNER_CAMPAIGN_FUND = 'dbusk-pinner-campaigns';
+export const CANOPY_APPLICATION = 'decentcanopy';
+export const CANOPY_REFERRAL_FUND = 'dcanopy-referral';
+export const CANOPY_PINNER_FUND = 'dcanopy-pinners';
+export const CANOPY_CAMPAIGN_FUNDS = Object.freeze([CANOPY_REFERRAL_FUND, CANOPY_PINNER_FUND]);
+export const CANOPY_REFERRAL_VERSION = 'canopy-supporter-referral-v1';
+const CANOPY_FIRST_PROJECT_VERSION = 'canopy-first-project-v1';
 export const PROMOTIONS_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 export const PROMOTIONS_ETH = '0x0000000000000000000000000000000000000000';
 // Shared Ommm v1 on Base (DLang public/dlang/ommm-deployment.json), deployed 2026-11-28.
@@ -185,11 +191,15 @@ export function campaignGiftWinners(campaign, claims = [], members = []) {
 }
 // Pinner and musician-referral campaigns each draw from their own standing allocation;
 // dbusk-promotionals (or a dbusk-promotionals-* slug) is for every other one-off offer.
-export function campaignFundFor(template, requested) {
+// Canopy pinner and Supporter-referral campaigns draw only from their dcanopy-* funds.
+export function campaignFundFor(template, requested, application) {
+  if (application === CANOPY_APPLICATION && template === 'pinner') return CANOPY_PINNER_FUND;
+  if (application === CANOPY_APPLICATION && template === 'supporter-referral') return CANOPY_REFERRAL_FUND;
+  if (template === 'supporter-referral') throw new Error('Supporter referral campaigns belong to DecentCanopy');
   if (template === MUSICIAN_REFERRAL_PILOT.template) return REFERRALS_FUND;
   if (template === 'pinner') return PINNER_CAMPAIGN_FUND;
   const fund = requested || PROMOTIONS_FUND;
-  if (!isPromotionsFund(fund) || fund === PINNER_CAMPAIGN_FUND) {
+  if (!isPromotionsFund(fund) || fund === PINNER_CAMPAIGN_FUND || CANOPY_CAMPAIGN_FUNDS.includes(fund)) {
     throw new Error(`Use a dedicated ${PROMOTIONS_FUND} fund; pinner, artist and repo funds are reserved`);
   }
   return fund;
@@ -359,10 +369,28 @@ export function pinnerPromotionAmounts(ethUsdMicros, { rewardUsdCents = 500, max
   const reward = BigInt(rewardUsdCents) * 10000n * 10n ** 18n / BigInt(ethUsdMicros);
   return { rewardUnits: reward.toString(), budgetUnits: (reward * BigInt(maxAwards)).toString() };
 }
+const fixedRewardText = (campaign, per = 'participant') => campaignAsset(campaign).id === 'usdc'
+  ? `${promotionMoney(campaign.rewardUnits, CAMPAIGN_ASSETS.usdc)} per approved ${per}. The USDC amount is fixed.`
+  : `${promotionMoney(campaign.rewardUnits, CAMPAIGN_ASSETS.eth)} per approved ${per}. The ETH amount is fixed; any USD value shown is a live estimate that moves with the market and is not promised.`;
+const extraRewardText = (extras, per = 'participant') => extras.length
+  ? ` Plus ${extras.map(x => promotionMoney(x.rewardUnits, rewardAsset(x.asset))).join(' and ')} per approved ${per}; these amounts are also fixed.` : '';
+const nftGiftText = nft => nft.length
+  ? `NFT gifts: ${nft.map(token => `${token.contract} #${token.tokenId}`).join(', ')}, one each per approved winner, separately delivered from admin inventory.`
+  : 'No NFT gift is promised.';
+export function pinnerCampaignFund(campaign) {
+  return campaign?.application === CANOPY_APPLICATION ? CANOPY_PINNER_FUND : PINNER_CAMPAIGN_FUND;
+}
 export function pinnerCampaignTerms(campaign) {
   const nft = promotionSupporterRewards(campaign) || [];
   const extras = pinnerExtraRewards(campaign);
+  if (campaign.application === CANOPY_APPLICATION) {
+    return `${campaign.maxAwards} bonuses maximum, first to complete ${campaign.qualifyingDays} qualifying full New York calendar days after joining and inside the offer window; days need not be consecutive. Each day requires at least 20 independent checks that your admin-approved IPFS node serves DecentCanopy data, with 90% availability. Completion time, then registration time, then wallet address break ties; one bonus per published Canopy creator profile per campaign. ${fixedRewardText(campaign)}${extraRewardText(extras)} ${nftGiftText(nft)} These campaign bonuses come from ${CANOPY_PINNER_FUND}; Canopy pinning has no separate weekly pool. Funds are earmarked, not escrowed; evidence, disputes and owner-signed Payroll are required. Wallet, daily stats, evidence and receipts are public on IPFS; no private data.`;
+  }
   return `${campaign.maxAwards} bonuses maximum, first to complete ${campaign.qualifyingDays} qualifying full New York calendar days after joining and inside the offer window; days need not be consecutive. Each day requires at least 20 independent node checks and 90% availability. Completion time, then registration time, then wallet address break ties; one bonus per Discord-linked identity per campaign. ${campaignAsset(campaign).id === 'usdc' ? `${promotionMoney(campaign.rewardUnits, CAMPAIGN_ASSETS.usdc)} per approved participant. The USDC amount is fixed.` : `${promotionMoney(campaign.rewardUnits, CAMPAIGN_ASSETS.eth)} per approved participant. The ETH amount is fixed; any USD value shown is a live estimate that moves with the market and is not promised.`}${extras.length ? ` Plus ${extras.map(x => promotionMoney(x.rewardUnits, rewardAsset(x.asset))).join(' and ')} per approved participant; these amounts are also fixed.` : ''} ${nft.length ? `NFT gifts: ${nft.map(token => `${token.contract} #${token.tokenId}`).join(', ')}, one each per approved winner, separately delivered from admin inventory.` : 'No NFT gift is promised.'} These campaign bonuses come from ${PINNER_CAMPAIGN_FUND}, separately from ordinary weekly USDC rewards in dbusk-pinners. Funds are earmarked, not escrowed; evidence, disputes and owner-signed Payroll are required. Wallet, daily stats, evidence and receipts are public on IPFS; no private data.`;
+}
+export function supporterReferralTerms(campaign) {
+  const nft = campaign.supporterRewards?.length ? campaignSupporterRewards(campaign.supporterRewards) || [] : [];
+  return `${campaign.maxAwards} referral rewards maximum. A referral counts once, for the referrer the new creator registered with, when that creator joins this offer through the referral link and then mints their own approved Supporter series through the DecentCanopy creator minter on Base inside the offer window. Each referred creator counts once across all promotions. ${fixedRewardText(campaign, 'referral')}${extraRewardText(campaignExtraRewards(campaign), 'referral')} ${nft.length ? `NFT gifts: ${nft.map(token => `${token.contract} #${token.tokenId}`).join(', ')}, one each per rewarded referrer, separately delivered from admin inventory.` : 'No NFT gift is promised.'} Rewards come from ${CANOPY_REFERRAL_FUND}. Wallets do not prove unique people: the steward reviews each referral before approval. Funds are earmarked, not escrowed; evidence, disputes and owner-signed Payroll are required. Wallets, mint receipts and payments are public on IPFS and Base; no private data.`;
 }
 export const PROMOTION_TEMPLATES = [
   { id: 'first-project', title: 'First Project', criteria: 'Publish a signed Canopy creator profile and project, receive steward approval, mint a Supporter series after joining, and offer it through an active Market listing. One 5-USDC reward per reviewed participant; twelve awards maximum.' },
@@ -374,6 +402,7 @@ export const PROMOTION_TEMPLATES = [
   { id: 'session', title: 'Village listening session', criteria: 'Organize a listening session and supply event and participation evidence. Never condition rewards on positive votes or claim anonymous activity proves unique humans.' },
   { id: 'musician-referral', title: MUSICIAN_REFERRAL_PILOT.title, criteria: 'For each new musician with a verified minted playlist track and 10 distinct campaign-scoped signed song votes. One conversion creates four auditable $25 allocation legs, capped at six conversions.' },
   { id: 'pinner', title: 'Pin Reward Campaign', criteria: 'Pin the community catalogue on your own admin-approved, independently checked IPFS node. Choose the campaign timebox, required qualifying days and a fixed ETH or USDC bonus; campaign bonuses are paid from dbusk-pinner-campaigns, separately from weekly pinning rewards.' },
+  { id: 'supporter-referral', application: CANOPY_APPLICATION, title: 'Supporter referral', criteria: 'Share your Canopy referral link. Each new creator who joins through it and mints their own approved Supporter series inside the offer window earns you one fixed reward after steward review.' },
   { id: 'custom', title: 'Custom', criteria: '' },
 ];
 export function promotionAuthorization({ address, origin, issuedAt, command, application }) {
@@ -382,9 +411,13 @@ export function promotionAuthorization({ address, origin, issuedAt, command, app
     `Origin: ${origin}`, `Issued: ${issuedAt}`, `Command: ${JSON.stringify(command)}`].join('\n');
 }
 export function promotionWorkReference(claim, legId = '') {
-  if (claim.application === 'decentcanopy') {
+  if (claim.application === CANOPY_APPLICATION && claim.qualification?.version === CANOPY_FIRST_PROJECT_VERSION) {
     if (legId) throw new Error('First Project rewards do not have referral allocation legs');
     return `decentcanopy:first-project:v1:8453:${claim.wallet.toLowerCase()}`;
+  }
+  if (claim.application === CANOPY_APPLICATION) {
+    return `decentcanopy:promotions:v1:8453:${claim.campaignId}:${claim.wallet.toLowerCase()}` +
+      `${claim.subjectWallet ? `:${claim.subjectWallet.toLowerCase()}` : ''}${legId ? `:${legId}` : ''}`;
   }
   return `decentbusking:promotions:v1:8453:${claim.campaignId}:${claim.wallet.toLowerCase()}${legId ? `:${legId}` : ''}`;
 }

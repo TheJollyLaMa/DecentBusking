@@ -331,7 +331,7 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
         id => { selectedPreset = id; }, (id, e) => { drag = { preset: id }; e.dataTransfer.setData('text/plain', id); }));
     }
     const campaignSources = (data().promotionEvents || []).filter(item => item.campaign);
-    const campaignChoices = [...PROMOTION_TEMPLATES.filter(t => t.id !== 'custom').map(t => [t.id, t.id === 'pinner' ? 'Pin Reward Campaign' : t.title]),
+    const campaignChoices = [...PROMOTION_TEMPLATES.filter(t => !t.application && t.id !== 'custom').map(t => [t.id, t.id === 'pinner' ? 'Pin Reward Campaign' : t.title]),
       ...campaignSources.map(c => [`campaign:${c.id}`, `↻ ${c.title}`]), ['custom', 'Custom']];
     const campaignChip = draggablePresetControl(campaignChoices, selectedCampaign, 'Campaign preset',
       id => { selectedCampaign = id; }, (id, e) => { drag = { campaign: id }; e.dataTransfer.setData('text/plain', id); });
