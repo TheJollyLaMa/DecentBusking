@@ -52,11 +52,11 @@ export function inviterFor(wallet, { inviters = [], roster = [] } = {}) {
   return entry ? { wallet: entry.referredBy, name: entry.referredByName, source: 'founding' } : null;
 }
 
-/** Everyone needs a recorded inviter except the root admin and founding roots of the invitation tree. */
+/** Everyone needs a recorded inviter except the root admin and founding roots; invitation links (`journalOnly`) ask anyone without a signed record, admin included, so the link can be previewed. */
 // Invitation links need a signed journal record for campaign credit, so `journalOnly` ignores the founding roster.
 export function needsInviter(wallet, { inviters = [], roster = [], admin = isAdminWallet, journalOnly = false } = {}) {
   const target = lower(wallet);
-  if (!isWallet(target) || admin(target) || inviterFor(target, { inviters, roster: journalOnly ? [] : roster })) return false;
+  if (!isWallet(target) || (!journalOnly && admin(target)) || inviterFor(target, { inviters, roster: journalOnly ? [] : roster })) return false;
   const foundingRoot = roster.some(item => item.referredBy === target) && !roster.some(item => item.wallet === target);
   return !foundingRoot;
 }
