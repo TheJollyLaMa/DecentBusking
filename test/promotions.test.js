@@ -1603,6 +1603,24 @@ test('a referred campaign join also records the app-level inviter', async () => 
     [[alice.address.toLowerCase(), bob.address.toLowerCase(), 'join']]);
 });
 
+test('existing musicians can join with their minted song but cannot replace their recorded inviter', async () => {
+  const f = await fixture({ readPlaylist: () => [{ trackId: 'earlier-upload', mintStatus: 'minted',
+    tokenId: '71', title: 'Earlier song', mintRecipient: bob.address }] });
+  const c = await f.create(input({ template: 'musician-referral', rewardUnits: '25000000',
+    budgetUnits: '150000000', maxAwards: 6, curatedReferrers: [alice.address, carol.address] }));
+  f.setBalance(150000000n);
+  await f.publish(c);
+  await f.join(c, alice);
+  await f.exec({ action: 'set-inviter', referrer: alice.address, source: 'profile' }, bob);
+  await assert.rejects(f.join(c, bob, carol.address), /recorded inviter/);
+  await f.join(c, bob, alice.address);
+  const member = (await f.view()).members.find(item => item.wallet === bob.address.toLowerCase());
+  assert.deepEqual(member.uploadTrackIds, ['earlier-upload']);
+  await assert.rejects(f.exec({ action: 'correct-my-attribution', campaignId: c.id,
+    referrer: carol.address, reason: 'Attempt to replace the existing inviter' }, bob), /recorded inviter/);
+  assert.equal((await f.service.publicState()).inviters.length, 1);
+});
+
 test('wallet-pass radio votes count toward joined musician campaigns with the signed-vote rules', async () => {
   const musician = Wallet.createRandom();
   const f = await fixture({ readPlaylist: () => [{ trackId: 'track', mintStatus: 'minted', tokenId: '1', mintRecipient: musician.address }] });

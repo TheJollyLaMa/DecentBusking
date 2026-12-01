@@ -173,6 +173,10 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
   const ref = new URLSearchParams(location.search).get('ref');
   if (ref && choices.some(choice => choice.wallet === lower(ref))) select(lower(ref));
   else if (ref) { other.value = ref; select(''); }
+  else {
+    const known = inviterFor(wallet, { inviters: state.inviters || [], roster });
+    if (known) { other.value = known.wallet; select(''); }
+  }
   other.addEventListener('input', () => select(''));
   dialog.querySelector('.inviter-info').addEventListener('click', () => { infoText.hidden = !infoText.hidden; });
   doc.body.append(dialog);
@@ -290,8 +294,8 @@ export function watchInviterLink({ doc = document, search = globalThis.location?
   const ask = async () => {
     if (asked || !isWallet(window._wallet?.address)) return;
     asked = true;
-    const [roster, state] = await Promise.all([loadRoster(), loadPromotionsState()]);
-    if (!inviterFor(window._wallet.address, { inviters: state.inviters || [], roster })) {
+    const state = await loadPromotionsState();
+    if (!(state.inviters || []).some(item => item.wallet === lower(window._wallet.address))) {
       await openInviterPrompt({ source: 'discord', doc });
     }
   };

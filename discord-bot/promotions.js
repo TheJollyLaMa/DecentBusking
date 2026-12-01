@@ -1757,12 +1757,17 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             throw new Error('First Project participant capacity reached: twelve registrations maximum');
           }
           const referrer = command.referrer ? address(command.referrer) : '';
+          const recordedInviter = next.inviters?.find(item => item.wallet === wallet);
+          if (referrer && recordedInviter && recordedInviter.referrer !== referrer) {
+            throw new Error('Campaign referrer must match your recorded inviter; ask the steward to review a correction');
+          }
           if (next.members.length >= 10000) throw new Error('Promotion participant capacity reached');
           if (referrer && next.members.some(m => m.wallet === wallet)) throw new Error('Only new promotion participants can be referrals');
           const curated = isMusicianReferralCampaign(campaign) && campaign.curatedReferrers?.includes(referrer);
           if (referrer && (referrer === wallet || (!curated &&
               !next.members.some(m => m.wallet === referrer && m.campaignId === campaign.id)))) throw new Error('Referrer must be a different registered or curated participant in this promotion');
-          const uploadTrackIds = command.trackId ? [text(command.trackId, 'Submitted track ID', 200)] : [];
+          const uploadTrackIds = command.trackId ? [text(command.trackId, 'Submitted track ID', 200)]
+            : isMusicianReferralCampaign(campaign) ? ownMintedTrack(wallet) : [];
           if (uploadTrackIds.length) {
             const track = readPlaylist().find(item => item?.trackId === uploadTrackIds[0] &&
               lower(item.mintRecipient) === wallet);
@@ -1884,15 +1889,22 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           if (!campaign || !isMusicianReferralCampaign(campaign) || !open(campaign)) throw new Error('Retroactive attribution is only available during this pilot');
           const member = next.members.find(m => m.campaignId === campaign.id && m.wallet === wallet);
           if (!member) throw new Error('Register for this pilot before correcting attribution');
+          if (next.claims.some(c => c.campaignId === campaign.id && c.subjectWallet === wallet)) {
+            throw new Error('This musician already has a claim; resolve the attribution dispute before changing frozen evidence');
+          }
           const referrer = command.referrer ? address(command.referrer) : '';
+          const recordedInviter = next.inviters?.find(item => item.wallet === wallet);
+          if (referrer && recordedInviter && recordedInviter.referrer !== referrer) {
+            throw new Error('Campaign referrer must match your recorded inviter; ask the steward to review a correction');
+          }
+          if (referrer && next.members.find(item => item.wallet === wallet) !== member) {
+            throw new Error('Only a participant’s first promotion registration can be referred');
+          }
           if (referrer === member.referrer && !command.trackId) throw new Error('Attribution is unchanged');
           const curated = campaign.curatedReferrers?.includes(referrer);
           if (referrer && (referrer === wallet || (!curated && !next.members.some(m => m.campaignId === campaign.id &&
               m.wallet === referrer && Date.parse(m.joinedAt) <= Date.parse(member.joinedAt))))) {
             throw new Error('Choose a different registered or curated referrer');
-          }
-          if (next.claims.some(c => c.campaignId === campaign.id && c.subjectWallet === wallet)) {
-            throw new Error('This musician already has a claim; resolve the attribution dispute before changing frozen evidence');
           }
           member.attributionHistory.push({ at, reviewer: wallet, from: member.referrer, to: referrer,
             reason: text(command.reason, 'Attribution correction reason') });

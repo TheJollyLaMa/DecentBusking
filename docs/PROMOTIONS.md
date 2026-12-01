@@ -336,6 +336,28 @@ Do not announce a payday until this end-to-end rehearsal completes; campaign
 qualification still requires owner review, and publication does not guarantee
 a participant will qualify.
 
+### Forgotten referral attribution and existing uploads
+
+The founding roster's `referredBy` profile badge is not a campaign registration
+or a payable claim. An existing musician can record a missing journal inviter
+at `?inviter=1` after connecting their own wallet. This explicit link offers
+their founding-roster inviter for confirmation, even when the profile already
+shows a "via" badge. Saving requires their wallet signature, not a payment.
+Only one journal inviter is accepted per wallet; self-invitations and cycles
+are rejected, and an existing inviter can only be changed through an audited
+steward correction.
+
+The musician then joins the open campaign through its referral link, accepting
+the current terms. Joining reuses an existing minted playlist track owned by
+that wallet when one is available; an upload alone without verified mint
+evidence is insufficient. New votes must still occur during the open offer,
+after enrollment. Historical untracked votes are not invented or backdated.
+The campaign referrer must match the journal inviter. Before a claim exists,
+the musician can use **Correct my campaign referrer** for missing attribution;
+a conflicting journal inviter requires steward review. First-registration and
+cross-campaign reserved-subject checks prevent repeated newcomer rewards;
+wallets and browser identifiers are not proof of unique humans.
+
 **Legacy campaigns keep their original terms**, cash-gift reserves, separate
 owner-funded fund legs, and default #75 delivery identity. Each legacy money award has its own
 **🎁 Send** button: one router payout with work reference

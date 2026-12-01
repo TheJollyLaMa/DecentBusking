@@ -334,5 +334,39 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
   const bounds = await page.locator('dialog[open]').boundingBox();
   assert.ok(bounds.width <= 390 && bounds.height <= 844);
   await close();
+  await page.evaluate(async () => {
+    const inviter = '0x807061df657a7697c04045da7d16d941861caabc';
+    const musician = '0x405bb3cdf23833bb27bad6629b7cd4f01688235f';
+    window._wallet.address = musician;
+    window.mockState.inviters = [];
+    const previousFetch = window.fetch;
+    window.fetch = async (url, options) => {
+      if (String(url).includes('contributor-accounts.json')) return Response.json({ contributors: [
+        { walletAddress: musician, displayName: 'withinthevacuum', referredBy: inviter, referredByName: 'thejollylama.eth' },
+      ] });
+      if (options?.body) {
+        const { command } = JSON.parse(options.body);
+        if (command.action === 'set-inviter') window.mockState.inviters.push({ wallet: musician, referrer: command.referrer });
+      }
+      return previousFetch(url, options);
+    };
+    const { watchInviterLink } = await import('/js/inviter-prompt.mjs');
+    watchInviterLink({ search: '?inviter=1' });
+  });
+  const inviterDialog = page.locator('dialog.inviter-prompt[open]');
+  await inviterDialog.waitFor();
+  assert.equal(await inviterDialog.getByLabel('Inviter ENS or wallet').inputValue(),
+    '0x807061df657a7697c04045da7d16d941861caabc', 'founding attribution is offered for signed journal confirmation');
+  await inviterDialog.getByRole('button', { name: '👽 That’s them' }).click();
+  await page.waitForFunction(() => window.commands.some(command => command.action === 'set-inviter'));
+  const inviterCommand = await page.evaluate(() => window.commands.find(command => command.action === 'set-inviter'));
+  assert.equal(inviterCommand.referrer, '0x807061df657a7697c04045da7d16d941861caabc');
+  await page.waitForSelector('dialog.inviter-prompt', { state: 'detached' });
+  await page.evaluate(async () => {
+    const { watchInviterLink } = await import('/js/inviter-prompt.mjs');
+    watchInviterLink({ search: '?inviter=1' });
+    await new Promise(resolve => setTimeout(resolve, 50));
+  });
+  assert.equal(await page.locator('dialog.inviter-prompt').count(), 0, 'a journaled inviter is not requested again');
   assert.deepEqual(errors, []);
 });
