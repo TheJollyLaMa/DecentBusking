@@ -116,6 +116,8 @@ export function publicCalendarData(schedule, promotions, { now = Date.now() } = 
     interval: true, status: c.status, audience: 'public', provenance: 'ipfs-record',
     portal: campaignPortal(c), details: [
       ...(c.template === 'pinner' ? pinnerCampaignDetails(c, now) : []),
+      ...(c.template === 'musician-referral' && c.remainingAwards === 0
+        ? ['Conversion capacity is filled; no more referral rewards are available.'] : []),
       'Reward budget is earmarked, not escrowed. Payment requires a confirmed receipt.',
     ],
   }));

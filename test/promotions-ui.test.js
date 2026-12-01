@@ -551,6 +551,29 @@ test('earned Supporters do not keep an expired referral invitation in For You', 
   assert.match(walk(deliveredCard).find(n => n.className?.includes('inbox-gift')).textContent, /✅$/);
 });
 
+test('only active musician referral campaigns with unfilled capacity accept first-upload referrals', async t => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousFetch = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+  t.after(() => {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else delete globalThis.window;
+    if (previousFetch) Object.defineProperty(globalThis, 'fetch', previousFetch);
+    else delete globalThis.fetch;
+  });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { DecentConfig: { ipfsUploadServiceUrl: 'https://worker.example' } } });
+  const now = Date.now();
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ campaigns: [
+    { id: 'full', template: 'musician-referral', status: 'published', remainingAwards: 0,
+      startsAt: new Date(now - 60000).toISOString(), endsAt: new Date(now + 60000).toISOString() },
+    { id: 'open', template: 'musician-referral', status: 'published', remainingAwards: 1,
+      startsAt: new Date(now - 60000).toISOString(), endsAt: new Date(now + 60000).toISOString() },
+    { id: 'ended', template: 'musician-referral', status: 'published', remainingAwards: 1,
+      startsAt: new Date(now - 120000).toISOString(), endsAt: new Date(now - 60000).toISOString() },
+  ] }) });
+  const { activeMusicianReferralCampaign } = await import('../js/promotions-ui.mjs');
+  assert.deepEqual((await activeMusicianReferralCampaign()).map(campaign => campaign.id), ['open']);
+});
+
 test('fixed ETH amounts show a live USD estimate only when a quote is available', async () => {
   const { ethWithUsd } = await import('../js/eth-usd-quote.mjs');
   assert.equal(ethWithUsd('2000000000000000', 3350), '0.002 ETH ($6.70)');
@@ -671,4 +694,33 @@ test('pinner campaign popout keeps a draft in place, separates requirements and 
     fund: shared.PINNER_CAMPAIGN_FUND, status: 'published', asset: 'eth', budgetUnits: '1', extraRewards: [{ asset: 'usdc', budgetUnits: '80' }],
     bonusAwards: [{ asset: 'usdc', status: 'paid', amountUnits: '20' }] }] }).others, 60n);
   assert.equal(step({ valid: false, fund: { exists: false } }).step, 'blocked');
+});
+test('fund-match source payout releases the leg ETH from the campaign fund to the settlement wallet', async t => {
+  const { payReferralFundMatchSource } = await import('../js/promotions-ui.mjs');
+  const previous = global.window;
+  t.after(() => { if (previous === undefined) delete global.window; else global.window = previous; });
+  const entries = new Map();
+  const storage = { getItem: key => entries.get(key) || null, setItem: (key, value) => entries.set(key, value), removeItem: key => entries.delete(key) };
+  const claim = { id: 'claim-m', campaignId: 'offer-eth', wallet: '0x' + '12'.repeat(20), status: 'approved' };
+  const leg = { id: 'dbusk-top10', kind: 'funding-needed', amountUnits: '1000000000000000',
+    match: { usdcUnits: '2500000', source: { recipient: owner.toLowerCase(), status: 'owed' }, deposit: { status: 'owed' } } };
+  let paid, reconciled = 0;
+  const router = {
+    completedWorkReferences: async () => false, DEFAULT_ADMIN_ROLE: async () => ZeroHash, PAYROLL_ROLE: async () => ZeroHash,
+    hasRole: async () => true, paused: async () => false, funds: async () => ({ exists: true, active: true }),
+    fundBalances: async () => 10n ** 18n, approvedAssets: async () => true, contributors: async () => ({ approved: true }),
+  };
+  router.payout = async (...args) => { paid = args; return { hash: txHash, wait: async () => ({ status: 1 }) }; };
+  router.payout.staticCall = async () => {};
+  global.window = { _wallet: { address: owner, signer: { provider: { getNetwork: async () => ({ chainId: 8453n }) } } }, ethers: { id, ZeroHash, Contract: function () { return router; } } };
+  const snapshot = { routerAddress, campaigns: [{ id: 'offer-eth', fund: 'dbusk-referrals', asset: 'eth' }] };
+  const command = async c => {
+    if (c.action === 'reconcile-fund-match-source') reconciled++;
+    return { claims: [{ ...claim, legs: [{ ...leg, match: { ...leg.match, source: { status: reconciled === 2 ? 'paid' : 'payment-pending' } } }] }] };
+  };
+  await payReferralFundMatchSource({ claim, leg, snapshot, command, status: {}, storage });
+  assert.deepEqual(paid.slice(0, 5), [id('dbusk-referrals'), ZeroAddress, owner.toLowerCase(), 10n ** 15n,
+    id(`decentbusking:promotions:v1:8453:offer-eth:${claim.wallet}:dbusk-top10`)]);
+  assert.equal(reconciled, 2);
+  assert.equal(entries.size, 0);
 });

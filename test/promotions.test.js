@@ -1098,6 +1098,28 @@ test('pause/close block new registrations, preserve existing claims and enforce 
   f.setTime(Date.parse('2026-11-14T00:00:00Z'));
   await assert.rejects(f.claim(c, bob), /closed/);
 });
+
+test('a submitted musician conversion reserves the final slot and closes enrollment until rejection', async () => {
+  const f = await matchFixture();
+  await f.join(f.campaign, alice);
+  await f.exec({ action: 'join', campaignId: f.campaign.id, referrer: alice.address, trackId: 'match-track',
+    acceptTerms: true, termsVersion: f.campaign.version }, f.musician);
+  for (let i = 0; i < 10; i++) await f.exec({ action: 'vote', campaignId: f.campaign.id,
+    playId: `full-song-${i}`, voterId: `full-browser-${i}-00000000`, subjectWallet: f.musician.address, vote: 1 }, f.musician);
+  const submission = await f.exec({ action: 'claim', campaignId: f.campaign.id, musicianWallet: f.musician.address,
+    evidence: 'Qualified conversion' }, alice);
+  const state = await f.view();
+  assert.equal(state.campaigns[0].remainingAwards, 0);
+  const profile = (await f.service.publicState()).participantProfiles
+    .find(item => item.wallet === alice.address.toLowerCase());
+  assert.equal(profile.remainingConversions, 0);
+  assert.equal(profile.maxEarningsUnits, '0');
+  await assert.rejects(f.join(f.campaign, bob), /not accepting/);
+  await f.exec({ action: 'review', claimId: submission.claims.at(-1).id, decision: 'rejected', reason: 'Rejected test claim' });
+  assert.equal((await f.view()).campaigns[0].remainingAwards, 1);
+  await f.join(f.campaign, bob);
+});
+
 test('payment proof must match fund, token, amount, reference, recipient and actual USDC transfer', async () => {
   const f = await fixture(); const c = await f.create(); await f.publish(c); await f.join(c);
   const claim = await f.claim(c);
@@ -1422,9 +1444,7 @@ test('musician pilot is $150 / six conversions with four explicit legs and all-o
   }
   assert.equal(f.stored().claims.length, 6);
   assert.equal(f.stored().claims.reduce((sum, claim) => sum + BigInt(claim.amountUnits), 0n), 150000000n);
-  await f.join(c, musicians[6], alice.address);
-  await assert.rejects(f.exec({ action: 'claim', campaignId: c.id, musicianWallet: musicians[6].address,
-    evidence: 'Seventh conversion attempt' }, alice), /conversion slots/i);
+  await assert.rejects(f.join(c, musicians[6], alice.address), /not accepting/);
 });
 
 test('musician conversion rejects nine votes, an unminted track and duplicate play IDs', async () => {
@@ -1581,6 +1601,24 @@ test('a referred campaign join also records the app-level inviter', async () => 
   await f.join(c, alice, bob.address);
   assert.deepEqual((await f.service.publicState()).inviters.map(i => [i.wallet, i.referrer, i.source]),
     [[alice.address.toLowerCase(), bob.address.toLowerCase(), 'join']]);
+});
+
+test('existing musicians can join with their minted song but cannot replace their recorded inviter', async () => {
+  const f = await fixture({ readPlaylist: () => [{ trackId: 'earlier-upload', mintStatus: 'minted',
+    tokenId: '71', title: 'Earlier song', mintRecipient: bob.address }] });
+  const c = await f.create(input({ template: 'musician-referral', rewardUnits: '25000000',
+    budgetUnits: '150000000', maxAwards: 6, curatedReferrers: [alice.address, carol.address] }));
+  f.setBalance(150000000n);
+  await f.publish(c);
+  await f.join(c, alice);
+  await f.exec({ action: 'set-inviter', referrer: alice.address, source: 'profile' }, bob);
+  await assert.rejects(f.join(c, bob, carol.address), /recorded inviter/);
+  await f.join(c, bob, alice.address);
+  const member = (await f.view()).members.find(item => item.wallet === bob.address.toLowerCase());
+  assert.deepEqual(member.uploadTrackIds, ['earlier-upload']);
+  await assert.rejects(f.exec({ action: 'correct-my-attribution', campaignId: c.id,
+    referrer: carol.address, reason: 'Attempt to replace the existing inviter' }, bob), /recorded inviter/);
+  assert.equal((await f.service.publicState()).inviters.length, 1);
 });
 
 test('wallet-pass radio votes count toward joined musician campaigns with the signed-vote rules', async () => {

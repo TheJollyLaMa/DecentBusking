@@ -58,7 +58,7 @@ export async function recordMusicianReferralUpload({ referrer, trackId } = {}) {
   const publicState = await request();
   const campaigns = (publicState.campaigns || []).filter(campaign =>
     campaign.template === 'musician-referral' && campaign.status === 'published' &&
-    Date.parse(campaign.startsAt) <= Date.now() && Date.now() < Date.parse(campaign.endsAt));
+    campaign.remainingAwards > 0 && Date.parse(campaign.startsAt) <= Date.now() && Date.now() < Date.parse(campaign.endsAt));
   const linkedId = new URLSearchParams(location.search).get('promotion');
   const campaign = campaigns.find(item => item.id === linkedId) ||
     (campaigns.length === 1 ? campaigns[0] : null);
@@ -82,7 +82,7 @@ export async function activeMusicianReferralCampaign() {
   const state = await request();
   return (state.campaigns || []).filter(campaign =>
     campaign.template === 'musician-referral' && campaign.status === 'published' &&
-    Date.parse(campaign.startsAt) <= Date.now() && Date.now() < Date.parse(campaign.endsAt));
+    campaign.remainingAwards > 0 && Date.parse(campaign.startsAt) <= Date.now() && Date.now() < Date.parse(campaign.endsAt));
 }
 const money = (value, asset) => promotionMoney(value || '0', asset);
 // ETH campaign amounts are the fixed promise; the live USD estimate rides alongside in parentheses.
@@ -213,7 +213,7 @@ export async function payReferralFundMatchSource({ claim, leg, snapshot, command
   const campaign = snapshot.campaigns.find(item => item.id === claim.campaignId);
   await enablePromotionRecipient({ claim: { wallet: w.address, status: 'approved' }, snapshot, status });
   await routerPayout({ w, routerAddress: snapshot.routerAddress, fund: campaign.fund,
-    asset: award.asset ? rewardAsset(award.asset) : campaignAsset(campaign),
+    asset: campaignAsset(campaign),
     confirmationTimeout: 120000,
     recipientWallet: leg.match.source.recipient, amountUnits: leg.amountUnits,
     reference: promotionWorkReference(claim, leg.id), storage, status,

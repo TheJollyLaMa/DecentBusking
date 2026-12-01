@@ -693,7 +693,8 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       paymentPendingUnits: special ? legTotal('payment-pending').toString() : total('payment-pending').toString(),
       paidUnits: special ? claims.reduce((n, c) => n + sourcePaidUnits(c), 0n).toString() : total('paid').toString(),
       remainingUnits: (BigInt(campaign.budgetUnits) - committed).toString(),
-      remainingAwards: Math.max(0, Math.min(campaign.maxAwards - reserved.length,
+      remainingAwards: Math.max(0, Math.min(campaign.maxAwards -
+        (special ? claims.filter(claim => claim.status !== 'rejected').length : reserved.length),
         Number((BigInt(campaign.budgetUnits) - committed) / BigInt(campaign.rewardUnits)))),
       applications: claims.length, awaitingReview: claims.filter(c => ['submitted', 'needs-evidence'].includes(c.status)).length,
       ...(isMusicianReferralCampaign(campaign) ? {
@@ -702,7 +703,9 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           .reduce((n, leg) => n + BigInt(leg.amountUnits), 0n).toString(),
       } : {}) };
   }
-  const open = campaign => campaign.status === 'published' && Date.parse(campaign.startsAt) <= now() && now() < Date.parse(campaign.endsAt);
+  const open = campaign => campaign.status === 'published' && Date.parse(campaign.startsAt) <= now() &&
+    now() < Date.parse(campaign.endsAt) && (!isMusicianReferralCampaign(campaign) ||
+      state.claims.filter(claim => claim.campaignId === campaign.id && claim.status !== 'rejected').length < campaign.maxAwards);
   // Each fund holds one balance per asset, so commitments only compete within the same fund and asset.
   const sameBucket = (a, b) => a.fund === b.fund && campaignAsset(a).address === campaignAsset(b).address;
   const giftReserve = c => c.giftAwards ? c.giftAwards.reduce((n, a) => n + BigInt(a.amountUnits), 0n) : campaignGiftReserveUnits(c);
@@ -1032,9 +1035,9 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
         .reduce((n, l) => n + BigInt(l.amountUnits), 0n);
       const relevantMembers = state.members.filter(m => m.campaignId === campaign.id && (m.referrer === wallet || m.wallet === wallet));
       const supporterEligible = supporterEarners(state, campaign).includes(wallet);
-      const reservedConversions = claims.filter(claim => ['approved', 'payment-pending', 'paid'].includes(claim.status)).length;
+      const occupiedConversions = claims.filter(claim => claim.status !== 'rejected').length;
       const remainingConversions = Math.max(0, Math.min(
-        campaign.maxAwards - reservedConversions,
+        campaign.maxAwards - occupiedConversions,
         Number((BigInt(campaign.budgetUnits) - BigInt(summary(campaign).committedUnits)) /
           BigInt(config.rewardUnits))));
       const ownConversion = state.members.find(member => member.campaignId === campaign.id &&
@@ -1754,12 +1757,17 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             throw new Error('First Project participant capacity reached: twelve registrations maximum');
           }
           const referrer = command.referrer ? address(command.referrer) : '';
+          const recordedInviter = next.inviters?.find(item => item.wallet === wallet);
+          if (referrer && recordedInviter && recordedInviter.referrer !== referrer) {
+            throw new Error('Campaign referrer must match your recorded inviter; ask the steward to review a correction');
+          }
           if (next.members.length >= 10000) throw new Error('Promotion participant capacity reached');
           if (referrer && next.members.some(m => m.wallet === wallet)) throw new Error('Only new promotion participants can be referrals');
           const curated = isMusicianReferralCampaign(campaign) && campaign.curatedReferrers?.includes(referrer);
           if (referrer && (referrer === wallet || (!curated &&
               !next.members.some(m => m.wallet === referrer && m.campaignId === campaign.id)))) throw new Error('Referrer must be a different registered or curated participant in this promotion');
-          const uploadTrackIds = command.trackId ? [text(command.trackId, 'Submitted track ID', 200)] : [];
+          const uploadTrackIds = command.trackId ? [text(command.trackId, 'Submitted track ID', 200)]
+            : isMusicianReferralCampaign(campaign) ? ownMintedTrack(wallet) : [];
           if (uploadTrackIds.length) {
             const track = readPlaylist().find(item => item?.trackId === uploadTrackIds[0] &&
               lower(item.mintRecipient) === wallet);
@@ -1881,15 +1889,22 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           if (!campaign || !isMusicianReferralCampaign(campaign) || !open(campaign)) throw new Error('Retroactive attribution is only available during this pilot');
           const member = next.members.find(m => m.campaignId === campaign.id && m.wallet === wallet);
           if (!member) throw new Error('Register for this pilot before correcting attribution');
+          if (next.claims.some(c => c.campaignId === campaign.id && c.subjectWallet === wallet)) {
+            throw new Error('This musician already has a claim; resolve the attribution dispute before changing frozen evidence');
+          }
           const referrer = command.referrer ? address(command.referrer) : '';
+          const recordedInviter = next.inviters?.find(item => item.wallet === wallet);
+          if (referrer && recordedInviter && recordedInviter.referrer !== referrer) {
+            throw new Error('Campaign referrer must match your recorded inviter; ask the steward to review a correction');
+          }
+          if (referrer && next.members.find(item => item.wallet === wallet) !== member) {
+            throw new Error('Only a participant’s first promotion registration can be referred');
+          }
           if (referrer === member.referrer && !command.trackId) throw new Error('Attribution is unchanged');
           const curated = campaign.curatedReferrers?.includes(referrer);
           if (referrer && (referrer === wallet || (!curated && !next.members.some(m => m.campaignId === campaign.id &&
               m.wallet === referrer && Date.parse(m.joinedAt) <= Date.parse(member.joinedAt))))) {
             throw new Error('Choose a different registered or curated referrer');
-          }
-          if (next.claims.some(c => c.campaignId === campaign.id && c.subjectWallet === wallet)) {
-            throw new Error('This musician already has a claim; resolve the attribution dispute before changing frozen evidence');
           }
           member.attributionHistory.push({ at, reviewer: wallet, from: member.referrer, to: referrer,
             reason: text(command.reason, 'Attribution correction reason') });
@@ -2024,7 +2039,10 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
                 claim.qualification = await sponsorEvidence(claim, campaign);
               }
               const s = summary(campaign);
-              if (!s.remainingAwards || BigInt(s.remainingUnits) < BigInt(claim.amountUnits)) throw new Error('Campaign reward capacity exhausted');
+              const claimSlot = isMusicianReferralCampaign(campaign) &&
+                ['submitted', 'needs-evidence'].includes(claim.status) ? 1 : 0;
+              if (s.remainingAwards + claimSlot <= 0 ||
+                  BigInt(s.remainingUnits) < BigInt(claim.amountUnits)) throw new Error('Campaign reward capacity exhausted');
               const balance = await funding(campaign.fund, campaignAsset(campaign));
               const reserved = reservedIn(next, campaign);
               if (balance < reserved + BigInt(claim.amountUnits)) throw new Error('Promotionals balance cannot cover reward commitments');
