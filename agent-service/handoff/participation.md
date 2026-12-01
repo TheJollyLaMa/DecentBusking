@@ -75,6 +75,12 @@ pins or AutoNAT Public are not proof. No payment or repeated valid-marker reset.
 Pinned/Public failures need verifier/Bitswap investigation; help draft a minimal
 report without private details. Do not invent live status or retroactive credit.
 
+For **Registered IPFS peer is not reachable** after a power outage or router
+restart, use the guide's outage steps: quit and reopen IPFS Desktop, wait for
+Public, then Check my setup, which saves the new address. Approval, marker and
+pins survive; no reset, re-enrollment or payment. A relay-assisted setup pass
+still needs those steps because weekly reward checks dial directly.
+
 ## Artists: Top 10, Playback and Live Performance
 
 Explain each separately using evidence. Top 10 song prizes and qualified
