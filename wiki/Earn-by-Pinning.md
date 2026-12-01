@@ -206,53 +206,6 @@ marker, IPFS's reachability estimate, the verifier's marker fetch and a music
 sample. **Pinned locally is not the same as externally verified.** Even
 **Public** reachability does not prove the verifier can transfer blocks.
 
-When the verifier retrieves the music, **My node** lights the music note and
-hides the pin prompt. **Manage pins and backups** still lets you update your
-copy after a release. The lit note confirms a recent sample, not the entire
-archive or a payroll award. After approval, the stats show when the next
-independent reward check is due (New York time).
-
-**Returning after an outage:** Start IPFS Desktop on the original node (enable
-launch at login if you want it to restart with your computer). Approval, the
-marker and existing pins do not need to be recreated. The website recognizes
-your approved wallet with a **green header dot**. The map shows a different
-thing: whether the verifier could recently retrieve data. An amber music note
-means **awaiting a successful check**, not “pin the archive again.”
-
-Leave IPFS Desktop running; the website and wallet can be closed. The next
-scheduled check tries the saved address and, if it cannot connect, looks for
-a new public address for the same peer. Reconnecting the wallet cannot start
-Desktop, change the router, or earn a check.
-
-#### After a power outage or router restart
-
-Your approval, marker and pins survive an outage. What usually breaks is the
-router's public port mapping: after a restart the router may give IPFS a new
-external port, or none until IPFS asks again. If the last check says
-**Registered IPFS peer is not reachable**:
-
-1. Quit and reopen IPFS Desktop so your router maps a fresh public swarm port.
-2. Wait a minute or two until IPFS reports **Public** reachability (the command
-   in [step 3](#3-check-that-the-internet-can-reach-you)).
-3. Click **Check my setup**. It saves your new address for scheduled checks.
-4. Keep your marker: do not replace it, re-enroll or pay. Never forward or
-   expose port **5001**.
-
-If **Check my setup** says *Private*, *marker pinned*, and *music not tested*,
-your local setup survived but inbound access hasn't been established. If that
-persists after a restart, check the router's mapping (UPnP) for the **swarm**
-TCP/UDP port to this computer.
-
-**Relay-assisted setup check.** If the verifier cannot dial your node
-directly, **Check my setup** also tries the relay routes your IPFS Desktop
-advertises. A relay only introduces the verifier to your node: the marker and
-music must then arrive over a direct, hole-punched connection from your own
-peer, never from the relay. The report says when this happened. Weekly reward
-checks still dial your node directly for now, so a relay-assisted pass means
-the outage steps above are still needed. *Relay reached the peer, but hole
-punching did not open a direct connection* means a strict router or firewall
-blocked the direct path.
-
 - **Different peer:** use the registered IPFS Desktop node, or deliberately
   enroll its replacement.
 - **Marker missing:** use **Replace missing node marker** and then request
@@ -269,10 +222,55 @@ blocked the direct path.
   starts accumulating weekly checks only after independent verification and owner approval.
 - **Marker passes, music fails:** pin/update the music, then check again.
 
+When the verifier retrieves the music, **My node** lights the music note and
+hides the pin prompt. **Manage pins and backups** still lets you update your
+copy after a release. The lit note confirms a recent sample, not the entire
+archive or a payroll award. After approval, the stats show when the next
+independent reward check is due (New York time).
+
 DBusker can explain these steps and help file a bug report, but cannot approve
 nodes, sign for you or certify live reachability from his knowledge snapshot.
 Only the owner wallet can approve. Reward checks start after approval; merely
 pinning the original archive does not create retroactive campaign credit.
+
+#### After a power outage or router restart
+
+Your approval, marker and pins survive an outage; you do not need to recreate
+them. What usually breaks is the router's public port mapping: after a restart
+the router may give IPFS a new external port, or none until IPFS asks again. If
+the last check says **Registered IPFS peer is not reachable**:
+
+1. Quit and reopen IPFS Desktop (or start it on the original computer) so your
+   router maps a fresh public swarm port. Enable launch at login so it restarts
+   with your computer.
+2. Wait a minute or two until IPFS reports **Public** reachability (the command
+   in [step 3](#3-check-that-the-internet-can-reach-you)).
+3. Click **Check my setup**. It saves your new address for weekly reward checks.
+4. Keep your marker: do not replace it, re-enroll or pay. Never forward or
+   expose port **5001**.
+
+Leave IPFS Desktop running; the website and wallet can be closed. The next
+scheduled check tries the saved address and, if it cannot connect, looks for
+a new public address for the same peer. Reconnecting the wallet cannot start
+Desktop, change the router, or earn a check. The website recognizes your
+approved wallet with a **green header dot**. The map shows a different thing:
+whether the verifier could recently retrieve data. An amber music note means
+**awaiting a successful check**, not “pin the archive again.”
+
+If **Check my setup** says *Private*, *marker pinned*, and *music not tested*,
+your local setup survived but inbound access hasn't been established. If that
+persists after a restart, check the router's mapping (UPnP) for the **swarm**
+TCP/UDP port to this computer.
+
+**Relay-assisted setup check.** If the verifier cannot dial your node
+directly, **Check my setup** also tries the relay routes your IPFS Desktop
+advertises. A relay only introduces the verifier to your node: the marker and
+music must then arrive over a direct, hole-punched connection from your own
+peer, never from the relay. The report says when this happened. Weekly reward
+checks still dial your node directly for now, so a relay-assisted pass means
+the outage steps above are still needed. *Relay reached the peer, but hole
+punching did not open a direct connection* means a strict router or firewall
+blocked the direct path.
 
 ### 6. Stay on and earn
 
