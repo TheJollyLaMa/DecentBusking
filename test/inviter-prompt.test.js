@@ -91,4 +91,5 @@ test('every wallet needs a recorded inviter except the root admin and founding r
   assert.equal(needsInviter(jolly, { roster, admin: () => false }), false, 'founding roster inviter counts');
   assert.equal(needsInviter(fresh, { roster, admin: wallet => wallet === fresh }), false);
   assert.equal(needsInviter(agency, { roster, admin }), false, 'the founding root has nobody above it');
+  assert.equal(needsInviter(jolly, { roster, admin, journalOnly: true }), true, 'invitation links still show the card to the admin');
 });
