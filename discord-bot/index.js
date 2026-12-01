@@ -15,6 +15,8 @@ import { createLiveRecorder, createLiveRecordingStore, downloadRecordingSegment,
 import { createRehearsalService } from './rehearsal.js';
 import { createRehearsalStore } from './rehearsal-store.js';
 import { createPromotions } from './promotions.js';
+import { OMMM_V1_BASE } from '../js/promotions.mjs';
+import { createFirstProjectVerifier } from './first-project.js';
 import { createInviterNudge } from './inviter-nudge.js';
 import { createPromotionStore } from './promotions-store.js';
 import { createPromotionAnnouncements } from './promotion-announcements.js';
@@ -2105,6 +2107,11 @@ async function main() {
       promotions = createPromotions({ restore: promotionsStore.restore, save: promotionsStore.save,
         getCheckpointUri: promotionsStore.getCheckpointUri,
         provider: paymentProvider, routerAddress: payrollAssets.routerAddress, ownerWallet: config.mintOwnerWallet,
+        ommmAddress: process.env.OMMM_V1_ADDRESS || OMMM_V1_BASE,
+        readFirstProject: createFirstProjectVerifier({ provider: paymentProvider,
+          collectionAddress: process.env.SUPPORTER_CREATOR_COLLECTION_ADDRESS,
+          minterAddress: process.env.SUPPORTER_CREATOR_MINTER_ADDRESS,
+          listingsAddress: process.env.SUPPORTER_SELLER_LISTINGS_ADDRESS }),
         devertContractAddress: process.env.DEVERT_CONTRACT_ADDRESS,
         siteUrl: config.siteUrl,
         readPlaylist: getPlaybackPlaylist,

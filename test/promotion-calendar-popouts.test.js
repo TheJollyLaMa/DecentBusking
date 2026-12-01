@@ -207,7 +207,7 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
       supporterRewards: [{ chainId: 8453, contract: '0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b', tokenId: '75', quantity: 1 }],
       fundMatchQuote: { ethUsdMicros: '3000000000', quotedAt: new Date().toISOString() },
       curatedReferrerNames: { '0x1234567890123456789012345678901234567890': 'Tester' } });
-    const { openPromotionCalendarEditor } = await import('/js/promotions-ui.mjs?v=20261126-pinner-dashboard');
+    const { openPromotionCalendarEditor } = await import('/js/promotions-ui.mjs?v=20261201-cal-announce');
     openPromotionCalendarEditor({ campaignId: 'existing-musician', template: 'musician-referral', compact: true });
   });
   await page.waitForSelector('dialog[open] [data-promo-edit]');
@@ -222,6 +222,26 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
   assert.equal(musician.requiredVotes, 10);
   assert.equal(musician.supporterRewards[0].tokenId, '75');
   assert.equal(musician.curatedReferrerNames['0x1234567890123456789012345678901234567890'], 'Tester');
+  await close();
+  await page.evaluate(async () => {
+    window.mockState.features.ommm = { id: 'ommm', chainId: 8453, address: `0x${'56'.repeat(20)}`,
+      decimals: 18, symbol: 'Ommm', version: 'ommm-v1' };
+    const { openPromotionCalendarEditor } = await import('/js/promotions-ui.mjs?v=20261201-cal-announce');
+    openPromotionCalendarEditor({ template: 'custom' });
+  });
+  await page.locator('dialog[open]').getByText('Campaigns loaded. Only protected changes require an admin signature.').waitFor();
+  await page.locator('dialog[open] [name=asset]').selectOption('ommm');
+  for (const [name, value] of Object.entries({ title: 'Ommm reward', criteria: 'Participate', terms: 'Reviewed terms',
+    reward: '0.100000000000000001', budget: '1.00000000000000001', participationGift: '0.000000000000000001' })) {
+    await page.locator(`dialog[open] [name=${name}]`).fill(value);
+  }
+  await page.locator('dialog[open] form button:not([type])').first().click();
+  await page.waitForFunction(() => window.commands.some(c => c.action === 'save' && c.campaign.asset === 'ommm'));
+  const ommm = await page.evaluate(() => window.commands.find(c => c.action === 'save' && c.campaign.asset === 'ommm').campaign);
+  assert.equal(ommm.rewardUnits, '100000000000000001');
+  assert.equal(ommm.budgetUnits, '1000000000000000010');
+  assert.deepEqual(ommm.gifts, [{ trigger: 'participation', amountUnits: '1', supporter: false }]);
+  assert.equal(ommm.ommm.address, `0x${'56'.repeat(20)}`);
   await close();
   await page.evaluate(async () => {
     const [{ programmingWeek }, { newYorkInputToUtc }] = await Promise.all([

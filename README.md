@@ -762,6 +762,56 @@ Everyone is welcome: code, testing, documentation, art, accessibility, and ideas
 
 Contributor rewards may be available in ART or USDC from the Base `dbusk-repo-dev` fund. See [Contributor Payroll](docs/PAYROLL.md) and the [Contributor Request form](https://github.com/TheJollyLaMa/DecentBusking/issues/new?template=whitelist-request.yml).
 
+## Shared Ommm promotions and Canopy First Project (not activated)
+
+Custom promotional campaigns can use the shared Base Ommm v1 as their reward and
+same-token participation/completion gifts. Amounts use exact eighteen-decimal units;
+gift reserves are additional to the reward budget. Ommm does not enter the existing
+ETH/USDC musician-referral conversion/matching flow. Unknown assets and all three old
+Ommm prototypes are rejected, never silently treated as USDC.
+
+Shared Ommm v1 is deployed on Base at
+[`0xD3244Ac3552e983bdf2b9DD5c0FE51410447b778`](https://basescan.org/address/0xD3244Ac3552e983bdf2b9DD5c0FE51410447b778)
+and is the bot's default (`OMMM_V1_ADDRESS` overrides it). Ommm campaigns stay
+unavailable until the Settlements Router approves Ommm and the Promotionals fund holds it. Fund summaries distinguish actual token addresses.
+The optional ArtFi `OmmmSettlementFundingAdapter` credits named allowlisted router
+funds from its own Ommm pool; it does not pay participants or consume DLang's learning
+allowance. Actual contract-backed local rehearsal verifies mint-time price invariance,
+independent learning allowance, the on-chain 10% dilution threshold and rollback.
+
+
+Canopy First Project reuses this worker's durable promotion journal, with a distinct
+signed authorization domain, `decentcanopy-promotionals` allocation and once-per-wallet
+work reference across campaigns. Twelve registrations maximum; up to twelve reviewed
+five-USDC rewards. Qualification checks the current signed Canopy publication, actual
+post-registration v0.2 collection mint via its creator sidecar, current creator/project approvals and active seller listing
+at claim, review and payment preparation. A human-review acknowledgment is mandatory;
+wallets do not establish unique people. Canopy offers are excluded from Busking's
+normal calendar and promotional templates.
+
+Reuse: unchanged canonical Canopy `creator-records.js` at
+`e9fceef06afb381ec93164e08ea4c0cc440394b8`, with LICENSE/NOTICE; existing promotion
+engine and extracted `routerPayout` from this uncommitted branch, base `1c3a7a6`.
+Current local receiving tests include the twelve/thirteenth registration boundary,
+exact Ommm rewards/gifts and cross-app mint/list/five-USDC settlement.
+
+The sidecar and listings are deployed, verified, configured as the listings
+`creatorSource` and granted `DEFAULT_ADMIN_ROLE` on the existing Base v0.2 Supporter
+collection ([Market deployment record](https://github.com/TheJollyLaMa/DecentMarket/blob/feat/supporter-community-integration/DEPLOYMENTS.md)):
+
+| Variable | Base address |
+| --- | --- |
+| `SUPPORTER_CREATOR_COLLECTION_ADDRESS` | `0xe63EC9f8228720bAAC2fD528C0A6d06B3Dc5439B` |
+| `SUPPORTER_CREATOR_MINTER_ADDRESS` | `0x3E62Ef3E204799fFD658B37b32Ff8A359c0AF4aD` |
+| `SUPPORTER_SELLER_LISTINGS_ADDRESS` | `0x77a4D39E1926dB9870De6172aB8079c2CfA68946` |
+
+When this worker is upgraded, preserve its journal, set those three variables, allow
+the actual Canopy/Market ENS or IPFS origins through `IPFS_ALLOWED_ORIGINS`, and
+confirm `/api/promotions` reports matching `features.supporterContracts`. Canopy and
+Market already carry the same addresses. The shared
+GitHub Pages origin is already permitted. Radio-only origins do not authorize
+promotion mutations. Funding and publication remain explicit later actions.
+
 ## Run Locally
 
 ```sh
