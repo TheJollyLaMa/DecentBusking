@@ -573,6 +573,24 @@ test('earned Supporters do not keep an expired referral invitation in For You', 
   assert.match(walk(deliveredCard).find(n => n.className?.includes('inbox-gift')).textContent, /✅$/);
 });
 
+test('For You referral card bunny closes Profile and replays the referral guide', async () => {
+  const { renderReferralInviteCard } = await import('../js/profile-inbox.mjs');
+  const wallet = '0x' + '12'.repeat(20);
+  const events = [];
+  let closed = false;
+  const node = tag => ({ tag, children: [], dataset: {}, style: { setProperty() {} }, listeners: {},
+    classList: { add() {}, remove() {} }, append(...items) { this.children.push(...items); },
+    setAttribute() {}, addEventListener(type, fn) { this.listeners[type] = fn; },
+    closest: () => ({ close() { closed = true; } }) });
+  const doc = { createElement: node, dispatchEvent: event => events.push(event) };
+  const walk = n => [n, ...(n.children || []).flatMap(walk)];
+  const card = renderReferralInviteCard({ wallet, campaignId: 'offer-1', title: 'Referral', status: 'published',
+    endsAt: '2027-01-01T00:00:00Z' }, { wallet, doc, now: Date.parse('2026-12-01T00:00:00Z') });
+  walk(card).find(n => n.className === 'inbox-guide').listeners.click();
+  assert.equal(closed, true);
+  assert.deepEqual([events[0].type, events[0].detail.card], ['dbusk:tutorial:start', 'referrals']);
+});
+
 test('only active musician referral campaigns with unfilled capacity accept first-upload referrals', async t => {
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const previousFetch = Object.getOwnPropertyDescriptor(globalThis, 'fetch');

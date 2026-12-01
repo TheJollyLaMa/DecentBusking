@@ -112,7 +112,7 @@ export function publicCalendarData(schedule, promotions, { now = Date.now() } = 
       'startHourLocal', 'endHourLocal', 'startDateLocal'].map(key => [key, rule[key]])));
   const campaigns = (promotions?.campaigns || []).filter(c =>
     !c.application && ['published', 'paused', 'closed'].includes(c.status)).map(c => ({
-    id: `promotion:${c.id}`, title: c.title, startUtc: c.startsAt, endUtc: c.endsAt, type: 'referral_campaign',
+    id: `promotion:${c.id}`, title: c.title, startUtc: c.startsAt, endUtc: c.endsAt, type: 'referral_campaign', template: c.template || '',
     interval: true, status: c.status, audience: 'public', provenance: 'ipfs-record',
     portal: campaignPortal(c), details: [
       ...(c.template === 'pinner' ? pinnerCampaignDetails(c, now) : []),
@@ -210,7 +210,7 @@ export function personalCalendarEvents({ bookings, promotions, earnings, ads, ti
     const progress = pinner ? pinnerCampaignProgress((promotions.participantProfiles || [])
       .find(p => p.campaignId === campaign.id && walletKey(p.wallet) === owner), now) : null;
     result.push({ id: `promotion:${campaign.id}`, title: campaign.title, startUtc: campaign.startsAt, endUtc: campaign.endsAt,
-      type: 'referral_campaign', interval: true, audience: 'personal', owner, provenance: 'ipfs-record', status: campaign.status,
+      type: 'referral_campaign', template: campaign.template || '', interval: true, audience: 'personal', owner, provenance: 'ipfs-record', status: campaign.status,
       attention: !member && campaign.status === 'published' && Date.parse(campaign.endsAt) > now ? 'Invited · view campaign' : '',
       portal: campaignPortal(campaign), ...(progress ? { progress } : {}), details: [
         ...(progress ? [`◈ Your progress: ${progress.label}`] : []),
@@ -387,6 +387,7 @@ export function groupCalendarDay(events, date, timeZone = DCAL_ZONE) {
       startUtc: new Date(first.start).toISOString(), endUtc: new Date(Math.min(first.end, first.start + 15 * 60000)).toISOString(),
       status: segments.every(segment => segment.event.status === first.event.status) ? first.event.status : 'multiple statuses',
       attention: segments.find(segment => segment.event.attention)?.event.attention || '',
+      template: [...new Set(segments.map(segment => segment.event.template).filter(Boolean))].join(' '),
       members: segments.map(segment => segment.event) };
   });
 }

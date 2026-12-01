@@ -23,22 +23,42 @@ const tutorialSource = fs.readFileSync(path.join(__dirname, '../js/tutorial.js')
   .replace(/^export /gm, '');
 
 test('referral bunny covers invitation, minted upload, signed votes, DCal and For you without completing the general tour', () => {
-  const { context, storage, targets } = createTutorialContext();
+  const { context, storage, targets, intervals, dispatched } = createTutorialContext();
+  targets['#creator-profile .profile-inbox'] = makeNode('section');
   vm.runInContext('initTutorial(); startTutorial({ card: "referrals" });', context);
   assert.equal(vm.runInContext('_stepLabelEl.textContent', context), '1 / 6');
   vm.runInContext('nextTutorialStep(); nextTutorialStep();', context);
   assert.equal(targets['#mint-modal'].classList.contains('hidden'), false);
-  assert.match(vm.runInContext('_bodyEl.textContent', context), /do not upload again/);
+  assert.doesNotMatch(vm.runInContext('_bodyEl.textContent', context), /withinthevacuum|upload again/);
   vm.runInContext('nextTutorialStep();', context);
   assert.equal(vm.runInContext('_currentTarget === targets["#radio-voting"]', context), true);
   assert.match(vm.runInContext('_bodyEl.textContent', context), /Existing musicians still need/);
+  assert.doesNotMatch(vm.runInContext('_bodyEl.textContent', context), /Disabled controls/);
+  const dcal = targets['#radio-schedule-dialog'];
+  const profile = targets['#creator-profile'];
   vm.runInContext('nextTutorialStep();', context);
   assert.match(vm.runInContext('_titleEl.textContent', context), /DCal/);
-  vm.runInContext('previousTutorialStep(); nextTutorialStep(); nextTutorialStep();', context);
+  assert.equal(dcal.open, true);
+  assert.equal(vm.runInContext('_overlay.parentNode === targets["#radio-schedule-dialog"]', context), true);
+  assert.equal(vm.runInContext('_currentTarget === targets["#dbusk-public-calendar"]', context), true);
+  const campaign = makeNode('button');
+  targets['#radio-schedule-dialog .dbcal-event[data-event-id^="promotion:"][data-template~="musician-referral"]'] = campaign;
+  intervals.find(Boolean)();
+  assert.equal(vm.runInContext('_currentTarget', context), campaign);
+  vm.runInContext('nextTutorialStep();', context);
+  assert.equal(dcal.open, false);
   assert.match(vm.runInContext('_titleEl.textContent', context), /For you/);
+  assert.equal(profile.open, true);
+  assert.equal(vm.runInContext('_overlay.parentNode === targets["#creator-profile"]', context), true);
+  assert.equal(vm.runInContext('_currentTarget === targets["#creator-profile .profile-inbox"]', context), true);
+  targets['#creator-profile .inbox-referral'] = makeNode('article');
+  intervals.filter(Boolean).at(-1)();
+  assert.equal(vm.runInContext('_currentTarget === targets["#creator-profile .inbox-referral"]', context), true);
   assert.match(vm.runInContext('_bodyEl.textContent', context), /do not mean paid/);
   vm.runInContext('nextTutorialStep();', context);
   assert.equal(vm.runInContext('_overlay.hidden', context), true);
+  assert.equal(profile.open, false);
+  assert.equal(JSON.stringify(dispatched.at(-1)), JSON.stringify({ type: 'dbusk:tutorial:ended', detail: { card: 'referrals' } }));
   assert.equal(targets['#mint-modal'].classList.contains('hidden'), true);
   assert.equal(storage.getItem('decentbusking:tutorial:completed:v1'), null);
   assert.equal(storage.getItem('decentbusking:tutorial:progress:v1'), null);
@@ -125,7 +145,7 @@ function createTutorialContext(storage = makeStorage()) {
     '#djuke-tab': makeNode('button'),
   };
   const clicks = [];
-  for (const id of ['top-ten-panel', 'devert-panel', 'djuke-panel', 'dnft-list', 'dnft-archive-toggle', 'mint-modal', 'mint-modal-inner', 'mint-submit-btn', 'mint-status', 'mint-cancel-btn', 'djuke-search', 'djuke-add-selected-playlist', 'djuke-playlist-save', 'djuke-named-playlist-private', 'djuke-named-playlist-radio', 'artist-filter-bar']) {
+  for (const id of ['dbusk-public-calendar', 'top-ten-panel', 'devert-panel', 'djuke-panel', 'dnft-list', 'dnft-archive-toggle', 'mint-modal', 'mint-modal-inner', 'mint-submit-btn', 'mint-status', 'mint-cancel-btn', 'djuke-search', 'djuke-add-selected-playlist', 'djuke-playlist-save', 'djuke-named-playlist-private', 'djuke-named-playlist-radio', 'artist-filter-bar']) {
     targets[`#${id}`] = makeNode('div');
   }
   Object.entries(targets).forEach(([selector, node]) => { node.id = selector.slice(1); });
@@ -134,6 +154,17 @@ function createTutorialContext(storage = makeStorage()) {
   targets['.djuke-body'] = makeNode('div');
   targets['.djuke-body'].scrollTop = 0;
   targets['#mint-modal'].classList.add('hidden');
+  const dispatched = [];
+  const intervals = [];
+  for (const [id, opener] of [['radio-schedule-dialog', 'open-radio-schedule'], ['creator-profile', 'open-creator-profile']]) {
+    const dialog = makeNode('dialog');
+    dialog.id = id;
+    dialog.open = false;
+    dialog.opener = opener;
+    dialog.close = () => { dialog.open = false; };
+    dialog.append = node => { node.parentNode = dialog; };
+    targets[`#${id}`] = dialog;
+  }
   ['top-ten-tab', 'devert-tab', 'djuke-tab', 'dnft-archive-toggle'].forEach(id => {
     targets[`#${id}`].setAttribute('aria-expanded', 'false');
     targets[`#${id}`].click = () => {
@@ -165,6 +196,12 @@ function createTutorialContext(storage = makeStorage()) {
     querySelector: (selector) => targets[selector] || null,
     querySelectorAll: (selector) => (selector === '[data-tutorial-launch]' ? [launchButton] : []),
     addEventListener() {},
+    dispatchEvent(event) {
+      dispatched.push({ type: event.type, detail: event.detail });
+      for (const dialog of [targets['#radio-schedule-dialog'], targets['#creator-profile']]) {
+        if (dialog.opener === event.type) dialog.open = true;
+      }
+    },
   };
   for (const node of Object.values(targets)) {
     node.focus = () => { node.focused = true; document.activeElement = node; };
@@ -175,7 +212,8 @@ function createTutorialContext(storage = makeStorage()) {
     return node;
   };
   document.body.classList = makeClassList();
-  document.body.appendChild = function appendChild(node) { this.children.push(node); return node; };
+  document.body.appendChild = function appendChild(node) { node.parentNode = this; this.children.push(node); return node; };
+  document.body.append = function append(...nodes) { nodes.forEach(node => { node.parentNode = this; }); this.children.push(...nodes); };
   document.body.children = [];
   document.head.appendChild = function appendChild(node) { this.children.push(node); return node; };
   document.head.children = [];
@@ -188,6 +226,9 @@ function createTutorialContext(storage = makeStorage()) {
     localStorage: storage,
     setTimeout: (fn) => { timerQueue.push(fn); return timerQueue.length; },
     clearTimeout: (id) => { timerQueue[id - 1] = null; },
+    setInterval: (fn) => { intervals.push(fn); return intervals.length; },
+    clearInterval: (id) => { intervals[id - 1] = null; },
+    CustomEvent: class { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
     targets,
     createSplitTutorialSurfaces: () => ({
       show(hop) {
@@ -199,7 +240,7 @@ function createTutorialContext(storage = makeStorage()) {
   });
 
   vm.runInContext(tutorialSource, context);
-  return { context, storage, timerQueue, launchButton, targets, document, clicks, rightMenu, leftMenu };
+  return { context, storage, timerQueue, launchButton, targets, document, clicks, rightMenu, leftMenu, intervals, dispatched };
 }
 
 test('tutorial walkthrough auto-launches on an introductory visit and marks visitors seen', () => {

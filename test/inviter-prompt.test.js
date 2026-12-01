@@ -81,3 +81,14 @@ test('DBusker nudges a first-time Discord uploader once, and stays quiet when th
   assert.ok(await createInviterNudge({ siteUrl: 'https://busk.example', getState: async () => null,
     getLinked: () => null, foundingInvitees: () => new Set() })({ author: { id: '3' } }));
 });
+
+test('every wallet needs a recorded inviter except the root admin and founding roots', async () => {
+  const { rosterPeople, needsInviter } = await import('../js/inviter-prompt.mjs');
+  const roster = rosterPeople(require('../contributor-accounts.json'));
+  const admin = wallet => wallet === jolly;
+  assert.equal(needsInviter(fresh, { roster, admin }), true);
+  assert.equal(needsInviter(fresh, { roster, admin, inviters: [{ wallet: fresh, referrer: jolly }] }), false);
+  assert.equal(needsInviter(jolly, { roster, admin: () => false }), false, 'founding roster inviter counts');
+  assert.equal(needsInviter(fresh, { roster, admin: wallet => wallet === fresh }), false);
+  assert.equal(needsInviter(agency, { roster, admin }), false, 'the founding root has nobody above it');
+});

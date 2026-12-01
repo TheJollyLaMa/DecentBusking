@@ -251,6 +251,7 @@ export function mountDBuskCalendar(root, { dialog, status, serviceUrl, fetchImpl
       Date.parse(member.endUtc) > now() && Date.parse(member.startUtc) < now() + 14 * 86400000);
     el.className = `dbcal-event ${event.interval ? 'is-interval' : ''} ${event.audience === 'personal' ? 'is-personal' : ''} ${upcoming ? 'needs-action' : ''} ${event.status === 'cancelled' ? 'is-cancelled' : ''} ${event.projectedPast ? 'is-projection' : ''}`;
     el.dataset.eventId = event.id;
+    if (event.template) el.dataset.template = event.template;
     el.setAttribute('aria-label', `${event.title} · ${dateFormat.format(new Date(event.startUtc))} ${timeFormat.format(new Date(event.startUtc))}${event.members ? ' and other times' : ''}${secondaryZone ? ` (${secondaryTime(event)})` : ''} · ${event.audience === 'personal' ? 'For you · ' : ''}${event.attention || event.status}${event.projectedPast ? ' · past rule projection' : ''}`);
     el.title = el.getAttribute('aria-label');
     if (event.audience === 'personal' || event.attention) el.append(node('span',

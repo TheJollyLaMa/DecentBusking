@@ -370,6 +370,9 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
   assert.equal(await page.locator('dialog.inviter-prompt').count(), 0, 'prompt closes before the tutorial opens');
   assert.equal(await page.evaluate(() => window.commands.length), commandsBeforeGuide, 'guide never signs or records an inviter');
   await page.getByRole('button', { name: 'Leave tour', exact: true }).click();
+  await inviterDialog.waitFor();
+  await inviterDialog.getByRole('button', { name: 'Not yet' }).click();
+  await page.waitForSelector('dialog.inviter-prompt', { state: 'detached' });
   await page.getByRole('button', { name: '🐇 Referral steps / confirm inviter', exact: true }).click();
   await inviterDialog.waitFor();
   await page.waitForFunction(() => document.querySelector('.inviter-prompt [name="other"]').value === 'thejollylama.eth');

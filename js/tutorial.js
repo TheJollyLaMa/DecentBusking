@@ -111,29 +111,37 @@ const REFERRAL_STEPS = [
   {
     title: 'Bring a song you have the right to share',
     prop: '🎤', propName: 'microphone',
-    body: 'Open the briefcase, read the public-upload notice, add your song and artist details, and submit for approval with that same wallet. A submission alone is not enough: the owner must approve and mint it into the verified music catalog. Already have a verified minted song, like withinthevacuum and Jose in our first pilot? Keep it; do not upload again.',
+    body: 'Open the briefcase, read the public-upload notice, add your song and artist details, and submit for approval with that same wallet. A submission alone is not enough: the owner must approve and mint it into the verified music catalog.',
     target: '#mint-modal-inner',
     surface: 'briefcase',
   },
   {
     title: 'Tune in. Make your vote count.',
     prop: '🎧', propName: 'headphones',
-    body: 'With the same wallet connected, tune into the main radio and use thumbs up or down on the current song. Complete the distinct signed song-vote count displayed in your campaign while it is open. The first free sign-in lets the radio record wallet-backed votes; anonymous past votes cannot be credited retroactively. Either direction counts. Existing musicians still need these campaign votes. Disabled controls mean wait for an eligible song; the bunny never votes for you.',
+    body: 'With the same wallet connected, tune into the main radio and use thumbs up or down on the current song. Complete the distinct signed song-vote count displayed in your campaign while it is open. The first free sign-in lets the radio record wallet-backed votes; anonymous past votes cannot be credited retroactively. Either direction counts. Existing musicians still need these campaign votes.',
     target: '#radio-voting',
   },
   {
     title: 'DCal holds the actual offer',
     prop: '🗓️', propName: 'calendar',
-    body: 'Open the right ankh → DCal and select your referral campaign. Check its dates, required votes, remaining capacity, exact rewards and claim deadline. Those published terms—not this general tour—decide eligibility. Recording an inviter is separate from campaign enrollment; your first qualifying signed vote can enroll an eligible referral automatically. If enrollment or your song is missing, open the campaign participation controls or ask DBusker before the deadline.',
-    target: 'decent-header >>> app-title >>> right-ankh >>> .dropdown-menu',
-    surface: 'menu',
+    body: 'Here is DCal, and the bunny is pointing at the referral campaign. Select it to check its dates, required votes, remaining capacity, exact rewards and claim deadline. Those published terms—not this general tour—decide eligibility. Recording an inviter is separate from campaign enrollment; your first qualifying signed vote can enroll an eligible referral automatically. If enrollment or your song is missing, open the campaign participation controls or ask DBusker before the deadline.',
+    target: [
+      '#radio-schedule-dialog .dbcal-event.is-personal[data-event-id^="promotion:"][data-template~="musician-referral"]',
+      '#radio-schedule-dialog .dbcal-event[data-event-id^="promotion:"][data-template~="musician-referral"]',
+      '#radio-schedule-dialog .dbcal-event[data-template~="musician-referral"]',
+    ].join(' || '),
+    fallback: '#dbusk-public-calendar',
+    missing: ' No referral campaign is showing in this view yet. Use Today or the arrows to find it.',
+    surface: 'dcal',
   },
   {
     title: 'Profile → For you: follow your progress',
     prop: '✨', propName: 'profile',
-    body: 'Open the right ankh → Profile → For you for your campaign card, next steps and progress. Referrers check their musicians and submit qualifying claims through the campaign before its claim deadline. Ask DBusker if anything is missing. Submitted, approved and payment-pending do not mean paid: admin review and confirmed Base payments still have to happen. Check the payment receipts. Never upload again or vote repeatedly to hide a missing record.',
-    target: 'decent-header >>> app-title >>> right-ankh >>> .dropdown-menu',
-    surface: 'menu',
+    body: 'This is your Profile. The bunny is pointing at your referral campaign card in For you: rewards, votes, your musicians and next steps. Tap the 🐇 in its corner to replay this guide. Referrers check their musicians and submit qualifying claims through the campaign before its claim deadline. Ask DBusker if anything is missing. Submitted, approved and payment-pending do not mean paid: admin review and confirmed Base payments still have to happen. Check the payment receipts. Never upload again or vote repeatedly to hide a missing record.',
+    target: '#creator-profile .inbox-referral',
+    fallback: '#creator-profile .profile-inbox',
+    missing: ' Your campaign card appears here once your wallet is connected and you are enrolled or invited in an open referral campaign.',
+    surface: 'profile',
   },
 ];
 
@@ -206,6 +214,7 @@ let _spotlight = null;
 let _returnFocus = null;
 let _surfaceCleanup = null;
 let _surfaceName = null;
+let _targetTimer = null;
 let _savedDrawers = [];
 let _savedMint = null;
 let _savedScroll = null;
@@ -855,6 +864,38 @@ function _resolveTarget(selector) {
   return null;
 }
 
+// Steps may list fallbacks with ' || '; the first that exists wins.
+function _resolveStepTarget(selector) {
+  return String(selector || '').split(' || ').map(_resolveTarget).find(Boolean) || null;
+}
+
+function _cancelTargetWait() {
+  if (_targetTimer) clearInterval(_targetTimer);
+  _targetTimer = null;
+}
+
+// DCal and Profile render asynchronously; hop the bunny over once the real card appears.
+function _awaitStepTarget(step, { interval = 250, timeout = 6000 } = {}) {
+  _cancelTargetWait();
+  const startedAt = Date.now();
+  _targetTimer = setInterval(() => {
+    if (_overlay?.hidden !== false || _steps()[_currentStep] !== step) {
+      _cancelTargetWait();
+      return;
+    }
+    const found = _resolveStepTarget(step.target);
+    if (found) {
+      _cancelTargetWait();
+      _highlightTarget(found);
+      _positionScene();
+    } else if (Date.now() - startedAt >= timeout) {
+      _cancelTargetWait();
+      if (step.missing && !_bodyEl.textContent.endsWith(step.missing)) _bodyEl.textContent += step.missing;
+      _positionScene();
+    }
+  }, interval);
+}
+
 function _closeSurface() {
   _surfaceCleanup?.();
   _surfaceCleanup = null;
@@ -912,6 +953,18 @@ function _openSurface(surface) {
     const display = menu.style.display;
     if (window.getComputedStyle(menu).display === 'none') coin.click();
     _surfaceCleanup = () => { menu.style.display = display; };
+  } else if (surface === 'dcal' || surface === 'profile') {
+    const dialog = document.getElementById(surface === 'dcal' ? 'radio-schedule-dialog' : 'creator-profile');
+    if (!dialog || !_overlay) return;
+    const wasOpen = dialog.open;
+    const parent = _overlay.parentNode;
+    if (!wasOpen) document.dispatchEvent(new CustomEvent(surface === 'dcal' ? 'open-radio-schedule' : 'open-creator-profile', { detail: {} }));
+    // Modal dialogs sit in the top layer; the guide must live inside to stay visible above them.
+    dialog.append(_overlay);
+    _surfaceCleanup = () => {
+      parent?.append(_overlay);
+      if (!wasOpen && dialog.open) dialog.close();
+    };
   }
 }
 
@@ -1137,7 +1190,12 @@ function _renderStep() {
   _progressEl.setAttribute('aria-label', `Stop ${_currentStep + 1} of ${steps.length}`);
   _backButton.disabled = _playlistOnly ? _playlistHop === 0 : _currentStep === 0;
   _nextButton.textContent = _playlistOnly && _playlistHop === PLAYLIST_HOPS.length - 1 ? 'Go explore DJuke' : _currentStep === steps.length - 1 ? 'Go explore' : 'Follow →';
-  const target = _resolveTarget(hop?.target || step.target);
+  _cancelTargetWait();
+  let target = _resolveStepTarget(hop?.target || step.target);
+  if (!target && step.fallback) {
+    target = _resolveStepTarget(step.fallback);
+    _awaitStepTarget(step);
+  }
   if (hop && !target) _bodyEl.textContent += ' This control is unavailable in this page. Open the full DecentBusking site to follow this step.';
   _highlightTarget(target || document.getElementById(SURFACES[step.surface]) || (step.surface === 'briefcase' ? document.getElementById('guitar-case-btn') : null));
   _panel.querySelector?.('.tutorial-mercury')?.classList.remove('is-arriving');
@@ -1405,6 +1463,7 @@ function _endTutorial() {
   _notice = null;
   _cancelAutoLaunch();
   _cancelJourney();
+  _cancelTargetWait();
   _splitSurfaces?.close();
   _splitSurfaces = null;
   document.body?.classList?.remove('tutorial-split-surfaces');
@@ -1439,6 +1498,8 @@ function _endTutorial() {
   _returnFocus = null;
   _setSeen(true);
   _syncButtonsIn();
+  const card = _referralOnly ? 'referrals' : _playlistOnly ? 'playlists' : _splitOnly ? 'splits' : 'main';
+  document.dispatchEvent?.(new CustomEvent('dbusk:tutorial:ended', { detail: { card } }));
 }
 
 export function skipTutorial() {
