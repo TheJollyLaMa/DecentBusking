@@ -6,6 +6,28 @@ const owner = '0x807061DF657A7697c04045dA7d16D941861cAABc';
 const routerAddress = '0x' + 'ab'.repeat(20);
 const txHash = '0x' + 'ab'.repeat(32);
 
+test('campaign ENS entry resolves through the shared worker instead of a Base wallet provider', async t => {
+  const { resolvePromotionWallet } = await import('../js/promotions-ui.mjs');
+  const { _resetEnsClientCache } = await import('../js/ens-client.mjs?v=20261016-ens-worker');
+  const previousWindow = global.window;
+  const previousFetch = global.fetch;
+  t.after(() => {
+    global.window = previousWindow;
+    global.fetch = previousFetch;
+    _resetEnsClientCache();
+  });
+  _resetEnsClientCache();
+  global.window = { DecentConfig: { ipfsUploadServiceUrl: 'https://worker.example' } };
+  global.fetch = async url => {
+    assert.match(url, /\/api\/ens\/resolve\?name=/);
+    return { ok: true, json: async () => ({ address: url.endsWith('thejollylama.eth') ? owner : null }) };
+  };
+  const baseProvider = { resolveName: () => { throw new Error('Base does not resolve .eth'); } };
+  assert.equal(await resolvePromotionWallet('thejollylama.eth', baseProvider), owner);
+  assert.equal(await resolvePromotionWallet(owner, baseProvider), owner);
+  await assert.rejects(resolvePromotionWallet('missing.eth', baseProvider), /did not resolve/);
+});
+
 async function fixture(t) {
   const { payPromotion, enablePromotionRecipient } = await import('../js/promotions-ui.mjs');
   const previous = global.window;
@@ -229,7 +251,7 @@ test('entry points expose the admin section and public offer while suppressing a
   assert.match(leftAnkh, /new CustomEvent\('open-radio-programming'\)/);
   assert.match(admin, /document\.addEventListener\('open-radio-programming'/);
   assert.match(admin, /_radioModal\.showModal\(\)/);
-  assert.match(tutorial, /\.has\('promotion'\) \|\| params\.has\('pinning'\) \|\| params\.has\('ispy'\)\) return/);
+  assert.match(tutorial, /\.has\('promotion'\) \|\| params\.has\('pinning'\) \|\| params\.has\('ispy'\) \|\| params\.has\('inviter'\)\) return/);
   assert.match(ui, /newYorkInputToUtc/);
   assert.match(ui, /data-promo-curated/);
   assert.match(ui, /\['referral', 'musician-referral'\]\.includes/);

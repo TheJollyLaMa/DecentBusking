@@ -11,6 +11,7 @@ import { getAudibleBroadcast } from './public-broadcast-client.mjs?v=20261125-so
 import { isAdminWallet } from './admin-access.mjs';
 import { escapeLive as escape } from './live-bookings.mjs';
 import { routerPayout as sharedRouterPayout } from './promotion-payout.mjs';
+import { workerEnsProvider } from './ens-client.mjs?v=20261016-ens-worker';
 
 const service = () => {
   const value = window.DecentConfig?.ipfsUploadServiceUrl;
@@ -105,8 +106,8 @@ const date = value => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_
 async function resolvedWallet(value, provider) {
   const input = String(value || '').trim();
   if (/^0x[0-9a-f]{40}$/i.test(input)) return input;
-  if (!input.includes('.') || !provider?.resolveName) throw new Error('Enter a valid wallet address, or an ENS name resolvable in the connected wallet client');
-  const result = await provider.resolveName(input);
+  if (!input.includes('.')) throw new Error('Enter a valid wallet address or ENS name');
+  const result = await workerEnsProvider.resolveName(input);
   if (!/^0x[0-9a-f]{40}$/i.test(result || '')) throw new Error('ENS name did not resolve to a wallet');
   return result;
 }
@@ -1205,13 +1206,14 @@ export function mountPublicPromotion() {
   overlay.innerHTML = `<button type="button" data-promo-close>Close</button><h2>Invites &amp; Promotions</h2>
     <p>${termsNotice}</p><p role="status" data-promo-status></p><div data-promo-offer></div>
     <div data-promo-public-records></div>
+    <button type="button" data-promo-referral-guide hidden>🐇 Referral campaign · show me the steps</button>
     <p>Close this panel to use the radio; choose Return to promotion to come back.</p>
     <button type="button" data-promo-connect>Connect wallet</button>
     <button type="button" data-promo-refresh>Refresh offer</button>
     <button type="button" data-promo-mine>My participation (wallet signature)</button>
     <div data-promo-member hidden>
       <p data-promo-activity></p>
-      <label>Invited by (wallet, optional; fixed at registration)<input data-promo-ref value="${escape(params.get('ref') || '')}"></label>
+      <label>Invited by (ENS or wallet; confirm before registration)<input data-promo-ref value="${escape(params.get('ref') || '')}"></label>
       <label><input type="checkbox" data-promo-accept> I accept the displayed offer terms and public IPFS publication of my wallet, referral links, evidence, activity and reviews. I will not submit secrets or personal information about others.</label>
       <button type="button" data-promo-join>Register for this offer</button>
       <button type="button" data-promo-correct-mine>Correct my campaign referrer</button>
@@ -1246,6 +1248,7 @@ export function mountPublicPromotion() {
     const campaign = state?.campaigns.find(c => c.id === campaignId && !['draft', 'archived'].includes(c.status));
     overlay.querySelector('[data-promo-offer]').innerHTML = campaign ? campaignCard(campaign) : '<p>This offer is not published or does not exist.</p>';
     overlay.querySelector('[data-promo-public-records]').innerHTML = publicPromotionRecords(state, campaignId);
+    overlay.querySelector('[data-promo-referral-guide]').hidden = campaign?.template !== 'musician-referral';
     memberPanel.hidden = !participantState || !campaign;
     if (!participantState || !campaign) return;
     const member = participantState.members.find(m => m.campaignId === campaignId && m.wallet === participantState.viewerWallet);
@@ -1265,7 +1268,7 @@ export function mountPublicPromotion() {
     } else if (stats) {
       overlay.querySelector('[data-promo-activity]').textContent += ` · Qualified ${stats.qualifiedCount}; pending ${money(stats.pendingUnits)}; approved ${money(stats.approvedUnits)}; paid ${money(stats.paidUnits)}; maximum referrer earnings ${money(stats.maxEarningsUnits)}. ${stats.attributedMusicians.length} attributed musicians; curated referrers: ${stats.referrers.join(', ') || 'none'}. Supporter token: ${stats.supporterToken.eligible ? (stats.supporterToken.delivery === 'delivered' ? 'delivered' : 'earned; queued for delivery') : 'not yet earned'}.`;
       const progress = document.createElement('ul');
-      progress.innerHTML = stats.referred.map(item => `<li>${escape(item.wallet)} · votes ${item.voteProgress}/10 · ${escape(item.trackState)}${item.track ? ` · token #${escape(item.track.tokenId)}` : ''}</li>`).join('');
+      progress.innerHTML = stats.referred.map(item => `<li>${escape(item.wallet)} · votes ${item.voteProgress}/${musicianReferralConfig(campaign).requiredVotes} · ${escape(item.trackState)}${item.track ? ` · token #${escape(item.track.tokenId)}` : ''}</li>`).join('');
       holder.replaceChildren(progress);
     }
     const pinner = campaign.template === 'pinner';
@@ -1318,6 +1321,11 @@ export function mountPublicPromotion() {
     if (!target || target.matches('[data-promo-close]')) return;
     void guard(async () => {
       if (target.matches('[data-promo-refresh]')) { state = await request(); render(); return; }
+      if (target.matches('[data-promo-referral-guide]')) {
+        overlay.close();
+        document.dispatchEvent(new CustomEvent('dbusk:tutorial:start', { detail: { card: 'referrals' } }));
+        return;
+      }
       if (target.matches('[data-promo-connect]')) {
         if (!window._wallet?.connect) throw new Error('Wallet connection is not available; enable your wallet extension and retry');
         await window._wallet.connect();

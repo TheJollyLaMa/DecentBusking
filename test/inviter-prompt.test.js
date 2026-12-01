@@ -25,6 +25,45 @@ test('inviter choices put open-campaign referrers first and never offer the view
   assert.deepEqual(choices.map(c => c.wallet), [fresh, jolly]);
 });
 
+test('Bobdub appears as an invitation choice without a payroll registration', async () => {
+  const { rosterPeople, inviterChoices } = await import('../js/inviter-prompt.mjs');
+  const data = require('../contributor-accounts.json');
+  const bobdub = '0xde21d925ee48ffaed8939ae8b75dd6e82310f8ea';
+  const choices = inviterChoices(fresh, { roster: rosterPeople(data) });
+  assert.deepEqual(choices.find(person => person.wallet === bobdub), { wallet: bobdub, name: 'bobdub' });
+  assert.equal(data.contributors.some(person => person.walletAddress?.toLowerCase() === bobdub), false);
+});
+
+test('invitation prefill keeps ENS links and reverse-resolves wallet links without overwriting edits', async () => {
+  const { prefillInviterInput } = await import('../js/inviter-prompt.mjs');
+  const input = { value: '' };
+  await prefillInviterInput(input, 'thejollylama.eth', () => { throw new Error('Already a name'); });
+  assert.equal(input.value, 'thejollylama.eth');
+  await prefillInviterInput(input, jolly, async () => 'thejollylama.eth');
+  assert.equal(input.value, 'thejollylama.eth');
+  await prefillInviterInput(input, fresh, async () => null);
+  assert.equal(input.value, fresh);
+  let resolve;
+  const pending = prefillInviterInput(input, jolly, () => new Promise(done => { resolve = done; }));
+  input.value = 'another.eth';
+  resolve('thejollylama.eth');
+  await pending;
+  assert.equal(input.value, 'another.eth');
+  await assert.rejects(prefillInviterInput(input, jolly, async () => { throw new Error('Offline'); }), /Offline/);
+  assert.equal(input.value, jolly);
+});
+
+test('curated campaign names are retained when the wallet also appears in the roster', async () => {
+  const { inviterChoices } = await import('../js/inviter-prompt.mjs');
+  const choices = inviterChoices(fresh, {
+    campaigns: [{ template: 'musician-referral', status: 'published',
+      startsAt: '2026-01-01', endsAt: '2027-01-01',
+      curatedReferrers: [jolly], curatedReferrerNames: { [jolly]: 'thejollylama.eth' } }],
+    roster: [{ wallet: jolly, name: 'TheJollyLaMa' }], now: Date.parse('2026-06-01'),
+  });
+  assert.equal(choices[0].name, 'thejollylama.eth');
+});
+
 test('DBusker nudges a first-time Discord uploader once, and stays quiet when the inviter is known', async () => {
   const { createInviterNudge } = await import('../discord-bot/inviter-nudge.js');
   let inviters = [];

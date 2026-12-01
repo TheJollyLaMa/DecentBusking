@@ -521,6 +521,45 @@ implemented match. Fund contributions are not refundable ad purchases.
 
 ### Who brought you here? (inviters)
 
+The [referral bunny guide](NEWCOMERS.md#join-a-referral-campaign-with-the-bunny)
+is available at `?tutorial=referrals`, on inviter links before wallet connection,
+inside the inviter prompt, and from public musician-referral campaign panels.
+It explains minted-song and signed-vote requirements and points newcomers to
+DCal and Profile → For you. It does not sign, enroll, submit, vote or pay.
+
+`?inviter=1&ref=thejollylama.eth` prefills an ENS name; address-based links
+reverse-resolve to a verified primary name when available, without overwriting
+subsequent input edits. Confirmation forward-resolves the name again. Campaign
+ENS fields use the same worker-backed mainnet ENS reader, not Base RPC ENS
+resolution. Artist actions and payouts remain on Base.
+
+An owner-approved wallet-only entry in `invitedParticipants` makes someone an
+inviter choice, but grants no contributor/payroll role or campaign eligibility.
+Bobdub is such an entry. To allow that wallet to earn for a particular active
+musician campaign, use **Manage → Curate referrer / amend pilot → Record curated
+referrer**, enter its wallet (or ENS) and a public reason, and sign. This is an
+audited `curate-referrer` action, not a budget/date amendment. Existing capacity,
+funding and claim requirements still apply.
+
+ENS gifting is **not** a supported automatic campaign gift. Current gifts are
+the selected Base Supporter DNFTs. A sponsored name would need explicit
+eligibility, recipient name choice/consent, availability and cost limits,
+renewal/expiry terms, ownership/resolver permissions and separate delivery
+evidence before being advertised. A subname under a controlled community name
+is different from gifting an independently owned `.eth` name; setting an address
+record alone does not give the recipient ownership. Registration does not
+automatically set the recipient's primary name. Keep any non-Base registration
+outside the Base-only payout flow unless separately approved.
+For a Base-native option, a sponsored **Basename** (`name.base.eth`) can cover a
+stated registration period plus gas. Check current availability and pricing at
+[Basenames](https://www.base.org/names); do not promise lifetime renewals.
+If purchased in an admin wallet first, use the official full transfer workflow:
+token ownership, management and address resolution must all move to the
+recipient, not just the NFT. The recipient then sets their primary name.
+See the [official transfer and primary-name FAQ](https://docs.cdp.coinbase.com/coinbase-wallet/basenames/basenames-faq).
+Basename reverse-name display needs its own Base-aware lookup; existing mainnet
+ENS reverse lookup alone is not proof of Basename display support.
+
 Every wallet can record one inviter. The question appears once, as a small
 👽 card. It never blocks the action that triggered it:
 

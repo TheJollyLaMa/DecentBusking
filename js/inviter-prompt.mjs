@@ -59,7 +59,8 @@ export function inviterChoices(wallet, { roster = [], campaigns = [], now = Date
     if (campaign.template !== 'musician-referral' || campaign.status !== 'published' ||
         Date.parse(campaign.startsAt) > now || now >= Date.parse(campaign.endsAt)) continue;
     for (const curated of campaign.curatedReferrers || []) {
-      if (isWallet(curated) && lower(curated) !== self) choices.set(lower(curated), { wallet: lower(curated), name: '' });
+      if (isWallet(curated) && lower(curated) !== self) choices.set(lower(curated),
+        { wallet: lower(curated), name: campaign.curatedReferrerNames?.[lower(curated)] || '' });
     }
   }
   for (const person of roster) {
@@ -98,6 +99,13 @@ async function resolveInput(value) {
   return lower(resolved);
 }
 
+export async function prefillInviterInput(input, value, lookupName = workerEnsProvider.lookupAddress) {
+  input.value = value;
+  if (!isWallet(value)) return;
+  const name = await lookupName(lower(value));
+  if (name && input.value === value) input.value = name;
+}
+
 function avatarNode(doc, person) {
   const node = doc.createElement('span');
   node.className = 'inviter-avatar';
@@ -134,6 +142,8 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
       <h2>Who brought you here?</h2>
       <button type="button" class="inviter-info" aria-label="About invitations" title="Saved once, publicly. Your inviter may earn from open referral campaigns.">i</button>
       <p class="inviter-info-text" hidden>Saved once, publicly. Your inviter may earn from open referral campaigns.</p>
+      <p class="inviter-guide-note">Bring your music, vote on the radio, and follow your campaign in DCal and Profile → For you. Rewards need review; an invitation alone is not a payout.</p>
+      <button type="button" class="inviter-guide">🐇 Show me the referral steps</button>
       <div class="inviter-chips" role="radiogroup" aria-label="Inviter"></div>
       <label class="inviter-other"><span aria-hidden="true">🔎</span><input name="other" placeholder="name.eth / 0x…" autocomplete="off" spellcheck="false" aria-label="Inviter ENS or wallet"></label>
       <p class="inviter-status" role="status" aria-live="polite"></p>
@@ -171,19 +181,28 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
   }
   chipBox.hidden = !choices.length;
   const ref = new URLSearchParams(location.search).get('ref');
-  if (ref && choices.some(choice => choice.wallet === lower(ref))) select(lower(ref));
-  else if (ref) { other.value = ref; select(''); }
-  else {
-    const known = inviterFor(wallet, { inviters: state.inviters || [], roster });
-    if (known) { other.value = known.wallet; select(''); }
+  const initial = ref || inviterFor(wallet, { inviters: state.inviters || [], roster })?.wallet;
+  if (initial) {
+    void prefillInviterInput(other, initial).catch(error => {
+      console.warn('[inviter] ENS prefill unavailable:', error);
+      if (other.value === initial) status.textContent = 'ENS lookup unavailable. You can still confirm the wallet address.';
+    });
+    select('');
   }
   other.addEventListener('input', () => select(''));
   dialog.querySelector('.inviter-info').addEventListener('click', () => { infoText.hidden = !infoText.hidden; });
   doc.body.append(dialog);
   openDialog = new Promise(resolve => {
-    const finish = value => {
+    let finished = false;
+    const finish = (value, guide = false) => {
+      if (finished) return;
+      finished = true;
       dialog.classList.add('is-leaving');
-      setTimeout(() => { dialog.close(); dialog.remove(); }, value ? 650 : 180);
+      setTimeout(() => {
+        dialog.close();
+        dialog.remove();
+        if (guide) doc.dispatchEvent(new CustomEvent('dbusk:tutorial:start', { detail: { card: 'referrals' } }));
+      }, value ? 650 : 180);
       openDialog = null;
       resolve(value);
     };
@@ -191,6 +210,7 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
       try { localStorage.setItem(SKIP_KEY(wallet), new Date().toISOString()); } catch {}
       finish('');
     });
+    dialog.querySelector('.inviter-guide').addEventListener('click', () => finish('', true));
     dialog.addEventListener('cancel', event => { event.preventDefault(); finish(''); });
     dialog.querySelector('form').addEventListener('submit', async event => {
       event.preventDefault();
@@ -290,6 +310,30 @@ export async function renderReferredBadge(element, { wallet, own = false, state 
 /** DBusker's Discord nudge links to `?inviter=1`; ask once the wallet is connected. */
 export function watchInviterLink({ doc = document, search = globalThis.location?.search || '' } = {}) {
   if (new URLSearchParams(search).get('inviter') !== '1') return;
+  const guide = doc.createElement('button');
+  guide.type = 'button';
+  guide.className = 'inviter-guide-launch';
+  guide.textContent = '🐇 Referral steps / confirm inviter';
+  guide.addEventListener('click', async () => {
+    guide.disabled = true;
+    try {
+      const wallet = lower(window._wallet?.address);
+      if (isWallet(wallet)) {
+        const state = await loadPromotionsState();
+        if (!(state.inviters || []).some(item => item.wallet === wallet)) {
+          await openInviterPrompt({ source: 'discord', doc });
+          return;
+        }
+      }
+      doc.dispatchEvent(new CustomEvent('dbusk:tutorial:start', { detail: { card: 'referrals' } }));
+    } catch (error) {
+      console.warn('[inviter] Could not open referral steps:', error);
+      guide.textContent = `Retry referral steps: ${error.message}`;
+    } finally {
+      guide.disabled = false;
+    }
+  });
+  doc.body.append(guide);
   let asked = false;
   const ask = async () => {
     if (asked || !isWallet(window._wallet?.address)) return;

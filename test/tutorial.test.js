@@ -22,6 +22,41 @@ const tutorialSource = fs.readFileSync(path.join(__dirname, '../js/tutorial.js')
   .replace(/^import .*split-tutorial-surfaces.*;\n/m, '')
   .replace(/^export /gm, '');
 
+test('referral bunny covers invitation, minted upload, signed votes, DCal and For you without completing the general tour', () => {
+  const { context, storage, targets } = createTutorialContext();
+  vm.runInContext('initTutorial(); startTutorial({ card: "referrals" });', context);
+  assert.equal(vm.runInContext('_stepLabelEl.textContent', context), '1 / 6');
+  vm.runInContext('nextTutorialStep(); nextTutorialStep();', context);
+  assert.equal(targets['#mint-modal'].classList.contains('hidden'), false);
+  assert.match(vm.runInContext('_bodyEl.textContent', context), /do not upload again/);
+  vm.runInContext('nextTutorialStep();', context);
+  assert.equal(vm.runInContext('_currentTarget === targets["#radio-voting"]', context), true);
+  assert.match(vm.runInContext('_bodyEl.textContent', context), /Existing musicians still need/);
+  vm.runInContext('nextTutorialStep();', context);
+  assert.match(vm.runInContext('_titleEl.textContent', context), /DCal/);
+  vm.runInContext('previousTutorialStep(); nextTutorialStep(); nextTutorialStep();', context);
+  assert.match(vm.runInContext('_titleEl.textContent', context), /For you/);
+  assert.match(vm.runInContext('_bodyEl.textContent', context), /do not mean paid/);
+  vm.runInContext('nextTutorialStep();', context);
+  assert.equal(vm.runInContext('_overlay.hidden', context), true);
+  assert.equal(targets['#mint-modal'].classList.contains('hidden'), true);
+  assert.equal(storage.getItem('decentbusking:tutorial:completed:v1'), null);
+  assert.equal(storage.getItem('decentbusking:tutorial:progress:v1'), null);
+});
+
+test('linked referral guide opens even after the general tour, while inviter links avoid a competing auto-tour', () => {
+  const first = createTutorialContext();
+  first.storage.setItem('decentbusking:tutorial:completed:v1', '1');
+  first.context.window.location = { search: '?tutorial=referrals' };
+  vm.runInContext('initTutorial();', first.context);
+  first.timerQueue.find(Boolean)();
+  assert.equal(vm.runInContext('_referralOnly && !_overlay.hidden', first.context), true);
+  const inviter = createTutorialContext();
+  inviter.context.window.location = { search: '?inviter=1&ref=thejollylama.eth' };
+  vm.runInContext('initTutorial();', inviter.context);
+  assert.equal(inviter.timerQueue.filter(Boolean).length, 0);
+});
+
 function makeClassList() {
   const values = new Set();
   return {
