@@ -101,7 +101,8 @@ export function createBroadcastUploader({ baseUrl, token, fetchImpl = fetch, now
         try {
           const response = await fetchImpl(`${base.origin}/hls/${key}`, {
             method: 'PUT', redirect: 'error',
-            signal: deadline, body: bytes,
+            // Leave time to retry a stalled connection within the overall budget.
+            signal: AbortSignal.any([deadline, AbortSignal.timeout(2000)]), body: bytes,
             headers: { authorization: `Bearer ${token}`, 'content-type': type,
               'x-broadcast-expires-at': String(now() + BROADCAST_RETENTION_MS) },
           });
@@ -344,7 +345,7 @@ export function createPublicBroadcast({ enabled = false, uploader, ffmpeg = proc
       ...(lateAudio ? { lateAudio: { ...lateAudio } } : {}),
       url: `${uploader.baseUrl}/hls/${runId}/index.m3u8`,
       ...(readPublicState ? { stateUrl: `${uploader.baseUrl}/hls/${runId}/state.json` } : {}),
-      delaySeconds: { min: 10, max: 20 }, publishedAt,
+      delaySeconds: { min: 18, max: 30 }, publishedAt,
       programHistory: history.slice(Math.max(0, cutoff)),
       inputBytes, uploadBytes, timelineOffsetMs };
     },

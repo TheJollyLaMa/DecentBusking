@@ -141,7 +141,7 @@ export function createPublicBroadcastListener({ audio, serviceUrl, onStatus, onP
         if (!Hls.isSupported()) throw new Error('This browser does not support the broadcast player');
         // Stay at normal speed and never cut an active song. The bounded
         // HLS gap metadata is the only place where a listener can rejoin live.
-        hls = new Hls({ liveSyncDurationCount: 3, liveMaxLatencyDurationCount: Infinity,
+        hls = new Hls({ liveSyncDurationCount: 5, liveMaxLatencyDurationCount: Infinity,
           maxLiveSyncPlaybackRate: 1, maxBufferLength: 30, backBufferLength: 10 });
         hls.on(Hls.Events.ERROR, (_event, data) => {
           if (current !== generation) return;
