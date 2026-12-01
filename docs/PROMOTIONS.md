@@ -533,8 +533,20 @@ subsequent input edits. Confirmation forward-resolves the name again. Campaign
 ENS fields use the same worker-backed mainnet ENS reader, not Base RPC ENS
 resolution. Artist actions and payouts remain on Base.
 
-An owner-approved wallet-only entry in `invitedParticipants` makes someone an
-inviter choice, but grants no contributor/payroll role or campaign eligibility.
+The inviter card's clickable avatars come only from the selected referrer groups
+in currently open musician-referral campaigns, not from the full contributor
+roster. A `?promotion=…` link limits them to that campaign; a general inviter
+link shows the open campaigns' groups. For the current pilot this means only
+thejollylama.eth. Choosing a different group for the next campaign automatically
+changes the avatar choices when that campaign opens. Avatars use verified ENS
+images, with uploaded/Discord profile images as fallbacks. Clicking an avatar
+fills the name input again, even if it was edited or cleared; clicking it again
+does not deselect it. The final confirmation still requires the invitee's
+signature, and the ENS/wallet input remains available for manual attribution.
+
+An owner-approved wallet-only entry in `invitedParticipants` supplies a
+display name, but grants no contributor/payroll role or campaign eligibility
+and does not by itself add an avatar choice.
 Bobdub is such an entry. To allow that wallet to earn for a particular active
 musician campaign, use **Manage → Curate referrer / amend pilot → Record curated
 referrer**, enter its wallet (or ENS) and a public reason, and sign. This is an

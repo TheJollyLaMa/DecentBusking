@@ -1,5 +1,5 @@
 import { workerEnsProvider } from './ens-client.mjs?v=20261016-ens-worker';
-import { resolveCreatorENS, creatorImageURL } from './creator-profile-data.mjs?v=20261119-musician-care';
+import { resolveCreatorENS, creatorImageURL, creatorPresentation } from './creator-profile-data.mjs?v=20261119-musician-care';
 import { isAdminWallet } from './admin-access.mjs';
 
 const lower = value => String(value || '').toLowerCase();
@@ -61,21 +61,19 @@ export function needsInviter(wallet, { inviters = [], roster = [], admin = isAdm
   return !foundingRoot;
 }
 
-/** Curated referrers from open referral campaigns first, then the roster; never the viewer. */
-export function inviterChoices(wallet, { roster = [], campaigns = [], now = Date.now() } = {}) {
+/** Only the selected referrers from open campaigns; the roster supplies names, not extra choices. */
+export function inviterChoices(wallet, { roster = [], campaigns = [], campaignId = '', now = Date.now() } = {}) {
   const self = lower(wallet);
   const choices = new Map();
   for (const campaign of campaigns) {
-    if (campaign.template !== 'musician-referral' || campaign.status !== 'published' ||
-        Date.parse(campaign.startsAt) > now || now >= Date.parse(campaign.endsAt)) continue;
+    if (campaignId && campaign.id !== campaignId || campaign.template !== 'musician-referral' ||
+        campaign.status !== 'published' ||
+        !(Date.parse(campaign.startsAt) <= now && now < Date.parse(campaign.endsAt))) continue;
     for (const curated of campaign.curatedReferrers || []) {
       if (isWallet(curated) && lower(curated) !== self) choices.set(lower(curated),
-        { wallet: lower(curated), name: campaign.curatedReferrerNames?.[lower(curated)] || '' });
+        { wallet: lower(curated), name: campaign.curatedReferrerNames?.[lower(curated)] ||
+          roster.find(person => person.wallet === lower(curated))?.name || '' });
     }
-  }
-  for (const person of roster) {
-    if (!person.wallet || person.wallet === self) continue;
-    choices.set(person.wallet, { wallet: person.wallet, name: choices.get(person.wallet)?.name || person.name });
   }
   return [...choices.values()];
 }
@@ -84,16 +82,19 @@ export function referrerLabel(wallet, { name = '', roster = [] } = {}) {
   const target = lower(wallet);
   if (!labels.has(target)) {
     labels.set(target, resolveCreatorENS(target, workerEnsProvider).catch(() => null).then(async ens => {
-      let discord = '';
-      if (!ens?.name && service()) {
-        discord = await fetch(`${service()}/api/creator/profile?${new URLSearchParams({ address: target })}`,
-          { signal: AbortSignal.timeout(10000) }).then(response => response.ok ? response.json() : {})
-          .then(profile => profile?.discord?.displayName || '').catch(() => '');
+      let profile = {};
+      if ((!ens?.name || !ens?.avatarURI) && service()) {
+        profile = await fetch(`${service()}/api/creator/profile?${new URLSearchParams({ address: target })}`,
+          { signal: AbortSignal.timeout(10000) }).then(response => {
+            if (!response.ok) throw new Error(`Profile lookup failed (${response.status})`);
+            return response.json();
+          })
+          .catch(error => { console.warn('[inviter] Profile avatar unavailable:', error); return {}; });
       }
       return {
         wallet: target,
-        label: ens?.name || discord || name || roster.find(item => item.wallet === target)?.name || short(target),
-        avatar: ens?.avatarURI ? creatorImageURL(ens.avatarURI, window.DecentConfig?.ipfsGateway) : '',
+        label: ens?.name || profile.discord?.displayName || name || roster.find(item => item.wallet === target)?.name || short(target),
+        avatar: creatorImageURL(creatorPresentation(profile, ens).avatarURI, window.DecentConfig?.ipfsGateway),
       };
     }));
   }
@@ -143,7 +144,8 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
   if (openDialog) return openDialog;
   const wallet = lower(current.address);
   const [roster, state] = await Promise.all([loadRoster(), loadPromotionsState()]);
-  const choices = inviterChoices(wallet, { roster, campaigns: state.campaigns || [] });
+  const choices = inviterChoices(wallet, { roster, campaigns: state.campaigns || [],
+    campaignId: new URLSearchParams(location.search).get('promotion') || '' });
   const dialog = doc.createElement('dialog');
   dialog.className = 'inviter-prompt';
   dialog.innerHTML = `
@@ -184,9 +186,16 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
     const label = doc.createElement('span');
     label.className = 'inviter-chip-name';
     label.textContent = choice.name || short(choice.wallet);
-    void lookup.then(found => { label.textContent = found.label; chip.title = found.label; });
+    void lookup.then(found => {
+      label.textContent = found.label;
+      chip.title = found.label;
+      if (chosen === choice.wallet) other.value = found.label;
+    });
     chip.append(avatarNode(doc, lookup), label);
-    chip.addEventListener('click', () => { other.value = ''; select(chosen === choice.wallet ? '' : choice.wallet); });
+    chip.addEventListener('click', () => {
+      other.value = label.textContent;
+      select(choice.wallet);
+    });
     chipBox.append(chip);
   }
   chipBox.hidden = !choices.length;
