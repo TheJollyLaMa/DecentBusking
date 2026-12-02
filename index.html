@@ -59,6 +59,7 @@
       "./js/live-bookings.mjs":"./js/live-bookings.mjs?v=20261117-booking-assets",
       "./js/live-bookings.mjs?v=20261108-live-audio-pilot":"./js/live-bookings.mjs?v=20261117-booking-assets",
       "./js/live-bookings.mjs?v=20261114-tip-provenance":"./js/live-bookings.mjs?v=20261117-booking-assets",
+      "./js/radio-programming-calendar.mjs?v=20261201-cal-announce":"./js/radio-programming-calendar.mjs?v=20261202-referral-next-steps",
       "./js/live-booking-notifications.mjs?v=20261113-one-action-release":"./js/live-booking-notifications.mjs?v=20261202-notification-trail",
       "./js/performer-room.mjs?v=20261110-wallet-practice":"./js/performer-room.mjs?v=20261117-booking-assets",
       "./js/performer-room.mjs?v=20261114-allocated-stage":"./js/performer-room.mjs?v=20261117-booking-assets",
@@ -68,8 +69,8 @@
       "./js/dbusk-calendar.mjs?v=20261128-pinner-eth":"./js/dbusk-calendar.mjs?v=20261210-referral-hops",
       "./js/dbusk-calendar-core.mjs":"./js/dbusk-calendar-core.mjs?v=20261210-referral-hops",
       "./js/dbusk-calendar-core.mjs?v=20261130-pinner-gifts":"./js/dbusk-calendar-core.mjs?v=20261210-referral-hops",
-      "./js/inviter-prompt.mjs":"./js/inviter-prompt.mjs?v=20261201-preview-own-avatar",
-      "./js/inviter-prompt.mjs?v=20261125-inviter":"./js/inviter-prompt.mjs?v=20261201-preview-own-avatar",
+      "./js/inviter-prompt.mjs":"./js/inviter-prompt.mjs?v=20261202-referral-next-steps",
+      "./js/inviter-prompt.mjs?v=20261125-inviter":"./js/inviter-prompt.mjs?v=20261202-referral-next-steps",
       "./js/payroll-week.mjs":"./js/payroll-week.mjs?v=20261127-pinner-campaign",
       "./js/radio-schedule.mjs":"./js/radio-schedule.mjs?v=20261201-cal-announce",
       "./js/radio-schedule.mjs?v=20261116-longform":"./js/radio-schedule.mjs?v=20261201-cal-announce",
@@ -121,16 +122,16 @@
       "./js/radio-payroll.mjs?v=20261123-song-splits":"./js/radio-payroll.mjs?v=20261125-pinner-rewards",
       "./js/fund-guide.mjs?v=20261124-fund-bunny-keys":"./js/fund-guide.mjs?v=20261206-qualifying",
       "./js/fund-guide.mjs?v=20261128-pinner-eth":"./js/fund-guide.mjs?v=20261206-qualifying",
-      "./js/referral-campaign-editor.mjs?v=20261126-eth-gifts":"./js/referral-campaign-editor.mjs?v=20261211-ens-name-gift",
-      "./js/referral-campaign-editor.mjs?v=20261124-admin-funds":"./js/referral-campaign-editor.mjs?v=20261211-ens-name-gift",
+      "./js/referral-campaign-editor.mjs?v=20261126-eth-gifts":"./js/referral-campaign-editor.mjs?v=20261202-referral-next-steps",
+      "./js/referral-campaign-editor.mjs?v=20261124-admin-funds":"./js/referral-campaign-editor.mjs?v=20261202-referral-next-steps",
       "./js/fund-header.mjs?v=20261124-visible-payments":"./js/fund-header.mjs?v=20261126-playback-help",
       "./js/fund-contribution.mjs":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
       "./js/fund-contribution.mjs?v=20261124-verified-funds":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
       "./js/fund-contribution.mjs?v=20261124-fund-bunny":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
       "./js/fund-contribution.mjs?v=20261124-fund-bunny-keys":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
-      "./js/profile-inbox.mjs?v=20261127-for-you":"./js/profile-inbox.mjs?v=20261211-ens-name-gift",
-      "./js/profile-inbox.mjs?v=20261128-pinner-eth":"./js/profile-inbox.mjs?v=20261211-ens-name-gift",
-      "./js/profile-inbox.mjs?v=20261130-station-inbox":"./js/profile-inbox.mjs?v=20261211-ens-name-gift",
+      "./js/profile-inbox.mjs?v=20261127-for-you":"./js/profile-inbox.mjs?v=20261202-referral-next-steps",
+      "./js/profile-inbox.mjs?v=20261128-pinner-eth":"./js/profile-inbox.mjs?v=20261202-referral-next-steps",
+      "./js/profile-inbox.mjs?v=20261130-station-inbox":"./js/profile-inbox.mjs?v=20261202-referral-next-steps",
       "./js/fund-admin.mjs?v=20261124-admin-funds":"./js/fund-admin.mjs?v=20261128-fund-create",
       "./js/fund-admin.mjs":"./js/fund-admin.mjs?v=20261128-fund-create",
       "./js/eth-usd-quote.mjs":"./js/eth-usd-quote.mjs?v=20261128-pinner-eth"
@@ -140,7 +141,7 @@
   <link rel="stylesheet" href="css/dbusk-calendar.css?v=20261127-for-you" />
   <link rel="stylesheet" href="css/fund-admin.css?v=20261129-pinner-fund-load" />
   <link rel="stylesheet" href="css/profile-inbox.css?v=20261211-ens-name-gift" />
-  <link rel="stylesheet" href="css/inviter-prompt.css?v=20261209-referral-guide" />
+  <link rel="stylesheet" href="css/inviter-prompt.css?v=20261202-referral-next-steps" />
 
   <!-- CDN dependencies -->
   <script src="https://cdn.jsdelivr.net/npm/ethers@6.7.1/dist/ethers.umd.min.js"></script>
@@ -1448,6 +1449,7 @@
   <!-- Admin role-grant panel -->
   <link rel="stylesheet" href="css/live-performance.css?v=20261121-action-status">
   <script type="module" src="js/live-booking-notifications.mjs?v=20261202-notification-trail"></script>
+  <script type="module" src="js/campaign-claim-notifications.mjs?v=20261202-referral-next-steps"></script>
   <script type="module" src="js/live-performance-admin.mjs?v=20261202-live-gift-escrow"></script>
   <link rel="stylesheet" href="css/promotions.css?v=20261127-pinner-campaign">
   <script type="module" src="js/admin.js?v=20261202-notification-trail"></script>
@@ -1466,7 +1468,7 @@
   <script type="module" src="js/top-ten-board.mjs?v=20261130-top-ten-title-scroll"></script>
   <script type="module" src="js/djuke.mjs?v=20261112-playlist-continuity"></script>
   <script type="module" src="js/devert-site.mjs?v=20261107-review"></script>
-  <script type="module" src="js/creator-profile.mjs?v=20261130-station-inbox"></script>
+  <script type="module" src="js/creator-profile.mjs?v=20261202-referral-next-steps"></script>
   <script type="module" src="js/artwork-editor.mjs?v=20261118-artist-artwork"></script>
   <script type="module" src="js/listens.mjs?v=20261025-seamless-handoff"></script>
   <script type="module" src="js/djuke-playlists-ui.mjs?v=20261025-scheduling-info"></script>

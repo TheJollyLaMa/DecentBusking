@@ -455,7 +455,11 @@ within those checks. Admin rendering/actions remain in their existing overlay.
 
 First-time voters, uploaders and Discord uploaders are asked once, skippably,
 **👽 Who brought you here?** The answer is a public, one-per-wallet inviter
-record, shown as a subtle **🛸 via …** pill on the profile banner. See
+record, shown as a subtle **🛸 via …** pill on the profile banner. Saving it
+opens **What happens next** — a live checklist (inviter → song → votes →
+claim filed → review → paid on Base) that also lives on Profile → For you.
+Claims awaiting the owner light a purple badge trail from the left ankh to
+Admin DCal → campaign → ⚙ Manage → Claims & payments. See
 [docs/PROMOTIONS.md](docs/PROMOTIONS.md#who-brought-you-here-inviters).
 
 **🪪 Wallet-tagged votes.** With a wallet connected, one free signature (valid

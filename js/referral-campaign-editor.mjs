@@ -608,11 +608,13 @@ export function openReferralCampaignEditor({ startsAt, template = null, campaign
       el('span', '', `💸 ${money(campaign.paidUnits || 0)} paid`));
     rows.append(stats);
     if (campaign.gifts?.length) rows.append(giftAwardsView());
-    footer.append(pill('⚙ Manage', 'Review claims and payments', () => {
+    const manage = pill('⚙ Manage', 'Review claims and payments', () => {
       dialog.close();
       openPromotionCalendarEditor({ startsAt: campaign.startsAt, endsAt: campaign.endsAt,
         campaignId: campaign.id, template: campaign.template, compact: true });
-    }));
+    });
+    manage.dataset.manageClaims = campaign.id;
+    footer.append(manage);
   } else footer.append(matchNotice, runButton);
 
   function giftAwardsView() {

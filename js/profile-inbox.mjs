@@ -3,6 +3,7 @@ import { promotionLink, campaignAsset, formatAssetUnits, pinnerCampaignWindow, C
 import { cachedEthUsd, ethWithUsd, loadEthUsd } from './eth-usd-quote.mjs?v=20261128-pinner-eth';
 import { normalizeEnsGiftLabel, quoteEnsGiftName, ensGiftEthText, renderEnsGiftCard } from './ens-name-gift.mjs?v=20261211-ens-name-gift';
 import { signedPromotionCommand } from './promotions-ui.mjs?v=20261209-referral-guide';
+import { renderReferralJourney } from './referral-journey.mjs?v=20261202-referral-next-steps';
 
 const short = wallet => `${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
 
@@ -155,6 +156,24 @@ export function activeReferralInvites(state, wallet, now = Date.now()) {
       item.wallet?.toLowerCase() === wallet.toLowerCase() && item.giftAwards?.some(award => award.ensName)));
 }
 
+/** The checklist alone: before an invited musician joins, and after the offer closes until their reward settles. */
+export function renderReferralJourneyCard(journey, { doc = document } = {}) {
+  const card = el(doc, 'article', 'inbox-referral referral-journey-card');
+  card.dataset.campaignId = journey.campaign.id;
+  const head = el(doc, 'header', 'inbox-referral-head');
+  const guide = el(doc, 'button', 'inbox-guide', '🐇');
+  guide.type = 'button';
+  guide.title = 'Referral campaign guide';
+  guide.setAttribute('aria-label', 'Open the referral campaign bunny guide');
+  guide.addEventListener('click', () => {
+    card.closest?.('dialog[open]')?.close();
+    doc.dispatchEvent(new CustomEvent('dbusk:tutorial:start', { detail: { card: 'referrals' } }));
+  });
+  head.append(el(doc, 'span', 'inbox-badge', '🛸'), el(doc, 'strong', 'inbox-referral-title', journey.campaign.title || 'Referral Campaign'), guide);
+  card.append(head, renderReferralJourney(journey, { doc }));
+  return card;
+}
+
 function ring(doc, fraction, label) {
   const wrap = el(doc, 'div', 'inbox-ring');
   wrap.style.setProperty('--p', String(Math.max(0, Math.min(1, fraction))));
@@ -163,7 +182,7 @@ function ring(doc, fraction, label) {
 }
 
 export function renderReferralInviteCard(stats, { wallet, doc = document, now = Date.now(), resolveAvatar = async () => null,
-  writeText = text => navigator.clipboard.writeText(text), site = globalThis.location?.href } = {}) {
+  writeText = text => navigator.clipboard.writeText(text), site = globalThis.location?.href, journey = null } = {}) {
   const card = el(doc, 'article', 'inbox-referral');
   card.dataset.campaignId = stats.campaignId;
   const earned = ['pendingUnits', 'approvedUnits', 'paidUnits'].reduce((n, key) => n + BigInt(stats[key] || 0), 0n);
@@ -253,7 +272,7 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
   }
   if (!referred.length) aliens.append(el(doc, 'span', 'inbox-alien is-empty', '👽'), el(doc, 'small', '', 'Invite your first alien'));
   const self = (stats.referred || []).find(item => item.self && item.referrer);
-  const journey = self ? el(doc, 'p', 'inbox-journey',
+  const journeyNode = self && journey?.steps?.length ? renderReferralJourney(journey, { doc }) : self ? el(doc, 'p', 'inbox-journey',
     `Your run: 🎵 ${self.trackState === 'minted' ? '✅' : '…'} · 🗳 ${self.voteProgress}/${stats.requiredVotes ?? 10}`) : null;
   const actions = el(doc, 'footer', 'inbox-actions');
   const copy = el(doc, 'button', 'inbox-action', '🔗 Copy invite');
@@ -271,7 +290,7 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
     }
   });
   actions.append(copy);
-  card.append(head, body, aliens, ...(journey ? [journey] : []), ...ensGiftCards, actions);
+  card.append(head, body, aliens, ...(journeyNode ? [journeyNode] : []), ...ensGiftCards, actions);
   return card;
 }
 

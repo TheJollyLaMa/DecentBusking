@@ -394,6 +394,7 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
         id: event.id, title: event.title, startsAt: event.startUtc, endsAt: event.endUtc, remainingAwards: event.remainingAwards,
       } }));
       bar.className = 'radio-calendar-campaign-bar';
+      bar.dataset.campaignId = event.id;
       bar.classList.toggle('continues-before', first < dates[0]);
       bar.classList.toggle('continues-after', last > lastDay);
       bar.dataset.first = first;

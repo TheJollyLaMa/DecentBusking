@@ -134,6 +134,64 @@ function avatarNode(doc, person) {
 }
 
 let openDialog = null;
+let nextStepsDialog = null;
+
+/** "What happens next": the musician's live referral checklist, with the bunny tour one tap away. */
+export async function openReferralNextSteps({ doc = document, referrer = '', welcomed = false } = {}) {
+  const wallet = lower(window._wallet?.address);
+  if (!isWallet(wallet) || nextStepsDialog) return;
+  const dialog = doc.createElement('dialog');
+  nextStepsDialog = dialog;
+  dialog.className = 'inviter-prompt referral-next-steps';
+  dialog.setAttribute('aria-labelledby', 'referral-next-steps-title');
+  dialog.innerHTML = `
+    <form method="dialog" class="inviter-card">
+      <span class="inviter-ufo" aria-hidden="true">🛸</span>
+      <h2 id="referral-next-steps-title">${welcomed ? 'You’re in! Here’s what happens next' : 'Your referral steps'}</h2>
+      <p class="inviter-guide-note referral-next-steps-via"></p>
+      <div class="referral-next-steps-list" role="status" aria-live="polite">…</div>
+      <div class="inviter-actions">
+        <button type="button" class="inviter-skip referral-next-steps-tour">🐇 Walk me through it</button>
+        <button type="submit" class="inviter-confirm">Got it</button>
+      </div>
+    </form>`;
+  const close = (tour = false) => {
+    if (dialog.open) dialog.close();
+    dialog.remove();
+    if (nextStepsDialog === dialog) nextStepsDialog = null;
+    if (tour) doc.dispatchEvent(new CustomEvent('dbusk:tutorial:start', { detail: { card: 'referrals' } }));
+  };
+  dialog.querySelector('.referral-next-steps-tour').addEventListener('click', () => close(true));
+  dialog.querySelector('form').addEventListener('submit', event => { event.preventDefault(); close(); });
+  dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+  doc.body.append(dialog);
+  dialog.showModal();
+  const list = dialog.querySelector('.referral-next-steps-list');
+  try {
+    stateRequest = null;
+    const [roster, state, { referralJourney, renderReferralJourney }] = await Promise.all([loadRoster(), loadPromotionsState(),
+      import('./referral-journey.mjs?v=20261202-referral-next-steps')]);
+    const journey = referralJourney(state, wallet, { referrer });
+    if (!journey) {
+      list.textContent = 'No inviter is saved for this wallet yet.';
+      return;
+    }
+    void referrerLabel(journey.inviter, { roster }).then(found => {
+      dialog.querySelector('.referral-next-steps-via').textContent = `Invited by ${found.label}.`;
+    }).catch(() => {});
+    if (!journey.campaign) {
+      list.textContent = 'No referral campaign is open right now. Your inviter is on record, so you’re ready for the next one.';
+      return;
+    }
+    const title = doc.createElement('p');
+    title.className = 'referral-next-steps-campaign';
+    title.textContent = journey.campaign.title || 'Referral campaign';
+    list.replaceChildren(title, renderReferralJourney(journey, { doc }));
+  } catch (error) {
+    console.warn('[inviter] Referral steps unavailable:', error);
+    list.textContent = 'Your inviter is saved. Steps could not load right now; check Profile → For you.';
+  }
+}
 
 /**
  * Shows the "who brought you here?" card. Resolves with the chosen wallet, or '' when skipped/closed.
@@ -215,7 +273,7 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
   doc.body.append(dialog);
   openDialog = new Promise(resolve => {
     let finished = false;
-    const finish = (value, guide = false) => {
+    const finish = (value, guide = false, nextSteps = false) => {
       if (finished) return;
       finished = true;
       dialog.classList.add('is-leaving');
@@ -223,6 +281,7 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
         dialog.close();
         dialog.remove();
         if (guide) doc.dispatchEvent(new CustomEvent('dbusk:tutorial:start', { detail: { card: 'referrals' } }));
+        if (nextSteps) void openReferralNextSteps({ doc, referrer: value, welcomed: true });
       }, value ? 650 : 180);
       openDialog = null;
       resolve(value);
@@ -249,7 +308,8 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
         status.textContent = '';
         dialog.classList.add('is-welcomed');
         doc.dispatchEvent(new CustomEvent('dbusk-inviter-recorded', { detail: { wallet, referrer } }));
-        finish(referrer);
+        // Upload callers record the inviter inside their own signature and continue that flow instead.
+        finish(referrer, false, record);
       } catch (error) {
         status.textContent = error.message || 'Could not save';
         confirm.disabled = false;
@@ -331,7 +391,7 @@ export function watchInviterLink({ doc = document, search = globalThis.location?
   const guide = doc.createElement('button');
   guide.type = 'button';
   guide.className = 'inviter-guide-launch';
-  guide.textContent = '🐇 Referral steps / confirm inviter';
+  guide.textContent = '🐇 My referral steps';
   guide.addEventListener('click', async () => {
     guide.disabled = true;
     try {
@@ -342,6 +402,8 @@ export function watchInviterLink({ doc = document, search = globalThis.location?
           await openInviterPrompt({ source: 'discord', doc });
           return;
         }
+        await openReferralNextSteps({ doc });
+        return;
       }
       doc.dispatchEvent(new CustomEvent('dbusk:tutorial:start', { detail: { card: 'referrals' } }));
     } catch (error) {
