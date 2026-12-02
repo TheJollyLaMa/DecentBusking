@@ -239,6 +239,14 @@ export async function resolveStreamableIpfsUrl(gateway, cid, fetchImpl = fetch, 
 }
 
 /** Public radio snapshot; positionMs lets browsers sync without trusting their own clocks. */
+/** Newest owner-queued mint from the last 30 minutes that has not aired yet, if any. */
+export function selectFreshMint(playlist, now = Date.now()) {
+  return playlist
+    .filter(track => track.mintStatus === 'minted' && !track.plays && track.mintRequestedAt &&
+      Number.isFinite(Date.parse(track.mintedAt)) && now - Date.parse(track.mintedAt) < 30 * 60_000)
+    .sort((first, second) => Date.parse(second.mintedAt) - Date.parse(first.mintedAt))[0] || null;
+}
+
 export function buildRadioState({ nowPlaying, upNext = null, playlist, now = Date.now(), recentLimit = 10, mainRadioAdCountdown = null, playback = null,
   activeShow = null, topTenHype = null, playlistShow = null, adVotes = null }) {
   const mediaTypeForTrack = (track) => (track.videoUrl || track.mediaType === 'video/mp4')
@@ -908,6 +916,7 @@ export class JukeLoopSession {
     this._audioCompletionTask = null;
     this._preparedNext = null;
     this._priorityMintTrack = null;
+    this._playedMintIds = new Set();
     this._prepareTask = null;
     this._paidPollTimer = null;
     this._primeRetryTimer = null;
@@ -1235,13 +1244,16 @@ export class JukeLoopSession {
     this._syncScheduledShow();
   }
 
+  // Fresh mints take the next ordinary music slot after the current song. Paid DJuke picks and playlist
+  // batches, due DeVert ads, Top Ten Hype, playlist shows and live performances still go first; a mint
+  // queued during those blocks waits for the next normal-rotation boundary. Each mint is prioritized once.
   queueMintedNext(track) {
-    if (!track || track.mintStatus !== 'minted' || !track.ipfsCid || this._destroyed ||
-        this._currentTrack?.trackId === track.trackId) return false;
-    const show = this._resolveShow();
-    if (show.type !== 'normal_rotation' || this._priorityMintTrack?.trackId === track.trackId ||
+    if (!track || track.mintStatus !== 'minted' || !track.ipfsCid || this._destroyed || track.plays > 0 ||
+        this._playedMintIds.has(track.trackId) || this._currentTrack?.trackId === track.trackId ||
+        this._priorityMintTrack?.trackId === track.trackId ||
         this._preparedNext?.track?.trackId === track.trackId) return false;
     this._priorityMintTrack = track;
+    if (this._resolveShow().type !== 'normal_rotation') return true;
     const prepared = this._preparedNext;
     if (prepared && !prepared.paid && !prepared.devertAd && !prepared.hype &&
         !prepared.playlistShow && !prepared.liveReplay) {
@@ -2040,6 +2052,7 @@ export class JukeLoopSession {
     this._currentDevertAd = prepared.devertAd;
     if (prepared.devertAd && !prepared.devertAd.paidRequest) this._breakAwaitingUnlock = false;
     this._currentTrack = prepared.track;
+    if (prepared.priorityMint) this._playedMintIds.add(prepared.priorityMint);
     if (prepared.priorityMint && this._priorityMintTrack?.trackId === prepared.priorityMint) {
       this._priorityMintTrack = null;
     }
