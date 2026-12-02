@@ -224,6 +224,10 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
     const chip = el(doc, 'span', 'is-glow', delivery === 'delivered' ? '🎖 Supporter ✅' : '🎖 Supporter 🎁');
     chip.title = delivery === 'delivered' ? 'Supporter token delivered to your wallet' : 'Supporter token earned — on its way to your wallet';
     facts.append(chip);
+  } else if (stats.curated && !(stats.gifts || []).some(gift => gift.supporter && gift.trigger !== 'completion')) {
+    const chip = el(doc, 'span', 'inbox-gift', stats.maxConversions ? `🎖 if all ${stats.maxConversions} fill` : '🎖 if every slot fills');
+    chip.title = 'Supporter gift: every converting referrer earns it only when every newcomer slot fills and is paid';
+    facts.append(chip);
   }
   for (const gift of stats.gifts || []) {
     const mine = (stats.giftAwards || []).filter(award => award.trigger === gift.trigger);

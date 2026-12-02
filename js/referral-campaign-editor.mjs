@@ -166,7 +166,8 @@ export function openReferralCampaignEditor({ startsAt, template = null, campaign
     budgetUnits: preset.budgetUnits || MUSICIAN_REFERRAL_PILOT.budgetUnits,
     requiredVotes: preset.requiredVotes || MUSICIAN_REFERRAL_PILOT.requiredVotes,
     asset: preset.asset === 'eth' ? 'eth' : 'usdc',
-    gifts: (preset.gifts || []).map(gift => viewing ? { ...gift } : { trigger: gift.trigger, amountUnits: '0', supporter: true }),
+    gifts: viewing ? (preset.gifts || []).map(gift => ({ ...gift }))
+      : (preset.gifts?.length ? preset.gifts : [{ trigger: 'participation' }]).map(gift => ({ trigger: gift.trigger, amountUnits: '0', supporter: true })),
     supporterRewards: campaignSupporterRewards(preset.supporterRewards),
     fundMatchQuote: campaign?.fundMatchQuote || null,
   };
@@ -442,7 +443,7 @@ export function openReferralCampaignEditor({ startsAt, template = null, campaign
   });
   const GIFT_HINTS = { participation: 'One approved newcomer earns it.', completion: 'Earned by converting referrers if all slots fill.', top: 'Most approved newcomers wins; tied winners each earn the basket.' };
   const giftOf = trigger => values.gifts.find(gift => gift.trigger === trigger);
-  const giftsText = () => `${values.supporterRewards.length} Supporter DNFT${values.supporterRewards.length === 1 ? '' : 's'}${values.gifts.length ? ` · ${values.gifts.map(giftChip).join(' · ')}` : ' · choose gift criteria'}`;
+  const giftsText = () => `${values.supporterRewards.length} Supporter DNFT${values.supporterRewards.length === 1 ? '' : 's'}${values.gifts.length ? ` · ${values.gifts.map(giftChip).join(' · ')}` : ''}${values.gifts.some(gift => gift.supporter && gift.trigger !== 'completion') ? '' : ' · 🎖 only if every slot fills'}`;
   const giftsRow = row('🎁', 'Gifts', giftsText, (body, done) => {
     const reserve = el('p', 'rc-math');
     rerenderGifts = () => {

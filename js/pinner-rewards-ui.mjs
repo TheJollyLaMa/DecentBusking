@@ -7,12 +7,19 @@ import { SETTLEMENT_ROUTER_ADDRESS } from './fund-admin.mjs';
 import { infoTip } from './pinner-tip.mjs?v=20261205-pinner-calc';
 import { loadStationIdentity, stationHeader } from './pinner-identity.mjs?v=20261130-pinner-stations';
 import { pinnerQualification, QUALIFICATION_EXPLAINER } from './pinner-qualification.mjs?v=20261206-qualifying';
+import { pinnerJoinLine } from './dbusk-calendar-core.mjs';
 
 const service = () => {
   const value = window.DecentConfig?.ipfsUploadServiceUrl;
   if (!value) throw new Error('Platform service is not configured');
   return value.replace(/\/$/, '');
 };
+let openCampaignsRequest;
+export const openPinnerCampaigns = (data, now = Date.now()) => (data?.campaigns || []).filter(c => c.template === 'pinner'
+  && c.status === 'published' && (!c.application || c.application === 'decentbusking') && Date.parse(c.endsAt) > now);
+const loadOpenPinnerCampaigns = fetchImpl => openCampaignsRequest ??= Promise.resolve().then(() => fetchImpl(`${service()}/api/promotions`))
+  .then(response => response.ok ? response.json() : {}).then(data => openPinnerCampaigns(data))
+  .catch(() => { openCampaignsRequest = undefined; return []; });
 const OUTAGE_HINT = 'After a power outage or router restart: quit and reopen IPFS Desktop, wait for Public reachability, then Check my setup.';
 const OUTAGE_STEPS = [
   'Quit and reopen IPFS Desktop so your router maps a fresh public swarm port.',
@@ -173,9 +180,21 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
     head.append(element('h4', 'My node'), infoTip(doc, [
       `Qualified means at least 20 independent checks this week, 90% of them passing, and a passing check in the last 24 hours. Checks run about hourly, so a new node needs about a day before it can qualify. Next close: ${close}.`,
       'Pinning earns a share of the weekly fund with or without a campaign. While a pinning campaign runs, approved online nodes are in it automatically, and a bonus is filed once your node has passed enough full New York days.',
+      'Re-enrolling or re-approving a node restarts its campaign day count, so stay enrolled while a campaign runs.',
       'Shared Pinata stays primary; your node is an independent community copy.',
     ], 'How pinner rewards work'));
     root.append(head);
+    const joinBy = element('div', '', 'pinner-join-by');
+    root.append(joinBy);
+    loadOpenPinnerCampaigns(fetchImpl).then(campaigns => {
+      for (const campaign of campaigns) {
+        const line = pinnerJoinLine(campaign);
+        if (!line) continue;
+        const row = element('p', '', 'pinner-help');
+        row.append(element('strong', `📌 ${campaign.title}: `), line);
+        joinBy.append(row);
+      }
+    });
     if (wallet) root.append(stationHeader(doc, wallet, { mine: true, health: mine ? mine.status : '', fetchImpl }));
     const verified = musicSampleVerified(mine, diagnostics);
     const approved = mine?.status === 'active';
