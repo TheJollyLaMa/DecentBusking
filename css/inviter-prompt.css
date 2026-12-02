@@ -131,6 +131,20 @@ dialog.inviter-prompt {
 .referred-badge-icon { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; overflow: hidden; font-size: .75rem; }
 .referred-badge-icon img { width: 100%; height: 100%; object-fit: cover; }
 
+.referral-next-steps-list { width: 100%; font-size: .8rem; }
+.referral-next-steps-campaign { margin: 0 0 6px; text-align: center; font-weight: 600; color: #e9d7a0; }
+.referral-journey { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; text-align: left; }
+.referral-journey li { display: grid; grid-template-columns: 1.6em 1fr; align-items: start; gap: 6px; padding: 5px 8px; border-radius: 12px; opacity: .6; }
+.referral-journey li.is-done { opacity: .85; }
+.referral-journey li.is-next { opacity: 1; background: rgba(103, 210, 187, .14); box-shadow: inset 0 0 0 1px rgba(103, 210, 187, .35); }
+.referral-journey li.is-blocked { opacity: 1; color: #ffb0a0; }
+.referral-journey-icon { text-align: center; }
+.referral-journey-text { display: grid; gap: 1px; }
+.referral-journey-text small { opacity: .8; line-height: 1.35; }
+.referral-journey a { color: #67d2bb; }
+.inbox-referral .referral-journey { margin: 6px 0 8px; font-size: .78rem; }
+.referral-journey-card .inbox-guide { margin-left: auto; }
+
 @keyframes inviter-rise { from { opacity: 0; transform: translateY(14px) scale(.97); } }
 @keyframes inviter-hover { 50% { transform: translateY(-6px) rotate(-4deg); } }
 @keyframes inviter-beam { to { transform: translateY(-80px) scale(.4); opacity: 0; } }

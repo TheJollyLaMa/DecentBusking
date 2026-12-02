@@ -20,7 +20,8 @@ import { groupWatchlistByArtist } from './djuke-playlists.mjs?v=20261030-ad-cuto
 import { FUND_LABELS, fetchWorkerEarnings, formatAmount, groupLogEarnings, readContractEarnings, scanLogEarnings,
   summarizeEarnings, verifyGroupedEarningsProofs } from './creator-earnings.mjs?v=20261023-djuke-v05';
 import { renderTipLedger } from './tip-ledger-ui.mjs?v=20261123-song-splits';
-import { createProfileInbox, activeReferralInvites, renderReferralInviteCard, activePinnerCampaigns, renderPinnerCampaignCard } from './profile-inbox.mjs?v=20261127-for-you';
+import { createProfileInbox, activeReferralInvites, renderReferralInviteCard, renderReferralJourneyCard, activePinnerCampaigns, renderPinnerCampaignCard } from './profile-inbox.mjs?v=20261127-for-you';
+import { referralJourney } from './referral-journey.mjs?v=20261202-referral-next-steps';
 import { renderReferredBadge } from './inviter-prompt.mjs?v=20261125-inviter';
 
 import { renderWallet } from './wallet-label.mjs';
@@ -1008,10 +1009,15 @@ export function initCreatorProfile() {
   const renderInboxReferrals = (state, wallet) => {
     const invites = viewingOwnProfile ? activeReferralInvites(state, wallet) : [];
     const pinning = viewingOwnProfile ? activePinnerCampaigns(state, wallet) : [];
-    const key = JSON.stringify([wallet, invites, pinning]);
+    const journeys = new Map(invites.map(stats => [stats.campaignId, referralJourney(state, wallet, { campaignId: stats.campaignId })]));
+    const waiting = viewingOwnProfile ? referralJourney(state, wallet) : null;
+    const standalone = waiting?.campaign && !journeys.has(waiting.campaign.id) ? waiting : null;
+    const key = JSON.stringify([wallet, invites, pinning, [...journeys], standalone]);
     if (key === inboxReferralKey) return;
     inboxReferralKey = key;
-    inbox.setCards('referrals', invites.map(stats => renderReferralInviteCard(stats, { wallet, resolveAvatar: resolveInboxAvatar })));
+    inbox.setCards('referrals', [...(standalone ? [renderReferralJourneyCard(standalone)] : []),
+      ...invites.map(stats => renderReferralInviteCard(stats, { wallet, resolveAvatar: resolveInboxAvatar,
+        journey: journeys.get(stats.campaignId) }))]);
     inbox.setCards('pinner', pinning.map(stats => renderPinnerCampaignCard(stats)));
   };
   const paymentBusy = () => !!livePerformances.querySelector('[data-live-claim-busy="true"]');
