@@ -140,7 +140,8 @@ test('transient object uploads retry identical bytes inside one deadline without
   await uploader.put(`${'a'.repeat(32)}/segment-000000001.ts`, bytes, 'video/mp2t');
   assert.equal(calls.length, 3);
   assert.ok(calls.every(call => call.url === calls[0].url && call.input.body === bytes &&
-    call.input.signal === calls[0].input.signal && call.input.redirect === 'error'));
+    call.input.redirect === 'error'));
+  assert.equal(new Set(calls.map(call => call.input.signal)).size, 3);
   assert.equal(warnings.length, 2);
   assert.ok(!JSON.stringify(warnings).includes('private'));
   assert.ok(!JSON.stringify(warnings).includes(token));
@@ -165,13 +166,33 @@ test('transient object uploads retry identical bytes inside one deadline without
   }
 });
 
-test('upload retry never restarts the original eight-second deadline', { timeout: 12000 }, async () => {
+test('a stalled edge connection retries the same audio before the playback cushion drains', { timeout: 6000 }, async () => {
+  const { createBroadcastUploader } = await import('../discord-bot/public-broadcast.js');
+  const bytes = Buffer.from('complete song segment'), calls = [], warnings = [];
+  const uploader = createBroadcastUploader({ baseUrl: 'https://edge.example', token: 't'.repeat(40),
+    log: { warn: (...args) => warnings.push(args) },
+    fetchImpl: async (url, input) => {
+      calls.push({ url, input });
+      if (calls.length === 1) return new Promise((_resolve, reject) => {
+        input.signal.addEventListener('abort', () => reject(input.signal.reason), { once: true });
+      });
+      return new Response(null, { status: calls.length === 2 ? 503 : 204 });
+    } });
+  const beganAt = performance.now();
+  await uploader.put(`${'a'.repeat(32)}/segment-000000001.ts`, bytes, 'video/mp2t');
+  assert.ok(performance.now() - beganAt < 4000, 'a hung first connection must not consume the entire retry window');
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].input.signal.aborted, true);
+  assert.ok(calls.every(call => call.url === calls[0].url && call.input.body === bytes));
+  assert.equal(warnings.length, 2);
+});
+
+test('repeated upload stalls stay inside the original eight-second budget', { timeout: 10000 }, async () => {
   const { createBroadcastUploader } = await import('../discord-bot/public-broadcast.js');
   const signals = [];
   const uploader = createBroadcastUploader({ baseUrl: 'https://edge.example', token: 't'.repeat(40),
     log: { warn() {} }, fetchImpl: async (_url, input) => {
       signals.push(input.signal);
-      if (signals.length === 1) return new Response(null, { status: 503 });
       return new Promise((_resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('Shared upload deadline was not honored')), 9000);
         input.signal.addEventListener('abort', () => {
@@ -180,11 +201,12 @@ test('upload retry never restarts the original eight-second deadline', { timeout
         }, { once: true });
       });
     } });
+  const beganAt = performance.now();
   await assert.rejects(uploader.put(`${'a'.repeat(32)}/state.json`, Buffer.from('{}'), 'application/json'),
     error => error.name === 'TimeoutError');
-  assert.equal(signals.length, 2);
-  assert.equal(signals[0], signals[1]);
-  assert.equal(signals[1].aborted, true);
+  assert.ok(performance.now() - beganAt < 8000);
+  assert.equal(signals.length, 3);
+  assert.ok(signals.every(signal => signal.aborted));
 });
 
 test('publication failure identifies the exact stage and safe status without exposing the underlying error', async () => {

@@ -161,6 +161,12 @@ until playback and settlement have been verified in production.
 If the HLS encoder fails, the worker replaces it after a short cooldown
 and publishes a new stream URL. Listeners reconnect when that stream is
 ready; they are not switched to a private or direct-room session.
+The Hls.js player keeps a five-segment (about 20-second) live cushion so
+brief delivery stalls do not immediately exhaust its audio buffer. Edge
+uploads retry identical bytes up to three times, with a two-second limit
+per attempt inside the existing eight-second total budget. Catch-up stays
+inside gong padding; it never seeks across song audio. Native HLS buffering
+remains browser-controlled.
 
 The $2 DMTv and $3 main-radio prices reserve Base USDC on-chain. After
 verified station playback the worker checkpoints its proof and settles $1
