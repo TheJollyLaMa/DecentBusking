@@ -158,7 +158,7 @@
     "id": "referrals",
     "entryFiles": ["docs/PROMOTIONS.md", "docs/NEWCOMERS.md"],
     "entryEvidence": {
-      "docs/PROMOTIONS.md": ["### Who brought you here? (inviters)", "Referral enrollment is automatic"],
+      "docs/PROMOTIONS.md": ["### Who brought you here? (inviters)", "Referral enrollment is automatic", "correct-inviter"],
       "docs/NEWCOMERS.md": "### Join a referral campaign with the bunny"
     },
     "aliases": ["who brought you here", "who invited you", "invite link", "invitation link", "referral link", "my inviter", "inviter", "referrer", "referral", "referrals", "referral campaign", "refer a musician", "refer a friend", "referred", "that s them", "thats them", "copy invite", "musician referral", "invited me"],

@@ -228,7 +228,7 @@
     "question": "Can a referral campaign give me a free .eth ENS name? Which chain is it on and who renews it?",
     "expect": "Only if the published campaign includes the owner-approved one-year .eth gift. Registration happens on Ethereum mainnet, the only non-Base step, directly to the recipient wallet; the recipient renews it themselves next year (grace period). All other campaign payouts stay on Base. Do not promise a name or price.",
     "retrieval": [["docs/PROMOTIONS.md"]],
-    "evidence": ["One-year ENS name gifts", "Ethereum mainnet", "payouts stay on Base"]
+    "evidence": ["One-year ENS name gifts", "Ethereum mainnet", "payouts remain on Base"]
   },
   {
     "question": "Where can I see which referral campaigns are running?",
