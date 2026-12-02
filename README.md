@@ -385,6 +385,9 @@ week. Campaigns can run in USDC or ETH, with a ≈ USD estimate shown for ETH, a
 can add 🎁 gifts for participation, completion or the top referrer.
 Earned 🎖 Supporter tokens appear in the Payroll panel's **Supporter tokens
 owed** list and are sent directly from the admin wallet.
+At the bottom of Payroll, **Community Pinner Rewards** shows each pinner's
+ENS/profile, weekly checks, estimated share and paid/owed totals; the fund bar
+separates available from reserved USDC. It refreshes when Payroll opens.
 Invited referrers see a live invite card in their profile's **✨ For you**
 inbox. See
 [docs/PROMOTIONS.md](docs/PROMOTIONS.md#running-a-referral-campaign-from-the-calendar).
@@ -458,6 +461,9 @@ First-time voters, uploaders and Discord uploaders are asked once, skippably,
 record, shown as a subtle **🛸 via …** pill on the profile banner. Saving it
 opens **What happens next** — a live checklist (inviter saved ✓ → song → votes →
 claim filed → admin review/approved → paid on Base) that also lives on Profile → For you.
+Campaign cards leave For you once everything owed is paid (after a 7-day **✅ Paid**
+celebration) and live on in Profile → **🏅 Campaign history**; owners see totals,
+fund bars and conversion funnels in **Payroll → 🏅 Campaign history**.
 Claims awaiting the owner light a purple badge trail from the left ankh to
 **Payroll → 🎟 Campaign payouts**, just below referral fund matches. Each claim
 is one card: inviter → musician (avatar, ENS, wallet last four), campaign and

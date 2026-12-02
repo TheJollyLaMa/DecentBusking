@@ -20,7 +20,8 @@ import { groupWatchlistByArtist } from './djuke-playlists.mjs?v=20261030-ad-cuto
 import { FUND_LABELS, fetchWorkerEarnings, formatAmount, groupLogEarnings, readContractEarnings, scanLogEarnings,
   summarizeEarnings, verifyGroupedEarningsProofs } from './creator-earnings.mjs?v=20261023-djuke-v05';
 import { renderTipLedger } from './tip-ledger-ui.mjs?v=20261123-song-splits';
-import { createProfileInbox, activeReferralInvites, renderReferralInviteCard, renderReferralJourneyCard, activePinnerCampaigns, renderPinnerCampaignCard } from './profile-inbox.mjs?v=20261127-for-you';
+import { createProfileInbox, activeReferralInvites, renderReferralInviteCard, renderReferralJourneyCard, activePinnerCampaigns, renderPinnerCampaignCard } from './profile-inbox.mjs?v=20261213-campaign-history';
+import { campaignHistory, renderCampaignHistory } from './campaign-history.mjs?v=20261213-campaign-history';
 import { referralJourney } from './referral-journey.mjs?v=20261202-referral-next-steps';
 import { renderReferredBadge } from './inviter-prompt.mjs?v=20261125-inviter';
 
@@ -1011,7 +1012,10 @@ export function initCreatorProfile() {
     const pinning = viewingOwnProfile ? activePinnerCampaigns(state, wallet) : [];
     const journeys = new Map(invites.map(stats => [stats.campaignId, referralJourney(state, wallet, { campaignId: stats.campaignId })]));
     const waiting = viewingOwnProfile ? referralJourney(state, wallet) : null;
-    const standalone = waiting?.campaign && !journeys.has(waiting.campaign.id) ? waiting : null;
+    // Once joined, the campaign's own card (or 🏅 history after settlement) replaces the standalone checklist.
+    const joined = waiting?.campaign && (state?.participantProfiles || []).some(item => item.campaignId === waiting.campaign.id &&
+      item.wallet?.toLowerCase() === wallet?.toLowerCase());
+    const standalone = waiting?.campaign && !journeys.has(waiting.campaign.id) && !joined ? waiting : null;
     const key = JSON.stringify([wallet, invites, pinning, [...journeys], standalone]);
     if (key === inboxReferralKey) return;
     inboxReferralKey = key;
@@ -1061,6 +1065,12 @@ export function initCreatorProfile() {
     }
   };
   const link = (href, text) => Object.assign(document.createElement('a'), { href, textContent: text, target: '_blank', rel: 'noopener noreferrer' });
+  let historySection = null;
+  const renderProfileCampaignHistory = (state, wallet) => {
+    const next = renderCampaignHistory(campaignHistory(state, wallet), { own: viewingOwnProfile });
+    if (historySection) historySection.replaceWith(next); else profileCard.after(next);
+    historySection = next;
+  };
   const renderEarnings = (entries, note) => {
     if (!earningsList) return;
     earningsList.replaceChildren();
@@ -1163,12 +1173,14 @@ export function initCreatorProfile() {
     discordLinkExpiryAt = 0;
     const check = ++revision;
     campaignState = undefined;
+    if (historySection) historySection.hidden = true;
     if (service()) void fetch(`${service()}/api/promotions`, { cache: 'no-store', signal: AbortSignal.timeout(15000) })
       .then(response => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
       .then(state => {
         if (check !== revision || !dialog.open) return;
         campaignState = state;
         renderInboxReferrals(state, target);
+        renderProfileCampaignHistory(state, target);
         void renderReferredBadge(referredBadge, { wallet: target, own: viewingOwnProfile, state });
       })
       .catch(error => {

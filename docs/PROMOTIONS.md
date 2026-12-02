@@ -288,8 +288,9 @@ registration cap (`per-name cap × maximum conversions`), plus the separate gas
 requirement. Premium names are excluded.
 
 After winners are frozen, the recipient selects one ENSIP-15-normalized name in
-Profile → **For you**. Awarded ENS cards remain there after the campaign ends
-or is archived, including the delivered name's renewal instructions.
+Profile → **For you**. Awarded ENS cards stay there until the name is delivered
+(and anything else owed is settled), celebrate for a week, then move to
+Profile → **🏅 Campaign history**, which keeps the renewal instructions.
 The admin reviews the chosen wallet/name; approval
 rechecks availability, the one-year registrar price and the published cap.
 **🪪 Register name** uses the official ENSv1 ETH Registrar Controller on
@@ -412,8 +413,25 @@ The user's own profile has a permanent **✨ For you** carousel (‹ › arrows)
 for platform notifications: live-performer after-show payments and referral
 campaign invites. Campaign cards appear only here, for the wallet invited to
 or registered in a published campaign, from its start up to (but not including)
-its end. Pausing the campaign hides the card. A later claim deadline or an
-outstanding payment does not extend participation. The referral card shows earned versus
+its end. Pausing the campaign hides the card. After the offer closes the card
+stays only while something is still owed to that wallet (an open claim or
+unpaid leg, approved/pending units, a gift or ENS name, a Supporter token, or a
+qualified referral whose claim is about to be filed before the deadline). Once
+everything is settled it shows **✅ Paid** for 7 days after the latest payout
+timestamp (fallback: the claim deadline), then leaves For you.
+
+Every campaign a wallet joined, earned in or referred for stays in a compact
+**🏅 Campaign history** medallion row on the profile (visible to any viewer;
+the data is already public). Each medallion opens final stats — role, dates,
+songs/votes/referred musicians or pinner days, earned versus paid with BaseScan
+receipts, gifts and ENS names (renewal link on your own profile).
+
+Owners also get **Payroll → 🏅 Campaign history** (below Campaign payouts):
+an all-campaigns totals strip (paid per asset, people, overall conversion)
+and one card per campaign with ENS/avatar chips, a budget → reserved → paid
+fund bar and a joined → qualified → claimed → paid funnel with step
+conversion percentages. Explanations sit behind ⓘ toggles. Both views are
+computed client-side from the public promotions state; no server change. The referral card shows earned versus
 possible USDC as a ring, the leg amounts, required votes, open slots, the
 Supporter-token goal, and an avatar for each referred musician (ENS avatar or
 👽) with a vote-progress ring. **🔗 Copy invite** copies the referral link

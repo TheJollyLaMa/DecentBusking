@@ -79,3 +79,30 @@
 .inbox-live { padding: 14px; border-radius: 22px; color: #eef4fb; background: linear-gradient(150deg, #4a2338, #2a2440 55%, #1d3548); border: 1px solid #ff9bc066; max-height: min(70vh, 620px); overflow: auto; }
 .inbox-live > h3 { margin: 0 0 8px; font-size: 1rem; }
 @media (prefers-reduced-motion: reduce) { .inbox-days i.is-done { animation: none; } }
+.inbox-referral.is-celebrate { border-color: #7ee0b5aa; box-shadow: 0 0 22px #7ee0b544; }
+
+/* 🏅 Campaign history: one medallion per campaign, tap for the final stats */
+.campaign-history { margin: 12px 0 14px; padding: 12px 14px; border: 1px solid #f4d38033; border-radius: 22px; color: #eef4fb; background: radial-gradient(120% 140% at 100% 0%, #3d3a1c55, transparent 60%), #111a28; }
+.campaign-history[hidden] { display: none; }
+.campaign-history-head { display: flex; align-items: center; gap: 8px; margin: 0 2px 10px; }
+.campaign-history-title { flex: 1; font-weight: 750; color: #f8ecc4; }
+.campaign-history-medals { display: flex; flex-wrap: wrap; gap: 10px; }
+#creator-profile .campaign-medal, .campaign-medal { position: relative; display: grid; place-items: center; width: 50px; height: 50px; min-height: 0; padding: 0; border: 2px solid #ffffff2a; border-radius: 999px; color: inherit; background: radial-gradient(circle at 35% 30%, #ffffff22, #1a2638 70%); font-size: 1.15rem; cursor: pointer; transition: transform .15s, box-shadow .2s; }
+.campaign-medal.is-paid { border-color: #f4d380; box-shadow: 0 0 12px #f4d38055; background: radial-gradient(circle at 35% 30%, #f4d38055, #3d3a1c 75%); }
+.campaign-medal.is-live { border-style: dashed; border-color: #d5a8ff; }
+.campaign-medal.is-owed { border-color: #7ee0d0; }
+.campaign-medal:hover, .campaign-medal:focus-visible { transform: translateY(-2px) scale(1.06); }
+.campaign-medal[aria-selected="true"] { outline: 2px solid #f4d380; outline-offset: 2px; }
+.campaign-medal-face { line-height: 1; letter-spacing: -2px; }
+.campaign-medal-mark { position: absolute; right: -5px; bottom: -5px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 999px; background: #111a28; font-size: .7rem; }
+.campaign-history-panel { margin-top: 12px; }
+.campaign-history-panel[hidden] { display: none; }
+.campaign-history-card { display: grid; gap: 8px; padding: 12px; border-radius: 16px; background: #ffffff0d; animation: inbox-pop .3s ease-out both; min-width: 0; }
+.campaign-history-name { color: #f8ecc4; font-weight: 700; text-decoration: none; overflow-wrap: anywhere; }
+.campaign-history-dates { color: #c3d0df; font-size: .78rem; }
+.campaign-history-receipts { display: flex; flex-wrap: wrap; gap: 6px; }
+.campaign-history-receipts a { padding: 3px 10px; border-radius: 999px; background: #7ee0b51f; color: #bff3dc; font-size: .75rem; text-decoration: none; }
+.campaign-history-ens summary { cursor: pointer; font-size: .8rem; color: #f8ecc4; }
+.campaign-history-ens ul { margin: 6px 0; padding-left: 18px; color: #d3deeb; font-size: .76rem; }
+.campaign-history-ens a, .campaign-history-note { font-size: .76rem; color: #c3d0df; margin: 0; }
+@media (prefers-reduced-motion: reduce) { .campaign-history-card { animation: none; } }
