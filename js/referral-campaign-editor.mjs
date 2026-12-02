@@ -10,7 +10,7 @@ import { isAdminWallet } from './admin-access.mjs';
 import { getBaseReadProvider } from './base-chain.mjs';
 import { depositSettlementUsdc } from './settlement-funds.mjs';
 import { fetchPromotionsState, signedPromotionCommand, promotionWallet, resolvePromotionWallet,
-  openPromotionCalendarEditor, sendCampaignGift, reconcileCampaignGift, releaseCampaignGiftPreparation } from './promotions-ui.mjs?v=20261126-eth-gifts';
+  openPromotionCalendarEditor, openCampaignPayouts, sendCampaignGift, reconcileCampaignGift, releaseCampaignGiftPreparation } from './promotions-ui.mjs?v=20261126-eth-gifts';
 import { ensGiftStatusText, runEnsGiftRegistration } from './ens-name-gift.mjs?v=20261211-ens-name-gift';
 
 export const REFERRAL_ROUTER_ADDRESS = '0x8ecca903e2a6Daa8CCbB933700e4F2C58C44A4B5';
@@ -608,13 +608,14 @@ export function openReferralCampaignEditor({ startsAt, template = null, campaign
       el('span', '', `💸 ${money(campaign.paidUnits || 0)} paid`));
     rows.append(stats);
     if (campaign.gifts?.length) rows.append(giftAwardsView());
-    const manage = pill('⚙ Manage', 'Review claims and payments', () => {
+    const manage = pill('⚙ Manage', 'Edit terms, attribution and announcements', () => {
       dialog.close();
       openPromotionCalendarEditor({ startsAt: campaign.startsAt, endsAt: campaign.endsAt,
         campaignId: campaign.id, template: campaign.template, compact: true });
     });
-    manage.dataset.manageClaims = campaign.id;
-    footer.append(manage);
+    const payouts = pill('💸 Payouts', 'Review and pay claims in Payroll → Campaign payouts', () => openCampaignPayouts(payouts));
+    payouts.dataset.manageClaims = campaign.id;
+    footer.append(payouts, manage);
   } else footer.append(matchNotice, runButton);
 
   function giftAwardsView() {

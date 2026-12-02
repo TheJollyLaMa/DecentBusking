@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { campaignPayoutClaims, claimProofs, createCampaignPayouts } from '../../js/campaign-payouts.mjs';
+
+const jolly = '0x807061df657a7697c04045da7d16d941861caabc';
+const vacuum = '0x405bb3cdf23833bb27bad6629b7cd4f01688235f';
+const campaign = { id: 'pilot', title: 'Test Pilot Referral Campaign', template: 'musician-referral', status: 'published', asset: 'eth',
+  version: 1, requiredVotes: 1, startsAt: '2026-11-28T09:20:00Z', endsAt: '2026-12-03T18:00:00Z', claimDeadline: '2099-12-06T04:59:00Z' };
+const claim = (status, legStatus) => ({ id: 'c1', campaignId: 'pilot', wallet: jolly, subjectWallet: vacuum, status, termsVersion: 1,
+  amountUnits: '200000000000000', createdAt: '2026-12-02T00:10:10Z', history: [],
+  evidence: 'Automatic: the invited musician has a minted track and cast the required signed votes',
+  qualification: { voteCount: 1, track: { tokenId: '193', mintStatus: 'minted', mintRecipient: vacuum, title: 'Fall In Love' } },
+  legs: [{ id: 'referrer', kind: 'wallet', recipientRole: 'referrer', recipient: jolly, amountUnits: '100000000000000', status: legStatus },
+    { id: 'musician', kind: 'wallet', recipientRole: 'musician', recipient: vacuum, amountUnits: '100000000000000', status: legStatus }] });
+const pilot = (...claims) => ({ revision: 7, campaigns: [campaign], claims,
+  inviters: [{ wallet: vacuum, referrer: jolly, at: '2026-12-02T00:07:20Z', source: 'discord' }] });
+
+function mount(states, overrides = {}) {
+  const { window } = new JSDOM('<section id="payroll-campaign-payouts"></section>');
+  globalThis.window = { _wallet: { address: jolly } };
+  const calls = [];
+  let current = states.shift();
+  const view = createCampaignPayouts({ root: window.document.getElementById('payroll-campaign-payouts'),
+    fetchState: async () => current,
+    sign: async input => { calls.push(['sign', input]); current = states.shift() || current; return current; },
+    identify: async wallet => ({ label: wallet === vacuum ? 'withinthevacuum' : 'thejollylama.eth', avatar: '' }),
+    storage: { getItem: () => null, setItem() {}, removeItem() {} }, ...overrides(calls) });
+  return { view, doc: window.document, calls };
+}
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+test('the pilot claim reads at a glance: who, which campaign, every proof checked, and where it is in review', async () => {
+  const proofs = claimProofs(claim('submitted', 'pending'), campaign, pilot());
+  assert.deepEqual(proofs.map(p => [p.id, p.ok]), [['inviter', true], ['song', true], ['votes', true], ['terms', true], ['deadline', true]]);
+  assert.equal(proofs[1].text, 'Minted “Fall In Love” #193');
+  const { view, doc } = mount([pilot(claim('submitted', 'pending'))], () => ({}));
+  await view.load();
+  await settle();
+  const card = doc.querySelector('[data-claim="c1"]');
+  assert.match(card.querySelector('h5').textContent, /Test Pilot Referral Campaign/);
+  assert.deepEqual([...card.querySelectorAll('.cp-person strong')].map(n => n.textContent), ['thejollylama.eth', 'withinthevacuum']);
+  assert.deepEqual([...card.querySelectorAll('.cp-person small')].map(n => n.textContent), ['…aabc', '…235f']);
+  assert.equal(card.querySelectorAll('.cp-proofs li.is-ok').length, 5);
+  assert.equal(card.querySelector('.cp-steps .is-now').textContent, '🔍 Review');
+  assert.equal(card.querySelectorAll('.cp-leg .payroll-btn').length, 0, 'nothing is payable before approval');
+  assert.match(card.querySelector('.cp-note').value, /^Checked: Inviter recorded .*Fall In Love.*Radio votes 1\/1/);
+});
+
+test('approve, then pay each leg on Base (recipient enabled first), and the card leaves the queue once paid', async () => {
+  const paid = claim('paid', 'paid');
+  const { view, doc, calls } = mount([pilot(claim('submitted', 'pending')), pilot(claim('approved', 'approved')), pilot(paid)], calls => ({
+    confirmAction: () => true,
+    enable: async ({ claim: subject }) => calls.push(['enable', subject.wallet, subject.status]),
+    pay: async ({ leg, command }) => { calls.push(['pay', leg.id]); await command({ action: 'reconcile', claimId: 'c1', legId: leg.id, txHash: '0xabc' }); },
+  }));
+  await view.load();
+  const approve = [...doc.querySelectorAll('.cp-review button')].find(b => b.textContent === '✓ Approve');
+  approve.click();
+  await settle(); await settle();
+  const { reason, ...review } = calls[0][1];
+  assert.deepEqual(review, { revision: 7, action: 'review', claimId: 'c1', decision: 'approved',
+    confirmNewAdvertiser: false, confirmRefundAndDisputeReview: false });
+  assert.match(reason, /Fall In Love/);
+  const payMusician = doc.querySelector('[data-leg="musician"] .payroll-btn-primary');
+  assert.equal(payMusician.textContent, 'Pay Ξ0.0001');
+  payMusician.click();
+  await settle(); await settle();
+  assert.deepEqual(calls.slice(1, 3), [['enable', vacuum, 'approved'], ['pay', 'musician']]);
+  assert.equal(doc.querySelectorAll('[data-claim]').length, 0);
+  assert.equal(campaignPayoutClaims(pilot(paid)).length, 0);
+});

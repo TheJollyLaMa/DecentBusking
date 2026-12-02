@@ -3008,6 +3008,54 @@ decent-foot {
 .supporter-payroll-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .supporter-payroll-status { margin: 0.45rem 0 0; }
 .supporter-payroll-status.is-error { color: #ff9999; }
+
+/* Campaign payouts: one glanceable card per claim */
+.campaign-payouts { border-color: rgba(176, 124, 255, 0.3);
+  background: radial-gradient(circle at 88% 0%, rgba(176, 124, 255, 0.12), transparent 60%), rgba(255,255,255,0.03); }
+.campaign-payouts .supporter-payroll-head h4 { color: #d7b8ff; }
+.cp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 0.8rem; margin-top: 0.7rem; }
+.cp-card { display: grid; gap: 0.55rem; padding: 0.8rem 0.9rem; border-radius: 16px; background: rgba(10, 6, 20, 0.55);
+  border: 1px solid rgba(176, 124, 255, 0.25); box-shadow: 0 6px 18px rgba(0,0,0,0.25); }
+.cp-card.is-submitted { border-color: #b07cff; box-shadow: 0 0 14px rgba(176, 124, 255, 0.35); }
+.cp-card.is-approved, .cp-card.is-payment-pending { border-color: rgba(255, 200, 80, 0.55); }
+.cp-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin: 0; font-size: 0.92rem; }
+.cp-head a { color: inherit; text-decoration: none; }
+.cp-total { font-family: var(--font-display); color: var(--gold); white-space: nowrap; }
+.cp-people { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+.cp-person a { display: inline-flex; flex-direction: column; color: inherit; text-decoration: none; line-height: 1.15; }
+.cp-person { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.25rem 0.6rem 0.25rem 0.25rem;
+  border-radius: 999px; background: rgba(255,255,255,0.06); }
+.cp-person small { color: var(--text-dim); font-size: 0.72rem; }
+.cp-avatar { width: 2rem; height: 2rem; border-radius: 50%; display: grid; place-items: center; overflow: hidden;
+  background: rgba(176, 124, 255, 0.18); font-size: 1rem; }
+.cp-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.cp-arrow { color: var(--text-dim); }
+.cp-proofs { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.cp-proofs li { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.2rem 0.55rem; border-radius: 999px;
+  font-size: 0.78rem; background: rgba(80, 220, 160, 0.1); border: 1px solid rgba(80, 220, 160, 0.3); }
+.cp-proofs li.is-missing { background: rgba(255, 150, 80, 0.12); border-color: rgba(255, 150, 80, 0.45); }
+.cp-proofs a { color: var(--teal); }
+.cp-steps { list-style: none; display: flex; margin: 0; padding: 0; gap: 0.25rem; font-size: 0.78rem; }
+.cp-steps li { flex: 1; text-align: center; padding: 0.25rem; border-radius: 8px; background: rgba(255,255,255,0.04); color: var(--text-dim); }
+.cp-steps li.is-done { background: rgba(80, 220, 160, 0.16); color: inherit; }
+.cp-steps li.is-now { background: rgba(176, 124, 255, 0.28); color: inherit; font-weight: 700; }
+.cp-legs { display: grid; gap: 0.35rem; }
+.cp-leg { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; padding: 0.35rem 0.6rem;
+  border-radius: 12px; background: rgba(255,255,255,0.04); font-size: 0.84rem; }
+.cp-leg small { flex-basis: 100%; color: var(--text-dim); }
+.cp-leg-to { color: var(--text-dim); }
+.cp-chip { margin-left: auto; padding: 0.05rem 0.5rem; border-radius: 999px; font-size: 0.72rem; background: rgba(255,255,255,0.08); }
+.cp-chip.is-approved { background: rgba(255, 200, 80, 0.2); }
+.cp-chip.is-paid { background: rgba(80, 220, 160, 0.25); }
+.cp-chip.is-payment-pending { background: rgba(120, 180, 255, 0.25); }
+.cp-leg .payroll-btn, .cp-review .payroll-btn { padding: 0.25rem 0.75rem; font-size: 0.8rem; border-radius: 999px; }
+.cp-review { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.cp-review:empty { display: none; }
+.cp-note { flex-basis: 100%; padding: 0.35rem 0.55rem; border-radius: 10px; border: 1px solid rgba(255,255,255,0.15);
+  background: rgba(0,0,0,0.25); color: inherit; font-size: 0.8rem; }
+.cp-audit summary { cursor: pointer; font-size: 0.76rem; color: var(--text-dim); }
+.cp-audit p { font-size: 0.76rem; color: var(--text-dim); margin: 0.25rem 0; }
+.promotion-payroll-pointer button { border-radius: 999px; }
 @keyframes supporter-pending { 50% { background: rgba(255, 200, 80, 0.1); } }
 @media (prefers-reduced-motion: reduce) { .supporter-payroll-row.is-transfer-pending { animation: none; } }
 

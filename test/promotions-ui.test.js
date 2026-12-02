@@ -629,6 +629,29 @@ test('only active musician referral campaigns with unfilled capacity accept firs
   assert.deepEqual((await activeMusicianReferralCampaign()).map(campaign => campaign.id), ['open']);
 });
 
+test('a later upload by a musician whose referral claim is filed asks for no extra referral signature', async t => {
+  const saved = ['window', 'fetch', 'location'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  t.after(() => saved.forEach(([name, value]) => value ? Object.defineProperty(globalThis, name, value) : delete globalThis[name]));
+  const musician = '0x405bb3cdf23833bb27bad6629b7cd4f01688235f';
+  const now = Date.now();
+  const signer = { provider: { getNetwork: async () => ({ chainId: 8453n }) },
+    signMessage: async () => assert.fail('no referral signature after a claim exists') };
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    DecentConfig: { ipfsUploadServiceUrl: 'https://worker.example' }, _wallet: { signer, address: musician } } });
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: { search: '', origin: 'https://site.example' } });
+  const posts = [];
+  globalThis.fetch = async (url, init) => {
+    if (init?.method === 'POST') posts.push(init);
+    return { ok: true, json: async () => ({
+      campaigns: [{ id: 'pilot', template: 'musician-referral', status: 'published', remainingAwards: 2,
+        startsAt: new Date(now - 60000).toISOString(), endsAt: new Date(now + 60000).toISOString() }],
+      claims: [{ id: 'c1', campaignId: 'pilot', subjectWallet: musician, status: 'submitted' }] }) };
+  };
+  const { recordMusicianReferralUpload } = await import('../js/promotions-ui.mjs');
+  assert.equal(await recordMusicianReferralUpload({ referrer: owner, trackId: 'new-preview' }), null);
+  assert.equal(posts.length, 0);
+});
+
 test('fixed ETH amounts show a live USD estimate only when a quote is available', async () => {
   const { ethWithUsd } = await import('../js/eth-usd-quote.mjs');
   assert.equal(ethWithUsd('2000000000000000', 3350), '0.002 ETH ($6.70)');

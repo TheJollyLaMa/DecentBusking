@@ -67,6 +67,9 @@ export async function recordMusicianReferralUpload({ referrer, trackId } = {}) {
     ? 'More than one musician referral campaign is open; register through its campaign link first.'
     : 'No open musician referral campaign is accepting this upload.');
   const w = await wallet();
+  // Evidence freezes once a claim exists; a later upload has nothing to add, so skip the extra signatures.
+  if ((publicState.claims || []).some(claim => claim.campaignId === campaign.id && claim.status !== 'rejected' &&
+      claim.subjectWallet === w.address.toLowerCase())) return null;
   const referrerWallet = await resolvedWallet(referral, w.provider);
   const mine = await signed({ action: 'view' });
   const member = mine.members?.find(item => item.campaignId === campaign.id &&
@@ -291,6 +294,14 @@ export async function enablePromotionRecipient({ claim, snapshot, status, confir
 
 let promotionEditorDialog = null;
 
+/** Leaves the calendar for Payroll → Campaign payouts, where claims are reviewed and paid. */
+export function openCampaignPayouts(from) {
+  for (let dialog = from?.closest?.('dialog'); dialog; dialog = dialog.parentElement?.closest('dialog')) dialog.close?.();
+  const doc = from?.ownerDocument || document;
+  doc.dispatchEvent(new CustomEvent('open-payroll'));
+  setTimeout(() => doc.getElementById('payroll-campaign-payouts')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 300);
+}
+
 export function openPromotionCalendarEditor({ startsAt, endsAt, campaignId, template, sourceCampaign, compact = false } = {}) {
   if (promotionEditorDialog?.open) return;
   const dialog = document.createElement('dialog');
@@ -470,7 +481,7 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
           <button data-promo-save>Save draft only</button><button type="button" data-promo-new>New draft</button>
         </form>
       </details><div data-promo-campaigns></div><h3>Attribution review</h3><div data-promo-members></div>
-      <h3>Claims &amp; payments</h3><div data-promo-claims></div>
+      <p class="promotion-payroll-pointer" data-promo-claims><button type="button" data-open-campaign-payouts>💸 Claims &amp; payouts → Payroll</button></p>
     </div>`;
   const status = root.querySelector('[data-promo-status]');
   const form = root.querySelector('form');
@@ -478,11 +489,10 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
   if (calendarOptions.customOnly) {
     input('template').parentElement.hidden = true;
     root.querySelector('[data-promo-campaigns]').hidden = true;
-    for (const selector of ['[data-promo-members]', '[data-promo-claims]']) {
-      const section = root.querySelector(selector);
-      section.previousElementSibling.hidden = true;
-      section.hidden = true;
-    }
+    const members = root.querySelector('[data-promo-members]');
+    members.previousElementSibling.hidden = true;
+    members.hidden = true;
+    root.querySelector('[data-promo-claims]').hidden = true;
     const note = document.createElement('p');
     note.textContent = 'Save a draft here, then select its calendar bar to review and publish it.';
     form.after(note);
@@ -502,7 +512,7 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
     refresh.setAttribute('aria-label', 'Refresh campaigns without signing');
     status.classList.add('rc-status');
     const workspace = root.querySelector('[data-promo-workspace]');
-    for (const selector of ['[data-promo-members]', '[data-promo-claims]']) {
+    for (const selector of ['[data-promo-members]']) {
       const contents = root.querySelector(selector);
       const heading = contents.previousElementSibling;
       const details = document.createElement('details');
@@ -863,37 +873,6 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
       </details>` : ''}</article>`).join('') || (calendarOptions.compact
         ? (activeCampaignId ? '<p>Campaign unavailable. Refresh and try again.</p>' : '')
         : '<p>No offers yet. Templates above save as drafts.</p>');
-    root.querySelector('[data-promo-claims]').innerHTML = state.claims
-      .filter(c => calendarOptions.compact ? c.campaignId === activeCampaignId : !activeCampaignId || c.campaignId === activeCampaignId).map(c => `<article class="promotion-card" data-claim="${c.id}">
-      <h4>${escape(state.campaigns.find(p => p.id === c.campaignId)?.title || c.campaignId)}</h4>
-      <p>${escape(c.wallet)} · ${money(c.amountUnits, campaignAsset(state.campaigns.find(p => p.id === c.campaignId)))} · ${escape(c.fund)} · <strong>${escape(c.status)}</strong></p>
-      <p class="promotion-terms">${escape(c.evidence)}</p>
-      ${c.subjectWallet ? `<p>Musician helped: ${escape(c.subjectWallet)}</p>` : ''}
-      ${c.legs ? `<ul>${c.legs.map(leg => `<li>${escape(leg.id)} · ${money(leg.amountUnits, campaignAsset(state.campaigns.find(p => p.id === c.campaignId)))} · ${escape(leg.status)}${leg.recipient ? ` · ${escape(leg.recipient)}` : ` · ${escape(leg.fund)}`}${leg.txHash ? ` · <a href="https://basescan.org/tx/${escape(leg.txHash)}" target="_blank" rel="noopener">receipt</a>` : ''}
-        ${leg.kind === 'wallet' && leg.status === 'approved' ? `<button type="button" data-promo-leg-enable="${escape(leg.id)}">Enable recipient</button><button type="button" data-promo-leg-pay="${escape(leg.id)}">Pay this leg</button>` : ''}
-        ${leg.kind === 'wallet' && leg.status === 'payment-pending' ? `<label>Leg transaction hash<input data-promo-leg-hash="${escape(leg.id)}" value="${escape(leg.txHash || '')}"></label><button type="button" data-promo-leg-reconcile="${escape(leg.id)}">Reconcile this leg</button><button type="button" data-promo-leg-release="${escape(leg.id)}">Review unbroadcast leg preparation</button>` : ''}
-        ${leg.match ? `<span> · ${money(leg.match.usdcUnits)} USDC match · source ${escape(leg.match.source.status)} · deposit ${escape(leg.match.deposit.status)}. Settle in Payroll after campaign completion.</span>` :
-          leg.kind === 'funding-needed' && leg.status !== 'paid' ? `<span> · Funding needed; transfer this exact ${money(leg.amountUnits, campaignAsset(state.campaigns.find(p => p.id === c.campaignId)))} allocation separately.</span><label>Fund deposit transaction hash<input data-promo-leg-hash="${escape(leg.id)}" value="${escape(leg.txHash || '')}"></label><button type="button" data-promo-leg-funding="${escape(leg.id)}">Verify fund deposit</button>` : ''}</li>`).join('')}</ul>` : ''}
-      ${(state.campaigns.find(p => p.id === c.campaignId)?.bonusAwards || []).filter(a => a.claimId === c.id).map(a => `<p data-promo-bonus="${escape(a.id)}">Extra bonus · ${money(a.amountUnits, rewardAsset(a.asset))} · <strong>${escape(a.status)}</strong>${a.txHash ? ` · <a href="https://basescan.org/tx/${escape(a.txHash)}" target="_blank" rel="noopener">receipt</a>` : ''}
-        ${a.status === 'approved' ? `<button type="button" data-promo-bonus-pay="${escape(a.id)}">Pay ${escape(rewardAsset(a.asset)?.symbol || a.asset)} bonus</button>` : ''}
-        ${a.status === 'payment-pending' ? `<label>Bonus transaction hash<input data-promo-bonus-hash="${escape(a.id)}" value="${escape(a.txHash || '')}"></label><button type="button" data-promo-bonus-reconcile="${escape(a.id)}">Reconcile bonus</button>${a.txHash ? '' : `<button type="button" data-promo-bonus-release="${escape(a.id)}">Review unbroadcast bonus preparation</button>`}` : ''}</p>`).join('')}
-      ${c.qualification?.activity ? `<p>Referral evidence · ${escape(c.qualification.window)} · assessment week ${escape(c.qualification.week)}</p><ul>
-        ${c.qualification.activity.map(v => `<li>${escape(v.wallet)} · play ${escape(v.playId)} · ${escape(v.at)} · ${escape(v.week)}</li>`).join('')}</ul>`
-      : c.qualification ? `<p>${escape(JSON.stringify(c.qualification))}</p>` : ''}
-      ${c.purchaseHash ? `<a href="https://basescan.org/tx/${escape(c.purchaseHash)}" target="_blank" rel="noopener">DVert purchase proof</a>` : ''}
-      ${c.history.map(h => `<p>${escape(h.at)} · ${escape(h.reviewer)} · ${escape(h.action)}: ${escape(h.reason)}</p>`).join('')}
-      <label>Review note (required)<input data-promo-reason maxlength="2000"></label>
-      ${state.campaigns.find(p => p.id === c.campaignId)?.template === 'sponsor' ? `
-        <label><input type="checkbox" data-promo-new-advertiser> New advertiser reviewed</label>
-        <label><input type="checkbox" data-promo-refund-reviewed> Refund and attribution dispute policy reviewed</label>` : ''}
-      ${['submitted', 'needs-evidence'].includes(c.status) ? ['approved', 'needs-evidence', 'rejected'].map(s =>
-        `<button type="button" data-promo-review="${s}">${{ approved: 'Approve & reserve reward', 'needs-evidence': 'Request more evidence', rejected: 'Reject' }[s]}</button>`).join('') : ''}
-      ${c.status === 'approved' ? `<button type="button" data-promo-review="rejected">Reject approved claim</button>${c.legs ? '' : '<button type="button" data-promo-enable>Enable recipient on router</button><button type="button" data-promo-pay>Pay approved reward</button>'}` : ''}
-      ${c.status === 'payment-pending' && !c.txHash && !c.legs ? '<button type="button" data-promo-release>Review unbroadcast preparation</button>' : ''}
-      ${!c.legs && ['approved', 'payment-pending'].includes(c.status) ? `<label>Payment transaction hash<input data-promo-hash value="${escape(c.txHash || '')}"></label>
-        <button type="button" data-promo-reconcile>Reconcile payment</button>` : ''}
-      ${c.status === 'paid' && !c.legs ? `<a href="https://basescan.org/tx/${escape(c.txHash)}" target="_blank" rel="noopener">Confirmed payment</a>` : ''}
-    </article>`).join('') || '<p>No participant claims.</p>';
     root.querySelector('[data-promo-members]').innerHTML = state.members
       .filter(m => calendarOptions.compact ? m.campaignId === activeCampaignId : !activeCampaignId || m.campaignId === activeCampaignId).map(m => `<article class="promotion-card" data-member="${escape(m.wallet)}" data-member-campaign="${escape(m.campaignId)}">
       <p>${escape(state.campaigns.find(c => c.id === m.campaignId)?.title || m.campaignId)} · ${escape(m.wallet)}</p>
@@ -1025,6 +1004,7 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
   root.addEventListener('click', event => {
     const target = event.target.closest('button');
     if (!target || target.type === 'submit') return;
+    if (target.matches('[data-open-campaign-payouts]')) return openCampaignPayouts(target);
     if (target.matches('[data-promo-unlock]')) {
       const version = generation;
       const read = ++browseId;
@@ -1090,77 +1070,6 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
         campaignId: memberCard.dataset.memberCampaign, memberWallet: memberCard.dataset.member,
         referrer: memberCard.querySelector('[data-promo-correct-ref]').value.trim(),
         reason: memberCard.querySelector('[data-promo-correct-reason]').value });
-      const card = target.closest('[data-claim]');
-      const claim = state?.claims.find(c => c.id === card?.dataset.claim);
-      if (!claim) return;
-      const legId = target.dataset.promoLegEnable || target.dataset.promoLegPay || target.dataset.promoLegReconcile ||
-        target.dataset.promoLegRelease || target.dataset.promoLegFunding;
-      const leg = claim.legs?.find(item => item.id === legId);
-      if (leg && target.dataset.promoLegEnable) return enablePromotionRecipient({
-        claim: { ...claim, wallet: leg.recipient, status: leg.status, amountUnits: leg.amountUnits }, snapshot: state, status });
-      if (leg && target.dataset.promoLegPay) return payPromotion({ claim, leg, snapshot: state, command, status });
-      if (leg && target.dataset.promoLegReconcile) {
-        const hash = card.querySelector(`[data-promo-leg-hash="${leg.id}"]`).value;
-        const result = await command({ action: 'reconcile', claimId: claim.id, legId: leg.id, txHash: hash });
-        const updated = result.claims.find(item => item.id === claim.id)?.legs.find(item => item.id === leg.id);
-        if (updated && !['payment-pending', 'pending'].includes(updated.status)) {
-          localStorage.removeItem(`decentbusking:promotion-payment:${claim.id}:${leg.id}`);
-        }
-        return result;
-      }
-      if (leg && target.dataset.promoLegRelease) {
-        if (!confirm('Inspect the owner wallet history. Confirm only if no payment transaction was broadcast.')) return;
-        const reason = prompt('Record why this leg was not broadcast:');
-        if (!reason?.trim()) return;
-        const result = await command({ action: 'release-payment-preparation', claimId: claim.id, legId: leg.id,
-          confirmNoBroadcast: true, reason });
-        localStorage.removeItem(`decentbusking:promotion-payment:${claim.id}:${leg.id}`);
-        return result;
-      }
-      if (leg && target.dataset.promoLegFunding) {
-        const hash = card.querySelector(`[data-promo-leg-hash="${leg.id}"]`).value;
-        return command({ action: 'reconcile-funding-leg', claimId: claim.id, legId: leg.id, txHash: hash });
-      }
-      const bonusId = target.dataset.promoBonusPay || target.dataset.promoBonusReconcile || target.dataset.promoBonusRelease;
-      if (bonusId) {
-        const campaign = state.campaigns.find(c => c.id === claim.campaignId);
-        const award = campaign?.bonusAwards?.find(a => a.id === bonusId);
-        if (!award) throw new Error('Extra bonus not found; refresh the admin view');
-        if (target.dataset.promoBonusPay) return sendCampaignGift({ campaign, award, snapshot: state, command, status });
-        if (target.dataset.promoBonusReconcile) return reconcileCampaignGift({ campaign, award, command,
-          txHash: card.querySelector(`[data-promo-bonus-hash="${bonusId}"]`)?.value });
-        if (!confirm('Inspect the owner wallet history. Confirm only if no bonus payment was broadcast.')) return;
-        const reason = prompt('Record why this bonus was not broadcast:');
-        if (!reason?.trim()) return;
-        return releaseCampaignGiftPreparation({ campaign, award, command, reason });
-      }
-      if (target.dataset.promoReview) return command({ action: 'review', claimId: claim.id,
-        decision: target.dataset.promoReview, reason: card.querySelector('[data-promo-reason]').value,
-        confirmNewAdvertiser: card.querySelector('[data-promo-new-advertiser]')?.checked === true,
-        confirmRefundAndDisputeReview: card.querySelector('[data-promo-refund-reviewed]')?.checked === true });
-      if (target.matches('[data-promo-enable]')) return enablePromotionRecipient({ claim, snapshot: state, status });
-      if (target.matches('[data-promo-pay]')) {
-        const sponsor = state.campaigns.find(c => c.id === claim.campaignId)?.template === 'sponsor';
-        const sponsorReviewConfirmed = !sponsor || confirm('Have you rechecked the published refund and attribution-dispute policy before this payment?');
-        if (!sponsorReviewConfirmed) return;
-        return payPromotion({ claim, snapshot: state, command, status, sponsorReviewConfirmed });
-      }
-      if (target.matches('[data-promo-release]')) {
-        if (!confirm('Inspect the owner wallet history first. Confirm only if no payment transaction was broadcast; otherwise reconcile its hash.')) return;
-        const reason = prompt('Record the wallet-history review and why no transaction was broadcast:');
-        if (!reason?.trim()) return;
-        await command({ action: 'release-payment-preparation', claimId: claim.id, confirmNoBroadcast: true, reason });
-        localStorage.removeItem(`decentbusking:promotion-payment:${claim.id}`);
-        return;
-      }
-      if (target.matches('[data-promo-reconcile]')) {
-        const key = `decentbusking:promotion-payment:${claim.id}`;
-        const journal = JSON.parse(localStorage.getItem(key) || 'null');
-        const hash = card.querySelector('[data-promo-hash]').value || journal?.hash;
-        const result = await command({ action: 'reconcile', claimId: claim.id, txHash: hash });
-        const updated = result.claims.find(c => c.id === claim.id);
-        if (updated?.status === 'paid' || updated?.lastRevertedHash === hash?.toLowerCase()) localStorage.removeItem(key);
-      }
     });
   });
   const clear = () => {
@@ -1168,7 +1077,6 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
     state = null;
     root.querySelector('[data-promo-workspace]').hidden = true;
     root.querySelector('[data-promo-campaigns]').replaceChildren();
-    root.querySelector('[data-promo-claims]').replaceChildren();
     root.querySelector('[data-promo-members]').replaceChildren();
     root.querySelector('[data-promo-funding]').textContent = '';
     status.textContent = 'Connect the admin wallet, then unlock promotions.';

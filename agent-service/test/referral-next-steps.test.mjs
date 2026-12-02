@@ -118,17 +118,15 @@ test('after “That’s them” the musician gets a what-happens-next dialog wit
   assert.deepEqual(tours, ['referrals']);
 });
 
-test('claims needing the owner light a purple trail from the left ankh to each claim, and clear when handled', () => {
+test('claims needing the owner light a purple trail from the left ankh through Payroll to each claim card, and clear when handled', () => {
   const { window } = new JSDOM(`<body><app-title></app-title>
-    <button class="radio-calendar-campaign-bar" data-campaign-id="pilot"></button>
-    <button class="radio-calendar-campaign-bar" data-campaign-id="pins"></button>
-    <button data-manage-claims="pilot">⚙ Manage</button>
-    <h3>Claims &amp; payments</h3><div data-promo-claims>
-      <article data-claim="c1"><h4>Pilot</h4></article><article data-claim="c2"><h4>Pilot</h4></article>
-      <article data-claim="c3"><h4>Pilot</h4></article></div></body>`);
+    <button data-manage-claims="pilot">💸 Payouts</button>
+    <section id="payroll-campaign-payouts"><div><h4>🎟 Campaign payouts</h4></div>
+      <article data-claim="c1"><h5>Pilot</h5></article><article data-claim="c2"><h5>Pilot</h5></article>
+      <article data-claim="c3"><h5>Pilot</h5></article></section></body>`);
   const doc = window.document;
   const header = doc.querySelector('app-title').attachShadow({ mode: 'open' });
-  header.innerHTML = '<div class="ankh-left"><ul><li data-admin-item>Admin</li><li data-radio-programming-item>Admin DCal</li></ul></div>';
+  header.innerHTML = '<div class="ankh-left"><ul><li data-admin-item>Admin</li><li data-radio-programming-item>Admin DCal</li><li data-payroll-item>Payroll</li></ul></div>';
   const state = { campaigns: [{ id: 'pilot' }, { id: 'pins' }], claims: [
     { id: 'c1', campaignId: 'pilot', status: 'submitted' }, { id: 'c2', campaignId: 'pilot', status: 'approved' },
     { id: 'c3', campaignId: 'pilot', status: 'paid' }, { id: 'c4', campaignId: 'pins', status: 'payment-pending' },
@@ -138,17 +136,16 @@ test('claims needing the owner light a purple trail from the left ankh to each c
   renderCampaignClaimTrail(doc, actions);
   const badge = target => target.querySelector(':scope > .campaign-claim-badge');
   assert.equal(badge(header.querySelector('.ankh-left')).textContent, '3');
-  assert.match(badge(header.querySelector('.ankh-left')).title, /Admin DCal → campaign → Claims & payments/);
-  assert.equal(badge(header.querySelector('[data-radio-programming-item]')).textContent, '3');
+  assert.match(badge(header.querySelector('.ankh-left')).title, /Payroll → Campaign payouts/);
+  assert.equal(badge(header.querySelector('[data-payroll-item]')).textContent, '3');
+  assert.equal(badge(header.querySelector('[data-radio-programming-item]')), null, 'claims are no longer handled in the calendar');
   assert.equal(badge(header.querySelector('[data-admin-item]')), null, 'Admin Nft Mint keeps its own trails');
   assert.ok(header.querySelector('[data-campaign-claim-style]'));
-  assert.equal(badge(doc.querySelector('[data-campaign-id="pilot"]')).textContent, '2');
-  assert.equal(badge(doc.querySelector('[data-campaign-id="pins"]')).textContent, '1');
+  assert.equal(badge(doc.querySelector('#payroll-campaign-payouts h4')).textContent, '3');
   assert.equal(badge(doc.querySelector('[data-manage-claims]')).textContent, '2');
-  assert.equal(badge(doc.querySelector('h3')).textContent, '2');
-  assert.equal(badge(doc.querySelector('[data-claim="c1"] h4')).title, '1 Review this claim');
-  assert.equal(badge(doc.querySelector('[data-claim="c2"] h4')).title, '1 Pay this claim');
-  assert.equal(badge(doc.querySelector('[data-claim="c3"] h4')), null);
+  assert.equal(badge(doc.querySelector('[data-claim="c1"] h5')).title, '1 Review this claim');
+  assert.equal(badge(doc.querySelector('[data-claim="c2"] h5')).title, '1 Pay this claim');
+  assert.equal(badge(doc.querySelector('[data-claim="c3"] h5')), null);
   renderCampaignClaimTrail(doc, actions);
   assert.equal(header.querySelectorAll('.campaign-claim-badge').length, 2, 'rerendering does not duplicate badges');
   renderCampaignClaimTrail(doc, []);
