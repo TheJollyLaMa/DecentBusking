@@ -94,6 +94,13 @@ Do not present an old invitation or historical readiness report as a currently
 available slot. Distinguish per-booking escrow from a recoverable earmarked fund.
 The assistant cannot book, approve, fund or claim for anyone.
 
+## Referrals and campaigns
+
+Referral campaigns are listed on DCal; the referral bunny is
+`?tutorial=referrals`. **That's them** on **Who brought you here?** is a free
+signature, never a payment. Rewards are only the published campaign's legs,
+reviewed and paid by the owner on Base; promise no payout, amount or timing.
+
 ## DVert: attention that supports the community
 
 Help interested people share their artistic/productive work through an approved

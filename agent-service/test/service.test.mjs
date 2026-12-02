@@ -715,3 +715,75 @@ test('the 20-call session ceiling counts both passes, not just visitor messages'
   assert.equal(count, 20);
   assert.equal(readState(f.settings.stateFile).calls, 20);
 });
+
+import { redactQuestion, createUnanswered } from '../unanswered.mjs';
+import { dbuskerAdminAuthorization } from '../admin-auth.mjs';
+
+async function stewardRequest(f, signer, command, { issuedAt = new Date().toISOString(), origin = f.settings.origin } = {}) {
+  const body = { address: signer.address, origin, issuedAt, command };
+  body.signature = await signer.signMessage(dbuskerAdminAuthorization(body));
+  return f.request('/steward', body);
+}
+
+test('unanswered questions are redacted, grouped by month and expire', () => {
+  assert.equal(redactQuestion('Send to 0x807061DF657A7697c04045dA7d16D941861cAABc or jolly.base.eth, mail me@x.io, see https://a.b/c tx 0x' + 'a'.repeat(64)),
+    'Send to [wallet] or [ens], mail [email], see [link] tx [tx]');
+  assert.equal(redactQuestion('call +1 (555) 123-4567 about #12345678').includes('555'), false);
+  assert.ok(redactQuestion('x'.repeat(900)).length <= 500);
+  let time = Date.parse('2026-12-01T12:00:00Z');
+  const db = new DatabaseSync(':memory:');
+  const log = createUnanswered(db, () => time);
+  log.record({ question: 'How do I renew my ENS name?', outcome: 'insufficient_evidence', task: 'general', digest: 'd1' });
+  log.record({ question: 'how do i RENEW my ens name??', outcome: 'missing_evidence', task: 'general', digest: 'd1' });
+  log.record({ question: 'What is a DVert?', outcome: 'missing_evidence', task: 'general', digest: 'd1' });
+  const [top, next] = log.list('2026-12');
+  assert.equal(top.count, 2);
+  assert.equal(next.count, 1);
+  assert.equal(top.firstDay, '2026-12-01');
+  assert.equal(Object.keys(top).some(key => /wallet|session/i.test(key)), false);
+  assert.equal(log.mark([top.id], 'trained', 'd1'), 1);
+  log.record({ question: 'How do I renew my ENS name?', outcome: 'missing_evidence', task: 'general', digest: 'd1' });
+  assert.equal(log.list('2026-12')[0].status, 'trained');
+  log.record({ question: 'How do I renew my ENS name?', outcome: 'missing_evidence', task: 'general', digest: 'd2' });
+  assert.equal(log.list('2026-12')[0].status, 'open', 'a newer handoff that still cannot answer reopens it');
+  time += 121 * 86_400_000;
+  assert.deepEqual(log.list('2026-12'), []);
+  db.close();
+});
+
+test('steward dashboard is owner-signed and reports stats, credits and anonymous unanswered questions', async t => {
+  const owner = Wallet.createRandom();
+  const f = await fixture(t, { settings: { owner: owner.address } });
+  const session = await f.login();
+  const asked = `0x${'9'.repeat(40)}`;
+  const unknown = await f.request('/chat', { message: `Can ${asked} zzqx fnord?`, consent: true }, session.token);
+  assert.equal(unknown.body.abstained, true);
+  assert.equal((await f.request('/chat', { message: 'How do payroll funds work?', consent: true }, session.token)).status, 200);
+
+  assert.equal((await stewardRequest(f, f.wallet, { action: 'dashboard' })).status, 403);
+  assert.equal((await stewardRequest(f, owner, { action: 'dashboard' }, { issuedAt: new Date(Date.now() - 600000).toISOString() })).status, 401);
+  assert.equal((await stewardRequest(f, owner, { action: 'dashboard' }, { origin: 'https://evil.example' })).status, 403);
+  const forged = { address: owner.address, origin: f.settings.origin, issuedAt: new Date().toISOString(), command: { action: 'dashboard' } };
+  forged.signature = await f.wallet.signMessage(dbuskerAdminAuthorization(forged));
+  assert.equal((await f.request('/steward', forged)).status, 401);
+
+  const dashboard = await stewardRequest(f, owner, { action: 'dashboard' });
+  assert.equal(dashboard.status, 200, JSON.stringify(dashboard.body));
+  assert.equal(dashboard.body.stats.questions, 2);
+  assert.equal(dashboard.body.stats.answered, 1);
+  assert.equal(dashboard.body.stats.unanswered, 1);
+  assert.deepEqual(dashboard.body.credits, { used: 1, limit: f.settings.maxCalls });
+  assert.equal(dashboard.body.billing.available, false);
+  assert.equal(dashboard.body.unanswered.length, 1);
+  assert.equal(dashboard.body.unanswered[0].question, 'Can [wallet] zzqx fnord?');
+  assert.doesNotMatch(JSON.stringify(dashboard.body), new RegExp(`${f.wallet.address.slice(2)}|${asked.slice(2)}`, 'i'));
+
+  const marked = await stewardRequest(f, owner, { action: 'mark', ids: [dashboard.body.unanswered[0].id], status: 'dismissed' });
+  assert.equal(marked.body.updated, 1);
+  assert.equal((await stewardRequest(f, owner, { action: 'dashboard' })).body.unanswered[0].status, 'dismissed');
+});
+
+test('steward dashboard is unavailable until an owner wallet is configured', async t => {
+  const f = await fixture(t);
+  assert.equal((await stewardRequest(f, f.wallet, { action: 'dashboard' })).status, 503);
+});

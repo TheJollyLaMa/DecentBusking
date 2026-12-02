@@ -28,6 +28,9 @@ const PAYROLL_LINK_STYLE = `
     background: rgba(240, 192, 64, 0.12);
   }
   .payroll-nav-item[hidden] { display: none; }
+  .payroll-nav-item[data-dbusker-admin-item] { display: flex; align-items: center; gap: 0.45rem; }
+  .payroll-nav-item[data-dbusker-admin-item][hidden] { display: none; }
+  .payroll-nav-item img { order: -1; width: 22px; height: 22px; border-radius: 50%; object-fit: cover; }
 `;
 
 function patchAppTitle() {
@@ -81,6 +84,7 @@ function _injectPayrollLink(shadowRoot) {
   leftMenu.appendChild(historyItem);
   for (const [label, eventName, datasetKey] of [
     ['Admin Nft Mint', 'open-admin', 'adminItem'], ['Payroll', 'open-payroll', 'payrollItem'],
+    ['DBusker', 'open-dbusker-admin', 'dbuskerAdminItem'],
   ]) {
     const item = document.createElement('li');
     item.className = 'payroll-nav-item';
@@ -93,6 +97,12 @@ function _injectPayrollLink(shadowRoot) {
       notice.setAttribute('role', 'status');
       notice.textContent = queueNotice;
       item.appendChild(notice);
+    }
+    if (eventName === 'open-dbusker-admin') {
+      const icon = document.createElement('img');
+      icon.src = 'img/D_Busker.jpeg';
+      icon.alt = '';
+      item.appendChild(icon);
     }
     item.hidden = !isAdminWallet();
     item.addEventListener('click', event => {

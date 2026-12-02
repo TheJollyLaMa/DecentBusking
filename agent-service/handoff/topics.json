@@ -153,5 +153,24 @@
     "aliases": ["clone", "fork", "hosting", "host my own", "own community", "own radio", "own beacon", "own signal"],
     "terms": ["setup configuration independent hosting license attribution permission"],
     "files": ["README.md", "NOTICE", "discord-bot/README.md", "WHITEPAPER.md", "docs/CONTRACTS.md"]
+  },
+  {
+    "id": "referrals",
+    "entryFiles": ["docs/PROMOTIONS.md", "docs/NEWCOMERS.md"],
+    "entryEvidence": {
+      "docs/PROMOTIONS.md": ["### Who brought you here? (inviters)", "Referral enrollment is automatic"],
+      "docs/NEWCOMERS.md": "### Join a referral campaign with the bunny"
+    },
+    "aliases": ["who brought you here", "who invited you", "invite link", "invitation link", "referral link", "my inviter", "inviter", "referrer", "referral", "referrals", "referral campaign", "refer a musician", "refer a friend", "referred", "that s them", "thats them", "copy invite", "musician referral", "invited me"],
+    "terms": ["referral inviter referrer invitation campaign minted song mintRecipient signed radio votes enroll automatic claim review Base DCal For you Copy invite set-inviter"],
+    "files": ["docs/PROMOTIONS.md", "docs/NEWCOMERS.md", "js/inviter-prompt.mjs", "js/profile-inbox.mjs", "js/promotions.mjs", "discord-bot/promotions.js", "js/tutorial.js"]
+  },
+  {
+    "id": "ens-gift",
+    "entryFiles": ["docs/PROMOTIONS.md"],
+    "entryEvidence": { "docs/PROMOTIONS.md": "#### One-year ENS name gifts" },
+    "aliases": ["eth name", "ens name", "ens gift", "name gift", "free ens", "renew my ens", "renew the name", "renew my name", "one year name"],
+    "terms": ["ENS one-year eth name gift Ethereum mainnet registration recipient renew expiry grace period cap"],
+    "files": ["docs/PROMOTIONS.md", "js/ens-name-gift.mjs", "js/profile-inbox.mjs"]
   }
 ]

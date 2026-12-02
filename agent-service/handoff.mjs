@@ -51,6 +51,9 @@ export function questionInstructions(pack, message, history = []) {
   if (matches.some(({ topic }) => topic.id === 'music-catalog')) {
     guides.push('For current music questions, use the live catalog/radio evidence when present. Distinguish newest catalog entries from the track reported as playing, mention the source timestamps and any index warning, and never invent songs or claim completeness. If live evidence is absent, say current music could not be verified.');
   }
+  if (matches.some(({ topic }) => ['referrals', 'ens-gift'].includes(topic.id))) {
+    guides.push('For referral questions: invite links are ?inviter=1&ref=<name.eth> or ?promotion=<id>&ref=<wallet>. On Who brought you here? the newcomer taps the referrer avatar, then That\'s them, a free signature, not a payment. One inviter per wallet, permanent except an audited steward correction; no self-referral; Not yet only snoozes the card until an inviter is recorded. A musician referral needs a minted song whose mint recipient is the newcomer\'s own wallet (upload date does not matter; split, co-owned or transferred songs do not count), the inviter confirmed first, then the campaign\'s required signed radio votes (thumbs up or down, any song) inside the window. The first signed vote enrolls; votes cast before that do not count. The referrer\'s claim is filed automatically and the owner reviews and pays it on Base, up to max awards. Referrers copy their link from Profile, For you, Copy invite. Rewards are only the published ETH/USDC/ERC-20/NFT legs; a published one-year .eth gift registers on Ethereum mainnet (the only non-Base step) and the recipient renews it. Never promise a payout, amount, name or timing beyond the published campaign; check DCal.');
+  }
   if (matches.some(({ topic }) => ['steward', 'independent-host', 'multisig', 'seed'].includes(topic.id))) {
     guides.push(pack.stewardship);
   }

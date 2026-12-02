@@ -482,6 +482,31 @@ latter. Do not copy any output into public issues or analytics. Local
 equivalents are `npm run accounting:report`, `npm run reviews:report` and
 `npm run unknowns:report`.
 
+### Owner steward panel (left ankh → DBusker)
+
+The owner wallet sees a **DBusker** item with his avatar in the left ankh menu.
+It opens a monthly panel: questions asked, answered, couldn't answer,
+clarified, deeper reviews, errors/cancelled and tokens; credit left this cycle
+(provider dollar spend against `DBUSKER_MONTHLY_BUDGET_USD` when billing is
+configured, otherwise "unavailable", plus the lifetime `DBUSKER_MAX_CALLS`
+counter); handoff digest/approval; and the grouped list of questions DBusker
+could not answer, most-asked first. Mark each **Trained ✓** or **Dismiss**, or
+copy the month as Markdown for FAQ training. A trained question reopens if a
+newer handoff still cannot answer it.
+
+The panel calls `POST /steward` with a fresh personal-sign message
+(`DBusker steward dashboard v1`, wallet, site origin, issued time, command).
+The server accepts it only from `DBUSKER_OWNER_ADDRESS`, the configured site
+origin and within five minutes; it works even while chat is paused. Opening
+the panel is a read-only signature (no transaction); marking signs again.
+
+The panel's question log is separate from the per-wallet capture above. Only
+the question text from signed-in sessions is kept, after removing emails,
+links, transaction hashes, wallets, ENS names, CIDs, handles, phone and long
+numbers. No wallet, session, answer or exact time is stored: near-duplicates
+are grouped per month with a count and first/last day, and entries are deleted
+after 120 days. The consent text discloses this.
+
 The latest successful provider-backed answer offers a collapsed **preview**
 containing exactly one question, answer, public source links, routing receipt
 and handoff digest. Opening it does not save anything. The clearly labeled

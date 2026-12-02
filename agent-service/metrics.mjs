@@ -3,7 +3,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readHandoff, directory } from './handoff.mjs';
 
-export function createMetrics(db) {
+export const QUESTION_KINDS = ['answered', 'unanswered', 'clarified', 'errors', 'cancelled'];
+const monthOf = time => new Date(time).toISOString().slice(0, 7);
+
+export function createMetrics(db, now = Date.now) {
   db.exec(`CREATE TABLE IF NOT EXISTS route_totals (
     digest TEXT NOT NULL, mode TEXT NOT NULL, task TEXT NOT NULL, tier TEXT NOT NULL,
     model TEXT NOT NULL, attempt INTEGER NOT NULL, outcome TEXT NOT NULL,
@@ -16,11 +19,41 @@ export function createMetrics(db) {
     calls=calls+1, latency_ms=latency_ms+excluded.latency_ms,
     input_tokens=input_tokens+excluded.input_tokens, output_tokens=output_tokens+excluded.output_tokens,
     usage_missing=usage_missing+excluded.usage_missing`);
+  // Monthly counters only: no prompts, wallets, sessions or per-question timestamps.
+  db.exec(`CREATE TABLE IF NOT EXISTS month_totals (
+    month TEXT NOT NULL, kind TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (month, kind)
+  )`);
+  const bump = db.prepare(`INSERT INTO month_totals VALUES (?, ?, ?)
+    ON CONFLICT (month, kind) DO UPDATE SET count=count+excluded.count`);
+  const add = (kind, amount = 1) => { if (amount) bump.run(monthOf(now()), kind, amount); };
   return {
     record({ digest, route, attempt, outcome, latencyMs, usage }) {
       record.run(digest, route.mode, route.task, route.tier, route.model, attempt, outcome,
         Math.max(0, Math.round(latencyMs)), usage?.inputTokens ?? 0, usage?.outputTokens ?? 0, usage ? 0 : 1);
+      add('provider_calls');
+      add('input_tokens', usage?.inputTokens ?? 0);
+      add('output_tokens', usage?.outputTokens ?? 0);
+      add('usage_missing', usage ? 0 : 1);
+      if (attempt > 1) add('deeper_passes');
     },
+    question(kind, { escalated = false } = {}) {
+      if (!QUESTION_KINDS.includes(kind)) throw new Error(`Unknown question outcome ${kind}`);
+      add(kind);
+      if (escalated) add('escalated');
+    },
+  };
+}
+
+export function monthReport(db, month) {
+  const rows = db.prepare('SELECT kind, count FROM month_totals WHERE month = ?').all(month);
+  const value = Object.fromEntries(rows.map(row => [row.kind, row.count]));
+  const get = kind => value[kind] ?? 0;
+  return {
+    month, questions: QUESTION_KINDS.reduce((total, kind) => total + get(kind), 0),
+    answered: get('answered'), unanswered: get('unanswered'), clarified: get('clarified'),
+    errors: get('errors'), cancelled: get('cancelled'), escalated: get('escalated'),
+    deeperPasses: get('deeper_passes'), providerCalls: get('provider_calls'),
+    inputTokens: get('input_tokens'), outputTokens: get('output_tokens'), usageMissing: get('usage_missing'),
   };
 }
 

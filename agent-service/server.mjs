@@ -10,7 +10,9 @@ import { directory, readHandoff, isApproved, questionInstructions } from './hand
 import { askModel } from './model.mjs';
 import { createRetriever, matchTopics } from './knowledge.mjs';
 import { MODES, selectRoute, deeperRoute, fitContext, finalAnswer } from './routing.mjs';
-import { createMetrics } from './metrics.mjs';
+import { createMetrics, monthReport } from './metrics.mjs';
+import { createUnanswered, month as monthOf } from './unanswered.mjs';
+import { verifyOwnerCommand } from './admin-auth.mjs';
 import { chainIntent, createChainReader } from './chain.mjs';
 import { createAccounting, validUsage } from './accounting.mjs';
 import { createBilling } from './billing.mjs';
@@ -41,6 +43,7 @@ export function loadSettings(env = process.env) {
     chainEnabled: env.DBUSKER_CHAIN_ENABLED === 'true', accessMode,
     billingKey: env.DBUSKER_BILLING_KEY || '', billingProject: env.DBUSKER_BILLING_PROJECT_ID || '',
     monthlyBudget: Number(env.DBUSKER_MONTHLY_BUDGET_USD || 0),
+    owner: env.DBUSKER_OWNER_ADDRESS ? getAddress(env.DBUSKER_OWNER_ADDRESS) : '',
   };
 }
 
@@ -51,7 +54,8 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
   const db = new DatabaseSync(settings.stateFile);
   chmodSync(settings.stateFile, 0o600);
   db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS budget (id INTEGER PRIMARY KEY CHECK(id=1), calls INTEGER NOT NULL); INSERT OR IGNORE INTO budget VALUES (1,0)');
-  const metrics = createMetrics(db);
+  const metrics = createMetrics(db, now);
+  const unanswered = createUnanswered(db, now);
   const accounting = createAccounting(db, now);
   const billing = createBilling({ apiKey: settings.billingKey, projectId: settings.billingProject,
     monthlyBudget: settings.monthlyBudget, now, fetchImpl: billingFetch });
@@ -135,6 +139,26 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
         active.get(key)?.abort(problem(401, 'Signed out.'));
         sessions.delete(key);
         return send(200, { cleared: true });
+      }
+      if (request.url === '/steward' && request.method === 'POST') {
+        limit(`steward:${request.socket.remoteAddress}`, 30);
+        const command = verifyOwnerCommand(await body(request), { owner: settings.owner, origin: settings.origin, now });
+        if (command.action === 'mark') {
+          return send(200, { updated: unanswered.mark(command.ids, command.status, pack.digest) });
+        }
+        if (command.action !== 'dashboard') throw problem(400, 'Unknown steward action.');
+        const period = command.month ?? monthOf(now());
+        const questions = unanswered.list(period);
+        let spend;
+        try { spend = { available: true, ...await billing() }; }
+        catch (error) { spend = { available: false, reason: error.status ? error.message : 'Billing provider is unavailable right now.' }; }
+        let approved = false;
+        try { approved = isApproved(pack, settings.approvalFile); } catch { approved = false; }
+        return send(200, { month: period, months: [...new Set([monthOf(now()), ...unanswered.months()])],
+          stats: monthReport(db, period), billing: spend,
+          credits: { used: db.prepare('SELECT calls FROM budget WHERE id=1').get().calls, limit: settings.maxCalls },
+          service: { enabled: settings.enabled, approved, digest: pack.digest, commit: pack.commit, indexedAt: pack.indexedAt },
+          unanswered: questions });
       }
       ready();
       if (request.url === '/budget' && request.method === 'GET') {
@@ -233,6 +257,7 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
         if (active.size >= 3) throw problem(429, 'DBusker is busy. Please try shortly.');
         const intent = settings.chainEnabled ? chainIntent(message, session.wallet, session.chainIntent) : null;
         if (!intent) session.chainIntent = null;
+        if (intent?.clarification) metrics.question('clarified');
         if (intent?.clarification) return send(200, { answer: intent.clarification, abstained: true, sources: [],
           handoffDigest: pack.digest, routing: { mode, task: 'sensitive', models: [], tiers: [], attempts: 0,
             review: 'insufficient_evidence', escalation: 'missing_evidence' } });
@@ -252,6 +277,8 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
           const result = { answer, abstained: true, sources: [], handoffDigest: pack.digest,
             routing: { mode, task: route.task, models: [], tiers: [], attempts: 0, review: 'insufficient_evidence', escalation: 'missing_evidence' } };
           session.exchange = { id: token(), question: message.trim(), answer, sources: [], routing: result.routing, handoffDigest: pack.digest };
+          metrics.question('unanswered');
+          if (session.verified) unanswered.record({ question: message, outcome: 'missing_evidence', task: route.task, digest: pack.digest });
           return send(200, { ...result, ...(session.verified
             ? { exchangeId: session.exchange.id, captured: accounting.capture(session.wallet, session.exchange) } : {}) });
         }
@@ -260,10 +287,12 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
         const disconnect = () => { if (!response.writableEnded) controller.abort(problem(499, 'Visitor disconnected.')); };
         response.on('close', disconnect);
         active.set(key, controller);
+        let counted = false;
         try {
           if (needsMusic) {
             sources.splice(6);
-            try { sources.push(...await musicRead({ signal: controller.signal })); }
+            // Live evidence goes first so context trimming drops static sources before it.
+            try { sources.unshift(...await musicRead({ signal: controller.signal })); }
             catch (error) {
               if (controller.signal.aborted) throw controller.signal.reason;
               throw problem(503, 'Live music details are temporarily unavailable; no current music answer was generated.');
@@ -329,8 +358,16 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
             } };
           session.exchange = { id: token(), question: message.trim(), answer: result.answer,
             sources: result.sources, routing: result.routing, handoffDigest: pack.digest };
+          counted = true;
+          metrics.question(result.abstained ? 'unanswered' : 'answered', { escalated: used.length > 1 });
+          if (result.abstained && session.verified) {
+            unanswered.record({ question: message, outcome: answer.review, task: route.task, digest: pack.digest });
+          }
           return send(200, { ...result, ...(session.verified ? { exchangeId: session.exchange.id,
             captured: result.abstained ? accounting.capture(session.wallet, session.exchange) : null } : {}) });
+        } catch (error) {
+          if (!counted) metrics.question(controller.signal.aborted ? 'cancelled' : 'errors');
+          throw error;
         } finally {
           clearTimeout(timeout);
           response.off('close', disconnect);
