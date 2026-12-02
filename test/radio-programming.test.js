@@ -50,10 +50,23 @@ function programmingPanelFixture() {
   require('node:vm').runInNewContext(source, context);
   listeners.get('DOMContentLoaded')();
   return { html, elements, requests, context, mounted: () => mounted, calendar: () => calendarOptions,
-    dispatch: name => listeners.get(name)(),
+    dispatch: (name, detail) => listeners.get(name)({ detail }),
     role: value => { allowRole = value; }, waitForRole: promise => { roleCheck = promise; },
     waitForPromotions: promise => { promotionsCheck = promise; } };
 }
+
+test('opening Admin preserves the pending NFT badge until the queue changes, while disconnect clears it', async () => {
+  const f = programmingPanelFixture();
+  f.dispatch('mint-queue-count-updated', { count: 3 });
+  const badge = f.elements.get('admin-mint-pending-badge');
+  assert.equal(badge.textContent, '3');
+  await f.dispatch('open-admin');
+  assert.equal(badge.textContent, '3');
+  assert.equal(badge.hidden, false);
+  f.context.window._wallet = {};
+  f.dispatch('wallet-disconnected');
+  assert.equal(badge.hidden, true);
+});
 
 test('left-ankh programming opens its own authorized calendar, not Admin or its other services', async () => {
   const f = programmingPanelFixture();
