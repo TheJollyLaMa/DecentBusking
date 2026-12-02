@@ -1980,9 +1980,16 @@ test('ENS name gifts require recipient choice, admin price approval, and verifie
   assert.throws(() => validatePromotionCheckpoint(invalidReviewer), /Invalid promotions checkpoint/);
   f.setTime(Date.parse(campaign.claimDeadline) + 1);
   const { activeReferralInvites } = await import('../js/profile-inbox.mjs');
-  const cards = activeReferralInvites(await f.service.publicState(), alice.address, Date.parse(campaign.claimDeadline) + 1);
-  assert.equal(cards.length, 1, 'the public profile keeps delivered-name instructions after claims close');
+  const publicState = await f.service.publicState();
+  const cards = activeReferralInvites(publicState, alice.address, Date.parse(campaign.claimDeadline) + 1);
+  assert.equal(cards.length, 1, 'the public profile keeps the card while the approved referral payout is owed');
   assert.equal(cards[0].giftAwards[0].ensName.name, 'myname.eth');
+  const monthLater = Date.parse(delivered.deliveredAt) + 30 * 86400000;
+  assert.equal(activeReferralInvites(publicState, alice.address, monthLater)[0]?.forYou, 'unsettled', 'the approved referral payout keeps the card until it is paid');
+  const { campaignHistory } = await import('../js/campaign-history.mjs');
+  const [history] = campaignHistory(publicState, alice.address, monthLater);
+  assert.equal(history.gifts[0].ensName.name, 'myname.eth', 'renewal details stay reachable in Campaign history');
+  assert.ok(history.receipts.some(receipt => receipt.kind === 'ens'));
 });
 
 test('Canopy pinning campaigns draw from dcanopy-pinners, read Canopy node progress and carry Canopy work references', async () => {

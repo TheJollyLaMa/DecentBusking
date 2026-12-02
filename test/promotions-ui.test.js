@@ -554,7 +554,7 @@ test('Supporter payroll sends one #75 from the admin wallet only after a journal
   assert.deepEqual(buttons(), []);
 });
 
-test('ENS awards keep name selection and renewal instructions in For You after the offer ends', async () => {
+test('ENS awards stay in For You until delivered, celebrate for a week, then live in Campaign history', async () => {
   const { activeReferralInvites, renderReferralInviteCard } = await import('../js/profile-inbox.mjs');
   const wallet = '0x' + '12'.repeat(20);
   const now = Date.parse('2026-11-15T00:00:00Z');
@@ -565,9 +565,11 @@ test('ENS awards keep name selection and renewal instructions in For You after t
       ensName: { capAsset: 'eth', capUnits: '5000000000000000', minLength: 5 } }],
     giftAwards: [{ trigger: 'participation', amountUnits: '0', status: 'supporter-only',
       ensName: { status: 'owed', history: [] } }] };
-  assert.deepEqual(activeReferralInvites({ participantProfiles: [profile] }, wallet, now), [profile]);
-  assert.deepEqual(activeReferralInvites({ participantProfiles: [{ ...profile, giftAwards: [] }] }, wallet, now), [],
-    'a Supporter alone does not keep the expired invitation visible');
+  const ids = (state, at = now) => activeReferralInvites(state, wallet, at).map(item => `${item.campaignId}:${item.forYou}`);
+  assert.deepEqual(ids({ participantProfiles: [profile] }), ['offer-1:unsettled']);
+  assert.deepEqual(ids({ participantProfiles: [{ ...profile, giftAwards: [], supporterToken: { eligible: true, delivery: 'delivered' } }] }), [],
+    'nothing owed and nothing paid: the expired invitation leaves For You');
+  assert.deepEqual(ids({ participantProfiles: [{ ...profile, giftAwards: [] }] }), ['offer-1:unsettled'], 'an owed Supporter token keeps it');
   assert.deepEqual(activeReferralInvites({ participantProfiles: [profile] }, '0x' + '34'.repeat(20), now), []);
   const node = tag => ({ tag, children: [], dataset: {}, style: { setProperty() {} }, content: { cloneNode: () => ({}) },
     classList: { add() {}, remove() {} }, append(...items) { this.children.push(...items); },
@@ -578,11 +580,13 @@ test('ENS awards keep name selection and renewal instructions in For You after t
   assert.ok(walk(card).some(n => n.textContent === '🪪 name gift pending'));
   assert.match(walk(card).find(n => n.className?.includes('inbox-gift')).textContent, /🎁$/);
   profile.supporterToken.delivery = 'delivered';
-  assert.deepEqual(activeReferralInvites({ participantProfiles: [profile] }, wallet, now), [profile]);
+  assert.deepEqual(ids({ participantProfiles: [profile] }), ['offer-1:unsettled'], 'the name gift is still owed');
   const namePendingCard = renderReferralInviteCard(profile, { wallet, doc, now });
   assert.match(walk(namePendingCard).find(n => n.className?.includes('inbox-gift')).textContent, /🎁$/);
-  profile.giftAwards[0].ensName.status = 'delivered';
-  assert.deepEqual(activeReferralInvites({ participantProfiles: [profile] }, wallet, now), [profile]);
+  Object.assign(profile.giftAwards[0].ensName, { status: 'delivered', name: 'myname.eth',
+    deliveredAt: '2026-11-14T00:00:00Z', expiresAt: '2027-11-14T00:00:00Z' });
+  assert.deepEqual(ids({ participantProfiles: [profile] }), ['offer-1:celebrate']);
+  assert.deepEqual(ids({ participantProfiles: [profile] }, Date.parse('2026-11-21T00:00:01Z')), [], 'a week after delivery it moves to history');
   const deliveredCard = renderReferralInviteCard(profile, { wallet, doc, now });
   assert.ok(walk(deliveredCard).some(n => n.textContent === '🪪 your .eth name'));
   assert.match(walk(deliveredCard).find(n => n.className?.includes('inbox-gift')).textContent, /✅$/);
@@ -674,7 +678,7 @@ test('For You pinner cards show verified day progress only during the campaign',
       { day: '2026-11-30', successfulChecks: 3, failedChecks: 9, qualified: false },
       { day: '2026-12-01', successfulChecks: 22, failedChecks: 1, qualified: true }] };
   const other = { ...stats, wallet: '0x' + '56'.repeat(20) };
-  assert.deepEqual(activePinnerCampaigns({ participantProfiles: [stats, other] }, wallet, now), [stats]);
+  assert.deepEqual(activePinnerCampaigns({ participantProfiles: [stats, other] }, wallet, now), [{ ...stats, forYou: 'active' }]);
   const node = tag => ({ tag, children: [], dataset: {}, style: { setProperty() {} },
     classList: { add() {}, remove() {} }, append(...items) { this.children.push(...items); },
     setAttribute() {}, addEventListener() {} });
@@ -696,11 +700,11 @@ test('For You pinner cards show verified day progress only during the campaign',
   assert.ok(fits.some(n => /^Your first full day starts Tue, Dec 1, 12:00 AM EST · joining day never counts$/.test(n.textContent || '')));
   const ended = Date.parse('2027-01-10T00:00:00Z');
   assert.deepEqual(activePinnerCampaigns({ participantProfiles: [stats] }, wallet, ended), []);
-  const owed = { ...stats, approvedUnits: '1000000000000000' };
-  assert.deepEqual(activePinnerCampaigns({ participantProfiles: [owed] }, wallet, ended), []);
+  const owed = { ...stats, approvedUnits: '1000000000000000', claimStatus: 'approved' };
+  assert.equal(activePinnerCampaigns({ participantProfiles: [owed] }, wallet, ended)[0].forYou, 'unsettled', 'an approved bonus stays until paid');
 });
 
-test('For You requires this wallet’s invitation or enrollment and the offer window, not the claims window', async () => {
+test('For You requires this wallet’s invitation or enrollment and the offer window, or something still owed', async () => {
   const { activeReferralInvites, activePinnerCampaigns } = await import('../js/profile-inbox.mjs');
   const wallet = '0x' + 'ab'.repeat(20);
   const start = Date.UTC(2026, 10, 28), end = start + 86400000;
@@ -711,7 +715,8 @@ test('For You requires this wallet’s invitation or enrollment and the offer wi
     assert.equal(visible({ invited: true }, start - 1), 0);
     assert.equal(visible({ invited: true }, start), 1);
     assert.equal(visible({ registered: true }, end - 1), 1);
-    assert.equal(visible({ invited: true, pendingUnits: '25' }, end), 0);
+    assert.equal(visible({ invited: true }, end), 0);
+    assert.equal(visible(template === 'pinner' ? { registered: true, claimStatus: 'submitted' } : { invited: true, pendingUnits: '25' }, end), 1);
     assert.equal(visible({}, start), 0);
     assert.equal(visible({ registered: true, wallet: '0x' + 'cd'.repeat(20) }, start), 0);
     for (const status of ['paused', 'draft', 'closed', 'archived']) assert.equal(visible({ invited: true, status }, start), 0);

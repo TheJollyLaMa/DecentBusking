@@ -24,7 +24,7 @@
   <title>Decent🦚Busking</title>
   <link rel="icon" type="image/svg+xml" href="./img/hat.svg" />
   <link href="https://fonts.googleapis.com/css2?family=Bungee&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=20261202-campaign-payouts" />
+  <link rel="stylesheet" href="css/styles.css?v=20261213-campaign-history" />
   <link rel="stylesheet" href="css/dmtv.css?v=20261118-dmtv-escrow" />
   <link rel="stylesheet" href="css/live-audio.css?v=20261116-booth" />
   <link rel="stylesheet" href="css/live-feedback.css?v=20261115-listener-feedback" />
@@ -131,9 +131,10 @@
       "./js/fund-contribution.mjs?v=20261124-verified-funds":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
       "./js/fund-contribution.mjs?v=20261124-fund-bunny":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
       "./js/fund-contribution.mjs?v=20261124-fund-bunny-keys":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
-      "./js/profile-inbox.mjs?v=20261127-for-you":"./js/profile-inbox.mjs?v=20261202-referral-next-steps",
-      "./js/profile-inbox.mjs?v=20261128-pinner-eth":"./js/profile-inbox.mjs?v=20261202-referral-next-steps",
-      "./js/profile-inbox.mjs?v=20261130-station-inbox":"./js/profile-inbox.mjs?v=20261202-referral-next-steps",
+      "./js/profile-inbox.mjs?v=20261127-for-you":"./js/profile-inbox.mjs?v=20261213-campaign-history",
+      "./js/profile-inbox.mjs?v=20261128-pinner-eth":"./js/profile-inbox.mjs?v=20261213-campaign-history",
+      "./js/profile-inbox.mjs?v=20261130-station-inbox":"./js/profile-inbox.mjs?v=20261213-campaign-history",
+      "./js/profile-inbox.mjs?v=20261202-referral-next-steps":"./js/profile-inbox.mjs?v=20261213-campaign-history",
       "./js/fund-admin.mjs?v=20261124-admin-funds":"./js/fund-admin.mjs?v=20261128-fund-create",
       "./js/fund-admin.mjs":"./js/fund-admin.mjs?v=20261128-fund-create",
       "./js/eth-usd-quote.mjs":"./js/eth-usd-quote.mjs?v=20261128-pinner-eth"
@@ -142,7 +143,7 @@
   <link rel="stylesheet" href="css/radio-programming.css?v=20261201-cal-announce" />
   <link rel="stylesheet" href="css/dbusk-calendar.css?v=20261127-for-you" />
   <link rel="stylesheet" href="css/fund-admin.css?v=20261129-pinner-fund-load" />
-  <link rel="stylesheet" href="css/profile-inbox.css?v=20261211-ens-name-gift" />
+  <link rel="stylesheet" href="css/profile-inbox.css?v=20261213-campaign-history" />
   <link rel="stylesheet" href="css/inviter-prompt.css?v=20261202-referral-next-steps" />
 
   <!-- CDN dependencies -->
@@ -1420,6 +1421,7 @@
         <section id="payroll-supporter-queue" class="supporter-payroll" aria-label="Supporter tokens owed"></section>
         <section id="payroll-referral-match-queue" class="supporter-payroll" aria-label="Referral fund matches owed"></section>
         <section id="payroll-campaign-payouts" class="supporter-payroll campaign-payouts" aria-label="Campaign claims and payouts"></section>
+        <section id="payroll-campaign-history" class="supporter-payroll campaign-payouts payroll-campaign-history" aria-label="Campaign history" hidden></section>
       </div>
     </div>
   </div>
@@ -1461,7 +1463,7 @@
   <script type="module" src="js/dbusker-admin.mjs?v=20261127-dbusker-steward"></script>
 
   <link rel="stylesheet" href="css/payroll-workspace.css?v=20261019-payroll-workspace">
-  <script type="module" src="js/payroll.js?v=20261202-campaign-payouts"></script>
+  <script type="module" src="js/payroll.js?v=20261213-campaign-history"></script>
   <link rel="stylesheet" href="css/playback-trends.css?v=20261127-weekly-story">
   <script type="module" src="js/radio-history.js?v=20261127-history-repair"></script>
   <script type="module" src="js/radio-schedule-ui.mjs?v=20261127-dcal"></script>
@@ -1471,7 +1473,7 @@
   <script type="module" src="js/top-ten-board.mjs?v=20261130-top-ten-title-scroll"></script>
   <script type="module" src="js/djuke.mjs?v=20261112-playlist-continuity"></script>
   <script type="module" src="js/devert-site.mjs?v=20261107-review"></script>
-  <script type="module" src="js/creator-profile.mjs?v=20261202-referral-next-steps"></script>
+  <script type="module" src="js/creator-profile.mjs?v=20261213-campaign-history"></script>
   <script type="module" src="js/artwork-editor.mjs?v=20261118-artist-artwork"></script>
   <script type="module" src="js/listens.mjs?v=20261025-seamless-handoff"></script>
   <script type="module" src="js/djuke-playlists-ui.mjs?v=20261025-scheduling-info"></script>
@@ -1480,7 +1482,7 @@
   <script type="module" src="js/panel-equalizers.mjs?v=20261025-seamless-handoff"></script>
   <script type="module" src="js/top-ten-live-meter.mjs?v=20261025-seamless-handoff"></script>
   <script type="module">
-    import { initPayroll } from './js/payroll.js?v=20261202-campaign-payouts';
+    import { initPayroll } from './js/payroll.js?v=20261213-campaign-history';
     document.addEventListener('DOMContentLoaded', initPayroll);
   </script>
   <script type="module">

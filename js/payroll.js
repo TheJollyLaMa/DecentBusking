@@ -33,6 +33,7 @@ import { repositoryWorkReferenceText } from './repository-payroll-status.mjs?v=2
 import { loadSupporterPayroll } from './supporter-payroll.mjs?v=20261123-supporter-queue';
 import { loadReferralMatchPayroll } from './referral-match-payroll.mjs?v=20261126-referral-match';
 import { loadCampaignPayouts } from './campaign-payouts.mjs?v=20261202-campaign-payouts';
+import { loadCampaignHistory } from './payroll-campaign-history.mjs?v=20261213-campaign-history';
 import { loadPinnerPayroll } from './pinner-rewards-ui.mjs?v=20261126-pinner-dashboard';
 import { FUND_ADMIN_ABI, SETTLEMENT_ROUTER_ADDRESS, verifyFundAdmin, confirmFundAction, mountFundAdmin } from './fund-admin.mjs?v=20261128-fund-create';
 
@@ -460,6 +461,7 @@ export async function loadPayrollQueue() {
   void loadSupporterPayroll(document, referralOptions);
   void loadReferralMatchPayroll(document, referralOptions);
   void loadCampaignPayouts(document, referralOptions);
+  void loadCampaignHistory(document);
   void loadPinnerPayroll(document, referralOptions);
   tableBody.innerHTML = '<tr><td colspan="5" class="payroll-loading">⏳ Loading payroll queue…</td></tr>';
   if (statusEl) statusEl.textContent = '';

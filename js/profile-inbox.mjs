@@ -4,6 +4,7 @@ import { cachedEthUsd, ethWithUsd, loadEthUsd } from './eth-usd-quote.mjs?v=2026
 import { normalizeEnsGiftLabel, quoteEnsGiftName, ensGiftEthText, renderEnsGiftCard } from './ens-name-gift.mjs?v=20261211-ens-name-gift';
 import { signedPromotionCommand } from './promotions-ui.mjs?v=20261209-referral-guide';
 import { renderReferralJourney } from './referral-journey.mjs?v=20261202-referral-next-steps';
+import { forYouStage } from './campaign-history.mjs?v=20261213-campaign-history';
 
 const short = wallet => `${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
 
@@ -144,16 +145,15 @@ export function createProfileInbox({ doc = document, slots = [], isOwnProfile = 
   };
 }
 
-function activeForWallet(item, wallet, now) {
-  return !!wallet && item.wallet?.toLowerCase() === wallet.toLowerCase() &&
-    item.status === 'published' && Date.parse(item.startsAt) <= now && now < Date.parse(item.endsAt) &&
-    (item.registered === true || item.invited === true);
+// For You stays short: active offers, anything still owed, then a 7-day ✅ Paid celebration; the rest lives in 🏅 Campaign history.
+function forYouCards(state, wallet, now, pinner) {
+  return (state?.participantProfiles || []).filter(item => (item.template === 'pinner') === pinner)
+    .map(item => ({ item, stage: forYouStage(state, item, wallet, now) }))
+    .filter(entry => entry.stage).map(({ item, stage }) => ({ ...item, forYou: stage }));
 }
 
 export function activeReferralInvites(state, wallet, now = Date.now()) {
-  return (state?.participantProfiles || []).filter(item => item.template !== 'pinner' &&
-    (activeForWallet(item, wallet, now) || !!wallet &&
-      item.wallet?.toLowerCase() === wallet.toLowerCase() && item.giftAwards?.some(award => award.ensName)));
+  return forYouCards(state, wallet, now, false);
 }
 
 /** The checklist alone: before an invited musician joins, and after the offer closes until their reward settles. */
@@ -183,7 +183,7 @@ function ring(doc, fraction, label) {
 
 export function renderReferralInviteCard(stats, { wallet, doc = document, now = Date.now(), resolveAvatar = async () => null,
   writeText = text => navigator.clipboard.writeText(text), site = globalThis.location?.href, journey = null } = {}) {
-  const card = el(doc, 'article', 'inbox-referral');
+  const card = el(doc, 'article', stats.forYou === 'celebrate' ? 'inbox-referral is-celebrate' : 'inbox-referral');
   card.dataset.campaignId = stats.campaignId;
   const earned = ['pendingUnits', 'approvedUnits', 'paidUnits'].reduce((n, key) => n + BigInt(stats[key] || 0), 0n);
   const possible = earned + BigInt(stats.maxEarningsUnits || 0);
@@ -198,7 +198,7 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
   const head = el(doc, 'header', 'inbox-referral-head');
   head.append(el(doc, 'span', 'inbox-badge', '🤝'),
     el(doc, 'strong', 'inbox-referral-title', stats.title || 'Referral Campaign'),
-    el(doc, 'span', 'inbox-chip', !claimsOpen && ensStatus ? ensStatus :
+    el(doc, 'span', 'inbox-chip', stats.forYou === 'celebrate' ? '✅ Paid' : !claimsOpen && ensStatus ? ensStatus :
       !claimsOpen && supporterOwed ? '🎖 awaiting delivery' : ended ? '⏳ claims open' : `⏳ ${days}d`));
   const guide = el(doc, 'button', 'inbox-guide', '🐇');
   guide.type = 'button';
@@ -297,11 +297,11 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
 const PINNER_GUIDE = 'https://github.com/TheJollyLaMa/DecentBusking/blob/main/wiki/Earn-by-Pinning.md';
 
 export function activePinnerCampaigns(state, wallet, now = Date.now()) {
-  return (state?.participantProfiles || []).filter(item => item.template === 'pinner' && activeForWallet(item, wallet, now));
+  return forYouCards(state, wallet, now, true);
 }
 
 export function renderPinnerCampaignCard(stats, { doc = document, now = Date.now(), site = globalThis.location?.href } = {}) {
-  const card = el(doc, 'article', 'inbox-referral inbox-pinner');
+  const card = el(doc, 'article', `inbox-referral inbox-pinner${stats.forYou === 'celebrate' ? ' is-celebrate' : ''}`);
   card.dataset.campaignId = stats.campaignId;
   const asset = campaignAsset(stats);
   const money = units => asset.id === 'eth' ? ethWithUsd(units || 0) : formatAssetUnits(units || 0, asset);
@@ -313,7 +313,7 @@ export function renderPinnerCampaignCard(stats, { doc = document, now = Date.now
   const days = Math.max(0, Math.ceil((Date.parse(started ? stats.endsAt : stats.startsAt) - now) / 86400000));
   const head = el(doc, 'header', 'inbox-referral-head');
   head.append(el(doc, 'span', 'inbox-badge', '📌'), el(doc, 'strong', 'inbox-referral-title', stats.title || 'Pin Reward Campaign'),
-    el(doc, 'span', 'inbox-chip', ended ? '⏳ claims open' : started ? `⏳ ${days}d left` : `🌅 starts in ${days}d`));
+    el(doc, 'span', 'inbox-chip', stats.forYou === 'celebrate' ? '✅ Paid' : ended ? '⏳ claims open' : started ? `⏳ ${days}d left` : `🌅 starts in ${days}d`));
   const body = el(doc, 'div', 'inbox-referral-body');
   let timebox = null;
   try { if (stats.joinedAt) timebox = pinnerCampaignWindow(stats.startsAt, stats.endsAt, stats.qualifyingDays, stats.joinedAt); } catch {}
