@@ -1595,10 +1595,65 @@ body.djuke-open #djuke-tab { left: var(--djuke-width); }
 .pinner-row { display: grid; gap: 10px; margin: 14px 0; padding: 14px; border: 1px solid #52675a; border-radius: 8px; }
 .pinner-row code { overflow-wrap: anywhere; font-size: .72rem; }
 .pinner-row p { margin: 0; }
-.pinner-rewards button { min-height: 44px; white-space: normal; margin: 8px 8px 8px 0; }
+.pinner-rewards button { width: auto; max-width: 100%; justify-self: start; min-height: 40px; white-space: normal; margin: 8px 8px 8px 0; }
 .pinner-rewards a { display: inline-block; color: #8ae8d0; margin: 8px 0; overflow-wrap: anywhere; }
 .pinner-status { min-height: 1.5em; line-height: 1.5; }
 .pinner-status.is-error { color: #ffb9a9; }
+.pinner-info { display: flex; justify-content: flex-end; margin: -4px 0 12px; }
+.pinner-info > summary { display: grid; width: 24px; height: 24px; place-items: center; cursor: pointer; list-style: none; border: 1px solid #ffffff30; border-radius: 50%; color: #bfeede; background: #ffffff10; font-size: .82rem; }
+.pinner-info > summary::-webkit-details-marker { display: none; }
+.pinner-info > summary::marker { content: ''; }
+.pinner-rewards .pin-tip { display: inline-grid; flex: 0 0 24px; place-items: center; width: 24px; height: 24px; min-height: 0; margin: 0; padding: 0; border: 1px solid #ffffff30; border-radius: 50%; color: #bfeede; background: #ffffff10; font-size: .82rem; line-height: 1; }
+.pinner-rewards .pin-tip-body { position: fixed; z-index: 60; top: auto; right: auto; }
+.pinner-fund-visual { margin: 12px 0 20px; padding: 14px; border: 1px solid #45365a; border-radius: 16px; background: linear-gradient(135deg, #211831, #11101a); }
+.pinner-fund-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pinner-fund-head h5 { margin: 0; }
+.pinner-fund-bar { display: flex; overflow: hidden; height: 12px; margin: 12px 0 8px; border-radius: 99px; background: #30283b; }
+.pinner-fund-available { background: linear-gradient(90deg, #38d6ae, #96f0a7); }
+.pinner-fund-reserved { background: linear-gradient(90deg, #e8bf52, #ffe58d); }
+.pinner-fund-totals { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: .82rem; color: #d7ccdf; }
+.pinner-admin-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
+.pinner-admin-stat { display: grid; justify-items: center; gap: 2px; min-width: 0; padding: 12px 8px; border: 1px solid #40344e; border-radius: 14px; background: #120f19; text-align: center; }
+.pinner-admin-stat > span { font-size: 1.1rem; }
+.pinner-admin-stat > strong { color: #ffda70; overflow-wrap: anywhere; }
+.pinner-admin-stat > small { color: #a99fb4; }
+.pinner-admin-cards { margin-top: 20px; }
+.pinner-admin-cards > h5 { margin-bottom: 12px; }
+.pinner-admin-cards, .pinner-admin-receipts { min-width: 0; }
+.pinner-admin-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px; }
+.pinner-admin-cards > h5 { grid-column: 1 / -1; }
+.pinner-admin-card { position: relative; display: grid; align-content: start; gap: 12px; min-width: 0; overflow: hidden; padding: 14px; border: 1px solid #493859; border-radius: 16px; background: linear-gradient(145deg, #1d1728, #11101a 72%); }
+.pinner-admin-banner { position: absolute; inset: 0 0 auto; height: 58px; background: radial-gradient(ellipse at 70% 0, #9d68df66, transparent 70%), linear-gradient(120deg, #34214a, #171321); background-position: center; background-size: cover; opacity: .8; }
+.pinner-admin-card-head { position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; padding-top: 12px; }
+.pinner-admin-face { display: grid; flex: 0 0 52px; width: 52px; height: 52px; place-items: center; overflow: hidden; border: 2px solid #ddc6ff; border-radius: 50%; background: #30253f; }
+.pinner-admin-face img, .pinner-admin-avatar-fallback { grid-area: 1 / 1; width: 100%; height: 100%; object-fit: cover; }
+.pinner-admin-avatar-fallback { display: grid; place-items: center; }
+.pinner-admin-person { display: grid; min-width: 0; gap: 3px; }
+.pinner-admin-name { color: #fff0c7; overflow-wrap: anywhere; }
+.pinner-admin-wallet { width: fit-content; margin: 0 !important; font-size: .76rem; }
+.pinner-admin-status { width: fit-content; padding: 2px 8px; border-radius: 99px; background: #382f42; color: #ddd1e8; font-size: .72rem; text-transform: capitalize; }
+.pinner-admin-status.is-active { color: #c8ffe2; background: #13543b; }
+.pinner-admin-status.is-pending { color: #ffdf97; background: #594318; }
+.pinner-admin-facts { display: flex; flex-wrap: wrap; gap: 6px; }
+.pinner-admin-facts span, .pinner-receipt-person span { padding: 5px 8px; border-radius: 99px; background: #ffffff0d; color: #ded5e7; font-size: .76rem; }
+.pinner-admin-receipts { margin-top: 20px; }
+.pinner-admin-receipt { display: grid; gap: 8px; margin-top: 10px; padding: 12px; border: 1px solid #40344e; border-radius: 14px; background: #15111c; }
+.pinner-receipt-person { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pinner-receipt-person .is-paid { color: #bfffdc; }
+.pinner-receipt-person .is-owed { color: #ffe59d; }
+.payroll-identity { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 7px; min-width: 0; margin: 0 auto; color: #e8e1ef; }
+.payroll-identity-wallet { display: inline-flex; align-items: center; gap: 2px; padding: 4px 7px; border: 1px solid #54466a; border-radius: 99px; color: #e8e1ef; font-size: .78rem; }
+.payroll-identity-wallet strong { color: #fff; }
+.payroll-identity-marks { display: inline-flex; align-items: center; }
+.payroll-identity-marks img { width: 14px; height: 14px; margin: 0 -1px; border-radius: 50%; object-fit: cover; }
+.payroll-admin-tag { padding: 3px 7px; border: 1px solid #37b879; border-radius: 3px; background: #0c512f; color: #c1ffd9; font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.payroll-identity-ens { display: inline-flex; align-items: center; gap: 5px; font-size: .82rem; }
+.payroll-identity-avatar { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; }
+@media (max-width: 480px) {
+  .pinner-admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pinner-fund-totals { display: grid; }
+  .payroll-identity { font-size: .75rem; }
+}
 /* IPFS pinning panel: title glyphs, 3D pot, tips, flow strip and pills. */
 #community-pin-dialog { padding: 22px 24px 28px; }
 #community-pin-dialog a { color: #d3fff2; text-decoration: none; }

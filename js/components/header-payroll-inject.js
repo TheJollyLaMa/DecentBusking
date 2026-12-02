@@ -28,9 +28,10 @@ const PAYROLL_LINK_STYLE = `
     background: rgba(240, 192, 64, 0.12);
   }
   .payroll-nav-item[hidden] { display: none; }
-  .payroll-nav-item[data-dbusker-admin-item] { display: flex; align-items: center; gap: 0.45rem; }
-  .payroll-nav-item[data-dbusker-admin-item][hidden] { display: none; }
-  .payroll-nav-item img { order: -1; width: 22px; height: 22px; border-radius: 50%; object-fit: cover; }
+  .payroll-nav-item[data-dbusker-admin-item], .payroll-nav-item[data-payroll-item] { display: flex; align-items: center; gap: 0.45rem; }
+  .payroll-nav-item[data-dbusker-admin-item][hidden], .payroll-nav-item[data-payroll-item][hidden] { display: none; }
+  .payroll-nav-item img, .payroll-nav-icon { order: -1; width: 22px; height: 22px; border-radius: 50%; object-fit: cover; }
+  .payroll-nav-icon { display: inline-grid; place-items: center; font-size: 1.05rem; line-height: 1; }
 `;
 
 function patchAppTitle() {
@@ -97,6 +98,11 @@ function _injectPayrollLink(shadowRoot) {
       notice.setAttribute('role', 'status');
       notice.textContent = queueNotice;
       item.appendChild(notice);
+      const icon = document.createElement('span');
+      icon.className = 'payroll-nav-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = '💰';
+      item.appendChild(icon);
     }
     if (eventName === 'open-dbusker-admin') {
       const icon = document.createElement('img');

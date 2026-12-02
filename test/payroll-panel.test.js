@@ -242,6 +242,7 @@ test('Left Ankh keeps tally and owner-only admin/payroll without a redundant rep
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/components/header-payroll-inject.js'), 'utf8').replace(/^import .*;\n/gm, ''), context);
   assert.deepEqual(menu.children.map(item => item.textContent), ['Playback Tally', 'Admin Nft Mint', 'Payroll', 'DBusker']);
   assert.equal(menu.children[3].children[0].src, 'img/D_Busker.jpeg');
+  assert.equal(menu.children[2].children[1].textContent, '💰');
   assert.equal(menu.children[3].hidden, true);
   assert.equal(menu.children[0].hidden, undefined);
   assert.equal(menu.children[1].hidden, true);

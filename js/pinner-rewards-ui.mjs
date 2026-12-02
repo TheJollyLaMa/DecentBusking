@@ -5,7 +5,7 @@ import { isAdminWallet } from './admin-access.mjs';
 import { formatUsdcUnits } from './usdc-format.mjs';
 import { SETTLEMENT_ROUTER_ADDRESS } from './fund-admin.mjs';
 import { infoTip } from './pinner-tip.mjs?v=20261205-pinner-calc';
-import { stationHeader } from './pinner-identity.mjs?v=20261130-pinner-stations';
+import { loadStationIdentity, stationHeader } from './pinner-identity.mjs?v=20261130-pinner-stations';
 import { pinnerQualification, QUALIFICATION_EXPLAINER } from './pinner-qualification.mjs?v=20261206-qualifying';
 
 const service = () => {
@@ -76,7 +76,7 @@ export function musicSampleVerified(mine, report, now = Date.now()) {
 }
 
 export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = fetch, getWallet = promotionWallet, onMusicState = () => {},
-  isBusy = () => false, setBusy = () => {} }) {
+  isBusy = () => false, setBusy = () => {}, loadIdentity = loadStationIdentity }) {
   let state, busy = false, line, diagnostics, discord = { wallet: '', linked: false, checked: false };
   const doc = root.ownerDocument;
   const element = (tag, text = '', className = '') => {
@@ -93,6 +93,8 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
   };
   const short = wallet => `${wallet.slice(0, 6)}...${wallet.slice(-4)}`;
   const admin = () => isAdminWallet() && window._wallet?.address?.toLowerCase() === state?.ownerWallet?.toLowerCase();
+  const identity = wallet => loadIdentity(wallet, { fetchImpl });
+  const money = units => `${formatUsdcUnits(String(units || '0'))} USDC`;
   const button = (label, action, parent = root, payment = false) => {
     const node = element('button', label, 'payroll-btn payroll-btn-secondary');
     node.type = 'button'; node.disabled = busy || isBusy() || !state?.ready || state.rewardStatus !== 'active';
@@ -296,24 +298,48 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       return;
     }
     if (enrollment) onMusicState(null);
-    root.replaceChildren(element('h4', enrollment ? 'My node' : 'Community pinner rewards'),
-      element('p', 'Admin-approved musicians and listeners earn Base USDC for independently serving our shared IPFS content. Shared Pinata stays primary.', 'pinner-help'));
+    root.replaceChildren(element('h4', enrollment ? 'My node' : 'Community pinner rewards'));
     if (!state?.ready || state.rewardStatus !== 'active') {
       line = element('p', state?.lastError || 'Pinner rewards are restoring or temporarily unavailable.', 'pinner-status is-error');
       line.setAttribute('role', 'status'); root.append(line);
-      button('Refresh status', load).disabled = busy;
       return;
     }
-    const close = new Date(state.nextCloseAt).toLocaleString('en-US', { timeZone: 'America/New_York', timeZoneName: 'short' });
-    root.append(element('p', `At least 20 checks, 90% availability, and a verified check within 24 hours of the cutoff. Next close: ${close}.`, 'pinner-help'),
-      element('p', `${formatUsdcUnits(state.fund.availableUnits)} USDC available for this week; ${formatUsdcUnits(state.fund.reservedUnits)} USDC protected for unpaid awards. 100% of the unreserved closing pot is shared by qualifying pinners.`, 'pinner-fund'));
-    if (state.fund.warning) root.append(element('p', state.fund.warning, 'pinner-help'));
+    const help = element('details', '', 'pinner-info');
+    const summary = element('summary', 'ⓘ');
+    summary.setAttribute('aria-label', 'About Community Pinner Rewards');
+    help.append(summary, element('p', 'Owner-approved musicians and listeners earn Base USDC for independently serving shared IPFS content. Shared Pinata stays primary. At least 20 checks, 90% availability and a verified check within 24 hours of cutoff qualify a pinner. The full unreserved weekly pot is shared by qualifying pinners; unpaid awards stay reserved.', 'pinner-help'));
+    root.append(help);
+    const balance = BigInt(state.fund.balanceUnits || '0');
+    const reserved = BigInt(state.fund.reservedUnits || '0');
+    const available = BigInt(state.fund.availableUnits || '0');
+    const denominator = balance > 0n ? balance : available + reserved;
+    const reservePercent = denominator > 0n ? Number(reserved * 10000n / denominator) / 100 : 0;
+    const fund = element('section', '', 'pinner-fund-visual');
+    const fundHead = element('div', '', 'pinner-fund-head');
+    fundHead.append(element('strong', '🏦 Community fund'), infoTip(doc,
+      'Available is spendable this week. Reserved protects approved awards that have not yet been paid.'));
+    const bar = element('div', '', 'pinner-fund-bar');
+    bar.setAttribute('role', 'img');
+    bar.setAttribute('aria-label', `${money(available)} available; ${money(reserved)} reserved`);
+    const free = element('span', '', 'pinner-fund-available');
+    free.style.width = `${Math.max(0, 100 - reservePercent)}%`;
+    const held = element('span', '', 'pinner-fund-reserved');
+    held.style.width = `${Math.min(100, reservePercent)}%`;
+    bar.append(free, held);
+    const totals = element('div', '', 'pinner-fund-totals');
+    totals.append(element('span', `🟢 ${money(available)} available`), element('span', `🔒 ${money(reserved)} reserved`));
+    fund.append(fundHead, bar, totals);
+    if (state.fund.warning) fund.append(element('p', state.fund.warning, 'pinner-help'));
+    root.append(fund);
     renderAdmin();
-    button('Refresh status', load).disabled = busy;
     line = element('p', '', 'pinner-status'); line.setAttribute('role', 'status'); line.setAttribute('aria-live', 'polite'); root.append(line);
   }
   function renderAdmin() {
     if (admin()) {
+      if (!enrollment) {
+        renderPayrollAdmin();
+        return;
+      }
       const approvals = element('section', '', 'pinner-approvals');
       approvals.append(element('h5', 'Admin-approved nodes'));
       for (const pinner of state.participants) {
@@ -355,6 +381,135 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
         if (!state.receipts.length) root.append(element('p', 'No closed-week pinner receipts yet. Verified checks begin after node approval.'));
       }
     }
+  }
+  function renderPayrollAdmin() {
+    const people = new Map();
+    for (const pinner of state.participants) people.set(pinner.wallet.toLowerCase(), {
+      ...pinner, paidUnits: 0n, owedUnits: 0n,
+    });
+    for (const record of state.receipts) {
+      const paid = new Set(record.paidWorkReferences || []);
+      for (const entry of record.allocation.entries) {
+        const key = entry.wallet.toLowerCase();
+        const person = people.get(key) || { wallet: entry.wallet, status: 'paid', successfulChecks: 0, failedChecks: 0, paidUnits: 0n, owedUnits: 0n };
+        if (paid.has(entry.workReferenceText)) person.paidUnits += BigInt(entry.amountUnits || '0');
+        else person.owedUnits += BigInt(entry.amountUnits || '0');
+        people.set(key, person);
+      }
+    }
+
+    const heading = element('section', '', 'pinner-admin-overview');
+    const stats = element('div', '', 'pinner-admin-stats');
+    const owed = [...people.values()].reduce((sum, person) => sum + person.owedUnits, 0n);
+    const paid = [...people.values()].reduce((sum, person) => sum + person.paidUnits, 0n);
+    const qualified = state.participants.filter(person => person.qualified).length;
+    for (const [icon, value, label] of [
+      ['📡', String(state.participants.length), 'pinners'],
+      ['✅', String(qualified), 'qualified this week'],
+      ['💸', money(paid), 'paid'],
+      ['⏳', money(owed), 'owed'],
+    ]) {
+      const item = element('div', '', 'pinner-admin-stat');
+      item.append(element('span', icon), element('strong', value), element('small', label));
+      stats.append(item);
+    }
+    heading.append(stats);
+    root.append(heading);
+
+    const cards = element('section', '', 'pinner-admin-cards');
+    cards.setAttribute('aria-label', 'Community pinners');
+    cards.append(element('h5', '📡 Pinners'));
+    if (!people.size) cards.append(element('p', 'No pinners yet.'));
+    for (const person of people.values()) {
+      const card = element('article', '', 'pinner-admin-card');
+      const banner = element('div', '', 'pinner-admin-banner');
+      const face = element('div', '', 'pinner-admin-face');
+      const avatar = doc.createElement('img');
+      avatar.alt = '';
+      avatar.hidden = true;
+      const fallback = element('span', '📡', 'pinner-admin-avatar-fallback');
+      face.append(avatar, fallback);
+      const name = element('strong', short(person.wallet), 'pinner-admin-name');
+      const walletLink = element('a', short(person.wallet), 'pinner-admin-wallet');
+      walletLink.href = `https://basescan.org/address/${encodeURIComponent(person.wallet)}`;
+      walletLink.target = '_blank'; walletLink.rel = 'noopener';
+      const statusChip = element('span', person.status, `pinner-admin-status is-${person.status}`);
+      const head = element('div', '', 'pinner-admin-card-head');
+      head.append(face, element('div', '', 'pinner-admin-person'));
+      head.lastChild.append(name, walletLink, statusChip);
+      card.append(banner, head);
+      const totalChecks = Number(person.successfulChecks || 0) + Number(person.failedChecks || 0);
+      const facts = element('div', '', 'pinner-admin-facts');
+      facts.append(
+        element('span', `✓ ${Number(person.successfulChecks || 0)} checks`),
+        element('span', `◉ ${totalChecks ? Math.round(Number(person.successfulChecks || 0) * 100 / totalChecks) : 0}% availability`),
+        element('span', `💰 ${money(person.estimatedUnits || '0')} estimated`),
+        element('span', `💸 ${money(person.paidUnits)} paid`),
+        element('span', `⏳ ${money(person.owedUnits)} owed`),
+      );
+      card.append(facts);
+      if (person.peerId) {
+        button(person.status === 'active' ? 'Suspend' : 'Verify & approve', async () => {
+          status('Checking the registered node and confirming your signed decision...');
+          state = await signedPinnerCommand({ action: person.status === 'active' ? 'suspend' : 'approve',
+            wallet: person.wallet, peerId: person.peerId, fetchImpl, getWallet });
+          doc.dispatchEvent(new CustomEvent('pinner-registration-changed'));
+          status('Pinner status saved.');
+        }, card);
+      }
+      cards.append(card);
+      void identity(person.wallet).then(found => {
+        if (!found || !card.isConnected) return;
+        name.textContent = found.name;
+        if (found.banner) {
+          banner.style.backgroundImage = `linear-gradient(90deg, #100c19aa, #100c1933), url("${found.banner}")`;
+        }
+        if (found.avatar.length) {
+          avatar.src = found.avatar[0];
+          avatar.hidden = false;
+          fallback.hidden = true;
+          avatar.addEventListener('error', () => {
+            avatar.remove();
+            fallback.hidden = false;
+          }, { once: true });
+        }
+      });
+    }
+    root.append(cards);
+
+    const receipts = element('section', '', 'pinner-admin-receipts');
+    const receiptTitle = element('div', '', 'pinner-fund-head');
+    receiptTitle.append(element('h5', '🧾 Weekly receipts'), infoTip(doc,
+      'Each receipt is the immutable weekly allocation. A payout is complete only after its Base work reference is confirmed.'));
+    receipts.append(receiptTitle);
+    if (!state.receipts.length) receipts.append(element('p', 'No closed-week awards yet.'));
+    for (const record of [...state.receipts].reverse()) {
+      const row = element('article', '', 'pinner-admin-receipt');
+      const unpaid = record.allocation.entries.filter(entry => !record.paidWorkReferences?.includes(entry.workReferenceText));
+      row.append(element('strong', `${record.allocation.week} · ${money(record.allocation.allocatedUnits)} awarded`));
+      for (const entry of record.allocation.entries) {
+        const settled = !unpaid.includes(entry);
+        const lineItem = element('div', '', 'pinner-receipt-person');
+        lineItem.append(element('span', short(entry.wallet)), element('span', money(entry.amountUnits)),
+          element('span', settled ? '✅ paid' : '⏳ owed', settled ? 'is-paid' : 'is-owed'));
+        row.append(lineItem);
+      }
+      const proof = element('a', 'View IPFS receipt');
+      proof.href = `https://ipfs.io/ipfs/${record.metadataUri.slice(7)}`;
+      proof.target = '_blank'; proof.rel = 'noopener'; row.append(proof);
+      if (unpaid.length) button('Pay unpaid pinners', async () => {
+        const w = await getWallet();
+        if (!admin() || w.address.toLowerCase() !== state.ownerWallet.toLowerCase()) throw new Error('Connect the registered owner wallet');
+        const { PROMOTIONS_ROUTER_ABI } = await import('./promotions.mjs?v=20261126-eth-gifts');
+        const result = await settlePinnerReceipt({ record, router: new w.ethers.Contract(state.routerAddress, PROMOTIONS_ROUTER_ABI, w.signer),
+          signer: w.signer, owner: state.ownerWallet, hashReference: w.ethers.id,
+          onStep: text => status(text) });
+        await w.check();
+        status(`${result.confirmed.length} pinner payments confirmed; ${result.skipped} already-paid entries skipped. Queue status refreshes within a minute.`);
+      }, row, true);
+      receipts.append(row);
+    }
+    root.append(receipts);
   }
   async function run(action, payment = false) {
     if (busy || isBusy()) return;
