@@ -546,6 +546,46 @@ test('a freshly minted track replaces only an ordinary prepared next slot', asyn
   session.destroy();
 });
 
+test('a fresh mint queued during a show waits for normal rotation and airs only once', async () => {
+  const { JukeLoopSession } = await import('../discord-bot/jukeloop.js');
+  const { EventEmitter } = require('node:events');
+  const { AudioPlayerStatus } = require('../discord-bot/node_modules/@discordjs/voice');
+  const player = new EventEmitter();
+  player.state = { status: AudioPlayerStatus.Playing };
+  const session = new JukeLoopSession({ audioPlayer: player, websitePlayback: true, schedule: [] });
+  let show = { type: 'playlist_show' };
+  session._resolveShow = () => show;
+  session._primeNext = () => {};
+  const showItem = { track: { trackId: 'show-song' }, playlistShow: {}, ffmpegProcess: { kill: () => assert.fail('show item kept') } };
+  session._preparedNext = showItem;
+  const track = { trackId: 'fresh-mint', mintStatus: 'minted', ipfsCid: 'bafy-fresh', plays: 0 };
+  assert.equal(session.queueMintedNext(track), true, 'a mint during a show is kept, not dropped');
+  assert.equal(session._priorityMintTrack, track);
+  assert.equal(session._preparedNext, showItem);
+  assert.equal(session.queueMintedNext(track), false, 'one pending entry per mint');
+  show = { type: 'normal_rotation' };
+  session._priorityMintTrack = null;
+  session._playedMintIds.add(track.trackId);
+  assert.equal(session.queueMintedNext(track), false, 'an aired mint is never prioritized again');
+  assert.equal(session.queueMintedNext({ ...track, trackId: 'counted', plays: 1 }), false);
+  session.destroy();
+});
+
+test('selectFreshMint picks the newest unplayed owner-queued mint from the last 30 minutes', async () => {
+  const { selectFreshMint } = await import('../discord-bot/jukeloop.js');
+  const now = Date.parse('2026-12-02T09:40:00Z');
+  const mint = (trackId, mintedAt, extra = {}) => ({ trackId, mintStatus: 'minted', mintRequestedAt: '2026-12-02T00:12:43Z',
+    mintedAt, plays: 0, ...extra });
+  assert.equal(selectFreshMint([
+    mint('older', '2026-12-02T09:20:00Z'),
+    mint('newest', '2026-12-02T09:37:28Z'),
+    mint('aired', '2026-12-02T09:39:00Z', { plays: 1 }),
+    mint('chain-restored', '2026-12-02T09:39:30Z', { mintRequestedAt: undefined }),
+    mint('stale', '2026-12-02T09:00:00Z'),
+  ], now).trackId, 'newest');
+  assert.equal(selectFreshMint([mint('stale', '2026-12-02T09:00:00Z')], now), null);
+});
+
 test('playlist counters schedule routine writes while pin/mint changes and persistence barriers remain durable', async t => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'decent-playlist-checkpoint-'));
   process.env.JUKELOOP_PLAYLIST_PATH = path.join(tempDir, 'playlist.json');

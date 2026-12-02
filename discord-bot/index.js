@@ -176,6 +176,7 @@ import {
   updateJukeLoopRadioSchedule,
   submitJukeLoopVote,
   buildRadioState,
+  selectFreshMint,
   getVoiceRetryDelay,
   reconcileJukeLoopHistory,
   backfillFromChannel,
@@ -348,7 +349,13 @@ function syncMintedTracks(config, { required = false } = {}) {
         metadataGateways: _nftMetadataGateways,
         onCatalog: nfts => { _nftCatalog = nfts; _nftCatalogCheckedAt = Date.now(); },
       });
-    }).then(result => { _nftCatalogError = ''; return result; })
+    }).then(result => {
+      _nftCatalogError = '';
+      // Owner mints confirmed on Base still air next if the admin's mint-complete report was lost or late.
+      const freshMint = result ? selectFreshMint(getPlaylist()) : null;
+      if (freshMint) getActiveJukeLoopSession()?.queueMintedNext?.(freshMint);
+      return result;
+    })
       .catch(error => { _nftCatalogError = error.message; throw error; })
       .finally(() => { _mintSyncTask = null; });
   }
@@ -1036,6 +1043,7 @@ async function main() {
       const completedTrack = completeTrackMint(trackId, { tokenId, txHash, contractAddress: verified.contractAddress });
       if (!completedTrack) throw new Error(`Track is already reconciled to token ${queuedTrack.tokenId}`);
       console.log(`[mint-sync] Mint completion already reconciled for ${trackId} as token ${tokenId}.`);
+      getActiveJukeLoopSession()?.queueMintedNext?.(completedTrack);
       return completedTrack;
     }
     if (queuedTrack.mintStatus !== 'requested') throw new Error(`Track is not pending mint approval (status: ${queuedTrack.mintStatus})`);
@@ -3520,10 +3528,7 @@ async function startWebsiteRadio(client, config) {
     });
     if (config.liveAudioPolicy) session.setLiveAudioPolicy?.(config.liveAudioPolicy);
     await session.start();
-    const recentMint = getPlaylist()
-      .filter(track => track.mintStatus === 'minted' && track.plays === 0 && Number.isFinite(Date.parse(track.mintedAt)) &&
-        Date.now() - Date.parse(track.mintedAt) < 30 * 60_000)
-      .sort((first, second) => Date.parse(second.mintedAt) - Date.parse(first.mintedAt))[0];
+    const recentMint = selectFreshMint(getPlaylist());
     if (recentMint) session.queueMintedNext?.(recentMint);
     session.client = config.getDiscordClient?.() || client;
     _jukeLoopRestartAttempts.delete(config.jukeLoopTextChannelId);
