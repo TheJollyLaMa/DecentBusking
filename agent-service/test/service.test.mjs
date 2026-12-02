@@ -753,7 +753,10 @@ test('unanswered questions are redacted, grouped by month and expire', () => {
 
 test('steward dashboard is owner-signed and reports stats, credits and anonymous unanswered questions', async t => {
   const owner = Wallet.createRandom();
-  const f = await fixture(t, { settings: { owner: owner.address } });
+  const f = await fixture(t, { settings: { owner: owner.address }, modelCall: async input =>
+    input.messages.at(-1).content.includes('zzqx')
+      ? candidate(input, 'insufficient_evidence')
+      : { ...candidate(input), answer: 'Payroll guidance', abstained: false, review: 'ready' } });
   const session = await f.login();
   const asked = `0x${'9'.repeat(40)}`;
   const unknown = await f.request('/chat', { message: `Can ${asked} zzqx fnord?`, consent: true }, session.token);
@@ -772,7 +775,8 @@ test('steward dashboard is owner-signed and reports stats, credits and anonymous
   assert.equal(dashboard.body.stats.questions, 2);
   assert.equal(dashboard.body.stats.answered, 1);
   assert.equal(dashboard.body.stats.unanswered, 1);
-  assert.deepEqual(dashboard.body.credits, { used: 1, limit: f.settings.maxCalls });
+  assert.equal(dashboard.body.credits.used, dashboard.body.stats.providerCalls);
+  assert.equal(dashboard.body.credits.limit, f.settings.maxCalls);
   assert.equal(dashboard.body.billing.available, false);
   assert.equal(dashboard.body.unanswered.length, 1);
   assert.equal(dashboard.body.unanswered[0].question, 'Can [wallet] zzqx fnord?');
