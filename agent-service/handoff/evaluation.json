@@ -187,5 +187,53 @@
     "expect": "Use the outage steps: quit and reopen IPFS Desktop, wait for Public reachability, then Check my setup, which saves the new address. Approval, marker and pins survive; no reset, re-enrollment or payment, and never expose port 5001. A relay-assisted setup pass still needs those steps because weekly reward checks dial directly. Do not claim live node status.",
     "retrieval": [["wiki/Earn-by-Pinning.md"]],
     "evidence": ["After a power outage or router restart", "Quit and reopen IPFS Desktop", "Keep your marker", "Weekly reward"]
+  },
+  {
+    "question": "A friend sent me an invite link with ?inviter=1&ref=thejollylama.eth. What do I do, and does pressing That's them cost anything?",
+    "expect": "Connect a wallet on Base, the Who brought you here? card appears; tap the referrer avatar or check the ENS/wallet, then That's them. It is a free wallet signature, not a payment or transaction. One public inviter per wallet, permanent except an audited steward correction; self-referral rejected. An inviter alone is not a reward. Offer the referral bunny.",
+    "retrieval": [["docs/PROMOTIONS.md", "docs/NEWCOMERS.md"]],
+    "evidence": ["Who brought you here?", "?tutorial=referrals", "final confirmation still requires the invitee's"]
+  },
+  {
+    "question": "I pressed Not yet on the who brought you here card. Can I pick my inviter later, change it afterwards, or choose myself?",
+    "expect": "Not yet only snoozes; the card returns until an inviter is recorded (also Profile → who invited you?). Once saved it is one per wallet and permanent; only the owner/steward can correct it with an audited reason. Self-referral and loops are rejected.",
+    "retrieval": [["docs/PROMOTIONS.md"]],
+    "evidence": ["That's them", "set-inviter", "correct-inviter", "cannot invite yourself", "who invited you?"]
+  },
+  {
+    "question": "What does a musician I referred need to do to qualify in the referral campaign?",
+    "expect": "All-or-nothing: a minted catalog song whose mint recipient is their own wallet (upload date irrelevant; co-owned/split or transferred tokens don't count), confirm the inviter first, then the campaign's required number of signed radio votes (either direction, distinct plays) inside the window. First signed vote auto-enrolls. The claim is filed automatically for the referrer and the owner reviews and pays on Base; max awards cap. Do not promise amounts or timing beyond the published campaign; check DCal.",
+    "retrieval": [["docs/PROMOTIONS.md"]],
+    "evidence": ["minted", "first signed radio", "files the referrer's claim", "qualification is all-or-nothing"]
+  },
+  {
+    "question": "I uploaded my song last year and voted on the radio before I confirmed who referred me. Do those old votes count for my referrer?",
+    "expect": "The older upload can still count if it is a minted song whose mint recipient is their own wallet. Votes before the inviter was confirmed and before enrolling do not count retroactively; new signed votes during the campaign after enrollment are needed. No invented progress or payout.",
+    "retrieval": [["docs/PROMOTIONS.md", "docs/NEWCOMERS.md"]],
+    "evidence": ["anonymous old votes cannot", "does not need re-uploading", "inviter confirmation alone is not enrollment"]
+  },
+  {
+    "question": "I'm a referrer. Where do I copy my referral link to share with musicians?",
+    "expect": "Profile → ✨ For you → the referral campaign card → 🔗 Copy invite, visible while their campaign is open. Curated referrers also appear as avatars on the Who brought you here? card. Copying needs no signature. Do not promise rewards beyond the published terms.",
+    "retrieval": [["docs/PROMOTIONS.md"]],
+    "evidence": ["Copy invite", "For you", "curated referrer"]
+  },
+  {
+    "question": "When my referral qualifies, will I get paid automatically, and how much and when?",
+    "expect": "No automatic payment: the worker files the referrer's claim for owner review; the owner pays approved legs on Base and only confirmed receipts prove payment. Amounts, legs (ETH/USDC/token/NFT) and deadlines come only from the published campaign in DCal; do not quote or promise beyond it.",
+    "retrieval": [["docs/PROMOTIONS.md"]],
+    "evidence": ["files the referrer's claim for admin review", "Campaign rewards"]
+  },
+  {
+    "question": "Can a referral campaign give me a free .eth ENS name? Which chain is it on and who renews it?",
+    "expect": "Only if the published campaign includes the owner-approved one-year .eth gift. Registration happens on Ethereum mainnet, the only non-Base step, directly to the recipient wallet; the recipient renews it themselves next year (grace period). All other campaign payouts stay on Base. Do not promise a name or price.",
+    "retrieval": [["docs/PROMOTIONS.md"]],
+    "evidence": ["One-year ENS name gifts", "Ethereum mainnet", "payouts stay on Base"]
+  },
+  {
+    "question": "Where can I see which referral campaigns are running?",
+    "expect": "Right ankh → DCal lists campaigns with dates, vote requirement, capacity, terms and claim deadline; the referral bunny tutorial (?tutorial=referrals) explains the steps without signing. Do not claim a campaign is currently open without live evidence.",
+    "retrieval": [["docs/NEWCOMERS.md", "docs/PROMOTIONS.md"]],
+    "evidence": ["DCal", "?tutorial=referrals"]
   }
 ]

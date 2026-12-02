@@ -423,6 +423,10 @@ Referral enrollment is automatic (`features.autoEnrollment: "auto-enroll-v1"`).
 A musician whose recorded inviter is a curated referrer (or a campaign member),
 and who is not yet in any campaign, is enrolled at their first signed radio
 vote with their minted playlist track; the curated referrer is enrolled too.
+The track's mint recipient must be the musician's own wallet. Upload date does
+not matter, but a split/co-owned song minted to another wallet or a token
+transferred in later does not count. Votes cast before the inviter is recorded
+and the wallet is enrolled are not counted retroactively.
 Until then, the referrer's card shows them **📡 on radar** (blue ring). When a
 conversion qualifies, the worker files the referrer's claim for admin review.
 
@@ -608,8 +612,8 @@ See the [official transfer and primary-name FAQ](https://docs.cdp.coinbase.com/c
 Basename reverse-name display needs its own Base-aware lookup; existing mainnet
 ENS reverse lookup alone is not proof of Basename display support.
 
-Every wallet can record one inviter. The question appears once, as a small
-👽 card. It never blocks the action that triggered it:
+Every wallet can record one inviter. The question appears as a small 👽 card
+until an inviter is recorded. It never blocks the action that triggered it:
 
 - after a wallet's first successful radio vote;
 - before a wallet's first Briefcase upload. If a musician referral campaign is
@@ -619,8 +623,9 @@ Every wallet can record one inviter. The question appears once, as a small
   (`?inviter=1`), which asks once the wallet is connected;
 - from the faint **👽 who invited you?** link on your own profile.
 
-**Skip** needs no signature; the card does not ask that wallet again in that
-browser. **That's them** signs a `set-inviter` action. Records are public,
+**Not yet** needs no signature and only snoozes the card for this page visit;
+it returns on a later visit, wallet connection or finished tour until an
+inviter is recorded. **That's them** (a free signature, not a payment) signs a `set-inviter` action. Records are public,
 one per wallet and immutable, and cannot invite yourself or create a loop.
 Only the owner can change one, with `correct-inviter` and a reason; the change
 is kept in the record's `history`. A referred campaign `join` records the

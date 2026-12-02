@@ -240,7 +240,9 @@ test('Left Ankh keeps tally and owner-only admin/payroll without a redundant rep
       addEventListener: (name, callback) => events.set(name, callback), dispatchEvent(event) { dispatched.push(event.type); } },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/components/header-payroll-inject.js'), 'utf8').replace(/^import .*;\n/gm, ''), context);
-  assert.deepEqual(menu.children.map(item => item.textContent), ['Playback Tally', 'Admin Nft Mint', 'Payroll']);
+  assert.deepEqual(menu.children.map(item => item.textContent), ['Playback Tally', 'Admin Nft Mint', 'Payroll', 'DBusker']);
+  assert.equal(menu.children[3].children[0].src, 'img/D_Busker.jpeg');
+  assert.equal(menu.children[3].hidden, true);
   assert.equal(menu.children[0].hidden, undefined);
   assert.equal(menu.children[1].hidden, true);
   assert.equal(menu.children[2].hidden, true);
@@ -249,6 +251,9 @@ test('Left Ankh keeps tally and owner-only admin/payroll without a redundant rep
   events.get('wallet-connected')();
   assert.equal(menu.children[1].hidden, false);
   assert.equal(menu.children[2].hidden, false);
+  assert.equal(menu.children[3].hidden, false);
+  menu.children[3].listeners.get('click')({ stopPropagation() {} });
+  assert.deepEqual(dispatched, ['open-dbusker-admin']);
   events.get('payroll-queue-status')({ detail: { count: 3 } });
   assert.equal(menu.children[2].children[0].textContent, ' - 3 unpaid');
   events.get('payroll-queue-status')({ detail: { error: 'offline' } });
