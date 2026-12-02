@@ -24,7 +24,7 @@
   <title>Decent🦚Busking</title>
   <link rel="icon" type="image/svg+xml" href="./img/hat.svg" />
   <link href="https://fonts.googleapis.com/css2?family=Bungee&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=20261213-campaign-history" />
+  <link rel="stylesheet" href="css/styles.css?v=20261213-payroll-polish" />
   <link rel="stylesheet" href="css/dmtv.css?v=20261118-dmtv-escrow" />
   <link rel="stylesheet" href="css/live-audio.css?v=20261116-booth" />
   <link rel="stylesheet" href="css/live-feedback.css?v=20261115-listener-feedback" />
@@ -114,11 +114,12 @@
       "./js/settlement-funds.mjs?v=20261116-promotions":"./js/settlement-funds.mjs?v=20261128-pinner-eth",
       "./js/settlement-funds.mjs?v=20261124-admin-funds":"./js/settlement-funds.mjs?v=20261128-pinner-eth",
       "./js/pinner-rewards.mjs":"./js/pinner-rewards.mjs?v=20261129-pinner-diagnostics",
-      "./js/pinner-rewards-ui.mjs?v=20261126-pinner-dashboard":"./js/pinner-rewards-ui.mjs?v=20261207-relay-outage",
-      "./js/pinner-rewards-ui.mjs?v=20261130-station-inbox":"./js/pinner-rewards-ui.mjs?v=20261207-relay-outage",
-      "./js/pinner-rewards-ui.mjs?v=20261130-music-ready":"./js/pinner-rewards-ui.mjs?v=20261207-relay-outage",
-      "./js/pinner-rewards-ui.mjs?v=20261206-qualifying":"./js/pinner-rewards-ui.mjs?v=20261207-relay-outage",
-      "./js/pinner-rewards-ui.mjs?v=20261207-reconnect":"./js/pinner-rewards-ui.mjs?v=20261207-relay-outage",
+      "./js/pinner-rewards-ui.mjs?v=20261126-pinner-dashboard":"./js/pinner-rewards-ui.mjs?v=20261213-payroll-polish",
+      "./js/pinner-rewards-ui.mjs?v=20261130-station-inbox":"./js/pinner-rewards-ui.mjs?v=20261213-payroll-polish",
+      "./js/pinner-rewards-ui.mjs?v=20261130-music-ready":"./js/pinner-rewards-ui.mjs?v=20261213-payroll-polish",
+      "./js/pinner-rewards-ui.mjs?v=20261206-qualifying":"./js/pinner-rewards-ui.mjs?v=20261213-payroll-polish",
+      "./js/pinner-rewards-ui.mjs?v=20261207-reconnect":"./js/pinner-rewards-ui.mjs?v=20261213-payroll-polish",
+      "./js/pinner-rewards-ui.mjs?v=20261207-relay-outage":"./js/pinner-rewards-ui.mjs?v=20261213-payroll-polish",
       "./js/pinner-network-view.mjs?v=20261130-station-inbox":"./js/pinner-network-view.mjs?v=20261206-qualifying",
       "./js/pinner-network-view.mjs?v=20261205-pinner-calc":"./js/pinner-network-view.mjs?v=20261206-qualifying",
       "./js/radio-payroll.mjs?v=20261123-song-splits":"./js/radio-payroll.mjs?v=20261125-pinner-rewards",
@@ -1227,11 +1228,9 @@
     <div id="payroll-modal-inner">
       <div id="payroll-modal-header">
         <h2>💸 Payroll</h2>
+        <div id="payroll-identity" class="payroll-identity" aria-label="Connected Payroll wallet"></div>
         <button id="payroll-close-btn" aria-label="Close payroll panel">✕</button>
       </div>
-      <p class="payroll-description">
-        Review a completed week. Confirm artist payments with your Base wallet.
-      </p>
 
       <!-- Wallet connection status — populated by the global wallet module -->
       <div id="payroll-connect-section">
@@ -1334,7 +1333,6 @@
         <details id="admin-fund-archive" class="fund-admin-recovery"><summary>Archived allocations</summary><div id="admin-fund-archive-list">Not loaded.</div></details>
       </details>
 
-      <section id="payroll-pinner-rewards" class="payroll-section pinner-rewards" aria-label="Pinner approvals and weekly payroll"></section>
       <section id="weekly-artist-payroll" class="payroll-section" aria-labelledby="weekly-payroll-title">
         <div class="payroll-workspace-heading">
           <div><p class="payroll-eyebrow">ARTIST PAYROLL · BASE USDC</p><h3 id="weekly-payroll-title">Close the week. Pay the artists.</h3></div>
@@ -1423,6 +1421,8 @@
         <section id="payroll-campaign-payouts" class="supporter-payroll campaign-payouts" aria-label="Campaign claims and payouts"></section>
         <section id="payroll-campaign-history" class="supporter-payroll campaign-payouts payroll-campaign-history" aria-label="Campaign history" hidden></section>
       </div>
+
+      <section id="payroll-pinner-rewards" class="payroll-section pinner-rewards" aria-label="Pinner approvals and weekly payroll"></section>
     </div>
   </div>
 
@@ -1437,7 +1437,7 @@
   <script type="module" src="js/components/header.js?v=20261207-reconnect"></script>
 
   <!-- Inject 💸 Payroll link into left ankh header dropdown -->
-  <script type="module" src="js/components/header-payroll-inject.js?v=20261127-dbusker-steward"></script>
+  <script type="module" src="js/components/header-payroll-inject.js?v=20261212-payroll-polish"></script>
   <script type="module" src="js/issue-helper.mjs?v=20261118-github-reports"></script>
   <script type="module" src="js/payroll-notice.mjs?v=20261118-verified-backlog"></script>
 
@@ -1463,7 +1463,7 @@
   <script type="module" src="js/dbusker-admin.mjs?v=20261127-dbusker-steward"></script>
 
   <link rel="stylesheet" href="css/payroll-workspace.css?v=20261019-payroll-workspace">
-  <script type="module" src="js/payroll.js?v=20261213-campaign-history"></script>
+  <script type="module" src="js/payroll.js?v=20261213-payroll-polish"></script>
   <link rel="stylesheet" href="css/playback-trends.css?v=20261127-weekly-story">
   <script type="module" src="js/radio-history.js?v=20261127-history-repair"></script>
   <script type="module" src="js/radio-schedule-ui.mjs?v=20261127-dcal"></script>
@@ -1482,7 +1482,7 @@
   <script type="module" src="js/panel-equalizers.mjs?v=20261025-seamless-handoff"></script>
   <script type="module" src="js/top-ten-live-meter.mjs?v=20261025-seamless-handoff"></script>
   <script type="module">
-    import { initPayroll } from './js/payroll.js?v=20261213-campaign-history';
+    import { initPayroll } from './js/payroll.js?v=20261213-payroll-polish';
     document.addEventListener('DOMContentLoaded', initPayroll);
   </script>
   <script type="module">

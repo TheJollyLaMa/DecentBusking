@@ -385,6 +385,9 @@ week. Campaigns can run in USDC or ETH, with a ≈ USD estimate shown for ETH, a
 can add 🎁 gifts for participation, completion or the top referrer.
 Earned 🎖 Supporter tokens appear in the Payroll panel's **Supporter tokens
 owed** list and are sent directly from the admin wallet.
+At the bottom of Payroll, **Community Pinner Rewards** shows each pinner's
+ENS/profile, weekly checks, estimated share and paid/owed totals; the fund bar
+separates available from reserved USDC. It refreshes when Payroll opens.
 Invited referrers see a live invite card in their profile's **✨ For you**
 inbox. See
 [docs/PROMOTIONS.md](docs/PROMOTIONS.md#running-a-referral-campaign-from-the-calendar).

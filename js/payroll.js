@@ -34,7 +34,7 @@ import { loadSupporterPayroll } from './supporter-payroll.mjs?v=20261123-support
 import { loadReferralMatchPayroll } from './referral-match-payroll.mjs?v=20261126-referral-match';
 import { loadCampaignPayouts } from './campaign-payouts.mjs?v=20261202-campaign-payouts';
 import { loadCampaignHistory } from './payroll-campaign-history.mjs?v=20261213-campaign-history';
-import { loadPinnerPayroll } from './pinner-rewards-ui.mjs?v=20261126-pinner-dashboard';
+import { loadPinnerPayroll } from './pinner-rewards-ui.mjs?v=20261213-payroll-polish';
 import { FUND_ADMIN_ABI, SETTLEMENT_ROUTER_ADDRESS, verifyFundAdmin, confirmFundAction, mountFundAdmin } from './fund-admin.mjs?v=20261128-fund-create';
 
 function _displayTokenAmount(units, currency, decimals) {
@@ -344,6 +344,49 @@ function _setStatus(el, msg, isError = false) {
   el.style.color = isError ? '#ff6b6b' : '#00d4aa';
 }
 
+// Header identity: short wallet, Admin tag, then ENS name/avatar once it resolves.
+let _identityRequest = 0;
+function _renderPayrollIdentity(address) {
+  const root = document.getElementById('payroll-identity');
+  if (!root?.replaceChildren) return;
+  const request = ++_identityRequest;
+  if (!address) { root.replaceChildren(); return; }
+  const make = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  };
+  const wallet = make('code', 'payroll-identity-wallet');
+  wallet.title = address;
+  wallet.append(document.createTextNode(address.slice(0, 6)));
+  const marks = make('span', 'payroll-identity-marks');
+  marks.setAttribute('aria-hidden', 'true');
+  for (let index = 0; index < 4; index += 1) {
+    const mark = make('img', '', '');
+    mark.alt = '';
+    mark.src = 'https://raw.githubusercontent.com/TheJollyLaMa/ArtFi/main/Ens_Eth_Breathe.gif';
+    mark.loading = 'lazy';
+    mark.style.animationDelay = `${index * 0.25}s`;
+    marks.append(mark);
+  }
+  wallet.append(marks, make('strong', '', address.slice(-4)));
+  root.replaceChildren(wallet);
+  if (isAdminWallet(address)) root.append(make('span', 'payroll-admin-tag', 'Admin'));
+  import('./inviter-prompt.mjs').then(module => module.referrerLabel(address)).then(found => {
+    if (request !== _identityRequest || !found?.label || found.label.startsWith('0x')) return;
+    const ens = make('span', 'payroll-identity-ens');
+    if (found.avatar) {
+      const avatar = make('img', 'payroll-identity-avatar');
+      avatar.alt = ''; avatar.src = found.avatar;
+      avatar.addEventListener('error', () => avatar.remove(), { once: true });
+      ens.append(avatar);
+    }
+    ens.append(make('span', '', found.label));
+    root.append(ens);
+  }).catch(() => {});
+}
+
 async function _fetchJSON(url) {
   const res = await fetch(url + '?t=' + Date.now());
   if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
@@ -380,7 +423,8 @@ async function _onWalletConnected({ detail } = {}) {
 
   if (!connectedAddress) return;
 
-  if (addrEl) addrEl.textContent = connectedAddress;
+  if (addrEl) addrEl.textContent = '';
+  _renderPayrollIdentity(connectedAddress);
 
   // Check if connected wallet matches the owner's registered address
   if (!_ownerAddress) _ownerAddress = await _loadOwnerAddress();
@@ -399,9 +443,7 @@ async function _onWalletConnected({ detail } = {}) {
     }
   }
 
-  _setStatus(statusEl, isOwner
-    ? '✅ Repo owner connected — configured tokens settle on Base.'
-    : '✅ Connected (read-only view — settle disabled for non-owner wallets).');
+  _setStatus(statusEl, isOwner ? '' : '✅ Connected (read-only view — settle disabled for non-owner wallets).');
 
   // Load and display the payroll queue
   if (queueSection) queueSection.style.display = 'block';
@@ -443,6 +485,7 @@ function _onWalletDisconnected() {
   const queueSection = document.getElementById('payroll-queue-section');
 
   if (addrEl)       addrEl.textContent = '';
+  _renderPayrollIdentity('');
   if (warningEl)    warningEl.style.display = 'none';
   if (queueSection) queueSection.style.display = 'none';
   _setStatus(statusEl, '');
