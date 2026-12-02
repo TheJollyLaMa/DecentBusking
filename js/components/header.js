@@ -394,6 +394,25 @@ const COIN_HIT_AREA_STYLE = `
   .sparkle, .ankh-coin::before, .ankh-coin::after { pointer-events: none; }
 `;
 
+// Upstream header.css never positions the left menu, so it stays in flow and
+// the vertically centred header pushes the coin upward when it opens.
+const LEFT_ANKH_MENU_STYLE = `
+  .ankh-left .ankh-container { position: relative; }
+  .ankh-left .dropdown-menu.right-ankh-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 10001;
+    width: max-content;
+    min-width: 180px;
+    max-width: min(340px, calc(100vw - 24px));
+    max-height: calc(100vh - 120px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
+  }
+`;
+
 function installCoinHitArea(root, label) {
   const coin = root?.querySelector('.ankh-coin');
   const wrapper = coin?.closest('.ankh-wrapper');
@@ -459,6 +478,7 @@ class DecentBuskingHeader extends HTMLElement {
     const appTitle = this.shadowRoot.querySelector('app-title');
     injectStyle(appTitle?.shadowRoot, 'decentbusking-mobile-title', MOBILE_APP_TITLE_STYLE);
     injectStyle(appTitle?.shadowRoot, 'decentbusking-brand-title', BRAND_TITLE_STYLE);
+    injectStyle(appTitle?.shadowRoot, 'decentbusking-left-ankh-menu', LEFT_ANKH_MENU_STYLE);
     injectStyle(appTitle?.shadowRoot?.querySelector('right-ankh')?.shadowRoot, 'decentbusking-mobile-right-ankh', MOBILE_RIGHT_ANKH_STYLE);
     installCoinHitArea(appTitle?.shadowRoot, 'Left menu');
     installCoinHitArea(appTitle?.shadowRoot?.querySelector('right-ankh')?.shadowRoot, 'Right menu');

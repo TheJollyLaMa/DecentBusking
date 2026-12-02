@@ -148,6 +148,7 @@ test('claims needing the owner light a purple trail from the left ankh through P
   assert.equal(badge(doc.querySelector('[data-claim="c3"] h5')), null);
   renderCampaignClaimTrail(doc, actions);
   assert.equal(header.querySelectorAll('.campaign-claim-badge').length, 2, 'rerendering does not duplicate badges');
+  assert.equal(header.querySelectorAll('[data-campaign-claim-style]').length, 1, 'rerendering does not duplicate shadow styles');
   renderCampaignClaimTrail(doc, []);
   assert.ok([...doc.querySelectorAll('.campaign-claim-badge'), ...header.querySelectorAll('.campaign-claim-badge')].every(node => node.hidden));
 });

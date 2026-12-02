@@ -24,6 +24,15 @@ test('mobile ankhs sit beside the top-row IPFS and wallet controls without movin
   assert.match(source, /installCoinHitArea\(appTitle\?\.shadowRoot\?\.querySelector\('right-ankh'\)\?\.shadowRoot, 'Right menu'\)/);
 });
 
+test('left ankh menu floats below the coin so opening it never moves the header', () => {
+  const source = fs.readFileSync('js/components/header.js', 'utf8');
+  const style = source.slice(source.indexOf('const LEFT_ANKH_MENU_STYLE'), source.indexOf('function installCoinHitArea'));
+  assert.match(style, /\.ankh-left \.ankh-container \{ position: relative; \}/);
+  assert.match(style, /\.ankh-left \.dropdown-menu\.right-ankh-menu \{[^}]*position: absolute;[^}]*top: calc\(100% \+ 6px\)/);
+  assert.match(style, /max-height: calc\(100vh - 120px\);[^}]*overflow-y: auto/);
+  assert.match(source, /injectStyle\(appTitle\?\.shadowRoot, 'decentbusking-left-ankh-menu', LEFT_ANKH_MENU_STYLE\)/);
+});
+
 test('header wallet uses the app connection path once and reflects account changes', () => {
   const vm = require('node:vm');
   const source = fs.readFileSync('js/components/header.js', 'utf8');

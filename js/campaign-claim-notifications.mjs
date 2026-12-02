@@ -49,7 +49,7 @@ export function renderCampaignClaimTrail(doc, actions, observe = () => {}) {
   const visit = root => {
     observe(root);
     const host = root === doc ? doc.head : root;
-    if ((root === doc || root.querySelector('.ankh-left')) && !host.querySelector(':scope > [data-campaign-claim-style]')) {
+    if ((root === doc || root.querySelector('.ankh-left')) && ![...host.children].some(el => el.matches('[data-campaign-claim-style]'))) {
       const style = doc.createElement('style');
       style.dataset.campaignClaimStyle = '1';
       style.textContent = BADGE_STYLE;
