@@ -271,13 +271,19 @@ export const MUSICIAN_REFERRAL_PILOT = Object.freeze({
   ]),
 });
 export const MUSICIAN_REFERRAL_TERMS = 'Six conversions maximum at $25 each. Every conversion requires all four legs and a referred musician with a verified minted DecentBusking playlist track plus 10 distinct campaign-signed song votes. The $5 Top10 and $5 Playback legs remain funding-needed settlement obligations; this UI does not transfer them. An earned Supporter token joins the dev payroll queue and is sent from the admin wallet’s existing inventory; it is not escrowed or minted. No self-referrals, guaranteed payout, or silent term changes.';
+// Without an explicit Supporter gift rule, referral Supporters are earned only when every slot fills.
+export function referralSupporterRule(gifts = [], slots) {
+  const rules = (gifts || []).filter(gift => gift.supporter && gift.trigger !== 'completion')
+    .map(gift => gift.trigger === 'top' ? 'the top referrer' : 'every referrer with an approved newcomer');
+  return `Supporters are earned by ${[...rules, `every converting referrer when all ${slots} slots fill and are paid`].join(', and by ')}.`;
+}
 export function referralSettlementTerms(campaign) {
   const config = musicianReferralConfig(campaign);
   const asset = campaignAsset(campaign);
   const quoteMicros = asset.id === 'eth' ? BigInt(campaign.fundMatchQuote.ethUsdMicros) : 0n;
   const quoteUsd = `${quoteMicros / 1000000n}.${(quoteMicros % 1000000n).toString().padStart(6, '0')}`.replace(/\.?0+$/, '');
   const quote = asset.id === 'eth' ? ` ETH/USD quote: $${quoteUsd} per ETH, captured ${campaign.fundMatchQuote.quotedAt}; each fund share is rounded to the nearest USDC cent, halves upward.` : '';
-  return `${config.maxConversions} successful newcomers maximum, ${formatAssetUnits(config.rewardUnits, asset)} per newcomer. A verified minted DecentBusking playlist track and ${config.requiredVotes} distinct campaign-signed song votes are required, with admin evidence review. Wallet rewards and fund shares all originate in ${REFERRALS_FUND}. After the campaign ends, closes or fills, Payroll releases each earned fund share to the configured admin wallet, then verifies its fixed-USDC deposit to Top10 or Playback.${quote} No automatic swap; admin arranges USDC and pays gas separately. Unfilled slots earn nothing. Supporter gifts are one of each selected Base ERC-1155 DNFT per eligible referrer per campaign, from admin inventory; not escrowed or minted. No self-referrals, guaranteed payout or silent term changes. Public wallet, activity, evidence and receipt records are checkpointed to IPFS; do not submit private information.${ensNameGiftTerms(campaign.gifts, campaign.maxAwards || config.maxConversions)}`;
+  return `${config.maxConversions} successful newcomers maximum, ${formatAssetUnits(config.rewardUnits, asset)} per newcomer. A verified minted DecentBusking playlist track and ${config.requiredVotes} distinct campaign-signed song votes are required, with admin evidence review. Wallet rewards and fund shares all originate in ${REFERRALS_FUND}. After the campaign ends, closes or fills, Payroll releases each earned fund share to the configured admin wallet, then verifies its fixed-USDC deposit to Top10 or Playback.${quote} No automatic swap; admin arranges USDC and pays gas separately. Unfilled slots earn nothing. Supporter gifts are one of each selected Base ERC-1155 DNFT per earning referrer per campaign, from admin inventory; not escrowed or minted. ${referralSupporterRule(campaign.gifts, config.maxConversions)} No self-referrals, guaranteed payout or silent term changes. Public wallet, activity, evidence and receipt records are checkpointed to IPFS; do not submit private information.${ensNameGiftTerms(campaign.gifts, campaign.maxAwards || config.maxConversions)}`;
 }
 const UNIT = /^(?:0|[1-9]\d{0,29})$/;
 // Campaigns saved before custom breakdowns existed fall back to the $150 pilot terms.

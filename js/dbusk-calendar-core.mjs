@@ -59,7 +59,7 @@ const campaignPortal = c => c.template === 'pinner' ? { kind: 'pinning', id: c.i
 export const PINNER_GUIDE_URL = 'https://github.com/TheJollyLaMa/DecentBusking/blob/main/wiki/Earn-by-Pinning.md';
 const newYorkWhen = value => new Date(value).toLocaleString('en-US', { timeZone: DCAL_ZONE, weekday: 'short', month: 'short',
   day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
-function pinnerJoinLine(c, now) {
+export function pinnerJoinLine(c, now = Date.now()) {
   if (!(Date.parse(c.endsAt) > now)) return null;
   let timebox;
   try { timebox = pinnerCampaignWindow(c.startsAt, c.endsAt, c.qualifyingDays); } catch { return null; }
