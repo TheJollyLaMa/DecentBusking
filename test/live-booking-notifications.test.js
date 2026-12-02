@@ -158,7 +158,9 @@ test('booking badges aggregate only at admin anchors; worker gas never adds a ba
   classList: { add() {} }, querySelector() { return this.badge; },
   append(badge) { this.badge = badge; },
  });
- const ankh = target(), admin = target(), bookingPanel = target();
+ const ankh = target(), admin = target(), bookingPanel = target(), groupSummary = target(), actionSummary = target();
+ const row = { dataset: { liveActions: booking.id }, querySelector: () => actionSummary };
+ const group = { querySelector: () => groupSummary, querySelectorAll: () => [row] };
  let isAdmin = true;
  const document = {
   readyState: 'loading',
@@ -171,7 +173,7 @@ test('booking badges aggregate only at admin anchors; worker gas never adds a ba
   head: { append() {} },
   append() {},
   querySelector: selector => badges.get(selector) || null,
-  querySelectorAll: () => [],
+  querySelectorAll: selector => selector === '[data-live-actions]' ? [row] : selector === '.live-booking-group' ? [group] : [],
  };
  badges.set('.ankh-left', ankh);
  badges.set('[data-admin-item]', admin);
@@ -193,11 +195,16 @@ test('booking badges aggregate only at admin anchors; worker gas never adds a ba
  assert.equal(ankh.badge.textContent, '1', 'low worker gas shows on the calendar gauge, not the menu badge');
  assert.equal(admin.badge.textContent, '1');
  assert.equal(bookingPanel.badge.textContent, '1');
+ assert.equal(groupSummary.badge.textContent, '1');
+ assert.equal(actionSummary.badge.textContent, '1');
  isAdmin = false;
  context.window._wallet = {};
  document.dispatchEvent({ type: 'wallet-disconnected' });
  await new Promise(resolve => setImmediate(resolve));
  assert.equal(admin.badge.hidden, true);
+ assert.equal(bookingPanel.badge.hidden, true);
+ assert.equal(groupSummary.badge.hidden, true);
+ assert.equal(actionSummary.badge.hidden, true);
 });
 
 test('the invited guest sees the existing invitation badge in Profile as well as Schedule, never another wallet', async () => {

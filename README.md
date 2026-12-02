@@ -731,6 +731,12 @@ Contributor payouts are separate from radio playback rewards. See [Contributor P
 
 The contract owner opens **Admin** from the DecentBusking header menu, connects the `DEFAULT_ADMIN_ROLE` wallet on Base, and signs to load pending community requests. The queue shows the artist, destination wallet, track, and submitted artwork. Owners can mint requests one at a time or select several for batch processing in groups of up to 20.
 
+Orange notification counts follow **Left ankh → Admin Nft Mint → NFT Requests**.
+Opening the menu or Admin does not mark requests handled or clear their count.
+Neon-blue counts are separate live-performance actions: follow **Admin Nft Mint →
+Live Performance → the marked booking group → booking actions**. Counts clear
+when their source confirms the work is handled, or when the owner disconnects.
+
 New owner-approved mints use DecentNFT v0.3 and require one Base confirmation per batch. The owner wallet pays gas; each NFT is minted directly to its approved artist recipient. Existing v0.2 NFTs remain unchanged and continue to appear in the archive. After confirmation, the bot verifies the collection-qualified Base receipt, updates the durable queue, and announces the minted NFTs in Discord. Reviewed album imports are queued for owner review but never minted automatically.
 
 ## DecentNFT On Base

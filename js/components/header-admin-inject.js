@@ -13,6 +13,13 @@ const ADMIN_LINK_STYLE = `
     font-size: 0.9rem;
     transition: background 0.15s;
   }
+  .admin-mint-count-badge.is-inline {
+    position: static;
+    display: inline-block;
+    margin-left: .45rem;
+    vertical-align: middle;
+  }
+  .admin-mint-count-badge[hidden] { display: none; }
   .admin-nav-item:hover { background: rgba(160, 224, 255, 0.12); }
   .ankh-left { position: relative; }
   .admin-mint-count-badge {
@@ -42,9 +49,8 @@ const ADMIN_LINK_STYLE = `
 `;
 
 let _badgePollTimer = 0;
-let _badgeRoot = null;
-let _badge = null;
 let _currentCount = 0;
+let _countGeneration = 0;
 
 function patchAppTitle() {
   const cls = customElements.get('app-title');
@@ -107,36 +113,40 @@ function _injectStyle(shadowRoot) {
 
 function _ensureMintBadge(shadowRoot) {
   if (!shadowRoot) return;
-  _badgeRoot = shadowRoot;
   _injectStyle(shadowRoot);
   const leftAnkh = shadowRoot.querySelector('.ankh-left');
   if (!leftAnkh) return;
-  if (!_badge) {
-    _badge = document.createElement('span');
-    _badge.className = 'admin-mint-count-badge';
-    _badge.hidden = true;
-    _badge.setAttribute('aria-hidden', 'true');
-    leftAnkh.appendChild(_badge);
-  } else if (_badge.parentElement !== leftAnkh) {
-    leftAnkh.appendChild(_badge);
+  for (const [target, inline] of [[leftAnkh, false], [shadowRoot.querySelector('[data-admin-item]'), true]]) {
+    if (!target) continue;
+    let badge = target.querySelector(':scope > .admin-mint-count-badge');
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = `admin-mint-count-badge${inline ? ' is-inline' : ''}`;
+      badge.setAttribute('role', 'status');
+      target.appendChild(badge);
+    }
+    badge.textContent = _currentCount > 0 ? String(_currentCount) : '';
+    badge.hidden = _currentCount <= 0;
+    badge.classList.toggle('is-pending', _currentCount > 0);
+    badge.title = `${_currentCount} pending NFT requests · Admin Nft Mint → NFT Requests`;
+    badge.setAttribute('aria-label', badge.title);
   }
-  _applyCount(_currentCount);
 }
 
 function _applyCount(count) {
-  _currentCount = Number.isSafeInteger(count) && count > 0 ? count : 0;
-  if (!_badge) return;
-  _badge.textContent = _currentCount > 0 ? String(_currentCount) : '';
-  _badge.hidden = _currentCount <= 0;
-  _badge.classList.toggle('is-pending', _currentCount > 0);
+  const config = window.DecentConfig || {};
+  const owner = (config.adminWalletAddress || config.mintOwnerWallet || '').toLowerCase();
+  _currentCount = owner && window._wallet?.address?.toLowerCase() === owner &&
+    Number.isSafeInteger(count) && count > 0 ? count : 0;
+  _findAllAppTitles().forEach(el => _ensureMintBadge(el.shadowRoot));
 }
 
 async function _refreshPendingCount() {
   const config = window.DecentConfig || {};
   const owner = (config.adminWalletAddress || config.mintOwnerWallet || '').toLowerCase();
   const connected = (window._wallet?.address || '').toLowerCase();
+  const generation = _countGeneration;
   if (!owner || connected !== owner || !config.ipfsUploadServiceUrl) {
-    _applyCount(0);
     document.dispatchEvent(new CustomEvent('mint-queue-count-updated', { detail: { count: 0 } }));
     return;
   }
@@ -144,7 +154,7 @@ async function _refreshPendingCount() {
     const response = await fetch(`${config.ipfsUploadServiceUrl.replace(/\/$/, '')}/api/mint-queue/pending-count`, { cache: 'no-store' });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || !Number.isSafeInteger(payload.count)) throw new Error(payload.error || 'Pending mint count unavailable');
-    _applyCount(payload.count);
+    if (generation !== _countGeneration || connected !== window._wallet?.address?.toLowerCase()) return;
     document.dispatchEvent(new CustomEvent('mint-queue-count-updated', { detail: { count: payload.count } }));
   } catch (error) {
     console.warn('[mint-queue-badge]', error.message);
@@ -152,10 +162,11 @@ async function _refreshPendingCount() {
 }
 
 function _syncPolling() {
+  _countGeneration++;
   clearInterval(_badgePollTimer);
   _badgePollTimer = 0;
+  document.dispatchEvent(new CustomEvent('mint-queue-count-updated', { detail: { count: 0 } }));
   if (!window._wallet?.address) {
-    _applyCount(0);
     return;
   }
   void _refreshPendingCount();
@@ -188,7 +199,6 @@ if (customElements.get('app-title')) {
 document.addEventListener('wallet-connected', _syncPolling);
 document.addEventListener('wallet-disconnected', _syncPolling);
 document.addEventListener('mint-queue-count-updated', event => {
-  if (_badgeRoot) _ensureMintBadge(_badgeRoot);
   _applyCount(event.detail?.count);
 });
 

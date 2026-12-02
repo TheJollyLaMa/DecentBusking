@@ -59,7 +59,7 @@
       "./js/live-bookings.mjs":"./js/live-bookings.mjs?v=20261117-booking-assets",
       "./js/live-bookings.mjs?v=20261108-live-audio-pilot":"./js/live-bookings.mjs?v=20261117-booking-assets",
       "./js/live-bookings.mjs?v=20261114-tip-provenance":"./js/live-bookings.mjs?v=20261117-booking-assets",
-      "./js/live-booking-notifications.mjs?v=20261113-one-action-release":"./js/live-booking-notifications.mjs?v=20261126-worker-gas-gauge",
+      "./js/live-booking-notifications.mjs?v=20261113-one-action-release":"./js/live-booking-notifications.mjs?v=20261202-notification-trail",
       "./js/performer-room.mjs?v=20261110-wallet-practice":"./js/performer-room.mjs?v=20261117-booking-assets",
       "./js/performer-room.mjs?v=20261114-allocated-stage":"./js/performer-room.mjs?v=20261117-booking-assets",
       "./js/performer-room.mjs?v=20261116-curtain":"./js/performer-room.mjs?v=20261117-booking-assets",
@@ -1166,7 +1166,7 @@
       </div>
       <div id="admin-status" class="admin-status" role="status"></div>
       <details id="admin-mint-section" class="admin-tool-section hidden">
-        <summary><span>💼 NFT Requests <span id="admin-mint-pending-badge" hidden aria-hidden="true"></span></span><small>Open to sign in and review the private mint queue</small></summary>
+        <summary><span>💼 NFT Requests <span id="admin-mint-pending-badge" hidden role="status"></span></span><small>Open to sign in and review the private mint queue</small></summary>
         <div class="admin-section-header">
           <div>
             <h3>Pending NFT Requests</h3>
@@ -1436,7 +1436,7 @@
   <script type="module" src="js/payroll-notice.mjs?v=20261118-verified-backlog"></script>
 
   <!-- Inject 🔑 Admin link + owner pending mint badge -->
-  <script type="module" src="js/components/header-admin-inject.js?v=20261127-admin-dcal"></script>
+  <script type="module" src="js/components/header-admin-inject.js?v=20261202-notification-trail"></script>
 
   <!-- Override .title-main color to DecentBusking orange inside AppTitle shadow root -->
   <script type="module" src="js/components/header-title-color-override.js?v=20261017-mercury-release"></script>
@@ -1447,10 +1447,10 @@
 
   <!-- Admin role-grant panel -->
   <link rel="stylesheet" href="css/live-performance.css?v=20261121-action-status">
-  <script type="module" src="js/live-booking-notifications.mjs?v=20261126-worker-gas-gauge"></script>
+  <script type="module" src="js/live-booking-notifications.mjs?v=20261202-notification-trail"></script>
   <script type="module" src="js/live-performance-admin.mjs?v=20261202-live-gift-escrow"></script>
   <link rel="stylesheet" href="css/promotions.css?v=20261127-pinner-campaign">
-  <script type="module" src="js/admin.js?v=20261201-cal-announce"></script>
+  <script type="module" src="js/admin.js?v=20261202-notification-trail"></script>
   <link rel="stylesheet" href="css/content-review.css?v=20261107-flags">
   <script type="module" src="js/content-review-ui.mjs?v=20261107-flags"></script>
   <script type="module" src="js/dbusker-admin.mjs?v=20261127-dbusker-steward"></script>

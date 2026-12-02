@@ -102,8 +102,8 @@ function startNotifications() {
     style.textContent = BADGE_STYLE;
     (root === document ? document.head : root).append(style);
    }
-   renderLiveActionBadge(root.querySelector('.ankh-left'), adminCount, 'admin actions', true);
-   renderLiveActionBadge(root.querySelector('[data-admin-item]'), adminCount, 'admin actions');
+   renderLiveActionBadge(root.querySelector('.ankh-left'), adminCount, 'live-performance admin actions', true);
+   renderLiveActionBadge(root.querySelector('[data-admin-item]'), adminCount, 'live-performance admin actions');
    if (root.querySelector('#creator-profile-btn')) {
     renderLiveActionBadge(root.querySelector('.ankh-container'), counts.schedule.length + counts.profile.length, 'live-performance actions', true);
     renderLiveActionBadge(root.querySelector('#radio-schedule-btn'), counts.schedule.length, 'performance invitations to accept');

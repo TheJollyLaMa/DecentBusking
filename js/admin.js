@@ -269,7 +269,7 @@ function _resetAdminWallet() {
   document.getElementById('admin-connected-role')?.setAttribute('hidden', '');
   if (_mintSection) _mintSection.open = false;
   _mintQueueEl?.replaceChildren();
-  _setMintPendingCount(0);
+  if (!isAdminWallet()) _setMintPendingCount(0);
   _mintSection?.classList.add('hidden');
   _roleSection?.classList.add('hidden');
   _radioScheduleSection?.classList.add('hidden');
@@ -339,6 +339,8 @@ function _setMintPendingCount(count) {
   _mintPendingBadge.textContent = value > 0 ? String(value) : '';
   _mintPendingBadge.hidden = value <= 0;
   _mintPendingBadge.classList.toggle('is-pending', value > 0);
+  _mintPendingBadge.title = `${value} pending NFT requests`;
+  _mintPendingBadge.setAttribute('aria-label', _mintPendingBadge.title);
 }
 
 async function _loadRadioSchedule() {
