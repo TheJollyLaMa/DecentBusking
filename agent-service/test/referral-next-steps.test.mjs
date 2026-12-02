@@ -39,7 +39,12 @@ test('the pilot musician sees a filed claim waiting on admin review, then paymen
   assert.equal(filed.steps.find(step => step.next).id, 'review');
   assert.match(filed.steps[4].detail, /Nothing more to do/);
   assert.match(filed.steps[5].label, /Paid on Base · Ξ0\.0001/);
-  assert.equal(statuses(referralJourney(pilot({ claims: [claim('approved', 'approved')] }), vacuum, { now })).review, 'done');
+  assert.equal(filed.steps[0].label, 'Inviter saved');
+  assert.equal(filed.steps[4].label, 'Admin review');
+  const approved = referralJourney(pilot({ claims: [claim('approved', 'approved')] }), vacuum, { now });
+  assert.equal(statuses(approved).review, 'done');
+  assert.equal(approved.steps[4].label, 'Claim approved');
+  assert.equal(approved.steps.find(step => step.next).id, 'paid');
   assert.equal(statuses(referralJourney(pilot({ claims: [claim('needs-evidence')] }), vacuum, { now })).review, 'current');
   const rejected = referralJourney(pilot({ claims: [claim('rejected')] }), vacuum, { now });
   assert.equal(statuses(rejected).review, 'blocked');

@@ -40,6 +40,7 @@ export function referralJourney(state = {}, wallet, { campaignId = '', referrer 
   const leg = claim?.legs?.find(item => item.recipient === me);
   const votes = claim ? required : Math.min(required, self?.voteProgress || 0);
   const minted = !!claim || self?.trackState === 'minted';
+  const approved = DONE_REVIEW.includes(claim?.status);
   const steps = [
     { id: 'inviter', icon: '🛸', status: 'done', label: 'Inviter saved' },
     { id: 'song', icon: '🎵', status: minted ? 'done' : 'current',
@@ -52,8 +53,8 @@ export function referralJourney(state = {}, wallet, { campaignId = '', referrer 
     { id: 'claim', icon: '🧾', status: claim ? 'done' : 'waiting',
       label: claim ? 'Claim filed for you' : 'Claim files automatically',
       detail: claim ? '' : 'Nothing to fill in: it files once your song and votes are in.' },
-    { id: 'review', icon: '🔍', label: 'Admin review',
-      status: !claim ? 'waiting' : DONE_REVIEW.includes(claim.status) ? 'done' : claim.status === 'rejected' ? 'blocked'
+    { id: 'review', icon: '🔍', label: approved ? 'Claim approved' : claim?.status === 'rejected' ? 'Claim not approved' : 'Admin review',
+      status: !claim ? 'waiting' : approved ? 'done' : claim.status === 'rejected' ? 'blocked'
         : claim.status === 'needs-evidence' ? 'current' : 'waiting',
       detail: !claim ? '' : claim.status === 'submitted' ? 'Waiting on the admin. Nothing more to do.'
         : claim.status === 'needs-evidence' ? 'More evidence was requested. Ask DBusker what is missing.'
