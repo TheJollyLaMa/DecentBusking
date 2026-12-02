@@ -459,7 +459,12 @@ record, shown as a subtle **🛸 via …** pill on the profile banner. Saving it
 opens **What happens next** — a live checklist (inviter saved ✓ → song → votes →
 claim filed → admin review/approved → paid on Base) that also lives on Profile → For you.
 Claims awaiting the owner light a purple badge trail from the left ankh to
-Admin DCal → campaign → ⚙ Manage → Claims & payments. See
+**Payroll → 🎟 Campaign payouts**, just below referral fund matches. Each claim
+is one card: inviter → musician (avatar, ENS, wallet last four), campaign and
+terms, ✅ proof chips (inviter record, minted song, votes, deadline), a
+Review → Approved → Paid stepper and one Pay button per payout line on Base.
+The calendar's **💸 Payouts** pill jumps there. Once a musician's claim is filed,
+later uploads skip referral re-attribution, so there is nothing extra to sign. See
 [docs/PROMOTIONS.md](docs/PROMOTIONS.md#who-brought-you-here-inviters).
 
 **🪪 Wallet-tagged votes.** With a wallet connected, one free signature (valid

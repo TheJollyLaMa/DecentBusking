@@ -1,8 +1,8 @@
-// Purple trail to campaign claims that need the owner: left ankh → Admin DCal → campaign → Manage → Claims & payments.
+// Purple trail to campaign claims that need the owner: left ankh → Payroll → Campaign payouts → claim card.
 import { isAdminWallet } from './admin-access.mjs';
 
 export const CAMPAIGN_CLAIM_POLL_MS = 5 * 60 * 1000;
-const LABEL = 'campaign claims need you · Admin DCal → campaign → Claims & payments';
+const LABEL = 'campaign claims need you · Payroll → Campaign payouts';
 const STEP = { submitted: 'Review this claim', approved: 'Pay this claim', 'payment-pending': 'Reconcile this payment' };
 
 export function campaignClaimActions(state = {}) {
@@ -56,23 +56,17 @@ export function renderCampaignClaimTrail(doc, actions, observe = () => {}) {
       host.append(style);
     }
     renderCampaignClaimBadge(root.querySelector('.ankh-left'), count, LABEL, true);
-    renderCampaignClaimBadge(root.querySelector('[data-radio-programming-item]'), count);
+    renderCampaignClaimBadge(root.querySelector('[data-payroll-item]'), count);
     root.querySelectorAll('*').forEach(element => { if (element.shadowRoot) visit(element.shadowRoot); });
   };
   visit(doc);
   const forCampaign = id => actions.filter(action => action.campaignId === id).length;
-  doc.querySelectorAll('.radio-calendar-campaign-bar[data-campaign-id]').forEach(bar =>
-    renderCampaignClaimBadge(bar, forCampaign(bar.dataset.campaignId), 'claims need you · open, then ⚙ Manage'));
   doc.querySelectorAll('[data-manage-claims]').forEach(button =>
-    renderCampaignClaimBadge(button, forCampaign(button.dataset.manageClaims), 'claims need you in Claims & payments'));
-  doc.querySelectorAll('[data-promo-claims]').forEach(list => {
-    const ids = [...list.querySelectorAll('[data-claim]')].map(card => card.dataset.claim);
-    const heading = list.previousElementSibling?.matches('h3') ? list.previousElementSibling : null;
-    renderCampaignClaimBadge(heading, actions.filter(action => ids.includes(action.claimId)).length, 'claims need you');
-  });
+    renderCampaignClaimBadge(button, forCampaign(button.dataset.manageClaims), 'claims need you · Payroll → Campaign payouts'));
+  doc.querySelectorAll('#payroll-campaign-payouts h4').forEach(heading => renderCampaignClaimBadge(heading, count, 'claims need you'));
   doc.querySelectorAll('[data-claim]').forEach(card => {
     const action = actions.find(item => item.claimId === card.dataset.claim);
-    renderCampaignClaimBadge(card.querySelector(':scope > h4'), action ? 1 : 0, action?.label || 'claim');
+    renderCampaignClaimBadge(card.querySelector(':scope > h5'), action ? 1 : 0, action?.label || 'claim');
   });
 }
 

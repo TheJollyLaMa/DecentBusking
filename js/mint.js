@@ -327,10 +327,11 @@ async function handleSubmission(event) {
         const { recordMusicianReferralUpload } = await import('./promotions-ui.mjs?v=20261126-eth-gifts');
         await recordMusicianReferralUpload({ referrer: referral, trackId: result.trackId });
       } catch (error) {
-        referralWarning = ` · Referral attribution needs attention: ${error.message}`;
+        console.warn('[mint] Referral attribution unchanged:', error);
+        referralWarning = ' Referral credit was not changed by this upload; ask DBusker if you expected it to count.';
       }
     }
-    setStatus(`${result.status === 'minted' ? 'Already minted' : 'Queued for owner approval'}. IPFS CID: ${ipfsCid}${document.getElementById('mint-devert')?.checked ? ' · Advertisement: book airtime separately in DVert after approval.' : ''}${referralWarning}`);
+    setStatus(`✅ ${result.status === 'minted' ? 'Already minted' : 'Queued for owner approval'}. Nothing else to sign.${document.getElementById('mint-devert')?.checked ? ' Advertisement: book airtime separately in DVert after approval.' : ''}${referralWarning} IPFS CID: ${ipfsCid}`);
   } catch (error) {
     setStatus(error.message || 'Submission failed', true);
   } finally {
