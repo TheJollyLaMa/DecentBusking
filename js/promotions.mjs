@@ -99,6 +99,55 @@ export function campaignSupporterRewards(value) {
   return rewards;
 }
 export const REFERRAL_SETTLEMENT_VERSION = 'eth-usdc-match-v1';
+export const REFERRAL_MIXED_SETTLEMENT_VERSION = 'mixed-asset-v2';
+export const REFERRAL_SETTLEMENT_VERSIONS = Object.freeze([REFERRAL_SETTLEMENT_VERSION, REFERRAL_MIXED_SETTLEMENT_VERSION]);
+export const isMixedAssetReferral = campaign => campaign?.settlementVersion === REFERRAL_MIXED_SETTLEMENT_VERSION;
+export function referralLegAssets(value) {
+  const ids = ['referrer', 'musician', 'dbusk-top10', 'dbusk-playback'];
+  if (!value || Array.isArray(value) || Object.keys(value).length !== ids.length ||
+      !['eth', 'usdc'].includes(value.referrer) || !['eth', 'usdc'].includes(value.musician) ||
+      value['dbusk-top10'] !== 'usdc' || value['dbusk-playback'] !== 'usdc') return null;
+  return Object.fromEntries(ids.map(id => [id, value[id]]));
+}
+export const referralLegAsset = (campaign, legId) => isMixedAssetReferral(campaign)
+  ? CAMPAIGN_ASSETS[campaign.legAssets[legId]] : campaignAsset(campaign);
+export function referralAssetRewards(campaign) {
+  if (!isMixedAssetReferral(campaign)) return { [campaignAsset(campaign).id]: String(campaign?.rewardUnits || '0') };
+  const totals = {};
+  for (const [id, units] of Object.entries(campaign.legAmounts)) {
+    const asset = referralLegAsset(campaign, id).id;
+    totals[asset] = (BigInt(totals[asset] || 0) + BigInt(units)).toString();
+  }
+  return totals;
+}
+export function campaignAssetBudgets(campaign, budgetUnits = campaign?.budgetUnits) {
+  if (!isMixedAssetReferral(campaign)) return { [campaignAsset(campaign).id]: String(budgetUnits || '0') };
+  return Object.fromEntries(Object.entries(referralAssetRewards(campaign))
+    .map(([asset, units]) => [asset, (BigInt(units) * BigInt(budgetUnits || 0)).toString()]));
+}
+export function formatAssetTotals(totals, format = formatAssetUnits) {
+  return Object.entries(totals).filter(([, units]) => BigInt(units) > 0n)
+    .map(([asset, units]) => format(units, CAMPAIGN_ASSETS[asset])).join(' + ') || format('0', CAMPAIGN_ASSETS.usdc);
+}
+export function campaignMoneyText(campaign, field, format = formatAssetUnits) {
+  if (!isMixedAssetReferral(campaign)) return format(campaign?.[field] || '0', campaignAsset(campaign));
+  if (field === 'rewardUnits') return formatAssetTotals(referralAssetRewards(campaign), format);
+  if (field === 'budgetUnits') return formatAssetTotals(campaignAssetBudgets(campaign), format);
+  return formatAssetTotals(Object.fromEntries(Object.entries(campaign.assetTotals || {})
+    .map(([asset, totals]) => [asset, totals[field] || '0'])), format);
+}
+export function participantMoneyText(stats, fields, format = formatAssetUnits) {
+  const keys = Array.isArray(fields) ? fields : [fields];
+  if (!isMixedAssetReferral(stats)) return format(keys.reduce((n, key) => n + BigInt(stats[key] || 0), 0n), campaignAsset(stats));
+  if (!stats.assetUnits || !Object.keys(stats.assetUnits).length) return 'Amounts unavailable';
+  return formatAssetTotals(Object.fromEntries(Object.entries(stats.assetUnits).map(([asset, totals]) =>
+    [asset, keys.reduce((n, key) => n + BigInt(totals[key] || 0), 0n).toString()])), format);
+}
+export function referralSupporterRewards(campaign) {
+  return isMixedAssetReferral(campaign) && Array.isArray(campaign.supporterRewards) && !campaign.supporterRewards.length
+    ? [] : campaignSupporterRewards(campaign.supporterRewards);
+}
+export const referralSupporterCount = campaign => Math.min(campaign.maxAwards, campaign.curatedReferrers?.length || 0);
 export function referralFundMatchUnits(ethUnits, quote) {
   if (!quote || typeof quote.ethUsdMicros !== 'string' || !/^[1-9]\d{0,13}$/.test(quote.ethUsdMicros) ||
       typeof quote.quotedAt !== 'string' || !Number.isFinite(Date.parse(quote.quotedAt))) {
@@ -109,7 +158,7 @@ export function referralFundMatchUnits(ethUnits, quote) {
   return ((microUsdc + 5000n) / 10000n * 10000n).toString();
 }
 export function referralFundMatchQueue(campaigns = [], claims = [], now = Date.now()) {
-  return campaigns.filter(c => c.settlementVersion === REFERRAL_SETTLEMENT_VERSION && c.status !== 'draft' && c.status !== 'archived')
+  return campaigns.filter(c => REFERRAL_SETTLEMENT_VERSIONS.includes(c.settlementVersion) && c.status !== 'draft' && c.status !== 'archived')
     .flatMap(campaign => {
       const qualified = claims.filter(claim => claim.campaignId === campaign.id &&
         ['approved', 'payment-pending', 'paid'].includes(claim.status));
@@ -118,6 +167,7 @@ export function referralFundMatchQueue(campaigns = [], claims = [], now = Date.n
         .filter(leg => leg.kind === 'funding-needed' && leg.match)
         .map(leg => ({ campaignId: campaign.id, title: campaign.title, claimId: claim.id, legId: leg.id,
           newcomer: claim.subjectWallet, fund: leg.fund, amountUnits: leg.amountUnits,
+          sourceAsset: referralLegAsset(campaign, leg.id).id,
           usdcUnits: leg.match.usdcUnits, source: leg.match.source, deposit: leg.match.deposit,
           status: leg.status === 'paid' ? 'paid' : leg.match.source.status === 'paid' ? 'deposit-owed' : 'source-owed' })));
     });
@@ -280,6 +330,14 @@ export function referralSupporterRule(gifts = [], slots) {
 }
 export function referralSettlementTerms(campaign) {
   const config = musicianReferralConfig(campaign);
+  if (isMixedAssetReferral(campaign)) {
+    const legs = MUSICIAN_REFERRAL_PILOT.rewardLegs.map(leg =>
+      `${leg.id}: ${formatAssetUnits(config.amounts[leg.id], referralLegAsset(campaign, leg.id))}`).join(', ');
+    const gifts = campaign.supporterRewards?.length
+      ? 'One of every selected Supporter NFT is owed to each invited referrer with at least one approved conversion only if every campaign slot is completed and approved. Copies for the maximum possible winners must be in the campaign NFT escrow before activation; unused copies are reclaimable after claims close.'
+      : 'No Supporter NFTs are offered.';
+    return `${config.maxConversions} successful newcomers maximum. Each needs a verified minted playlist track and ${config.requiredVotes} distinct campaign-scoped song votes within the offer window, subject to admin evidence review. Per conversion: ${legs}. ETH and USDC are funded separately in ${REFERRALS_FUND}; Top10 and Playback are USDC only. After the campaign fills, closes or ends, Payroll releases the USDC fund shares to the admin and verifies equal deposits to their destination funds. No automatic swaps. ${gifts} Unfilled slots spend nothing. No self-referrals or guaranteed approval. Wallets, activity and receipts are public and checkpointed to IPFS; do not submit private information.`;
+  }
   const asset = campaignAsset(campaign);
   const quoteMicros = asset.id === 'eth' ? BigInt(campaign.fundMatchQuote.ethUsdMicros) : 0n;
   const quoteUsd = `${quoteMicros / 1000000n}.${(quoteMicros % 1000000n).toString().padStart(6, '0')}`.replace(/\.?0+$/, '');
@@ -289,6 +347,19 @@ export function referralSettlementTerms(campaign) {
 const UNIT = /^(?:0|[1-9]\d{0,29})$/;
 // Campaigns saved before custom breakdowns existed fall back to the $150 pilot terms.
 export function musicianReferralConfig(campaign = {}) {
+  if (isMixedAssetReferral(campaign)) {
+    const amounts = campaign.legAmounts;
+    const assets = referralLegAssets(campaign.legAssets);
+    const baseBudgetUnits = String(campaign.baseBudgetUnits ?? campaign.budgetUnits ?? '');
+    const requiredVotes = campaign.requiredVotes ?? 10;
+    const validAmounts = amounts && !Array.isArray(amounts) && Object.keys(amounts).length === 4 &&
+      MUSICIAN_REFERRAL_PILOT.rewardLegs.every(leg => typeof amounts[leg.id] === 'string' && UNIT.test(amounts[leg.id]));
+    const valid = Boolean(assets && validAmounts && BigInt(amounts.referrer) > 0n &&
+      /^[1-9]\d{0,2}$/.test(baseBudgetUnits) && Number(baseBudgetUnits) <= 100 &&
+      Number.isSafeInteger(requiredVotes) && requiredVotes >= 1 && requiredVotes <= 100);
+    return { valid, amounts: validAmounts ? { ...amounts } : {}, baseBudgetUnits, requiredVotes,
+      rewardUnits: '1', maxConversions: valid ? Number(baseBudgetUnits) : 0 };
+  }
   const amounts = campaign.legAmounts ||
     Object.fromEntries(MUSICIAN_REFERRAL_PILOT.rewardLegs.map(leg => [leg.id, leg.amountUnits]));
   const baseBudgetUnits = campaign.baseBudgetUnits || MUSICIAN_REFERRAL_PILOT.budgetUnits;
@@ -309,10 +380,12 @@ export function musicianReferralLegs(referrer, musician, campaign) {
   return MUSICIAN_REFERRAL_PILOT.rewardLegs.filter(leg => BigInt(amounts[leg.id]) > 0n).map(leg => ({
     ...leg,
     amountUnits: amounts[leg.id],
-    ...(leg.kind === 'funding-needed' && campaign?.settlementVersion === REFERRAL_SETTLEMENT_VERSION ? {
-      match: { usdcUnits: campaignAsset(campaign).id === 'eth'
+    ...(isMixedAssetReferral(campaign) ? { asset: referralLegAsset(campaign, leg.id).id } : {}),
+    ...(leg.kind === 'funding-needed' && REFERRAL_SETTLEMENT_VERSIONS.includes(campaign?.settlementVersion) ? {
+      match: { usdcUnits: !isMixedAssetReferral(campaign) && campaignAsset(campaign).id === 'eth'
         ? referralFundMatchUnits(amounts[leg.id], campaign.fundMatchQuote) : amounts[leg.id],
-        source: { id: leg.id, amountUnits: amounts[leg.id], recipient: campaign.settlementWallet, status: 'pending' },
+        source: { id: leg.id, amountUnits: amounts[leg.id], recipient: campaign.settlementWallet, status: 'pending',
+          ...(isMixedAssetReferral(campaign) ? { asset: 'usdc' } : {}) },
         deposit: { status: 'owed' } },
     } : {}),
     ...(leg.kind === 'wallet' ? { recipient: (leg.recipientRole === 'referrer' ? referrer : musician).toLowerCase() } : {}),
@@ -349,6 +422,10 @@ export function campaignRewardAmounts(rewardUnits, maxAwards, asset = 'eth') {
 // Optional fixed bonuses are budgeted and tracked independently from each campaign's primary asset.
 export function campaignExtraRewards(campaign) {
   const list = campaign?.extraRewards ?? [];
+  if (isMixedAssetReferral(campaign)) {
+    if (!Array.isArray(list) || list.length) throw new Error('Mixed referral rewards are configured in the split legs');
+    return [];
+  }
   if (!Array.isArray(list) || list.length > 2) throw new Error('Choose at most two extra bonus assets');
   const seen = new Set([campaignAsset(campaign).id]);
   return list.map(item => {
@@ -392,6 +469,7 @@ export function pinnerCampaignWindow(startsAt, endsAt, qualifyingDays, joinedAt 
     reachable: countable >= qualifyingDays };
 }
 export function promotionSupporterRewards(campaign) {
+  if (isMixedAssetReferral(campaign)) return referralSupporterRewards(campaign);
   if (campaign?.template === 'pinner' && (campaign.supporterRewards === undefined ||
       Array.isArray(campaign.supporterRewards) && !campaign.supporterRewards.length)) return [];
   return campaignSupporterRewards(campaign?.supporterRewards);

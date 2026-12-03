@@ -12,6 +12,10 @@ import { depositSettlementUsdc } from './settlement-funds.mjs';
 import { fetchPromotionsState, signedPromotionCommand, promotionWallet, resolvePromotionWallet,
   openPromotionCalendarEditor, openCampaignPayouts, sendCampaignGift, reconcileCampaignGift, releaseCampaignGiftPreparation } from './promotions-ui.mjs?v=20261126-eth-gifts';
 import { ensGiftStatusText, runEnsGiftRegistration } from './ens-name-gift.mjs?v=20261211-ens-name-gift';
+import { SUPPORTER_REWARD, REFERRAL_MIXED_SETTLEMENT_VERSION, isMixedAssetReferral, referralLegAssets,
+  campaignAssetBudgets, formatAssetTotals, referralSupporterRewards, referralSupporterCount } from './promotions.mjs';
+import { loadSupporterInventory } from './supporter-inventory.mjs';
+import { nftEscrowReady, readEscrowLot, depositEscrowLot } from './nft-escrow.mjs';
 
 export const REFERRAL_ROUTER_ADDRESS = '0x8ecca903e2a6Daa8CCbB933700e4F2C58C44A4B5';
 const ROUTER_ABI = [
@@ -59,10 +63,10 @@ export function loadReferralContributors(fetchImpl = globalThis.fetch) {
 }
 
 export function referralFundAvailability({ balanceUnits, campaigns = [], budgetUnits = BUDGET, asset = 'usdc' }) {
-  const committed = campaigns.filter(c => c.fund === REFERRALS_FUND && campaignAsset(c).id === asset &&
+  const committed = campaigns.filter(c => c.fund === REFERRALS_FUND && Object.hasOwn(campaignAssetBudgets(c), asset) &&
       ['published', 'paused', 'closed'].includes(c.status))
-    .reduce((total, c) => total + BigInt(c.budgetUnits || 0) + BigInt(c.giftReserveUnits || 0) -
-      BigInt(c.paidUnits || 0) - BigInt(c.giftPaidUnits || 0), 0n);
+    .reduce((total, c) => total + BigInt(campaignAssetBudgets(c)[asset]) + BigInt(c.giftReserveUnits || 0) -
+      BigInt(isMixedAssetReferral(c) ? c.assetTotals?.[asset]?.paidUnits || 0 : c.paidUnits || 0) - BigInt(c.giftPaidUnits || 0), 0n);
   const balance = BigInt(balanceUnits);
   const available = balance > committed ? balance - committed : 0n;
   return { balance, committed, available, shortfall: budgetUnits > available ? budgetUnits - available : 0n };
@@ -82,16 +86,35 @@ export function referralTemplateFrom(campaign) {
       const config = musicianReferralConfig({ ...campaign, baseBudgetUnits: campaign.baseBudgetUnits || campaign.budgetUnits });
       return config.valid ? { legAmounts: config.amounts, budgetUnits: config.baseBudgetUnits, requiredVotes: config.requiredVotes } : {};
     })(),
-    asset: campaignAsset(campaign).id,
+    asset: campaign.asset || 'usdc',
+    ...(isMixedAssetReferral(campaign) ? { settlementVersion: campaign.settlementVersion, legAssets: { ...campaign.legAssets } } : {}),
     gifts: campaignGifts(campaign.gifts || []) || [],
-    supporterRewards: campaignSupporterRewards(campaign.supporterRewards),
+    supporterRewards: isMixedAssetReferral(campaign) ? referralSupporterRewards(campaign) : campaignSupporterRewards(campaign.supporterRewards),
   };
 }
 
 export function referralCampaignPayload({ title, startsAt, endsAt, claimDeadline, referrers, names = {},
   legAmounts = musicianReferralConfig().amounts, budgetUnits = MUSICIAN_REFERRAL_PILOT.budgetUnits,
   requiredVotes = MUSICIAN_REFERRAL_PILOT.requiredVotes, asset = 'usdc', gifts = [], supporterRewards,
-  fundMatchQuote }) {
+  fundMatchQuote, settlementVersion, legAssets }) {
+  if (settlementVersion === REFERRAL_MIXED_SETTLEMENT_VERSION) {
+    const config = musicianReferralConfig({ settlementVersion, legAssets, legAmounts, baseBudgetUnits: budgetUnits, requiredVotes });
+    if (!config.valid) throw new Error('Choose 1–100 conversions, a positive referrer reward, votes 1–100 and USDC-only fund shares');
+    const rewards = referralSupporterRewards({ settlementVersion, supporterRewards });
+    if (!rewards) throw new Error('Choose up to eight distinct Base Supporter tokens');
+    if (rewards.length && !referrers.length) throw new Error('Invite at least one referrer for the Supporter gift');
+    if (!(Date.parse(startsAt) < Date.parse(endsAt)) || Date.parse(endsAt) <= Date.now()) throw new Error('Choose ordered campaign dates with an end in the future');
+    if (!(Date.parse(claimDeadline) >= Date.parse(endsAt))) throw new Error('Claim date must be on or after the end');
+    const payload = { template: MUSICIAN_REFERRAL_PILOT.template, settlementVersion, asset: 'mixed',
+      title: referralCampaignTitle(title), legAmounts: config.amounts, legAssets: referralLegAssets(legAssets),
+      budgetUnits: config.baseBudgetUnits, rewardUnits: '1', maxAwards: config.maxConversions,
+      requiredVotes: config.requiredVotes, fund: REFERRALS_FUND, gifts: [], supporterRewards: rewards,
+      curatedReferrers: referrers, curatedReferrerNames: Object.fromEntries(Object.entries(names)
+        .filter(([wallet, name]) => referrers.includes(wallet) && name?.trim())),
+      startsAt, endsAt, claimDeadline,
+      criteria: `A verified minted playlist track and ${config.requiredVotes} distinct campaign-scoped song votes per new musician; admin evidence review required.` };
+    return { ...payload, terms: referralSettlementTerms(payload) };
+  }
   const config = musicianReferralConfig({ legAmounts, baseBudgetUnits: budgetUnits, requiredVotes });
   if (!config.valid) throw new Error('Budget must be an exact multiple of the per-musician total, with a referrer reward');
   const giftList = campaignGifts(gifts);
@@ -131,6 +154,7 @@ async function readReferralFund(budgetUnits = BUDGET, asset = CAMPAIGN_ASSETS.us
   const fundId = ethers.id(REFERRALS_FUND);
   const [fund, balance, state] = await Promise.all([router.funds(fundId), router.fundBalances(fundId, asset.address), fetchPromotionsState()]);
   return { exists: !!(fund.exists ?? fund[2]), active: !!(fund.active ?? fund[1]), revision: state.revision, asset: asset.id,
+    features: state.features,
     supportsSettlement: state.features?.referralSettlement === REFERRAL_SETTLEMENT_VERSION,
     supportsEnsGifts: state.features?.ensNameGift === true,
     ...referralFundAvailability({ balanceUnits: balance, campaigns: state.campaigns || [], budgetUnits, asset: asset.id }) };
@@ -151,6 +175,7 @@ function pill(text, label, onClick) {
 }
 
 export function openReferralCampaignEditor({ startsAt, template = null, campaign = null, anchor = null, onRan = () => {} } = {}) {
+  if (!campaign || isMixedAssetReferral(campaign)) return openMixedReferralEditor({ startsAt, template, campaign, onRan });
   if (openDialog?.open) openDialog.close();
   const viewing = !!campaign;
   const preset = referralTemplateFrom(campaign) || template || {};
@@ -896,5 +921,267 @@ export function openReferralCampaignEditor({ startsAt, template = null, campaign
     renderPeople();
     peopleRow.refresh();
   });
+  return dialog;
+}
+
+function openMixedReferralEditor({ startsAt, template, campaign, onRan }) {
+  if (openDialog?.open) openDialog.close();
+  const viewing = campaign && campaign.status !== 'draft';
+  const preset = campaign ? referralTemplateFrom(campaign) : template || {};
+  const start = Math.max(startsAt ? Date.parse(startsAt) : Date.now(), Math.ceil(Date.now() / 900000) * 900000);
+  const mixedPreset = preset.settlementVersion === REFERRAL_MIXED_SETTLEMENT_VERSION;
+  const values = {
+    settlementVersion: REFERRAL_MIXED_SETTLEMENT_VERSION, asset: 'mixed',
+    title: preset.title || '', startsAt: campaign?.startsAt || new Date(start).toISOString(),
+    endsAt: campaign?.endsAt || new Date(start + (preset.durationMs || 14 * DAY)).toISOString(),
+    claimDeadline: campaign?.claimDeadline || new Date(start + (preset.durationMs || 14 * DAY) + (preset.claimGraceMs || 7 * DAY)).toISOString(),
+    budgetUnits: mixedPreset ? preset.budgetUnits : String(campaign?.maxAwards || 8),
+    requiredVotes: preset.requiredVotes || 10,
+    legAmounts: { ...(mixedPreset ? preset.legAmounts : musicianReferralConfig().amounts) },
+    legAssets: { ...(mixedPreset ? preset.legAssets : { referrer: 'usdc', musician: 'usdc', 'dbusk-top10': 'usdc', 'dbusk-playback': 'usdc' }) },
+    referrers: new Set(preset.referrers || []), names: { ...(preset.names || {}) },
+    supporterRewards: mixedPreset ? preset.supporterRewards : [{ ...SUPPORTER_REWARD }],
+  };
+  let draftId = campaign?.id || '', saveUncertain = false, busy = false, converting = 0, inventory = null, inventoryError = '', rate = cachedEthUsd();
+  let giftsEnabled = values.supporterRewards.length > 0;
+  let features = null;
+  const dialog = el('dialog', 'referral-blob rc-mixed');
+  dialog.setAttribute('aria-label', viewing ? campaign.title : 'Referral Campaign');
+  openDialog = dialog;
+  const header = el('header', 'rc-head');
+  const help = el('p', 'rc-info', 'Set the number of complete conversions. ETH wallet rewards are fixed at activation; dollar estimates move with the market. Top10 and Playback always use fixed USDC shares, settled through Payroll. Supporter gifts unlock only after every slot is completed and approved, then go to invited referrers with at least one approved conversion. Activation saves a draft, funds ETH and USDC separately, locks NFT copies in escrow, then starts the campaign. Each transaction needs your wallet confirmation.');
+  help.hidden = true;
+  header.append(el('span', 'rc-badge', '🤝'), el('h3', 'rc-title', viewing ? campaign.title : 'Referral Campaign'),
+    pill('ⓘ', 'How it works', () => { help.hidden = !help.hidden; }), pill('✕', 'Close', () => {
+      if (!busy) dialog.close();
+    }));
+  const body = el('form', 'rc-rows');
+  const fields = el('fieldset', 'rc-mixed-fields');
+  fields.disabled = viewing;
+  const status = el('p', 'rc-status');
+  status.setAttribute('role', 'status');
+  const say = (text, tone = '') => { status.textContent = text; status.dataset.tone = tone; };
+  const field = (label, type, value, change) => {
+    const wrap = el('label', 'rc-mixed-field', label);
+    const input = el('input');
+    input.type = type; input.value = value; input.required = true;
+    input.setAttribute('aria-label', label);
+    input.addEventListener('input', () => { change(input.value); renderSummary(); });
+    wrap.append(input); return { wrap, input };
+  };
+  const title = field('Campaign name', 'text', values.title, value => { values.title = value; });
+  title.input.required = false; title.input.maxLength = 100;
+  fields.append(title.wrap);
+  for (const [key, label] of [['startsAt', 'Starts · New York'], ['endsAt', 'Ends · New York'], ['claimDeadline', 'Claims close · New York']]) {
+    fields.append(field(label, 'datetime-local', utcToNewYorkInput(values[key]), value => {
+      try { values[key] = newYorkInputToUtc(value); say(''); }
+      catch (error) { values[key] = ''; say(error.message, 'error'); }
+    }).wrap);
+  }
+  const slots = field('Complete conversions', 'number', values.budgetUnits, value => { values.budgetUnits = value; });
+  slots.input.min = 1; slots.input.max = 100;
+  const votes = field('Song votes per musician', 'number', values.requiredVotes, value => { values.requiredVotes = Number(value); });
+  votes.input.min = 1; votes.input.max = 100;
+  const counts = el('div', 'rc-inline'); counts.append(slots.wrap, votes.wrap); fields.append(counts);
+  const amounts = el('div', 'rc-legs');
+  function renderAmounts() {
+    amounts.replaceChildren(...MUSICIAN_REFERRAL_PILOT.rewardLegs.map(leg => {
+      const asset = CAMPAIGN_ASSETS[values.legAssets[leg.id]];
+      const wrap = el('div', 'rc-mixed-leg');
+      const amount = field(`${LEG_ICONS[leg.id]} ${LEG_LABELS[leg.id]}`, 'text', amountText(values.legAmounts[leg.id], asset), value => {
+        const units = parseAssetAmount(value, asset);
+        amount.input.setCustomValidity(units === null ? `Enter a valid ${asset.symbol} amount` : '');
+        if (units !== null) values.legAmounts[leg.id] = units;
+      });
+      amount.input.inputMode = 'decimal'; amount.input.size = 10;
+      const currency = el('select');
+      currency.setAttribute('aria-label', `${LEG_LABELS[leg.id]} currency`);
+      for (const id of leg.kind === 'wallet' ? ['usdc', 'eth'] : ['usdc']) {
+        const option = el('option', '', CAMPAIGN_ASSETS[id].symbol);
+        option.value = id; option.selected = asset.id === id; currency.append(option);
+      }
+      currency.disabled = viewing || leg.kind !== 'wallet';
+      currency.addEventListener('change', async () => {
+        currency.disabled = true;
+        converting++; renderSummary();
+        try {
+          rate = rate || await loadEthUsd();
+          if (!rate) throw new Error('ETH/USD price unavailable; currency was not changed');
+          values.legAmounts[leg.id] = convertCampaignUnits(values.legAmounts[leg.id], asset.id, currency.value, rate);
+          values.legAssets[leg.id] = currency.value;
+          renderAmounts(); renderSummary(); say('');
+        } catch (error) { currency.value = asset.id; say(error.message, 'error'); }
+        finally { converting--; currency.disabled = viewing; renderSummary(); }
+      });
+      wrap.append(amount.wrap, currency);
+      if (asset.id === 'eth' && rate) {
+        const estimate = el('small', 'rc-usd');
+        estimate.dataset.legEstimate = leg.id;
+        wrap.append(estimate);
+      }
+      return wrap;
+    }));
+  }
+  renderAmounts(); fields.append(el('h4', '', 'Per complete conversion'), amounts);
+  const people = el('div', 'rc-people');
+  const addInput = el('input');
+  addInput.placeholder = '0x… or name.eth'; addInput.setAttribute('aria-label', 'Add referrer');
+  const add = pill('＋', 'Add referrer', async () => {
+    add.disabled = true;
+    try {
+      const value = addInput.value.trim();
+      const wallet = (await resolvePromotionWallet(value, (await promotionWallet()).provider)).toLowerCase();
+      if (/^0x0{40}$/.test(wallet)) throw new Error('Use a nonzero referrer wallet');
+      if (values.referrers.size >= 50 && !values.referrers.has(wallet)) throw new Error('Invite at most 50 referrers');
+      values.referrers.add(wallet);
+      if (!/^0x/i.test(value)) values.names[wallet] = value;
+      addInput.value = ''; renderPeople(); renderSummary(); say('');
+    } catch (error) { say(error.message, 'error'); }
+    finally { add.disabled = false; }
+  });
+  const renderPeople = () => {
+    people.replaceChildren(...[...values.referrers].map(wallet => {
+      const chip = pill(`${values.names[wallet] || short(wallet)}${viewing ? '' : ' ×'}`, `Remove ${wallet}`, () => {
+        if (!viewing) { values.referrers.delete(wallet); renderPeople(); renderSummary(); }
+      });
+      chip.disabled = viewing; return chip;
+    }));
+  };
+  renderPeople();
+  const adder = el('div', 'rc-inline'); adder.append(addInput, add);
+  fields.append(el('h4', '', 'Invited referrers'), people);
+  if (!viewing) fields.append(adder);
+  const toggleLabel = el('label', 'rc-check');
+  const toggle = el('input'); toggle.type = 'checkbox'; toggle.checked = giftsEnabled;
+  toggle.setAttribute('aria-label', 'Gift Supporters when the campaign succeeds');
+  toggleLabel.append(toggle, el('span', '', 'Gift Supporters when the campaign succeeds'));
+  const dropdown = el('details', 'rc-supporter-dropdown');
+  const dropdownTitle = el('summary');
+  const choices = el('div', 'rc-supporter-choices');
+  const stock = el('p', 'rc-help');
+  dropdown.append(dropdownTitle, choices);
+  function renderSupporters() {
+    dropdown.hidden = !giftsEnabled;
+    dropdownTitle.textContent = `🎖 ${values.supporterRewards.length} Supporter type${values.supporterRewards.length === 1 ? '' : 's'} selected`;
+    const tokens = [...(inventory || [])];
+    for (const reward of values.supporterRewards) if (!tokens.some(token => supporterRewardKey(token) === supporterRewardKey(reward))) {
+      tokens.push({ ...reward, name: reward.tokenId === SUPPORTER_REWARD.tokenId ? 'DecentBusking Supporter' : `Supporter #${reward.tokenId}`, balance: '0' });
+    }
+    choices.replaceChildren(...tokens.map(token => {
+      const label = el('label', 'rc-check');
+      const check = el('input'); check.type = 'checkbox';
+      check.checked = values.supporterRewards.some(reward => supporterRewardKey(reward) === supporterRewardKey(token));
+      check.setAttribute('aria-label', `Gift ${token.name} #${token.tokenId}`);
+      check.addEventListener('change', () => {
+        values.supporterRewards = values.supporterRewards.filter(reward => supporterRewardKey(reward) !== supporterRewardKey(token));
+        if (check.checked) values.supporterRewards.push({ chainId: 8453, contract: token.contract, tokenId: token.tokenId, quantity: 1 });
+        renderSupporters(); renderSummary();
+      });
+      label.append(check, el('span', '', `${token.name} · #${token.tokenId}${viewing ? '' : ` · ${token.balance} held`}`)); return label;
+    }));
+    const copies = Math.min(Number(values.budgetUnits) || 0, values.referrers.size);
+    stock.textContent = !giftsEnabled ? '' : viewing ? 'Only invited, converting referrers earn these after every slot is approved.' :
+      inventoryError ? `Wallet inventory unavailable: ${inventoryError}. Activation will recheck ownership and escrow.` :
+        `${copies} copies of each selected token will be locked before activation. Unused copies return after claims close.`;
+  }
+  toggle.addEventListener('change', () => { giftsEnabled = toggle.checked; renderSupporters(); renderSummary(); });
+  renderSupporters(); fields.append(toggleLabel, dropdown, stock);
+  const summary = el('p', 'rc-math');
+  const run = pill(viewing ? 'Open Payroll' : '▶ Activate campaign', viewing ? 'Open campaign payouts' : 'Fund, escrow and activate campaign');
+  function renderSummary() {
+    const config = musicianReferralConfig({ ...values, baseBudgetUnits: values.budgetUnits });
+    summary.textContent = config.valid ? `${config.maxConversions} conversions · ${formatAssetTotals(campaignAssetBudgets(values))} total`
+      : 'Choose 1–100 conversions, valid split amounts and 1–100 votes.';
+    if (!viewing) run.disabled = busy || converting > 0 || !config.valid;
+    for (const estimate of amounts.querySelectorAll('[data-leg-estimate]')) {
+      estimate.textContent = `≈ ${weiToUsdText(values.legAmounts[estimate.dataset.legEstimate], rate)} · fixed ETH`;
+    }
+    renderSupporters();
+  }
+  renderSummary();
+  body.append(fields, summary);
+  body.addEventListener('submit', event => { event.preventDefault(); run.click(); });
+  run.addEventListener('click', async () => {
+    if (viewing) { openCampaignPayouts(run); return; }
+    if (busy || converting || !body.reportValidity()) return;
+    busy = true; fields.disabled = true; run.disabled = true;
+    try {
+      if (!isAdminWallet()) throw new Error('Connect the admin wallet');
+      if (saveUncertain) throw new Error('Draft save was not confirmed. Close this window and reopen the saved draft in the calendar before moving funds');
+      const w = await promotionWallet();
+      const payload = referralCampaignPayload({ ...values, supporterRewards: giftsEnabled ? values.supporterRewards : [], referrers: [...values.referrers] });
+      if (giftsEnabled && !payload.supporterRewards.length) throw new Error('Select at least one Supporter token or turn the gift off');
+      const state = await fetchPromotionsState();
+      features = state.features;
+      if (!features?.referralSettlementVersions?.includes(REFERRAL_MIXED_SETTLEMENT_VERSION)) throw new Error('Mixed-asset campaign backend update required; no funds have moved');
+      if (giftsEnabled && !nftEscrowReady(features)) throw new Error('Campaign NFT escrow verifier unavailable; no funds have moved');
+      say('✍️ Save campaign draft');
+      if (!draftId) saveUncertain = true;
+      const saved = await signedPromotionCommand({ action: 'save', revision: state.revision,
+        ...(draftId ? { campaignId: draftId } : {}), campaign: payload });
+      const drafts = saved.campaigns.filter(c => draftId ? c.id === draftId :
+        !state.campaigns.some(previous => previous.id === c.id) && c.terms === payload.terms && c.startsAt === payload.startsAt);
+      if (drafts.length !== 1) throw new Error('Draft identity is uncertain. Reopen the saved draft in the calendar before moving funds');
+      draftId = drafts[0].id;
+      saveUncertain = false;
+      const needed = referralSupporterCount(payload);
+      for (const token of payload.supporterRewards) {
+        const lot = await readEscrowLot({ ethers: w.ethers, provider: w.provider, id: draftId, token });
+        if (!lot.accepted) throw new Error(`Supporter #${token.tokenId} is not accepted by the campaign escrow`);
+        if (lot.held && (lot.depositor.toLowerCase() !== w.address.toLowerCase() || lot.claimDeadline < Date.parse(payload.claimDeadline))) {
+          throw new Error('Existing escrow owner or deadline does not match this draft; restore its dates or reclaim after expiry');
+        }
+        const missing = BigInt(needed) > lot.held ? BigInt(needed) - lot.held : 0n;
+        if (missing > 0n) {
+          const nft = new w.ethers.Contract(token.contract, SUPPORTER_REWARD_ABI, w.provider);
+          if (await nft.balanceOf(w.address, token.tokenId) < missing) throw new Error(`Supporter #${token.tokenId}: ${missing} more copies required in your wallet`);
+        }
+      }
+      for (const [assetId, units] of Object.entries(campaignAssetBudgets(payload))) {
+        const asset = CAMPAIGN_ASSETS[assetId];
+        const fund = await readReferralFund(BigInt(units), asset);
+        if (!fund.exists || !fund.active) throw new Error(`Create and activate ${REFERRALS_FUND} first`);
+        if (fund.shortfall === 0n) continue;
+        const router = new w.ethers.Contract(REFERRAL_ROUTER_ADDRESS, ROUTER_ABI, w.signer);
+        say(`🦊 Fund ${formatAssetUnits(fund.shortfall, asset)}`);
+        if (assetId === 'eth') {
+          await w.check();
+          const tx = await router.fundNative(w.ethers.id(REFERRALS_FUND), { value: fund.shortfall });
+          if ((await tx.wait())?.status !== 1) throw new Error('ETH deposit did not confirm');
+        } else await depositSettlementUsdc({ router, token: new w.ethers.Contract(PROMOTIONS_USDC, TOKEN_ABI, w.signer),
+          signer: w.signer, owner: w.address, fundId: w.ethers.id(REFERRALS_FUND), amountUnits: fund.shortfall, onStep: say });
+        if ((await readReferralFund(BigInt(units), asset)).shortfall > 0n) throw new Error(`${asset.symbol} deposit confirmed but the fund still reads short; reopen this draft and retry`);
+      }
+      for (const token of payload.supporterRewards) {
+        const lot = await readEscrowLot({ ethers: w.ethers, provider: w.provider, id: draftId, token });
+        if (lot.held < BigInt(needed)) await depositEscrowLot({ w, id: draftId, token, quantity: BigInt(needed) - lot.held,
+          claimDeadline: payload.claimDeadline, onStep: say });
+        const locked = await readEscrowLot({ ethers: w.ethers, provider: w.provider, id: draftId, token });
+        if (locked.held < BigInt(needed) || locked.claimDeadline < Date.parse(payload.claimDeadline)) throw new Error('NFT escrow verification failed; campaign remains a draft');
+      }
+      await w.check();
+      say('✍️ Activate funded, escrowed campaign');
+      const result = await signedPromotionCommand({ action: 'status', campaignId: draftId, status: 'published',
+        revision: (await fetchPromotionsState()).revision });
+      const ran = result.campaigns.find(c => c.id === draftId);
+      if (ran?.status !== 'published') throw new Error('Activation was not confirmed. Reopen this draft before retrying');
+      dialog.close();
+      document.dispatchEvent(new CustomEvent('promotions-changed', { detail: { campaign: ran } })); onRan(ran);
+    } catch (error) {
+      say(`${error.shortMessage || error.message}${draftId ? ' · Saved draft retained; retry resumes from confirmed fund balances and escrow.' : ''}`, 'error');
+    } finally { busy = false; fields.disabled = false; renderSummary(); }
+  });
+  const footer = el('footer', 'rc-foot'); footer.append(run);
+  dialog.append(header, help, body, status, footer); document.body.append(dialog);
+  dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+  dialog.addEventListener('close', () => { dialog.remove(); if (openDialog === dialog) openDialog = null; }, { once: true });
+  dialog.showModal();
+  if (!viewing) void (async () => {
+    try {
+      const w = await promotionWallet();
+      inventory = await loadSupporterInventory({ owner: w.address, ethers: w.ethers, provider: w.provider, refresh: true });
+    } catch (error) { inventoryError = error.message; }
+    if (dialog.isConnected) renderSupporters();
+  })();
   return dialog;
 }

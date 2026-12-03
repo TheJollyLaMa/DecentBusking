@@ -24,6 +24,15 @@ test('a curated referrer without a Supporter gift rule sees the all-slots condit
   assert.ok(chips(stats).includes('🎖 if all 3 fill'));
   assert.ok(!chips({ ...stats, gifts: [{ trigger: 'participation', amountUnits: '0', supporter: true }] }).includes('🎖 if all 3 fill'));
   assert.ok(!chips({ ...stats, curated: false }).includes('🎖 if all 3 fill'));
+  const mixed = { ...stats, settlementVersion: 'mixed-asset-v2', asset: 'mixed',
+    legAssets: { referrer: 'eth', musician: 'usdc', 'dbusk-top10': 'usdc', 'dbusk-playback': 'usdc' },
+    legAmounts: { referrer: '2500000000000000', musician: '5000000', 'dbusk-top10': '5000000', 'dbusk-playback': '5000000' },
+    assetUnits: { eth: { pendingUnits: '0', approvedUnits: '2500000000000000', paidUnits: '0', maxEarningsUnits: '5000000000000000' } },
+    supporterRewards: [] };
+  assert.ok(!chips(mixed).some(chip => chip.includes('🎖')), 'disabled completion basket must not imply a gift');
+  assert.ok(chips(mixed).includes('🤝 Ξ0.0025 each'));
+  assert.ok(chips(mixed).includes('🎤 $5 them'));
+  assert.ok(chips({ ...mixed, supporterRewards: [{ tokenId: '75' }] }).includes('🎖 if all 3 fill'));
 });
 
 test('the node panel lists open pinning campaigns with their join-by line', async t => {

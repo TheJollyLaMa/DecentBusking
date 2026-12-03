@@ -14,6 +14,20 @@ application tag). Canopy campaigns share the worker but are reviewed and paid in
 approvals, transaction journals and fund balances are preserved; nothing is
 transferred by switching between the two workspaces.
 
+New `mixed-asset-v2` referral claims show and pay each wallet leg in its own
+fixed ETH or USDC currency. Top10 and Playback shares are USDC only. After the
+campaign fills, closes or ends, each earned fund share still requires the
+existing two-stage Payroll flow: release its USDC from `dbusk-referrals` to the
+admin, then deposit that exact USDC amount into its destination fund and verify
+the receipt. Approval alone is not payment; there are no automatic swaps.
+History and budget bars keep ETH and USDC totals separate.
+
+Optional completion Supporter baskets unlock when every conversion slot is
+completed and approved, independently of cash-payment progress. Only invited
+referrers with an approved conversion earn a basket. These new campaign NFTs
+must be in campaign escrow before activation; their delivery cannot silently
+fall back to the admin wallet. Older campaigns retain their own delivery terms.
+
 Active payroll is Base-only. Historical records are preserved outside the active queue; see [retired payroll history](LEGACY-PAYROLL.md). The public Left Ankh entry is Playback Tally; Admin Nft Mint and Payroll are visible only to the configured admin wallet. UI visibility does not replace transaction-level owner and role checks.
 
 The panel opens with a week-first **Weekly Artist Payments** workspace: choose a completed week, review and back up receipts, then confirm wallet payments. Separate Playback and Top 10 cards show the unpaid amount, payment progress, readiness and the next required action. Missing receipts say **Not prepared**, not zero dollars. Expand a card's recipients to review wallets or copy technical payment references. There is no manual contributor-identity entry. Existing payment references and frozen amounts are unchanged.

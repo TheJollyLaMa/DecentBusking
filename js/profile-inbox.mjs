@@ -1,5 +1,5 @@
 import { promotionLink, campaignAsset, formatAssetUnits, pinnerCampaignWindow, CAMPAIGN_GIFT_ICONS, CAMPAIGN_GIFT_LABELS,
-  ensNameGiftCapText } from './promotions.mjs?v=20261211-ens-name-gift';
+  ensNameGiftCapText, isMixedAssetReferral, referralLegAsset, participantMoneyText } from './promotions.mjs?v=20261211-ens-name-gift';
 import { cachedEthUsd, ethWithUsd, loadEthUsd } from './eth-usd-quote.mjs?v=20261128-pinner-eth';
 import { normalizeEnsGiftLabel, quoteEnsGiftName, ensGiftEthText, renderEnsGiftCard } from './ens-name-gift.mjs?v=20261211-ens-name-gift';
 import { signedPromotionCommand } from './promotions-ui.mjs?v=20261209-referral-guide';
@@ -211,12 +211,13 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
   });
   head.append(guide);
   const body = el(doc, 'div', 'inbox-referral-body');
-  const money = units => formatAssetUnits(units || 0, campaignAsset(stats));
+  const mixed = isMixedAssetReferral(stats);
+  const money = (units, leg = 'referrer') => formatAssetUnits(units || 0, referralLegAsset(stats, leg));
   const legs = stats.legAmounts || {};
   const facts = el(doc, 'div', 'inbox-facts');
   const ensGiftCards = [];
   facts.append(el(doc, 'span', '', `🤝 ${money(legs.referrer)} each`),
-    el(doc, 'span', '', `🎤 ${money(legs.musician)} them`),
+    el(doc, 'span', '', `🎤 ${money(legs.musician, 'musician')} them`),
     el(doc, 'span', '', `🗳 ${stats.requiredVotes ?? 10} votes`),
     el(doc, 'span', '', `🎯 ${stats.remainingConversions ?? '—'} open`));
   if (stats.supporterToken?.eligible) {
@@ -224,9 +225,11 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
     const chip = el(doc, 'span', 'is-glow', delivery === 'delivered' ? '🎖 Supporter ✅' : '🎖 Supporter 🎁');
     chip.title = delivery === 'delivered' ? 'Supporter token delivered to your wallet' : 'Supporter token earned — on its way to your wallet';
     facts.append(chip);
-  } else if (stats.curated && !(stats.gifts || []).some(gift => gift.supporter && gift.trigger !== 'completion')) {
+  } else if (stats.curated && (!mixed || stats.supporterRewards?.length) &&
+      !(stats.gifts || []).some(gift => gift.supporter && gift.trigger !== 'completion')) {
     const chip = el(doc, 'span', 'inbox-gift', stats.maxConversions ? `🎖 if all ${stats.maxConversions} fill` : '🎖 if every slot fills');
-    chip.title = 'Supporter gift: every converting referrer earns it only when every newcomer slot fills and is paid';
+    chip.title = mixed ? 'Every invited referrer with an approved conversion earns the basket only when every slot completes and is approved'
+      : 'Supporter gift: every converting referrer earns it only when every newcomer slot fills and is paid';
     facts.append(chip);
   }
   for (const gift of stats.gifts || []) {
@@ -251,8 +254,10 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
       }
     }
   }
-  body.append(ring(doc, possible > 0n ? Number(earned) / Number(possible) : 0, `${money(earned)}`),
-    el(doc, 'div', 'inbox-ring-label', `of ${money(possible)} possible`), facts);
+  body.append(ring(doc, mixed ? Math.min(1, (stats.qualifiedCount || 0) / Math.max(1, stats.maxConversions || 1))
+    : possible > 0n ? Number(earned) / Number(possible) : 0,
+    participantMoneyText(stats, ['pendingUnits', 'approvedUnits', 'paidUnits'])),
+    el(doc, 'div', 'inbox-ring-label', `of ${participantMoneyText(stats, ['pendingUnits', 'approvedUnits', 'paidUnits', 'maxEarningsUnits'])} possible`), facts);
   const aliens = el(doc, 'div', 'inbox-aliens');
   aliens.setAttribute('aria-label', 'Musicians you brought in');
   const referred = (stats.referred || []).filter(item => !item.self && item.referrer?.toLowerCase() === wallet.toLowerCase());

@@ -1,6 +1,6 @@
 // Payroll → 🏅 Campaign history: owner-only overview of every campaign, its people, funds and conversion funnel.
 // Client-only: reads the public /api/promotions state (campaign summaries, members, claims, participant profiles).
-import { campaignAsset, formatAssetUnits, isMusicianReferralCampaign, isBuskingCampaign } from './promotions.mjs?v=20261211-ens-name-gift';
+import { campaignAsset, formatAssetUnits, isMusicianReferralCampaign, isBuskingCampaign, isMixedAssetReferral } from './promotions.mjs?v=20261211-ens-name-gift';
 import { fetchPromotionsState } from './promotions-ui.mjs?v=20261126-eth-gifts';
 import { isAdminWallet } from './admin-access.mjs';
 
@@ -60,7 +60,9 @@ export function campaignHistoryRows(state = {}, now = Date.now()) {
     for (const claim of claims) if (!people.has(lower(claim.wallet))) people.set(lower(claim.wallet), referral ? 'referrer' : 'member');
     const paidByAsset = new Map();
     const addPaid = (id, value) => { if (id && units(value) > 0n) paidByAsset.set(id, (paidByAsset.get(id) || 0n) + units(value)); };
-    addPaid(asset?.id, units(campaign.paidUnits) + units(campaign.giftPaidUnits));
+    if (isMixedAssetReferral(campaign)) {
+      for (const [id, totals] of Object.entries(campaign.assetTotals || {})) addPaid(id, totals.paidUnits);
+    } else addPaid(asset?.id, units(campaign.paidUnits) + units(campaign.giftPaidUnits));
     for (const award of (campaign.bonusAwards || []).filter(item => item.status === 'paid')) addPaid(lower(award.asset), award.amountUnits);
     const gifts = campaign.giftAwards || [];
     return {
@@ -152,6 +154,14 @@ export function createCampaignHistory({ root, fetchState = fetchPromotionsState,
   }
 
   function fundBar(row) {
+    if (isMixedAssetReferral(row.campaign) && !row.asset) {
+      const box = el('div', 'ph-fund-assets');
+      for (const [id, totals] of Object.entries(row.campaign.assetTotals || {})) box.append(fundBar({
+        ...row, asset: campaignAsset({ asset: id }), budget: units(totals.budgetUnits),
+        reserved: units(totals.committedUnits), paid: units(totals.paidUnits),
+      }));
+      return box;
+    }
     const box = el('div', 'ph-fund');
     const bar = el('div', 'ph-bar');
     bar.setAttribute('role', 'img');

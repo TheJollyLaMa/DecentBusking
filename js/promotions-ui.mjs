@@ -12,6 +12,7 @@ import { isAdminWallet } from './admin-access.mjs';
 import { escapeLive as escape } from './live-bookings.mjs';
 import { routerPayout as sharedRouterPayout } from './promotion-payout.mjs';
 import { workerEnsProvider } from './ens-client.mjs?v=20261016-ens-worker';
+import { isMixedAssetReferral, referralLegAsset, campaignMoneyText } from './promotions.mjs';
 
 const service = () => {
   const value = window.DecentConfig?.ipfsUploadServiceUrl;
@@ -126,7 +127,7 @@ const field = (name, label, type = 'text', value = '') =>
   `<label>${label}<input name="${name}" type="${type}" value="${escape(value)}" required></label>`;
 const termsNotice = 'All promotion records are public, including drafts, wallet/referrer links, submitted evidence, activity, review notes and payment receipts. Records are stored on public IPFS; do not submit secrets or personal information about others. Public copies may persist permanently. Rewards require evidence and admin approval. Promotionals is earmarked, not escrowed. Wallets/browsers are not proof of unique humans. Song activity means a signed vote in the stated window, not a positive vote or verified listening time. Pinning campaigns use independent node checks instead.';
 function campaignCard(c) {
-  return `<h3>${escape(c.title)}</h3><p><strong>${reward(c.rewardUnits, campaignAsset(c))}</strong> per approved award · ${escape(c.status)} · ${c.remainingAwards} awards available</p>
+  return `<h3>${escape(c.title)}</h3><p><strong>${campaignMoneyText(c, 'rewardUnits', reward)}</strong> per approved award · ${escape(c.status)} · ${c.remainingAwards} awards available</p>
     ${c.template === 'pinner' ? c.qualificationVersion === PINNER_CAMPAIGN_VERSION
       ? `<p>📌 Pin ${c.qualifyingDays} qualifying days → <strong>${reward(c.rewardUnits, campaignAsset(c))}</strong> · first ${c.maxAwards} finishers · bonus budget ${reward(c.budgetUnits, campaignAsset(c))} from ${escape(c.fund)}. Approved online nodes join automatically; ordinary weekly USDC pinning rewards continue with or without a campaign.</p>`
       : '<p>Legacy draft · edit and save the timebox and bonus terms before publication.</p>' : ''}
@@ -136,13 +137,13 @@ function campaignCard(c) {
     ${c.template === 'referral' ? `<p>Required referrals: ${c.requiredReferrals} · activity: ${escape(PROMOTION_ACTIVITY_WINDOWS.find(w => w.id === c.activityWindow)?.label || 'unavailable')}</p>` : ''}
     ${c.template === 'sponsor' ? `<p>Minimum confirmed DVert purchase: ${money(c.minPurchaseUnits)}</p>` : ''}
     ${c.template === 'musician-referral' ? `<p>${c.settlementVersion
-      ? `Conversion: verified minted playlist track + ${musicianReferralConfig(c).requiredVotes} distinct signed song votes. ${Object.entries(musicianReferralConfig(c).amounts).map(([id, amount]) => `${escape(id)} ${money(amount, campaignAsset(c))}`).join(' · ')}. Fund shares use the two-stage Payroll USDC match.`
+      ? `Conversion: verified minted playlist track + ${musicianReferralConfig(c).requiredVotes} distinct signed song votes. ${Object.entries(musicianReferralConfig(c).amounts).map(([id, amount]) => `${escape(id)} ${money(amount, referralLegAsset(c, id))}`).join(' · ')}. Fund shares use the two-stage Payroll USDC match.`
       : 'Conversion: verified minted playlist track + 10 distinct signed song votes. Allocation: $10 referrer + $5 musician + $5 Top10 funding-needed + $5 Playback funding-needed.'}</p>
       <p>Curated referrers: ${(c.curatedReferrers || []).map(escape).join(', ') || 'none'}</p>
       <p>Supporter token: ${c.supporterToken?.eligibleWallets?.length ? `🎖 ${c.supporterToken.eligibleWallets.length} earned, ${(c.supporterToken.deliveries || []).filter(d => d.status === 'delivered').length} delivered` : 'none earned yet'} · sent from the dev payroll queue.</p>` : ''}
     <p>${escape(c.criteria)}</p><p class="promotion-terms">${escape(c.terms)}</p>
     <p>${date(c.startsAt)} – ${date(c.endsAt)}<br>Claim by ${date(c.claimDeadline)}</p>
-    ${(c.amendments || []).map(a => `<p><strong>Immutable amendment ${escape(a.id)}:</strong> ${escape(a.reason)} · budget ${money(a.before.budgetUnits)} → ${money(a.after.budgetUnits)} · end ${date(a.before.endsAt)} → ${date(a.after.endsAt)} · claim ${date(a.before.claimDeadline)} → ${date(a.after.claimDeadline)}</p>`).join('')}`;
+    ${(c.amendments || []).map(a => `<p><strong>Immutable amendment ${escape(a.id)}:</strong> ${escape(a.reason)} · ${isMixedAssetReferral(c) ? `slots ${escape(a.before.budgetUnits)} → ${escape(a.after.budgetUnits)}` : `budget ${money(a.before.budgetUnits)} → ${money(a.after.budgetUnits)}`} · end ${date(a.before.endsAt)} → ${date(a.after.endsAt)} · claim ${date(a.before.claimDeadline)} → ${date(a.after.claimDeadline)}</p>`).join('')}`;
 }
 export function pinnerCampaignStatsCard(stats) {
   const asset = campaignAsset(stats);
@@ -178,16 +179,16 @@ export function publicPromotionRecords(state, campaignId) {
   const claims = (state.claims || []).filter(c => c.campaignId === campaignId);
   const members = (state.members || []).filter(m => m.campaignId === campaignId);
   const votes = (state.votes || []).filter(v => v.campaignId === campaignId);
-  const asset = campaignAsset(state.campaigns.find(c => c.id === campaignId));
+  const campaign = state.campaigns.find(c => c.id === campaignId);
   const uri = state.checkpointUri;
   const checkpoint = /^ipfs:\/\/[a-zA-Z0-9]+$/.test(uri || '')
     ? `<a href="https://dweb.link/ipfs/${escape(uri.slice(7))}" target="_blank" rel="noopener">Public IPFS recovery snapshot</a>` : '';
   return `<section aria-label="Public promotion records"><h3>Public records</h3>
     <p>${members.length} registered participants · ${claims.length} claims. ${checkpoint}</p>
     ${claims.map(c => `<article class="promotion-card">
-      <p>${escape(c.wallet)} · ${money(c.amountUnits, asset)} · <strong>${escape(c.status)}</strong></p>
+      <p>${escape(c.wallet)} · ${isMixedAssetReferral(campaign) ? campaignMoneyText(campaign, 'rewardUnits', money) : money(c.amountUnits, campaignAsset(campaign))} · <strong>${escape(c.status)}</strong></p>
       <p class="promotion-terms">${escape(c.evidence)}</p>
-      ${(c.legs || []).map(leg => `<p>${escape(leg.id)} · ${money(leg.amountUnits, asset)} · ${escape(leg.status)}${leg.recipient ? ` · ${escape(leg.recipient)}` : ` · ${escape(leg.fund)}`}${leg.match ? ` · ${money(leg.match.usdcUnits)} USDC match (${escape(leg.match.deposit.status)})${leg.match.source.txHash ? ` · <a href="https://basescan.org/tx/${escape(leg.match.source.txHash)}" target="_blank" rel="noopener">source receipt</a>` : ''}` : ''}${leg.txHash ? ` · <a href="https://basescan.org/tx/${escape(leg.txHash)}" target="_blank" rel="noopener">deposit/payment receipt</a>` : ''}</p>`).join('')}
+      ${(c.legs || []).map(leg => `<p>${escape(leg.id)} · ${money(leg.amountUnits, referralLegAsset(campaign, leg.id))} · ${escape(leg.status)}${leg.recipient ? ` · ${escape(leg.recipient)}` : ` · ${escape(leg.fund)}`}${leg.match ? ` · ${money(leg.match.usdcUnits)} USDC match (${escape(leg.match.deposit.status)})${leg.match.source.txHash ? ` · <a href="https://basescan.org/tx/${escape(leg.match.source.txHash)}" target="_blank" rel="noopener">source receipt</a>` : ''}` : ''}${leg.txHash ? ` · <a href="https://basescan.org/tx/${escape(leg.txHash)}" target="_blank" rel="noopener">deposit/payment receipt</a>` : ''}</p>`).join('')}
       ${(c.history || []).map(h => `<p>${escape(h.at)} · ${escape(h.reviewer)} · ${escape(h.action)}: ${escape(h.reason)}</p>`).join('')}
       ${c.status === 'paid' && /^0x[0-9a-f]{64}$/i.test(c.txHash || '') ? `<a href="https://basescan.org/tx/${escape(c.txHash)}" target="_blank" rel="noopener">Confirmed payment receipt</a>` : ''}
     </article>`).join('') || '<p>No claims submitted.</p>'}
@@ -200,7 +201,7 @@ export async function payPromotion({ claim, snapshot, command, status, storage =
   const w = await wallet();
   if (!isAdminWallet(w.address)) throw new Error('Connect the admin wallet');
   const campaign = (snapshot.campaigns || []).find(c => c.id === claim.campaignId);
-  await routerPayout({ w, routerAddress: snapshot.routerAddress, fund: claim.fund, asset: campaignAsset(campaign),
+  await routerPayout({ w, routerAddress: snapshot.routerAddress, fund: claim.fund, asset: leg ? referralLegAsset(campaign, leg.id) : campaignAsset(campaign),
     recipientWallet: leg?.recipient || claim.wallet, amountUnits: leg?.amountUnits || claim.amountUnits,
     reference: promotionWorkReference(claim, leg?.id), storage, status,
     key: `decentbusking:promotion-payment:${claim.id}${leg ? `:${leg.id}` : ''}`,
@@ -217,7 +218,7 @@ export async function payReferralFundMatchSource({ claim, leg, snapshot, command
   const campaign = snapshot.campaigns.find(item => item.id === claim.campaignId);
   await enablePromotionRecipient({ claim: { wallet: w.address, status: 'approved' }, snapshot, status });
   await routerPayout({ w, routerAddress: snapshot.routerAddress, fund: campaign.fund,
-    asset: campaignAsset(campaign),
+    asset: referralLegAsset(campaign, leg.id),
     confirmationTimeout: 120000,
     recipientWallet: leg.match.source.recipient, amountUnits: leg.amountUnits,
     reference: promotionWorkReference(claim, leg.id), storage, status,
@@ -303,6 +304,11 @@ export function openCampaignPayouts(from) {
 }
 
 export function openPromotionCalendarEditor({ startsAt, endsAt, campaignId, template, sourceCampaign, compact = false } = {}) {
+  if (isMixedAssetReferral(sourceCampaign) || (!campaignId && template === 'musician-referral')) {
+    void import('./referral-campaign-editor.mjs').then(({ openReferralCampaignEditor, referralTemplateFrom }) =>
+      openReferralCampaignEditor({ startsAt, template: referralTemplateFrom(sourceCampaign) }));
+    return;
+  }
   if (promotionEditorDialog?.open) return;
   const dialog = document.createElement('dialog');
   promotionEditorDialog = dialog;
@@ -731,6 +737,11 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
   }
   // Loads a campaign into the form; drafts keep their id so Save updates them instead of creating a copy.
   function editCampaign(campaign) {
+    if (isMixedAssetReferral(campaign)) {
+      void import('./referral-campaign-editor.mjs').then(({ openReferralCampaignEditor, referralTemplateFrom }) =>
+        openReferralCampaignEditor(campaign.status === 'draft' ? { campaign } : { template: referralTemplateFrom(campaign) }));
+      return;
+    }
     editId = campaign.status === 'draft' ? campaign.id : '';
     editingCampaign = campaign;
     for (const name of ['title', 'criteria', 'terms', 'template', 'maxAwards', 'fund']) input(name).value = campaign[name];
@@ -838,9 +849,9 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
     const heading = root.closest('dialog')?.querySelector('[data-promo-heading]');
     if (heading && activeCampaignId && campaigns[0]) heading.textContent = campaigns[0].title;
     root.querySelector('[data-promo-campaigns]').innerHTML = campaigns.map(c => `<article class="promotion-card" data-campaign="${c.id}">
-      ${calendarOptions.compact ? `<details><summary>📋 ${escape(c.status)} · ${c.remainingAwards ?? 0} awards open · ${money(c.budgetUnits, campaignAsset(c))} budget</summary>` : ''}
-      ${campaignCard(c)}<p>Budget: ${money(c.budgetUnits, campaignAsset(c))} · remaining: ${money(c.remainingUnits, campaignAsset(c))} · committed: ${money(c.committedUnits, campaignAsset(c))}</p>
-      <p>Approved: ${money(c.approvedUnits, campaignAsset(c))} · payment pending: ${money(c.paymentPendingUnits, campaignAsset(c))} · paid: ${money(c.paidUnits, campaignAsset(c))} · ${c.applications} claims (${c.awaitingReview} awaiting review)</p>
+      ${calendarOptions.compact ? `<details><summary>📋 ${escape(c.status)} · ${c.remainingAwards ?? 0} awards open · ${campaignMoneyText(c, 'budgetUnits', money)} budget</summary>` : ''}
+      ${campaignCard(c)}<p>Budget: ${campaignMoneyText(c, 'budgetUnits', money)} · remaining: ${campaignMoneyText(c, 'remainingUnits', money)} · committed: ${campaignMoneyText(c, 'committedUnits', money)}</p>
+      <p>Approved: ${campaignMoneyText(c, 'approvedUnits', money)} · payment pending: ${campaignMoneyText(c, 'paymentPendingUnits', money)} · paid: ${campaignMoneyText(c, 'paidUnits', money)} · ${c.applications} claims (${c.awaitingReview} awaiting review)</p>
       ${calendarOptions.compact ? '</details>' : ''}
       ${calendarOptions.compact && c.template === 'sponsor-match' ? '<p>Draft only · fund-to-fund delivery is not available.</p>' : ''}
       <button type="button" data-promo-edit>${c.status === 'draft' ? 'Edit draft' : 'Duplicate as draft'}</button>
@@ -904,7 +915,17 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
       if (version === generation) status.textContent = error.message;
     } finally { busy = false; }
   }
-  form.addEventListener('change', event => { if (event.target.name === 'template') template(); });
+  async function openNewReferral() {
+    const startsAt = promotionInputToUtc(input('startsAt').value);
+    const { openReferralCampaignEditor } = await import('./referral-campaign-editor.mjs');
+    root.closest('dialog')?.close();
+    openReferralCampaignEditor({ startsAt });
+  }
+  form.addEventListener('change', event => {
+    if (event.target.name !== 'template') return;
+    if (!editingCampaign && input('template').value === 'musician-referral') void guard(openNewReferral);
+    else template();
+  });
   form.addEventListener('input', event => {
     if (event.target.matches?.('[data-promo-supporter-pick]')) applySupporterPick(event.target.value);
     if (input('template').value === 'pinner') {
@@ -922,6 +943,7 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
   form.addEventListener('submit', event => {
     event.preventDefault();
     void guard(async () => {
+      if (!editingCampaign && input('template').value === 'musician-referral') return openNewReferral();
       let pinner = {};
       if (input('template').value === 'pinner') {
         if (state?.features?.pinnerCampaign !== PINNER_CAMPAIGN_VERSION) throw new Error('The campaign worker needs the fixed-ETH pinning upgrade before saving or publishing this offer');
@@ -1203,7 +1225,7 @@ export function mountPublicPromotion() {
     musician.hidden = campaign.template !== 'musician-referral';
     musician.querySelectorAll('input').forEach(el => { el.required = !musician.hidden; el.disabled = musician.hidden; });
     const claims = participantState.claims.filter(c => c.campaignId === campaignId && c.wallet === participantState.viewerWallet);
-    overlay.querySelector('[data-promo-my-claims]').innerHTML = claims.map(c => `<p>${escape(c.status)} · ${money(c.amountUnits, campaignAsset(campaign))}</p>
+    overlay.querySelector('[data-promo-my-claims]').innerHTML = claims.map(c => `<p>${escape(c.status)} · ${isMixedAssetReferral(campaign) ? campaignMoneyText(campaign, 'rewardUnits', money) : money(c.amountUnits, campaignAsset(campaign))}</p>
       ${(c.legs || []).map(leg => `<p>${escape(leg.id)} · ${money(leg.amountUnits)} · ${escape(leg.status)}${leg.kind === 'funding-needed' ? ' · settlement funding needed, not paid' : leg.txHash ? ` · <a href="https://basescan.org/tx/${escape(leg.txHash)}">receipt</a>` : ''}</p>`).join('')}
       ${c.history.map(h => `<p>${escape(h.action)}: ${escape(h.reason)}</p>`).join('')}
       ${c.status === 'needs-evidence' ? `<button type="button" data-promo-evidence="${c.id}">Update evidence from the form above</button>` : ''}

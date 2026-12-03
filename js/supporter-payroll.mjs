@@ -1,5 +1,5 @@
 // Earned referral Supporter tokens, listed in the dev payroll queue and sent directly from the admin wallet.
-import { SUPPORTER_REWARD, SUPPORTER_REWARD_ABI, supporterRewardQueue, supporterRewardKey, promotionSupporterRewards, isBuskingCampaign } from './promotions.mjs?v=20261123-supporter-queue';
+import { SUPPORTER_REWARD, SUPPORTER_REWARD_ABI, supporterRewardQueue, supporterRewardKey, promotionSupporterRewards, isBuskingCampaign, isMixedAssetReferral } from './promotions.mjs?v=20261123-supporter-queue';
 import { NFT_ESCROW, NFT_ESCROW_ABI, nftEscrowId, nftEscrowReady, supporterWorkLabel, readEscrowLot, depositEscrowLot,
   reclaimEscrowLot } from './nft-escrow.mjs?v=20261201-nft-escrow';
 import { getBaseReadProvider } from './base-chain.mjs?v=20261018-shared-provider';
@@ -74,6 +74,9 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
     let route;
     if (lot?.held >= quantity) route = await sendFromEscrow(item, w, reward, tokenId, quantity);
     else {
+      if (isMixedAssetReferral(state?.campaigns.find(c => c.id === item.campaignId))) {
+        throw new Error(lot?.error || 'Required campaign NFT escrow balance is unavailable; refresh before retrying');
+      }
       if (await token.balanceOf(w.address, tokenId) < quantity) throw new Error(`Admin wallet holds no Supporter #${tokenId}`);
       route = { contract: token, method: 'safeTransferFrom', args: [w.address, item.wallet, tokenId, quantity, '0x'] };
       await token.safeTransferFrom.staticCall(...route.args);

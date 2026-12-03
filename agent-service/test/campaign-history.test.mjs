@@ -36,6 +36,34 @@ test('Busking admin history and totals omit Canopy campaigns from the shared ser
   assert.equal(campaignHistoryTotals(rows).paidByAsset.get('eth'), 200000000000000n);
 });
 
+test('mixed referral history preserves participant receipts and separates admin fund bars by currency', async () => {
+  const snapshot = state([claim('paid', 'paid')]);
+  const mixed = { ...campaign, settlementVersion: 'mixed-asset-v2', asset: 'mixed',
+    rewardUnits: '1', budgetUnits: '8', committedUnits: '1', paidUnits: '0',
+    legAssets: { referrer: 'eth', musician: 'eth', 'dbusk-top10': 'usdc', 'dbusk-playback': 'usdc' },
+    assetTotals: {
+      eth: { budgetUnits: '30000000000000000', committedUnits: '3750000000000000', paidUnits: '2500000000000000' },
+      usdc: { budgetUnits: '80000000', committedUnits: '10000000', paidUnits: '5000000' },
+    } };
+  snapshot.campaigns = [mixed];
+  snapshot.claims[0].legs = snapshot.claims[0].legs.map(leg => ({ ...leg, asset: 'eth', amountUnits: '2500000000000000' }));
+  snapshot.participantProfiles[0] = { ...snapshot.participantProfiles[0], asset: 'mixed', settlementVersion: 'mixed-asset-v2',
+    paidUnits: '0', assetUnits: { eth: { pendingUnits: '0', approvedUnits: '0', paidUnits: '2500000000000000' } } };
+  const { window } = new JSDOM('<section></section>');
+  const doc = window.document;
+  const history = renderCampaignHistory(campaignHistory(snapshot, jolly, after), { doc, own: true });
+  doc.body.append(history);
+  history.querySelector('.campaign-medal').click();
+  assert.match(history.querySelector('.inbox-facts').textContent, /Ξ0\.0025 paid/);
+  assert.match(history.querySelector('.campaign-history-receipts a').textContent, /Ξ0\.0025/);
+  const root = doc.createElement('section'); doc.body.append(root);
+  await createCampaignHistory({ root, isAdmin: () => true, fetchState: async () => snapshot, now: () => after }).load();
+  assert.deepEqual([...campaignHistoryTotals(campaignHistoryRows(snapshot, after)).paidByAsset],
+    [['eth', 2500000000000000n], ['usdc', 5000000n]]);
+  const bars = [...root.querySelectorAll('.ph-fund-assets .ph-bar')].map(bar => bar.getAttribute('aria-label'));
+  assert.deepEqual(bars, ['Ξ0.0025 paid · Ξ0.00125 reserved · Ξ0.03 budget', '$5 paid · $5 reserved · $80 budget']);
+});
+
 test('For You keeps a campaign while active or owed, celebrates a week after the last payout, then lets it go', () => {
   const [mine] = state([]).participantProfiles;
   assert.equal(forYouStage(state([]), mine, jolly, Date.parse('2026-12-01T00:00:00Z')), 'active');

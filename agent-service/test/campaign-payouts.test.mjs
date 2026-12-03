@@ -42,6 +42,19 @@ test('Busking payroll excludes Canopy and unknown applications but retains legac
   assert.doesNotMatch(doc.body.textContent, /Hold the Canopy/);
 });
 
+test('mixed referral cards show each wallet currency and never format conversion slots as money', async () => {
+  const mixed = { ...campaign, settlementVersion: 'mixed-asset-v2', asset: 'mixed', rewardUnits: '1', budgetUnits: '8',
+    baseBudgetUnits: '8', maxAwards: 8, legAssets: { referrer: 'eth', musician: 'usdc', 'dbusk-top10': 'usdc', 'dbusk-playback': 'usdc' },
+    legAmounts: { referrer: '2500000000000000', musician: '5000000', 'dbusk-top10': '5000000', 'dbusk-playback': '5000000' } };
+  const conversion = { ...claim('approved', 'approved'), amountUnits: '1' };
+  conversion.legs = conversion.legs.map(leg => ({ ...leg, amountUnits: mixed.legAmounts[leg.id], asset: mixed.legAssets[leg.id] }));
+  const { view, doc } = mount([{ ...pilot(conversion), campaigns: [mixed] }], () => ({}));
+  await view.load();
+  assert.equal(doc.querySelector('.cp-total').textContent, 'Ξ0.0025 + $15');
+  assert.equal(doc.querySelector('[data-leg="referrer"] .payroll-btn-primary').textContent, 'Pay Ξ0.0025');
+  assert.equal(doc.querySelector('[data-leg="musician"] .payroll-btn-primary').textContent, 'Pay $5');
+});
+
 test('Canopy Supporter deliveries and escrow management never enter Busking payroll', async () => {
   const { createSupporterPayroll } = await import('../../js/supporter-payroll.mjs');
   const { NFT_ESCROW } = await import('../../js/nft-escrow.mjs');
