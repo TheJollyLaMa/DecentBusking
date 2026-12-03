@@ -2273,6 +2273,7 @@ async function main() {
         getCheckpointUri: promotionsStore.getCheckpointUri,
         provider: paymentProvider, routerAddress: payrollAssets.routerAddress, ownerWallet: config.mintOwnerWallet,
         resolveBuskingPayee: walletMigrations ? wallet => walletMigrations.resolveWallet(wallet) : undefined,
+        activationProvider: getRpcRouter().provider('critical', 'promotions-activation'),
         quoteEnsGiftName: ensNameGiftVerifier.quote,
         verifyEnsGiftCommit: ensNameGiftVerifier.verifyCommit,
         ensGiftCommitStatus: ensNameGiftVerifier.commitStatus,

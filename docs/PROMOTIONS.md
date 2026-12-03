@@ -224,7 +224,9 @@ referrer with at least one approved conversion earns one of each selected token
 an upload, or payment of one claim. Completion does not wait for cash settlement.
 There are no participation, top-referrer or ENS gift options in this editor.
 
-**Activate campaign** saves a draft, deposits any separate ETH/USDC shortfalls
+**Activate campaign** checks the wallet's ETH (including a gas buffer), USDC,
+Supporter quantities, and the router before requesting any signatures. It saves
+a new or changed draft, deposits any separate ETH/USDC shortfalls
 into `dbusk-referrals`, transfers the selected NFTs to the existing campaign
 escrow, then signs publication. Wallet confirmations are required. Before
 funding, ownership is checked for enough copies of each type to cover the
@@ -233,10 +235,12 @@ Publication requires the correct depositor, accepted token type, claim deadline
 and escrowed quantity. Unused NFTs can be reclaimed after claims close.
 The monetary allocation is earmarked in the router; it is not the NFT escrow.
 
-If funding or an NFT transfer fails, the saved draft remains. Retry reads
-confirmed balances and escrow holdings and sends only the shortfall; do not
-create a second campaign. If saving was uncertain, close the editor and reopen
-the saved draft in the calendar before moving funds.
+If funding or an NFT transfer fails, the saved draft remains. If MetaMask still
+shows a pending deposit, wait for its result before retrying. Reopen the same
+draft: retry reads confirmed balances and escrow holdings and sends only the
+shortfall. An unchanged, fully funded draft only asks for the activation
+signature. These are separate transactions; a declined prompt does not roll back
+an earlier deposit. Do not start a second campaign.
 
 Roll out the worker before activating campaigns. `/api/promotions` must advertise
 `mixed-asset-v2` in `features.referralSettlementVersions` and

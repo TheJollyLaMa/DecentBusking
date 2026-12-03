@@ -421,7 +421,8 @@ export function createRpcRouter({
   class TieredJsonRpcProvider extends JsonRpcProvider {
     constructor(kind, consumer) {
       const network = Network.from(chainId);
-      super('http://127.0.0.1:0', network, { staticNetwork: network, batchMaxCount: 1 });
+      super('http://127.0.0.1:0', network, { staticNetwork: network, batchMaxCount: 1,
+        ...(kind === 'critical' ? { cacheTimeout: -1 } : {}) });
       this.rpcKind = kind;
       this.rpcConsumer = consumer;
     }

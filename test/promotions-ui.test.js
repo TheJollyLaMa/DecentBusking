@@ -826,3 +826,27 @@ test('fund-match source payout releases the leg ETH from the campaign fund to th
   assert.equal(reconciled, 2);
   assert.equal(entries.size, 0);
 });
+
+test('referral Run preflight refuses a short wallet before any signature and resumes a funded draft', async () => {
+  const { referralRunPreflight, referralDraftMatches } = await import('../js/referral-campaign-editor.mjs');
+  const funded = { exists: true, active: true, shortfall: 0n };
+  const lot = { tokenId: '77', needed: 3, held: 0n, owned: 862n, accepted: true };
+  // ETH already deposited by the first attempt; only the USDC gap remains and the wallet holds $0.79.
+  const short = referralRunPreflight({ assets: { eth: funded, usdc: { ...funded, shortfall: 16000000n } },
+    wallet: { eth: 10n ** 17n, usdc: 799162n }, lots: [lot] });
+  assert.deepEqual(short.shortfalls, ['$15.20 USDC']);
+  assert.match(short.text, /nothing will be signed/);
+  const resume = referralRunPreflight({ assets: { eth: funded, usdc: funded },
+    wallet: { eth: 0n, usdc: 0n }, lots: [{ ...lot, held: 3n }] });
+  assert.equal(resume.ready, true);
+  assert.deepEqual(resume.shortfalls, []);
+  const gas = referralRunPreflight({ assets: { eth: { ...funded, shortfall: 10n ** 16n } }, wallet: { eth: 10n ** 16n }, lots: [] });
+  assert.match(gas.shortfalls[0], /ETH \(incl\. gas\)/);
+  const nft = referralRunPreflight({ assets: {}, wallet: {}, lots: [{ ...lot, owned: 1n }] });
+  assert.deepEqual(nft.shortfalls, ['2× Supporter #77']);
+  const draft = { status: 'draft', title: 'T', terms: 'x', startsAt: '2026-12-03T17:00:00.000Z', endsAt: '2026-12-21T17:00:00.000Z', claimDeadline: '2026-12-24T17:00:00.000Z', legAmounts: { referrer: '1' },
+    curatedReferrers: ['0xAB'], supporterRewards: [] };
+  assert.equal(referralDraftMatches(draft, { ...draft, startsAt: '2026-12-03T17:00:00Z', curatedReferrers: ['0xab'] }), true);
+  assert.equal(referralDraftMatches(draft, { ...draft, legAmounts: { referrer: '2' } }), false);
+  assert.equal(referralDraftMatches({ ...draft, status: 'published' }, draft), false);
+});
