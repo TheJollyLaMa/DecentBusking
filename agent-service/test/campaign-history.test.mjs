@@ -28,6 +28,14 @@ const state = (claims, extra = {}) => ({ campaigns: [campaign], claims,
   ], ...extra });
 const after = Date.parse('2026-12-04T00:00:00Z');
 
+test('Busking admin history and totals omit Canopy campaigns from the shared service', () => {
+  const shared = state([claim('paid', 'paid')]);
+  shared.campaigns.push({ ...campaign, id: 'canopy', application: 'decentcanopy', paidUnits: '999999999999999999' });
+  const rows = campaignHistoryRows(shared, after);
+  assert.deepEqual(rows.map(row => row.campaign.id), ['pilot']);
+  assert.equal(campaignHistoryTotals(rows).paidByAsset.get('eth'), 200000000000000n);
+});
+
 test('For You keeps a campaign while active or owed, celebrates a week after the last payout, then lets it go', () => {
   const [mine] = state([]).participantProfiles;
   assert.equal(forYouStage(state([]), mine, jolly, Date.parse('2026-12-01T00:00:00Z')), 'active');

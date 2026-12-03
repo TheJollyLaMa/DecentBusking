@@ -1,12 +1,13 @@
 // Purple trail to campaign claims that need the owner: left ankh → Payroll → Campaign payouts → claim card.
 import { isAdminWallet } from './admin-access.mjs';
+import { isBuskingCampaign } from './promotions.mjs';
 
 export const CAMPAIGN_CLAIM_POLL_MS = 5 * 60 * 1000;
 const LABEL = 'campaign claims need you · Payroll → Campaign payouts';
 const STEP = { submitted: 'Review this claim', approved: 'Pay this claim', 'payment-pending': 'Reconcile this payment' };
 
 export function campaignClaimActions(state = {}) {
-  const campaigns = new Set((state.campaigns || []).map(campaign => campaign.id));
+  const campaigns = new Set((state.campaigns || []).filter(isBuskingCampaign).map(campaign => campaign.id));
   return (state.claims || []).filter(claim => STEP[claim.status] && campaigns.has(claim.campaignId))
     .map(claim => ({ claimId: claim.id, campaignId: claim.campaignId, label: STEP[claim.status] }));
 }

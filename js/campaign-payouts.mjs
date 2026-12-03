@@ -1,5 +1,5 @@
 // Payroll → Campaign payouts: one glanceable card per campaign claim (who, which campaign, proof, payout legs).
-import { campaignAsset, formatAssetUnits } from './promotions.mjs?v=20261211-ens-name-gift';
+import { campaignAsset, formatAssetUnits, isBuskingCampaign } from './promotions.mjs?v=20261211-ens-name-gift';
 import { fetchPromotionsState, signedPromotionCommand, payPromotion, enablePromotionRecipient,
   sendCampaignGift, reconcileCampaignGift, releaseCampaignGiftPreparation } from './promotions-ui.mjs?v=20261126-eth-gifts';
 import { isAdminWallet } from './admin-access.mjs';
@@ -18,7 +18,7 @@ async function defaultIdentify(wallet) {
 
 /** The owner's open payout work, oldest first; paid and rejected claims drop off the queue. */
 export function campaignPayoutClaims(state = {}) {
-  const campaigns = new Map((state.campaigns || []).map(campaign => [campaign.id, campaign]));
+  const campaigns = new Map((state.campaigns || []).filter(isBuskingCampaign).map(campaign => [campaign.id, campaign]));
   return (state.claims || []).filter(claim => campaigns.has(claim.campaignId) && OPEN.includes(claim.status))
     .sort((a, b) => Date.parse(a.createdAt || 0) - Date.parse(b.createdAt || 0))
     .map(claim => ({ claim, campaign: campaigns.get(claim.campaignId) }));

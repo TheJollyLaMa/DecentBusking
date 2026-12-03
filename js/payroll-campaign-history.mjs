@@ -1,6 +1,6 @@
 // Payroll → 🏅 Campaign history: owner-only overview of every campaign, its people, funds and conversion funnel.
 // Client-only: reads the public /api/promotions state (campaign summaries, members, claims, participant profiles).
-import { campaignAsset, formatAssetUnits, isMusicianReferralCampaign } from './promotions.mjs?v=20261211-ens-name-gift';
+import { campaignAsset, formatAssetUnits, isMusicianReferralCampaign, isBuskingCampaign } from './promotions.mjs?v=20261211-ens-name-gift';
 import { fetchPromotionsState } from './promotions-ui.mjs?v=20261126-eth-gifts';
 import { isAdminWallet } from './admin-access.mjs';
 
@@ -50,7 +50,7 @@ export function campaignFunnel(campaign, state = {}) {
 
 /** One row per non-draft campaign (newest first) with people, funds, funnel and gift counts. */
 export function campaignHistoryRows(state = {}, now = Date.now()) {
-  return (state.campaigns || []).filter(campaign => campaign.status !== 'draft').map(campaign => {
+  return (state.campaigns || []).filter(campaign => isBuskingCampaign(campaign) && campaign.status !== 'draft').map(campaign => {
     const asset = safeAsset(campaign);
     const members = (state.members || []).filter(member => member.campaignId === campaign.id);
     const claims = (state.claims || []).filter(claim => claim.campaignId === campaign.id);
