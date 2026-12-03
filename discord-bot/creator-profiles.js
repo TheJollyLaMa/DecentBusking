@@ -240,6 +240,14 @@ export function createCreatorProfiles({ restore, save, now = () => Date.now() })
       challenges.set(code, { address, expiresAt: now() + 300000 });
       return { code, expiresAt: new Date(now() + 300000).toISOString() };
     },
+    unlinkDiscord: (body, origin) => serialize(async () => {
+      const { address } = authorize(body, origin, 'unlink-discord');
+      const next = { ...profiles[address], updatedAt: new Date(now()).toISOString() };
+      delete next.discord;
+      await persist({ ...profiles, [address]: next });
+      for (const [code, challenge] of challenges) if (challenge.address === address) challenges.delete(code);
+      return { ok: true, profile: { address, ...profileRecord(address) } };
+    }),
     confirmDiscord: (code, user) => serialize(async () => {
       requireReady();
       const challenge = challenges.get(code);

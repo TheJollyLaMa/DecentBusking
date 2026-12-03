@@ -337,6 +337,19 @@ unavailability rather than implying the song has not been minted.
 
 Open the [DecentBusking town square](https://thejollylama.github.io/DecentBusking/) and explore the 3D music timeline. Select a track in the archive to click **Preview** for a free 30-second taste or **Listen** to play the whole song, inspect its NFT details, and tip the artist. Connect MetaMask on Base when you want to send a tip.
 
+The MetaMask header button toggles the site's wallet connection: green means connected;
+red means disconnected. Disconnect clears the site's signer and stays disconnected
+through reloads in that tab until you explicitly connect again. It does not lock
+MetaMask, revoke extension permissions, transfer NFTs, or migrate your profile.
+
+Profile editing provides **Link Discord**, **refresh link**, and **Unlink Discord**
+using a free wallet signature and the existing five-minute `/creator-link` code.
+Unlink removes the Discord association and its name/avatar fallback, cancels pending
+codes, and preserves the wallet's other profile data. It does not sign out of Discord
+itself or migrate NFTs, campaign eligibility, history, or royalty destinations.
+Linking that Discord account to another wallet requires a fresh signature and code
+confirmation after unlinking it from the old wallet.
+
 The site radio streams and preloads recordings through the worker's public `GET /api/radio/media?cid=…` endpoint, which only serves recordings known to the radio playlist. The worker uses its dedicated IPFS gateway (or the original Discord upload) without sharing gateway credentials with browsers, and forwards HTTP ranges for seeking. The configured public gateway remains a browser fallback. Deploy both the worker and site when updating this route.
 
 The portable radio scopes asynchronous `play()` results to each loaded recording.

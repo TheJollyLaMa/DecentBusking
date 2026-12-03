@@ -100,6 +100,89 @@ test('creator profiles require wallet signatures and verified Discord confirmati
   assert.equal(reloaded.get(wallet.address).displayName, 'Creator');
 });
 
+test('signed Discord unlink preserves the profile, cancels codes and permits a freshly verified link on another wallet', async () => {
+  const { createCreatorProfiles } = await import('../discord-bot/creator-profiles.js');
+  const { buildCreatorAuthorizationMessage } = await import('../js/creator-profile-data.mjs');
+  const oldWallet = Wallet.createRandom(), newWallet = Wallet.createRandom(), origin = 'https://busking.example';
+  let snapshot, failSave = false;
+  const options = { restore: async () => snapshot, save: async next => {
+    if (failSave) throw new Error('Checkpoint unavailable');
+    snapshot = structuredClone(next);
+    return 'ipfs://profile';
+  } };
+  let store = createCreatorProfiles(options);
+  await store.initialize();
+  const sign = async (wallet, action, profile = {}) => {
+    const body = { action, profile, address: wallet.address, origin,
+      nonce: crypto.randomUUID(), issuedAt: new Date().toISOString() };
+    return { ...body, signature: await wallet.signMessage(buildCreatorAuthorizationMessage(body)) };
+  };
+  const user = { id: '735090955560157185', username: 'creator',
+    displayAvatarURL: () => 'https://cdn.discordapp.com/avatar.png' };
+  await store.update(await sign(oldWallet, 'save', { displayName: 'Creator', avatarURI: 'ipfs://avatar' }), origin);
+  await store.confirmDiscord(store.startLink(await sign(oldWallet, 'link-discord'), origin).code, user);
+  const pending = store.startLink(await sign(oldWallet, 'link-discord'), origin);
+  const other = store.startLink(await sign(newWallet, 'link-discord'), origin);
+  await assert.rejects(store.confirmDiscord(other.code, user), /already linked to another wallet/);
+  const unlink = await sign(oldWallet, 'unlink-discord');
+  await assert.rejects(store.unlinkDiscord({ ...unlink, action: 'link-discord' }, origin), /authorization/);
+  await assert.rejects(store.unlinkDiscord({ ...unlink, address: newWallet.address }, origin), /signature/);
+  failSave = true;
+  await assert.rejects(store.unlinkDiscord(unlink, origin), /Checkpoint unavailable/);
+  assert.equal(store.get(oldWallet.address).discord.id, user.id);
+  failSave = false;
+  const confirmed = await sign(oldWallet, 'unlink-discord');
+  await store.unlinkDiscord(confirmed, origin);
+  await assert.rejects(store.unlinkDiscord(confirmed, origin), /already used/);
+  await assert.rejects(store.confirmDiscord(pending.code, user), /expired or invalid/);
+  assert.equal(store.get(oldWallet.address).discord, undefined);
+  assert.equal(store.get(oldWallet.address).displayName, 'Creator');
+  assert.equal(store.get(oldWallet.address).avatarURI, 'ipfs://avatar');
+  store = createCreatorProfiles(options);
+  await store.initialize();
+  assert.equal(store.getByDiscordId(user.id), null);
+  await assert.rejects(store.unlinkDiscord(confirmed, origin), /already used/);
+  await store.confirmDiscord(store.startLink(await sign(newWallet, 'link-discord'), origin).code, user);
+  assert.equal(store.getByDiscordId(user.id).address, newWallet.address.toLowerCase());
+  assert.equal(store.get(newWallet.address).displayName, undefined, 'linking Discord is not profile migration');
+});
+
+test('Discord unlink UI clears the code, refreshes the avatar and discards an earlier linked-profile response', async () => {
+  const source = require('node:fs').readFileSync('js/creator-profile.mjs', 'utf8');
+  const refresh = source.slice(source.indexOf('  const refreshLinkedProfile ='), source.indexOf('  const startDiscordLinkPolling ='));
+  const unlink = source.slice(source.indexOf("  dialog.querySelector('[data-discord-unlink]')?.addEventListener"),
+    source.indexOf("  dialog.querySelector('[data-profile-close]').addEventListener"));
+  let click, finish;
+  const events = [], messages = [];
+  const context = {
+    address: `0x${'1'.repeat(40)}`, revision: 1, profile: { discord: { displayName: 'Old Discord' } },
+    discordLinkExpiryAt: Date.now() + 300000, discordCode: { textContent: 'old-code' },
+    window: { confirm: () => true }, URLSearchParams, AbortSignal,
+    document: { dispatchEvent: event => events.push(event.type) },
+    CustomEvent: class { constructor(type) { this.type = type; } },
+    service: () => 'https://worker.example', editable: () => true,
+    dialog: { querySelector: () => ({ addEventListener: (_, handler) => { click = handler; } }) },
+    fetch: () => new Promise(resolve => { finish = resolve; }),
+    run: work => work(), request: async action => {
+      assert.equal(action, 'unlink-discord');
+      return { profile: { displayName: 'Creator' } };
+    },
+    clearDiscordLinkTimers() {}, display() { context.displays = (context.displays || 0) + 1; },
+    message: text => messages.push(text),
+  };
+  require('node:vm').runInNewContext(refresh + unlink + '\nglobalThis.refresh = refreshLinkedProfile;', context);
+  const pending = context.refresh();
+  await click();
+  assert.equal(context.profile.discord, undefined);
+  assert.equal(context.discordCode.textContent, '');
+  assert.equal(context.discordLinkExpiryAt, 0);
+  assert.deepEqual(events, ['creator-discord-unlinked']);
+  finish({ ok: true, json: async () => ({ discord: { displayName: 'Stale linked profile' } }) });
+  assert.equal(await pending, false);
+  assert.equal(context.profile.discord, undefined);
+  assert.equal(context.displays, 1, 'stale responses cannot restore a removed Discord avatar');
+});
+
 test('creator profiles keep watchlists separate from profile updates and reject replayed watchlist signatures', async () => {
   const { createCreatorProfiles } = await import('../discord-bot/creator-profiles.js');
   const { buildCreatorAuthorizationMessage, buildCreatorWatchlistAuthorizationMessage } = await import('../js/creator-profile-data.mjs');
@@ -318,6 +401,22 @@ test('creator HTTP endpoints enforce allowed origins and signed updates without 
     assert.equal((await savedCare.json()).profile.musicianCare.entries[0].amount, 300);
     const publicCare = await fetch(`${base}/api/creator/profile?address=${wallet.address}`);
     assert.equal((await publicCare.json()).musicianCare.entries[0].activity, 'breathwork');
+    const discordAuthorization = { ...authorization, action: 'link-discord', nonce: crypto.randomUUID() };
+    const discordLink = profiles.startLink({ ...discordAuthorization,
+      signature: await wallet.signMessage(buildCreatorAuthorizationMessage(discordAuthorization)) }, origin);
+    await profiles.confirmDiscord(discordLink.code, { id: '735090955560157185', username: 'creator',
+      displayAvatarURL: () => 'https://cdn.discordapp.com/avatar.png' });
+    const unlink = { ...authorization, action: 'unlink-discord', nonce: crypto.randomUUID() };
+    const unlinkBody = JSON.stringify({ ...unlink, signature: await wallet.signMessage(buildCreatorAuthorizationMessage(unlink)) });
+    const deniedUnlink = await fetch(`${base}/api/creator/unlink-discord`, { method: 'POST',
+      headers: { origin: 'https://untrusted.example', 'content-type': 'application/json' }, body: unlinkBody });
+    assert.equal(deniedUnlink.status, 400);
+    const unlinked = await fetch(`${base}/api/creator/unlink-discord`, { method: 'POST',
+      headers: { origin, 'content-type': 'application/json' }, body: unlinkBody });
+    assert.equal(unlinked.status, 200);
+    const unlinkResult = await unlinked.json();
+    assert.equal(unlinkResult.profile.discord, undefined);
+    assert.equal(unlinkResult.profile.displayName, 'Creator');
   } finally {
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));

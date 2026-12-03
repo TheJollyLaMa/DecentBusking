@@ -40,8 +40,11 @@ test('header wallet uses the app connection path once and reflects account chang
   const listeners = new Map();
   let click;
   let connects = 0;
+  let disconnects = 0;
   const wallet = {
     shadowRoot: { querySelector: () => ({
+      dataset: {},
+      setAttribute() {},
       addEventListener(type, handler, options) {
         assert.equal(type, 'click');
         assert.equal(options.capture, true);
@@ -58,6 +61,7 @@ test('header wallet uses the app connection path once and reflects account chang
       removeEventListener: type => listeners.delete(type),
     },
     connectWallet: () => { connects++; },
+    disconnectWallet: () => { disconnects++; },
   };
   vm.runInNewContext(`class Header { ${methods} } globalThis.Header = Header;`, context);
   const header = new context.Header();
@@ -72,6 +76,9 @@ test('header wallet uses the app connection path once and reflects account chang
   listeners.get('wallet-connected')();
   assert.equal(wallet.walletAddress, context.window._wallet.address);
   assert.equal(wallet.walletConnected, true);
+  click({ stopImmediatePropagation() {} });
+  assert.equal(disconnects, 1);
+  assert.equal(connects, 1, 'connected clicks must not request another connection');
   context.window._wallet.address = null;
   listeners.get('wallet-disconnected')();
   assert.equal(wallet.walletConnected, false);

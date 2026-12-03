@@ -32,6 +32,7 @@
   <link rel="stylesheet" href="css/issue-helper.css?v=20261118-github-reports" />
   <script type="importmap">
     {"imports":{
+      "./js/wallet.js":"./js/wallet.js?v=20261203-wallet-toggle",
       "./js/dbusker.mjs?v=20261116-studio-polish":"./js/dbusker.mjs?v=20261127-dbusker-steward",
       "./js/radio-sync.js?v=20261030-ad-cutoff":"./js/radio-sync.js?v=20261203-quiet-votes",
       "./js/live-tip-target.mjs?v=20261114-live-direction":"./js/live-tip-target.mjs?v=20261117-public-hls",
@@ -1450,7 +1451,7 @@
   <script type="module" src="js/components/header-right-ankh-override.js?v=20261127-dcal"></script>
 
   <!-- Load DecentHead components without its legacy IPFS status widget -->
-  <script type="module" src="js/components/header.js?v=20261214-left-ankh"></script>
+  <script type="module" src="js/components/header.js?v=20261203-wallet-toggle"></script>
 
   <!-- Inject 💸 Payroll link into left ankh header dropdown -->
   <script type="module" src="js/components/header-payroll-inject.js?v=20261212-payroll-polish"></script>
@@ -1489,7 +1490,7 @@
   <script type="module" src="js/top-ten-board.mjs?v=20261130-top-ten-title-scroll"></script>
   <script type="module" src="js/djuke.mjs?v=20261112-playlist-continuity"></script>
   <script type="module" src="js/devert-site.mjs?v=20261107-review"></script>
-  <script type="module" src="js/creator-profile.mjs?v=20261213-campaign-history"></script>
+  <script type="module" src="js/creator-profile.mjs?v=20261203-discord-unlink"></script>
   <script type="module" src="js/artwork-editor.mjs?v=20261118-artist-artwork"></script>
   <script type="module" src="js/listens.mjs?v=20261025-seamless-handoff"></script>
   <script type="module" src="js/djuke-playlists-ui.mjs?v=20261025-scheduling-info"></script>
@@ -1589,6 +1590,7 @@
           <p>③ Stay here — this profile confirms the link automatically (codes last 5 minutes).</p>
         </div>
         <button type="button" data-discord-link>Link Discord · free signature</button>
+        <button type="button" data-discord-unlink hidden>Unlink Discord · free signature</button>
         <div class="creator-profile-discord-command">
           <code data-discord-code hidden></code>
           <button type="button" data-discord-copy hidden>Copy command</button>

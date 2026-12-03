@@ -426,6 +426,8 @@ export function initCreatorProfile() {
   const setControls = () => {
     form.querySelectorAll('input, textarea, button').forEach(element => { element.disabled = busy || !editable(); });
     dialog.querySelector('[data-discord-link]').disabled = busy || !editable();
+    const unlinkDiscord = dialog.querySelector('[data-discord-unlink]');
+    if (unlinkDiscord) unlinkDiscord.disabled = busy || !editable();
     if (copyAddressButton) copyAddressButton.hidden = !address;
     if (!editable() && editDialog?.open) editDialog.close();
     if (editButton) editButton.hidden = !editable();
@@ -780,7 +782,9 @@ export function initCreatorProfile() {
     const active = discordLinkExpiryAt > Date.now() && !!discordCode.textContent;
     const linkButton = dialog.querySelector('[data-discord-link]');
     if (linkButton) linkButton.textContent = profile.discord
-      ? `✓ Linked as ${profile.discord.displayName || 'Discord member'} · relink` : active ? 'Get a new code' : 'Link Discord · free signature';
+      ? `✓ ${profile.discord.displayName || 'Discord member'} · refresh link` : active ? 'Get a new code' : 'Link Discord · free signature';
+    const unlinkButton = dialog.querySelector('[data-discord-unlink]');
+    if (unlinkButton) unlinkButton.hidden = !profile.discord;
     discordSteps.hidden = !!profile.discord && !active;
     discordCode.hidden = !active;
     discordCopy.hidden = !active;
@@ -795,9 +799,12 @@ export function initCreatorProfile() {
     if (remaining <= 0) clearDiscordLinkTimers();
   };
   const refreshLinkedProfile = async () => {
+    const check = revision, captured = address;
     const response = await fetch(`${service()}/api/creator/profile?${new URLSearchParams({ address })}`, { signal: AbortSignal.timeout(15000) }).catch(() => null);
     if (!response?.ok) return false;
-    profile = await response.json();
+    const next = await response.json();
+    if (check !== revision || captured !== address) return false;
+    profile = next;
     display();
     return !!profile.discord;
   };
@@ -952,7 +959,7 @@ export function initCreatorProfile() {
       nonce: crypto.randomUUID(), issuedAt: new Date().toISOString() };
     const signature = await activeSigner.signMessage(buildCreatorAuthorizationMessage(body));
     if (!editable() || captured !== address || activeSigner !== window._wallet?.signer) throw new Error('Wallet changed; sign again');
-    const endpoint = action === 'save' ? 'profile' : 'link-discord';
+    const endpoint = action === 'save' ? 'profile' : action;
     const response = await fetch(`${service()}/api/creator/${endpoint}`, { method: 'POST',
       headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, signature }), signal: AbortSignal.timeout(30000) });
     const result = await response.json();
@@ -1254,6 +1261,20 @@ export function initCreatorProfile() {
    }
    message('Confirm this private code with the Discord bot within five minutes, then refresh');
    startDiscordLinkPolling(Date.parse(result.expiresAt));
+  }));
+  dialog.querySelector('[data-discord-unlink]')?.addEventListener('click', () => run(async () => {
+    if (!window.confirm('Unlink Discord from this wallet? This removes its Discord name and avatar fallback. It does not transfer NFTs, history or rewards, or sign you out of Discord itself.')) return;
+    const captured = address;
+    const result = await request('unlink-discord');
+    if (captured !== address || !editable()) throw new Error('Wallet changed; refresh the profile to see the unlink result');
+    revision++;
+    clearDiscordLinkTimers();
+    discordLinkExpiryAt = 0;
+    if (discordCode) discordCode.textContent = '';
+    profile = result.profile;
+    display();
+    message('Discord unlinked. You can now link a Discord account with a new code.');
+    document.dispatchEvent(new CustomEvent('creator-discord-unlinked', { detail: { address } }));
   }));
   dialog.querySelector('[data-profile-close]').addEventListener('click', () => { revision++; clearDiscordLinkTimers(); editDialog?.close(); dialog.close(); });
   dialog.querySelector('[data-profile-edit-close]')?.addEventListener('click', () => editDialog?.close());
