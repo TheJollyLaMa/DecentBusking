@@ -423,13 +423,6 @@ async function _walletVotePass(voterId) {
   }
 }
 
-function _voteReceipt(result) {
-  if (!result.wallet) return 'Vote recorded';
-  const tally = (result.campaigns || []).find(item => Number.isFinite(item.progress));
-  const who = `🪪 ${result.wallet.slice(0, 6)}…${result.wallet.slice(-4)}`;
-  return tally ? `Vote recorded · ${who} · 🎯 ${tally.progress}/${tally.required}` : `Vote recorded · ${who}`;
-}
-
 function _anonymousListenerId() {
   if (_listenerId) return _listenerId;
   let storage;
@@ -541,7 +534,7 @@ function _renderVoting() {
   const choice = _votedPlays.get(playId);
   if (_votingPlayId !== playId) {
     _votingPlayId = playId;
-    if (_voteStatusEl) _voteStatusEl.textContent = choice ? 'Vote recorded' : '';
+    if (_voteStatusEl) _voteStatusEl.textContent = '';
   }
   for (const button of _voteButtons) {
     button.disabled = !active || _votePending || choice !== undefined;
@@ -565,7 +558,7 @@ async function _castRadioVote(vote) {
     _votedPlays.set(playId, result.vote);
     while (_votedPlays.size > 100) _votedPlays.delete(_votedPlays.keys().next().value);
     try { localStorage.setItem(`decentbusking:votes:v1:${_radioUrl()}`, JSON.stringify([..._votedPlays])); } catch {}
-    if (_radio?.playId === playId && _voteStatusEl) _voteStatusEl.textContent = _voteReceipt(result);
+    if (_radio?.playId === playId && _voteStatusEl) _voteStatusEl.textContent = '';
     document.dispatchEvent(new CustomEvent('dbusk-radio-vote-recorded', { detail: { playId, vote: result.vote, wallet: result.wallet || '' } }));
     void import('./inviter-prompt.mjs?v=20261125-inviter').then(m => m.maybePromptInviter({ source: 'vote' })).catch(() => {});
     if (_radio?.playId === playId) {

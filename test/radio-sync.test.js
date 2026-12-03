@@ -18,7 +18,7 @@ test('cached radio importers resolve to one cache-busted live-audio controller',
     assert.ok(references.length, file);
     for (const [, reference] of references) {
       const url = new URL(reference, `https://radio.example/js/${file}`).href;
-      assert.equal(imports.get(url) || url, 'https://radio.example/js/radio-sync.js?v=20261123-wallet-votes');
+      assert.equal(imports.get(url) || url, 'https://radio.example/js/radio-sync.js?v=20261203-quiet-votes');
     }
   }
 });
@@ -1224,23 +1224,29 @@ test('site votes post only the current play and anonymous browser ID, with no wa
 
 test('confirmed radio votes notify the chart, but failed votes do not', async () => {
   const events = [];
+  const status = { textContent: '' };
   const context = vm.createContext({ AbortSignal, console, CustomEvent,
+    status,
     document: { dispatchEvent: event => events.push(event) },
     localStorage: { getItem: () => 'anonymous-browser-123', setItem() {} },
     window: { DecentConfig: { radioUrl: 'https://worker.example/api/radio' } },
   });
   vm.runInContext(radioSyncSource(), context);
   vm.runInContext(`_mode = 'radio'; _radio = { playId: 'play-1' };
+    _voteStatusEl = status; status.textContent = 'Signing…';
     _anonymousListenerId = () => 'anonymous-browser-123';
-    sendRadioVote = async ({playId, vote}) => ({playId, vote});
+    sendRadioVote = async ({playId, vote}) => ({playId, vote, wallet: '0x807061df657a7697c04045da7d16d941861caabc',
+      campaigns: [{ progress: 1, required: 1 }]});
     _renderVoting = () => {};`, context);
   await vm.runInContext('_castRadioVote(1)', context);
   assert.equal(events.length, 1);
   assert.equal(events[0].type, 'dbusk-radio-vote-recorded');
   assert.equal(events[0].detail.vote, 1);
+  assert.equal(status.textContent, '', 'successful votes do not add wallet or campaign clutter');
   vm.runInContext(`_radio = { playId: 'play-2' }; sendRadioVote = async () => { throw new Error('offline'); };`, context);
   await vm.runInContext('_castRadioVote(-1)', context);
   assert.equal(events.length, 1);
+  assert.equal(status.textContent, 'offline', 'failed votes still explain what went wrong');
 });
 
 test('footer net votes refresh from weekly totals, handle errors and distinguish advert plays', async () => {
