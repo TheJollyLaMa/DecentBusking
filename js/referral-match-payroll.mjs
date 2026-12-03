@@ -1,4 +1,4 @@
-import { campaignAsset, formatAssetUnits, PROMOTIONS_ROUTER_ABI, PROMOTIONS_USDC, referralFundMatchQueue } from './promotions.mjs?v=20261126-referral-match';
+import { campaignAsset, formatAssetUnits, PROMOTIONS_ROUTER_ABI, PROMOTIONS_USDC, referralFundMatchQueue, isBuskingCampaign } from './promotions.mjs?v=20261126-referral-match';
 import { fetchPromotionsState, signedPromotionCommand, promotionWallet, payReferralFundMatchSource } from './promotions-ui.mjs?v=20261126-referral-match';
 import { depositSettlementUsdc } from './settlement-funds.mjs';
 import { isAdminWallet } from './admin-access.mjs';
@@ -24,7 +24,7 @@ export function createReferralMatchPayroll({ root, fetchState = fetchPromotionsS
     try { return JSON.parse(storage.getItem(key(item, phase)) || 'null'); }
     catch { throw new Error('Fund-match journal is invalid; inspect wallet history before proceeding'); }
   };
-  const current = item => referralFundMatchQueue(state?.campaigns, state?.claims)
+  const current = item => referralFundMatchQueue(state?.campaigns?.filter(isBuskingCampaign), state?.claims)
     .find(entry => entry.claimId === item.claimId && entry.legId === item.legId);
 
   async function settle(item) {
@@ -95,7 +95,7 @@ export function createReferralMatchPayroll({ root, fetchState = fetchPromotionsS
     const el = (tag, className, text = '') => {
       const node = doc.createElement(tag); node.className = className; node.textContent = text; return node;
     };
-    const items = referralFundMatchQueue(state?.campaigns, state?.claims).filter(item => item.status !== 'paid');
+    const items = referralFundMatchQueue(state?.campaigns?.filter(isBuskingCampaign), state?.claims).filter(item => item.status !== 'paid');
     root.replaceChildren(el('h4', '', '🏆 📻 Referral fund matches owed'),
       el('p', 'rc-help', 'Qualified newcomers only, after the campaign ends or fills. One flow: release the source share to the admin → deposit the fixed USDC match. Each stage is verified on Base; no automatic swap.'));
     for (const item of items) {

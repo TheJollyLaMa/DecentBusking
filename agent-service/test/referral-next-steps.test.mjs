@@ -118,6 +118,13 @@ test('after “That’s them” the musician gets a what-happens-next dialog wit
   assert.deepEqual(tours, ['referrals']);
 });
 
+test('Canopy claims never light the Busking left-ankh Payroll trail', () => {
+  assert.deepEqual(campaignClaimActions({ campaigns: [{ id: 'canopy', application: 'decentcanopy' }],
+    claims: [{ id: 'c1', campaignId: 'canopy', status: 'submitted' }, { id: 'c2', campaignId: 'canopy', status: 'approved' }] }), []);
+  assert.equal(campaignClaimActions({ campaigns: [{ id: 'busking', application: 'decentbusking' }],
+    claims: [{ id: 'c1', campaignId: 'busking', status: 'approved' }] }).length, 1);
+});
+
 test('claims needing the owner light a purple trail from the left ankh through Payroll to each claim card, and clear when handled', () => {
   const { window } = new JSDOM(`<body><app-title></app-title>
     <button data-manage-claims="pilot">💸 Payouts</button>

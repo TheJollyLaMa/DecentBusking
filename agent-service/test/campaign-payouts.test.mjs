@@ -30,6 +30,36 @@ function mount(states, overrides = {}) {
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
+test('Busking payroll excludes Canopy and unknown applications but retains legacy and explicitly tagged Busking claims', async () => {
+  const campaigns = [campaign, { ...campaign, id: 'busking', application: 'decentbusking' },
+    { ...campaign, id: 'canopy', application: 'decentcanopy', title: 'Hold the Canopy' },
+    { ...campaign, id: 'other', application: 'another-app' }];
+  const state = { campaigns, claims: campaigns.map((c, i) => ({ ...claim('approved', 'approved'), id: `c${i}`, campaignId: c.id })) };
+  assert.deepEqual(campaignPayoutClaims(state).map(({ campaign }) => campaign.id), ['pilot', 'busking']);
+  const { view, doc } = mount([state], () => ({}));
+  await view.load();
+  assert.equal(doc.querySelectorAll('[data-claim]').length, 2);
+  assert.doesNotMatch(doc.body.textContent, /Hold the Canopy/);
+});
+
+test('Canopy Supporter deliveries and escrow management never enter Busking payroll', async () => {
+  const { createSupporterPayroll } = await import('../../js/supporter-payroll.mjs');
+  const { NFT_ESCROW } = await import('../../js/nft-escrow.mjs');
+  const token = { chainId: 8453, contract: '0x' + 'ab'.repeat(20), tokenId: '75', quantity: 1 };
+  const state = { features: { nftEscrow: NFT_ESCROW.version }, campaigns: [
+    { ...campaign, application: 'decentcanopy', template: 'pinner', supporterRewards: [token],
+      supporterToken: { eligibleWallets: [jolly] } },
+  ] };
+  const { window } = new JSDOM('<section></section>');
+  const root = window.document.querySelector('section');
+  let reads = 0;
+  const view = createSupporterPayroll({ root, fetchState: async () => state,
+    readLot: async () => { reads++; return { held: 1n }; } });
+  await view.load();
+  assert.equal(reads, 0);
+  assert.equal(root.querySelectorAll('.supporter-payroll-row').length, 0);
+});
+
 test('the pilot claim reads at a glance: who, which campaign, every proof checked, and where it is in review', async () => {
   const proofs = claimProofs(claim('submitted', 'pending'), campaign, pilot());
   assert.deepEqual(proofs.map(p => [p.id, p.ok]), [['inviter', true], ['song', true], ['votes', true], ['terms', true], ['deadline', true]]);

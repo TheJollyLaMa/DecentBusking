@@ -1,5 +1,5 @@
 // Earned referral Supporter tokens, listed in the dev payroll queue and sent directly from the admin wallet.
-import { SUPPORTER_REWARD, SUPPORTER_REWARD_ABI, supporterRewardQueue, supporterRewardKey, promotionSupporterRewards } from './promotions.mjs?v=20261123-supporter-queue';
+import { SUPPORTER_REWARD, SUPPORTER_REWARD_ABI, supporterRewardQueue, supporterRewardKey, promotionSupporterRewards, isBuskingCampaign } from './promotions.mjs?v=20261123-supporter-queue';
 import { NFT_ESCROW, NFT_ESCROW_ABI, nftEscrowId, nftEscrowReady, supporterWorkLabel, readEscrowLot, depositEscrowLot,
   reclaimEscrowLot } from './nft-escrow.mjs?v=20261201-nft-escrow';
 import { getBaseReadProvider } from './base-chain.mjs?v=20261018-shared-provider';
@@ -9,7 +9,7 @@ import { isAdminWallet } from './admin-access.mjs';
 const rewardKey = item => item.tokenKey || supporterRewardKey(item.token);
 const journalKey = item => `decentbusking:supporter-delivery:${item.campaignId}:${item.wallet}${rewardKey(item) === supporterRewardKey() ? '' : `:${rewardKey(item)}`}`;
 const short = wallet => `${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
-const delivered = (state, item) => supporterRewardQueue(state.campaigns || [])
+const delivered = (state, item) => supporterRewardQueue((state.campaigns || []).filter(isBuskingCampaign))
   .find(entry => entry.campaignId === item.campaignId && entry.wallet === item.wallet && rewardKey(entry) === rewardKey(item))?.status === 'delivered';
 
 export function createSupporterPayroll({ root, fetchState = fetchPromotionsState, sign = signedPromotionCommand,
@@ -35,7 +35,7 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
 
   const lotKey = (campaignId, token) => `${campaignId}|${supporterRewardKey(token)}`;
   const escrowCampaigns = () => nftEscrowReady(state?.features) ? (state.campaigns || [])
-    .filter(c => ['published', 'paused', 'closed'].includes(c.status) && promotionSupporterRewards(c)?.length) : [];
+    .filter(c => isBuskingCampaign(c) && ['published', 'paused', 'closed'].includes(c.status) && promotionSupporterRewards(c)?.length) : [];
   // Copies still promised: pinner caps at maxAwards; referral baskets follow earned wallets.
   const stillOwed = (campaign, token) => {
     const key = supporterRewardKey(token);
@@ -108,7 +108,7 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
     if (!hash) throw new Error('Enter the transaction hash, or release if wallet history shows nothing was sent');
     state = await fetchState();
     const next = await command({ action: 'reconcile-supporter', campaignId: item.campaignId, wallet: item.wallet, tokenKey: rewardKey(item), txHash: hash });
-    const entry = supporterRewardQueue(next.campaigns || []).find(e => e.campaignId === item.campaignId && e.wallet === item.wallet && rewardKey(e) === rewardKey(item));
+    const entry = supporterRewardQueue((next.campaigns || []).filter(isBuskingCampaign)).find(e => e.campaignId === item.campaignId && e.wallet === item.wallet && rewardKey(e) === rewardKey(item));
     if (!entry) throw new Error('Supporter transfer is missing from the queue; check wallet history and do not send again');
     if (entry.status !== 'transfer-pending') storage.removeItem(journalKey(item));
     else {
@@ -147,7 +147,7 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
 
   function render() {
     const doc = root.ownerDocument;
-    const items = supporterRewardQueue(state?.campaigns || []);
+    const items = supporterRewardQueue((state?.campaigns || []).filter(isBuskingCampaign));
     const open = items.filter(item => item.status !== 'delivered');
     const done = items.length - open.length;
     const admin = isAdminWallet();
