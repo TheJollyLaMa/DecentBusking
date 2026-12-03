@@ -406,7 +406,9 @@ export function mountDBuskCalendar(root, { dialog, status, serviceUrl, fetchImpl
         heading.classList.toggle('is-selected', date === selectedDay);
         headings.append(heading);
       }
-      section.append(headings, renderBars(events, dates, displayedGroups));
+      const weekHeader = node('div', undefined, 'dbcal-week-header');
+      weekHeader.append(renderBars(events, dates, displayedGroups), headings);
+      section.append(weekHeader);
       const days = node('div', undefined, 'dbcal-days');
       for (const date of dates) {
         const grouped = groupCalendarDay(events, date, timeZone);

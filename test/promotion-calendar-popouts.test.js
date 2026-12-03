@@ -257,6 +257,9 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
     window.mockState.campaigns.push(campaign);
     window.calendarData.promotionEvents.push({ id: campaign.id, title: campaign.title, status: campaign.status,
       startUtc: startsAt, endUtc: endsAt, campaign });
+    const canopy = { ...campaign, id: 'canopy-campaign', title: 'Canopy only', application: 'decentcanopy' };
+    window.calendarData.promotionEvents.push({ id: canopy.id, title: canopy.title, status: canopy.status,
+      startUtc: startsAt, endUtc: endsAt, campaign: canopy });
     const later = { id: 'later-campaign', title: 'Later campaign', template: 'custom', status: 'published',
       startsAt: newYorkInputToUtc(`${week[4]}T12:00`), endsAt, announcement: { status: 'sent' } };
     window.calendarData.promotionEvents.push({ id: later.id, title: later.title, status: later.status,
@@ -269,7 +272,14 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
   assert.equal(await campaignBar.evaluate(el => getComputedStyle(el).height), '22px');
   const headingBox = await page.locator('.radio-calendar-day-heading').first().boundingBox();
   const barBox = await campaignBar.boundingBox();
-  assert.ok(barBox.y >= headingBox.y + headingBox.height, 'campaigns appear below the weekday headings');
+  assert.ok(barBox.y + barBox.height <= headingBox.y, 'campaigns appear above the weekday headings');
+  assert.equal(await page.locator('[data-campaign-id="canopy-campaign"]').count(), 0);
+  assert.doesNotMatch(await page.locator('#calendar').textContent(), /Canopy only|Community Radio Calendar and Schedule of Events|Automatic @everyone reminders/);
+  assert.match(await page.locator('.radio-calendar-title').textContent(), /^Mon, .* – Sun, .* · New York time$/);
+  assert.equal(await page.evaluate(() => window.calendarData.promotionEvents.some(e => e.id === 'canopy-campaign')), true);
+  await page.locator('summary[aria-label^="Campaign preset:"]').click();
+  assert.equal(await page.getByRole('button', { name: '↻ Canopy only', exact: true }).count(), 0);
+  await page.locator('summary[aria-label^="Campaign preset:"]').click();
   const laterBar = page.locator('.radio-calendar-campaign-bar').filter({ hasText: 'Later campaign' });
   assert.equal(await laterBar.isVisible(), true, 'desktop shows campaigns on later days of the week');
   const laterRow = page.locator('.radio-calendar-campaign-row').filter({ has: laterBar });
@@ -330,6 +340,9 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
   assert.equal(await laterBar.isVisible(), false, 'mobile hides campaigns outside the selected day');
   await page.getByLabel('Day to view').selectOption(await page.evaluate(() => window.testWeek[4]));
   assert.equal(await laterBar.isVisible(), true, 'mobile shows campaigns for the selected day');
+  const mobileBarBox = await laterBar.boundingBox();
+  const mobileHeadingBox = await page.locator('.radio-calendar-day-heading.is-selected').boundingBox();
+  assert.ok(mobileBarBox.y + mobileBarBox.height <= mobileHeadingBox.y, 'mobile campaign bars stay above the weekday');
   await drop('Pin Reward Campaign');
   const bounds = await page.locator('dialog[open]').boundingBox();
   assert.ok(bounds.width <= 390 && bounds.height <= 844);

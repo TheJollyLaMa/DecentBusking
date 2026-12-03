@@ -4,7 +4,7 @@ import { upsertLivePerformanceEvent, cancelLivePerformanceEvent, validateWeeklyS
 import { openReferralCampaignEditor, referralTemplateFrom } from './referral-campaign-editor.mjs?v=20261126-eth-gifts';
 import { openPromotionCalendarEditor } from './promotions-ui.mjs?v=20261126-pinner-dashboard';
 import { openPinnerCampaignEditor } from './pinner-campaign-editor.mjs?v=20261130-pinner-gifts';
-import { PROMOTION_TEMPLATES } from './promotions.mjs?v=20261126-pinner-dashboard';
+import { PROMOTION_TEMPLATES, isBuskingCampaign } from './promotions.mjs?v=20261126-pinner-dashboard';
 import { openLivePerformanceCalendar, liveCalendarCancellationImpact, getLiveCalendarLedger, liveCalendarEventLifecycle } from './live-performance-admin.mjs?v=20261121-typed-review';
 
 const zone = 'America/New_York';
@@ -102,11 +102,15 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
   let scrollToNow = true;
   let liveAudio;
   let liveAudioReceivedAt = 0;
-  const data = () => getSchedule();
+  const data = () => {
+    const schedule = getSchedule();
+    return { ...schedule, promotionEvents: (schedule.promotionEvents || []).filter(event => isBuskingCampaign(event.campaign || event)) };
+  };
   const announcementsReady = () => data().features?.calendarAnnouncements === RADIO_ANNOUNCEMENTS_VERSION;
   const presets = () => [...RADIO_PLAYLISTS, ...(data().weeklySchedule?.presets || [])];
   const say = (text, error = false) => {
     status.textContent = text;
+    status.hidden = !text;
     status.classList.toggle('error', error);
   };
   async function persist(events, weekly) {
@@ -319,11 +323,11 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
     root.className = 'radio-programming-calendar';
     const heading = node('div', undefined, 'radio-calendar-toolbar');
     const dates = programmingWeek(Date.now(), offset);
-    heading.append(node('div', 'Community Radio Calendar and Schedule of Events', 'radio-calendar-title'),
+    heading.append(node('div', `${dateLabel.format(new Date(`${dates[0]}T16:00:00Z`))} – ${dateLabel.format(new Date(`${dates[6]}T16:00:00Z`))} · New York time`, 'radio-calendar-title'),
       button('Previous week', () => { offset--; render(); }),
       button('Today · now', () => { offset = 0; selectedDay = programmingNow().date; scrollToNow = true; render(); }),
       button('Next week', () => { offset++; render(); }));
-    root.append(heading, node('p', `${dateLabel.format(new Date(`${dates[0]}T16:00:00Z`))} – ${dateLabel.format(new Date(`${dates[6]}T16:00:00Z`))} · New York time`, 'radio-calendar-hint'));
+    root.append(heading);
     const palette = node('div', undefined, 'radio-calendar-presets');
     {
       const labels = { 'long-form-hour': 'Long-Form', 'songs-awaiting-your-vote': '0 Votes', 'top10-hour': 'Top10', 'rising-stars': 'Rising Stars' };
@@ -347,7 +351,8 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
         ? `Discord reminder needs attention: ${data().reminders.error}`
         : !announcementsReady()
           ? 'New Discord reminder controls are waiting for the worker update; refresh this calendar when deployment completes.'
-        : 'Automatic @everyone reminders use the timing selected for each show, unless switched off.', 'radio-calendar-status');
+        : '', 'radio-calendar-status');
+    status.hidden = !status.textContent;
     status.classList.toggle('error', !!data().promotionEventsError || !!data().reminders?.error || !announcementsReady());
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
@@ -365,7 +370,6 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
       header.classList.toggle('is-selected', day === selectedDay);
       headers.append(header);
     }
-    root.append(headers);
     dayPicker.addEventListener('change', () => {
       selectedDay = dayPicker.value;
       grid.querySelectorAll('.radio-calendar-day').forEach(column => column.classList.toggle('is-selected', column.dataset.date === selectedDay));
@@ -441,7 +445,7 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
     });
     syncLane();
     lane.hidden = !lane.childElementCount;
-    root.append(lane);
+    root.append(lane, headers);
     const scroll = node('div', undefined, 'radio-calendar-scroll');
     const occurrences = radioCalendarOccurrences(data(), {
       now: Date.parse(newYorkInputToUtc(`${dates[0]}T00:00`)), days: 6, pastDays: 1,
