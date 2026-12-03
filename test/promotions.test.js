@@ -948,6 +948,13 @@ test('activation reads fund coverage at a pinned recent block instead of a cache
   await f.publish(c);
   assert.equal(f.stored().campaigns[0].status, 'published');
   assert.ok(tags.some(tag => tag !== 'latest'), 'the activation gate pins its reads to a block');
+  const sharedProvider = { getNetwork: async () => ({ chainId: 8453n }), getBlockNumber: async () => 100,
+    call: async input => call({ ...input, blockTag: 'latest' }) };
+  const f2 = await fixture({ readFunding: null, provider: sharedProvider,
+    activationProvider: { ...sharedProvider, call: async input => call({ ...input, blockTag: 100 }) } });
+  const justFunded = await f2.create();
+  await f2.publish(justFunded);
+  assert.equal(f2.stored().campaigns[0].status, 'published', 'production activation does not see the cached balance');
 });
 
 test('invalid caps, money, dates and terms fail; publishing requires budget and freezes terms', async () => {

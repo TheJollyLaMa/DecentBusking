@@ -614,7 +614,7 @@ export function validatePromotionCheckpoint(value) {
 
 const validateCheckpoint = validatePromotionCheckpoint;
 
-export function createPromotions({ restore, save, getCheckpointUri = () => '', provider, routerAddress, ownerWallet,
+export function createPromotions({ restore, save, getCheckpointUri = () => '', provider, activationProvider, routerAddress, ownerWallet,
   voteOnRadio, readPlaylist = () => [], readFunding, readSupporterInventory, readPinnerProgress, listPinners,
   readFirstProject, readSupporterMint, canopyPinners = false, ommmAddress, announcements, siteUrl, devertContractAddress = '', now = Date.now,
   verifySignature = verifyMessage, nftEscrow = NFT_ESCROW, readEscrowHeld, readEscrowInfo,
@@ -645,23 +645,26 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     if (blockTag === 'latest') return read('latest');
     try { return await read(blockTag); } catch { return read('latest'); }
   };
+  // The production activation reader bypasses both provider caches. A recent historical
+  // block can still precede the just-confirmed deposit.
+  const activationRead = read => activationProvider ? read(activationProvider, 'latest') : pinned(tag => read(provider, tag));
   const escrowHeld = async (campaignId, reward) => {
     if (!escrowAddress) return 0n;
     const escrowId = id(nftEscrowLabel('campaign', campaignId));
     if (readEscrowHeld) return BigInt(await readEscrowHeld({ escrowId, campaignId, reward }));
     // An unreadable escrow counts as empty so the wallet-inventory check stays strict.
-    const escrow = new Contract(escrowAddress, NFT_ESCROW_ABI, provider);
-    try { return BigInt(await pinned(blockTag => escrow.held(escrowId, reward.contract, reward.tokenId, { blockTag }))); }
+    try { return BigInt(await activationRead((reader, blockTag) =>
+      new Contract(escrowAddress, NFT_ESCROW_ABI, reader).held(escrowId, reward.contract, reward.tokenId, { blockTag }))); }
     catch { return 0n; }
   };
   async function requireReferralEscrow(campaign, reward) {
     if (!escrowAddress) throw new Error('Campaign NFT escrow is not configured');
     const escrowId = id(nftEscrowLabel('campaign', campaign.id));
-    const escrow = new Contract(escrowAddress, NFT_ESCROW_ABI, provider);
+    const escrow = new Contract(escrowAddress, NFT_ESCROW_ABI, activationProvider || provider);
     const info = readEscrowInfo ? await readEscrowInfo({ campaignId: campaign.id, escrowId, reward }) :
-      await pinned(blockTag => escrow.escrows(escrowId, { blockTag }));
+      await activationRead((_, blockTag) => escrow.escrows(escrowId, { blockTag }));
     const held = readEscrowHeld ? BigInt(await readEscrowHeld({ campaignId: campaign.id, escrowId, reward })) :
-      BigInt(await pinned(blockTag => escrow.held(escrowId, reward.contract, reward.tokenId, { blockTag })));
+      BigInt(await activationRead((_, blockTag) => escrow.held(escrowId, reward.contract, reward.tokenId, { blockTag })));
     const kind = info.tokenKind ?? await escrow.tokenKind(reward.contract);
     if (Number(kind) !== 1 || lower(info.depositor) !== owner ||
         Number(info.claimDeadline) * 1000 < Date.parse(campaign.claimDeadline) ||
@@ -900,19 +903,20 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
         return n + primary + (extra ? BigInt(extra.budgetUnits) - extraPaid : 0n);
       }, 0n);
       const asset = assetFor(campaign, assetId);
-      if (await funding(campaign.fund, asset) < exposure) {
+      if (await funding(campaign.fund, asset, { fresh: true }) < exposure) {
         throw new Error(assetIdsOf(campaign).includes(assetId) ? 'Fund balance cannot cover campaign budgets and gifts already earmarked, including other campaign commitments'
           : `${asset.symbol} fund balance cannot cover the extra ${asset.symbol} bonuses already earmarked`);
       }
     }
   }
-  async function funding(fundSlug = PROMOTIONS_FUND, asset = CAMPAIGN_ASSETS.usdc, { fresh = true } = {}) {
+  async function funding(fundSlug = PROMOTIONS_FUND, asset = CAMPAIGN_ASSETS.usdc, { fresh = false } = {}) {
     if (!isPromotionsFund(fundSlug)) throw new Error('A dedicated Promotionals fund is required');
     if (asset.id === 'ommm' && (!ommmAsset || lower(asset.address) !== ommmAsset.address)) throw new Error('This campaign’s shared Ommm deployment is unavailable; never substitute USDC or an old token');
     if (readFunding) return readFunding(fundSlug, asset.id);
-    const read = fresh ? pinned : fn => fn('latest');
+    const read = fresh ? activationRead : fn => fn(provider, 'latest');
     if (asset.id === 'ommm') {
-      if (Number((await provider.getNetwork()).chainId) !== 8453) throw new Error('Promotions require Base');
+      const network = await (fresh && activationProvider ? activationProvider : provider).getNetwork();
+      if (Number(network.chainId) !== 8453) throw new Error('Promotions require Base');
       const shared = new Contract(asset.address, ['function asset() view returns(address)', 'function INITIAL_PRICE() view returns(uint256)',
         'function MAX_DROP_BPS() view returns(uint256)', 'function prototypeRetired() view returns(bool)', 'function paused() view returns(bool)'], provider);
       if (lower(await shared.asset()) !== lower(PROMOTIONS_USDC) || await shared.INITIAL_PRICE() !== 100n ||
@@ -923,24 +927,31 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     if (Number((await provider.getNetwork()).chainId) !== 8453) throw new Error('Promotions require Base');
     if (asset.id === 'eth') {
       const fundId = id(fundSlug);
-      const adminRole = await router.DEFAULT_ADMIN_ROLE();
-      const [fund, balance, actual, paused, role] = await read(blockTag => Promise.all([
-        router.funds(fundId, { blockTag }), router.fundBalances(fundId, asset.address, { blockTag }),
-        provider.getBalance(routerAddress, blockTag), router.paused({ blockTag }), router.hasRole(adminRole, owner, { blockTag }),
-      ]));
-      if (!fund.exists || !fund.active || paused || !role) {
-        throw new Error(`Create and activate ${fundSlug} in Settlements Router; verify owner role and unpaused router`);
+      const [fund, balance, actual, paused, role, approved] = await read(async (reader, blockTag) => {
+        const contract = router.connect(reader);
+        const adminRole = await contract.DEFAULT_ADMIN_ROLE({ blockTag });
+        return Promise.all([
+          contract.funds(fundId, { blockTag }), contract.fundBalances(fundId, asset.address, { blockTag }),
+          reader.getBalance(routerAddress, blockTag), contract.paused({ blockTag }), contract.hasRole(adminRole, owner, { blockTag }),
+          contract.approvedAssets(asset.address, { blockTag }),
+        ]);
+      });
+      if (!fund.exists || !fund.active || paused || !role || !approved) {
+        throw new Error(`Create and activate ${fundSlug} in Settlements Router; verify owner role, ETH and unpaused router`);
       }
       return balance < actual ? balance : actual;
     }
-    const token = new Contract(asset.address, ['function balanceOf(address) view returns (uint256)', 'function decimals() view returns (uint8)'], provider);
     const fundId = id(fundSlug);
-    const adminRole = await router.DEFAULT_ADMIN_ROLE();
-    const [fund, balance, actual, paused, role, decimals, approved] = await read(blockTag => Promise.all([
-      router.funds(fundId, { blockTag }), router.fundBalances(fundId, asset.address, { blockTag }),
-      token.balanceOf(routerAddress, { blockTag }), router.paused({ blockTag }), router.hasRole(adminRole, owner, { blockTag }),
-      token.decimals(), router.approvedAssets(asset.address, { blockTag }),
-    ]));
+    const [fund, balance, actual, paused, role, decimals, approved] = await read(async (reader, blockTag) => {
+      const contract = router.connect(reader);
+      const token = new Contract(asset.address, ['function balanceOf(address) view returns (uint256)', 'function decimals() view returns (uint8)'], reader);
+      const adminRole = await contract.DEFAULT_ADMIN_ROLE({ blockTag });
+      return Promise.all([
+        contract.funds(fundId, { blockTag }), contract.fundBalances(fundId, asset.address, { blockTag }),
+        token.balanceOf(routerAddress, { blockTag }), contract.paused({ blockTag }), contract.hasRole(adminRole, owner, { blockTag }),
+        token.decimals(), contract.approvedAssets(asset.address, { blockTag }),
+      ]);
+    });
     if (!fund.exists || !fund.active || paused || !role || Number(decimals) !== asset.decimals || !approved) {
       throw new Error(`Create and activate ${fundSlug} in Settlements Router; verify owner role, ${asset.symbol} and unpaused router`);
     }

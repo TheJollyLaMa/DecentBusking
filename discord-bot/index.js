@@ -2160,6 +2160,7 @@ async function main() {
       promotions = createPromotions({ restore: promotionsStore.restore, save: promotionsStore.save,
         getCheckpointUri: promotionsStore.getCheckpointUri,
         provider: paymentProvider, routerAddress: payrollAssets.routerAddress, ownerWallet: config.mintOwnerWallet,
+        activationProvider: getRpcRouter().provider('critical', 'promotions-activation'),
         quoteEnsGiftName: ensNameGiftVerifier.quote,
         verifyEnsGiftCommit: ensNameGiftVerifier.verifyCommit,
         ensGiftCommitStatus: ensNameGiftVerifier.commitStatus,

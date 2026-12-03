@@ -62,7 +62,8 @@ test('mixed referral editor offers one completion basket and resumes partial esc
   await page.evaluate(async () => {
     const owner = '0x807061df657a7697c04045da7d16d941861caabc';
     const real = window.ethers;
-    window.commands = []; window.deposits = []; window.failSecond = true; window.locked = {}; window.holdQuote = true;
+    window.commands = []; window.deposits = []; window.failSecond = true; window.failActivation = true;
+    window.locked = {}; window.holdQuote = true;
     window.mockState = { revision: 1, campaigns: [], claims: [],
       features: { nftEscrow: 'reward-nft-escrow-v1', referralSettlementVersions: [] } };
     window.DecentConfig = { ipfsUploadServiceUrl: 'http://worker.test' };
@@ -84,6 +85,9 @@ test('mixed referral editor offers one completion basket and resumes partial esc
       safeTransferFrom: transfer,
       funds: async () => ({ exists: true, active: true }),
       fundBalances: async () => 10n ** 25n,
+      paused: async () => Boolean(window.routerPaused),
+      approvedAssets: async () => true,
+      decimals: async () => 6,
     }; } };
     const originalFetch = window.fetch;
     window.fetch = async (url, options) => {
@@ -98,6 +102,7 @@ test('mixed referral editor offers one completion basket and resumes partial esc
           window.mockState.campaigns = [{ ...command.campaign, id: 'saved-referral', status: 'draft' }];
         } else if (command.action === 'status') {
           if (window.locked['75'] !== 2n || window.locked['79'] !== 2n) throw new Error('Publish before full escrow');
+          if (window.failActivation) return Response.json({ error: 'Activation was not confirmed' }, { status: 409 });
           window.mockState.campaigns[0].status = command.status;
         }
         window.mockState.revision++;
@@ -134,7 +139,14 @@ test('mixed referral editor offers one completion basket and resumes partial esc
   await dialog.getByRole('button', { name: 'Fund, escrow and activate campaign' }).click();
   await page.waitForFunction(() => document.querySelector('.rc-status').textContent.includes('backend update required'));
   assert.equal(await page.evaluate(() => window.commands.length), 0);
-  await page.evaluate(() => { window.mockState.features.referralSettlementVersions = ['mixed-asset-v2']; });
+  await page.evaluate(() => {
+    window.mockState.features.referralSettlementVersions = ['mixed-asset-v2'];
+    window.routerPaused = true;
+  });
+  await dialog.getByRole('button', { name: 'Fund, escrow and activate campaign' }).click();
+  await page.waitForFunction(() => document.querySelector('.rc-status').textContent.includes('router is paused'));
+  assert.deepEqual(await page.evaluate(() => [window.commands, window.deposits]), [[], []]);
+  await page.evaluate(() => { window.routerPaused = false; });
   await dialog.getByRole('button', { name: 'Fund, escrow and activate campaign' }).click();
   await page.waitForFunction(() => document.querySelector('.rc-status').textContent.includes('Second escrow declined'));
   assert.deepEqual(await page.evaluate(() => window.deposits), ['75']);
@@ -143,9 +155,15 @@ test('mixed referral editor offers one completion basket and resumes partial esc
   assert.ok(await dialog.evaluate(el => el.scrollWidth - el.clientWidth) <= 2);
   await page.evaluate(() => { window.failSecond = false; });
   await dialog.getByRole('button', { name: 'Fund, escrow and activate campaign' }).click();
+  await page.waitForFunction(() => document.querySelector('.rc-status').textContent.includes('Activation was not confirmed'));
+  const beforeRetry = await page.evaluate(() => ({ commands: window.commands.length, deposits: [...window.deposits] }));
+  await page.evaluate(() => { window.failActivation = false; });
+  await dialog.getByRole('button', { name: 'Fund, escrow and activate campaign' }).click();
   await page.waitForSelector('dialog[open]', { state: 'detached' });
   const result = await page.evaluate(() => ({ commands: window.commands, deposits: window.deposits }));
   assert.deepEqual(result.deposits, ['75', '79']);
+  assert.deepEqual(result.deposits, beforeRetry.deposits);
+  assert.deepEqual(result.commands.slice(beforeRetry.commands).map(c => c.action), ['status']);
   // The unchanged saved draft resumes without a second save signature.
   assert.deepEqual(result.commands.filter(c => c.action === 'save').map(c => c.campaignId || ''), ['']);
   const campaign = result.commands[0].campaign;

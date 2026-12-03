@@ -204,9 +204,8 @@ export function referralDraftMatches(draft, payload) {
       same(Object.entries(draft[key] || {}).sort(), Object.entries(payload[key] || {}).sort()));
 }
 
-async function readReferralFund(budgetUnits = BUDGET, asset = CAMPAIGN_ASSETS.usdc, knownState = null) {
+async function readReferralFund(budgetUnits = BUDGET, asset = CAMPAIGN_ASSETS.usdc, knownState = null, provider = getBaseReadProvider()) {
   const ethers = window.ethers;
-  const provider = getBaseReadProvider();
   if (!ethers || !provider) throw new Error('Base reader unavailable');
   const router = new ethers.Contract(REFERRAL_ROUTER_ADDRESS, ROUTER_ABI, provider);
   const fundId = ethers.id(REFERRALS_FUND);
@@ -1298,10 +1297,19 @@ function openMixedReferralEditor({ startsAt, template, campaign, anchor, onRan }
   async function gatherPreflight(w, payload, state) {
     const assets = {};
     for (const [assetId, units] of Object.entries(campaignAssetBudgets(payload))) {
-      assets[assetId] = await readReferralFund(BigInt(units), CAMPAIGN_ASSETS[assetId], state);
+      assets[assetId] = await readReferralFund(BigInt(units), CAMPAIGN_ASSETS[assetId], state, w.provider);
     }
+    const router = new w.ethers.Contract(REFERRAL_ROUTER_ADDRESS, ROUTER_ABI, w.provider);
     const usdc = new w.ethers.Contract(PROMOTIONS_USDC, TOKEN_ABI, w.provider);
-    const [eth, usdcBalance] = await Promise.all([w.provider.getBalance(w.address), usdc.balanceOf(w.address)]);
+    const [eth, usdcBalance, paused, approvals, decimals] = await Promise.all([
+      w.provider.getBalance(w.address), usdc.balanceOf(w.address), router.paused(),
+      Promise.all(Object.keys(assets).map(async assetId => [assetId, await router.approvedAssets(CAMPAIGN_ASSETS[assetId].address)])),
+      usdc.decimals(),
+    ]);
+    if (paused) throw new Error('The settlement router is paused. No funding transactions requested.');
+    for (const [id, approved] of approvals) {
+      if (!approved || id === 'usdc' && Number(decimals) !== 6) throw new Error(`${CAMPAIGN_ASSETS[id].symbol} is not enabled for settlement.`);
+    }
     const needed = referralSupporterCount(payload);
     const lots = await Promise.all(payload.supporterRewards.map(async token => {
       const lot = await readEscrowLot({ ethers: w.ethers, provider: w.provider, id: draftId || 'run-preflight', token });
@@ -1345,7 +1353,9 @@ function openMixedReferralEditor({ startsAt, template, campaign, anchor, onRan }
       const check = await gatherPreflight(w, payload, state);
       preflight = { ...check, key: preflightKey() };
       if (check.shortfalls.length) throw new Error(check.text);
+      await w.check();
       const existing = draftId && state.campaigns.find(c => c.id === draftId);
+      if (draftId && existing?.status !== 'draft') throw new Error('This draft is no longer available. Refresh the calendar before running it');
       if (!existing || !referralDraftMatches(existing, payload)) {
         say('✍️ Save campaign draft');
         if (!draftId) saveUncertain = true;
@@ -1372,18 +1382,20 @@ function openMixedReferralEditor({ startsAt, template, campaign, anchor, onRan }
       }
       for (const [assetId, units] of Object.entries(campaignAssetBudgets(payload))) {
         const asset = CAMPAIGN_ASSETS[assetId];
-        const fund = await readReferralFund(BigInt(units), asset);
+        const fund = await readReferralFund(BigInt(units), asset, null, w.provider);
         if (!fund.exists || !fund.active) throw new Error(`Create and activate ${REFERRALS_FUND} first`);
         if (fund.shortfall === 0n) continue;
         const router = new w.ethers.Contract(REFERRAL_ROUTER_ADDRESS, ROUTER_ABI, w.signer);
         say(`🦊 Fund ${formatAssetUnits(fund.shortfall, asset)}`);
         if (assetId === 'eth') {
+          await router.fundNative.staticCall(w.ethers.id(REFERRALS_FUND), { value: fund.shortfall });
           await w.check();
           const tx = await router.fundNative(w.ethers.id(REFERRALS_FUND), { value: fund.shortfall });
           if ((await tx.wait())?.status !== 1) throw new Error('ETH deposit did not confirm');
         } else await depositSettlementUsdc({ router, token: new w.ethers.Contract(PROMOTIONS_USDC, TOKEN_ABI, w.signer),
-          signer: w.signer, owner: w.address, fundId: w.ethers.id(REFERRALS_FUND), amountUnits: fund.shortfall, onStep: say });
-        if ((await readReferralFund(BigInt(units), asset)).shortfall > 0n) throw new Error(`${asset.symbol} deposit confirmed but the fund still reads short; reopen this draft and retry`);
+          signer: w.signer, owner: w.address, fundId: w.ethers.id(REFERRALS_FUND), amountUnits: fund.shortfall,
+          onStep: say, checkWallet: w.check });
+        if ((await readReferralFund(BigInt(units), asset, null, w.provider)).shortfall > 0n) throw new Error(`${asset.symbol} deposit confirmed but the fund still reads short; reopen this draft and retry`);
       }
       for (const token of payload.supporterRewards) {
         const lot = await readEscrowLot({ ethers: w.ethers, provider: w.provider, id: draftId, token });
