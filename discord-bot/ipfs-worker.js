@@ -281,6 +281,7 @@ export function createWorkerRequestHandler({
   dmtvEscrowStatus,
   onReviewedAlbumImport,
   creatorProfiles,
+  walletMigrations,
   getRadioState,
   getRadioResources,
   radioDeployment,
@@ -622,6 +623,20 @@ export function createWorkerRequestHandler({
         sendJson(response, 200, { playlists: creatorProfiles.discoverPlaylists(query) }, '*');
         return;
       }
+      if (requestUrl.pathname === '/api/wallet-migration' && request.method === 'GET') {
+        if (!walletMigrations) { sendJson(response, 503, { error: 'Wallet migrations are not configured on this worker' }, '*', 'no-store'); return; }
+        const id = requestUrl.searchParams.get('id') || '';
+        const address = requestUrl.searchParams.get('address') || '';
+        sendJson(response, 200, await walletMigrations.get({ id: /^[0-9a-f]{20}$/.test(id) ? id : '', address,
+          refresh: requestUrl.searchParams.get('refresh') === '1' }), '*', 'no-store');
+        return;
+      }
+      if (requestUrl.pathname === '/api/wallet-migration' && request.method === 'POST') {
+        if (!corsOrigin) throw new Error('Origin is not allowed');
+        if (!walletMigrations) throw new Error('Wallet migrations are not configured on this worker');
+        sendJson(response, 200, await walletMigrations.execute(await readJson(request), origin), corsOrigin, 'no-store');
+        return;
+      }
       if (request.method === 'POST' && ['/api/creator/profile', '/api/creator/link-discord', '/api/creator/unlink-discord', '/api/creator/watchlist', '/api/creator/musician-care', '/api/creator/playlists', '/api/creator/playlists/copy'].includes(requestUrl.pathname)) {
         if (!corsOrigin) throw new Error('Origin is not allowed');
         if (!creatorProfiles) throw new Error('Creator profiles are not configured');
@@ -850,6 +865,7 @@ export function createWorkerRequestHandler({
           query: params.get('query') || '',
           artist: params.get('artist') || '',
           wallet: params.get('wallet') || '',
+          wallets: params.get('wallet') && walletMigrations ? walletMigrations.linkedWallets(params.get('wallet')) : [],
           before: params.get('before') || '',
           after: params.get('after') || '',
           media: params.get('media') === 'video' ? 'video' : '',

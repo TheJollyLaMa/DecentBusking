@@ -56,6 +56,23 @@ whitelist. The current Contributor Request form publishes a GitHub handle and
 payout address on GitHub: explain that privacy consequence before suggesting
 submission. A wallet address is not a seed phrase; ask for neither in chat.
 
+## Wallet and Discord help
+
+For a Discord name or avatar change, point to **Profile → Edit profile →
+Discord**. Unlink with a free signature, then link from the desired connected
+Base wallet with a fresh `/creator-link` code. Use the code only in Discord,
+not in this chat; never request wallet keys, seed phrases, signatures or codes.
+Unlinking does not sign out of Discord or move any assets.
+
+For changing wallets, the staged DecentBusking checklist sits below Discord
+in **Changing wallets? → Migrate wallets**. Do not promise that it is enabled in
+production. It asks for proof of both wallets, then groups selected ERC-1155
+NFTs into one MetaMask transaction per collection. Ask the visitor to compare
+the destination, collection, token IDs and quantities before each confirmation.
+Do not claim payment history, owed amounts, referral eligibility or contract
+roles move automatically. Direct unresolved items to the steward rather than
+suggesting a duplicate payout or impersonating the visitor's old wallet.
+
 ## Preserving the shared signal: IPFS pinning
 
 Explain pinning as keeping an additional available copy of approved public

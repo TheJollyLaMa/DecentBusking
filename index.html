@@ -163,6 +163,7 @@
   <link rel="stylesheet" href="css/fund-admin.css?v=20261129-pinner-fund-load" />
   <link rel="stylesheet" href="css/profile-inbox.css?v=20261213-campaign-history" />
   <link rel="stylesheet" href="css/inviter-prompt.css?v=20261202-referral-next-steps" />
+  <link rel="stylesheet" href="css/wallet-migration.css?v=20261214-wallet-symbol" />
 
   <!-- CDN dependencies -->
   <script src="https://cdn.jsdelivr.net/npm/ethers@6.7.1/dist/ethers.umd.min.js"></script>
@@ -1233,6 +1234,18 @@
     </div>
   </div>
 
+  <dialog id="wallet-migration" class="wallet-migration" aria-labelledby="wallet-migration-title">
+    <header class="wm-head">
+      <h3 id="wallet-migration-title"><span class="wm-mark" aria-hidden="true">⇍⇒</span> Migrate wallets</h3>
+      <button type="button" class="rc-pill is-quiet" data-migration-refresh aria-label="Re-read wallets, chain and Discord" title="Re-read wallets, chain and Discord">↻</button>
+      <button type="button" class="rc-pill is-quiet" data-migration-close aria-label="Close">✕</button>
+    </header>
+    <div class="wm-wallets" data-migration-wallets></div>
+    <ol class="wm-roadmap" data-migration-roadmap></ol>
+    <div class="wm-stage" data-migration-stage aria-live="polite"></div>
+    <p class="wm-status" data-migration-status role="status" aria-live="polite"></p>
+  </dialog>
+
   <dialog id="router-action-dialog" aria-labelledby="router-action-title">
     <h3 id="router-action-title"></h3><p></p>
     <div><button data-fund-action-cancel type="button" autofocus>Cancel</button><button data-fund-action-confirm type="button">Continue to wallet</button></div>
@@ -1490,7 +1503,8 @@
   <script type="module" src="js/top-ten-board.mjs?v=20261130-top-ten-title-scroll"></script>
   <script type="module" src="js/djuke.mjs?v=20261112-playlist-continuity"></script>
   <script type="module" src="js/devert-site.mjs?v=20261107-review"></script>
-  <script type="module" src="js/creator-profile.mjs?v=20261203-discord-unlink"></script>
+  <script type="module" src="js/creator-profile.mjs?v=20261214-wallet-migration"></script>
+  <script type="module" src="js/wallet-migration.mjs?v=20261214-wallet-symbol"></script>
   <script type="module" src="js/artwork-editor.mjs?v=20261118-artist-artwork"></script>
   <script type="module" src="js/listens.mjs?v=20261025-seamless-handoff"></script>
   <script type="module" src="js/djuke-playlists-ui.mjs?v=20261025-scheduling-info"></script>
@@ -1596,6 +1610,11 @@
           <button type="button" data-discord-copy hidden>Copy command</button>
         </div>
         <p data-discord-expiry hidden></p>
+      </div>
+      <div class="creator-profile-discord">
+        <h4><span class="wm-mark" aria-hidden="true">⇍⇒</span> Changing wallets?</h4>
+        <p>Move your DecentBusking NFTs, profile and Discord link to a new wallet, step by step.</p>
+        <button type="button" data-wallet-migrate>Migrate wallets</button>
       </div>
       <p class="creator-profile-edit-status" data-profile-edit-status role="status" aria-live="polite"></p>
     </dialog>

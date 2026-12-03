@@ -350,6 +350,25 @@ itself or migrate NFTs, campaign eligibility, history, or royalty destinations.
 Linking that Discord account to another wallet requires a fresh signature and code
 confirmation after unlinking it from the old wallet.
 
+The staged **Migrate wallets** panel is in **Profile → Edit profile → Changing
+wallets?** It requires both wallets, snapshots the tracked Base NFT inventory,
+and prompts for one batch transaction per selected ERC-1155 collection. Unchecked
+NFTs stay on the old wallet only after an explicit signed choice. Reopen the panel
+from either wallet to resume; finish by relinking the original Discord account when
+one was linked. Never enter a seed phrase or approve an unlimited token allowance.
+
+The worker endpoint is off by default (`WALLET_MIGRATION_ENABLED`). Use it only in
+staging until pending payees, campaign attribution and remaining wallet-bound
+access paths are verified. The panel does not edit `contributor-accounts.json`,
+route historical claims to new recipients, or rewrite DJuke ownership and splits.
+Before rollout, verify pending app-managed rewards resolve to the new payee
+without changing work references. Prepared or broadcast payments must be
+reconciled against their original destination before retrying. Credits already
+assigned by a legacy on-chain contract may only be claimable by the old wallet;
+do not report them as migrated or replay a payment. On-chain roles need their own
+authorized changes. Wallet links are recorded in the worker checkpoint; do not
+use this flow if the wallet link must remain private.
+
 The site radio streams and preloads recordings through the worker's public `GET /api/radio/media?cid=…` endpoint, which only serves recordings known to the radio playlist. The worker uses its dedicated IPFS gateway (or the original Discord upload) without sharing gateway credentials with browsers, and forwards HTTP ranges for seeking. The configured public gateway remains a browser fallback. Deploy both the worker and site when updating this route.
 
 The portable radio scopes asynchronous `play()` results to each loaded recording.

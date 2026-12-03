@@ -1277,6 +1277,11 @@ export function initCreatorProfile() {
     document.dispatchEvent(new CustomEvent('creator-discord-unlinked', { detail: { address } }));
   }));
   dialog.querySelector('[data-profile-close]').addEventListener('click', () => { revision++; clearDiscordLinkTimers(); editDialog?.close(); dialog.close(); });
+  dialog.querySelector('[data-wallet-migrate]')?.addEventListener('click', () => {
+    if (!editable()) return;
+    editDialog?.close();
+    document.dispatchEvent(new CustomEvent('open-wallet-migration'));
+  });
   dialog.querySelector('[data-profile-edit-close]')?.addEventListener('click', () => editDialog?.close());
   editDialog?.addEventListener('click', event => { if (event.target === editDialog) editDialog.close(); });
   dialog.querySelector('[data-profile-copy-address]').addEventListener('click', async () => {

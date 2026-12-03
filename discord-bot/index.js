@@ -112,6 +112,7 @@ import { buildCommunityPinManifest } from '../js/pinner-rewards.mjs';
 import { createPinnerNetwork } from './pinner-network.js';
 import { createPinnerProbe } from './pinner-probe.js';
 import { createCreatorProfiles } from './creator-profiles.js';
+import { createWalletMigrations, readCollectionHoldings } from './wallet-migrations.js';
 import { createArtworkUpdateQueue } from './artwork-updates.js';
 import { createDjukeGasQuoteReader, createDjukePlaylistGasQuoteReader, DJUKE_GAS_ABI, DJUKE_PLAYLIST_GAS_ABI } from './djuke-gas.js';
 import { createDjukePlaylistBatchReconciler, djukePlaylistReadiness, playlistBatchEventAbi, legacyPlaylistReceipts, playlistPlaybackFailure, playlistLaneStatus } from './djuke-playlist-batches.js';
@@ -896,7 +897,118 @@ async function main() {
     beforeUpload: checkpointMirror ? (bytes, options) => checkpointMirror.mirror(bytes, options) : undefined,
     serialize: value => value, deserialize: value => value,
   }) : null;
-  const creatorProfiles = creatorStore ? createCreatorProfiles({ restore: creatorStore.restore, save: creatorStore.save }) : null;
+  const walletMigrationStore = process.env.WALLET_MIGRATION_ENABLED === 'true' && config.pinataJwt
+    ? createPinataStateStore({ ...config.checkpointStorage, pinataJwt: config.pinataJwt,
+    uploadUrl: config.pinataApiUrl, filesApiUrl: config.pinataFilesApiUrl, gateway: config.ipfsGateway,
+    name: 'decentbusking-wallet-migrations.json', tags: { app: 'decentbusking', kind: 'wallet-migrations', schema: '1' },
+    restoreLatestOnly: true, rejectAmbiguousLatest: true,
+    serialize: value => value, deserialize: value => value }) : null;
+  const repoJson = (() => {
+    const cache = new Map();
+    // The site and payroll UI read these registries from main on GitHub, so migration evidence does too.
+    return async file => {
+      const hit = cache.get(file);
+      if (hit && hit.expiresAt > Date.now()) return hit.value;
+      const response = await fetch(`https://raw.githubusercontent.com/TheJollyLaMa/DecentBusking/main/${file}`,
+        { signal: AbortSignal.timeout(10_000), cache: 'no-store' });
+      if (!response.ok) throw new Error(`${file} returned HTTP ${response.status}`);
+      const value = await response.json();
+      cache.set(file, { value, expiresAt: Date.now() + 30_000 });
+      return value;
+    };
+  })();
+  const migrationDjuke = () => {
+    const address = process.env.DJUKE_CONTRACT_ADDRESS;
+    if (!ethers.isAddress(address || '')) throw new Error('Current DJuke contract is not configured');
+    return new Contract(address, [
+      'function getSong(bytes32) view returns ((string audioURI,bool enabled,address[] recipients,uint16[] sharesBps))',
+      'function getAlbum(bytes32) view returns ((address mainOwner,string title,string manifestURI,uint256 revision,uint256 listenPrice,uint256 albumPrice,address[] recipients,uint16[] sharesBps,string[] positions,bytes32[] songIds))',
+    ], getRpcRouter().provider('read', 'wallet-migration'));
+  };
+  // Token metadata (name/image) as wallets like MetaMask display it; metadata is immutable per token, so cache it.
+  const migrationNftMeta = new Map();
+  const gatewayUrl = (uri, gateway) => {
+    const match = /^ipfs:\/\/(?:ipfs\/)?((?:Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{20,})(?:\/[\w.-]+)*)$/.exec(uri || '');
+    if (!match || match[1].split('/').some(part => part === '.' || part === '..')) return '';
+    return buildIpfsGatewayUrl(gateway, match[1]);
+  };
+  const describeMigrationNft = (contract, tokenId) => {
+    const key = `${contract}:${tokenId}`;
+    if (!migrationNftMeta.has(key)) migrationNftMeta.set(key, (async () => {
+      const nft = new Contract(contract, ['function uri(uint256) view returns(string)'], getRpcRouter().provider('read', 'wallet-migration'));
+      const uri = String(await nft.uri(BigInt(tokenId))).replace('{id}', BigInt(tokenId).toString(16).padStart(64, '0'));
+      let lastError;
+      for (const gateway of [...new Set([config.ipfsGateway, 'https://gateway.pinata.cloud'])]) {
+        try {
+          const url = gatewayUrl(uri, gateway);
+          if (!url) return null;
+          const response = await fetch(url, { signal: AbortSignal.timeout(10_000), redirect: 'error' });
+          if (!response.ok) throw new Error(`metadata HTTP ${response.status}`);
+          const meta = await response.json();
+          return { name: meta.name || '', image: gatewayUrl(meta.image, 'https://gateway.pinata.cloud') };
+        } catch (error) { lastError = error; }
+      }
+      throw lastError;
+    })().catch(error => { migrationNftMeta.delete(key); throw error; }));
+    return migrationNftMeta.get(key);
+  };
+  const walletMigrations = walletMigrationStore ? createWalletMigrations({
+    restore: walletMigrationStore.restore, save: walletMigrationStore.save, ownerWallet: config.mintOwnerWallet,
+    readers: {
+      holdings: owner => readCollectionHoldings({ Contract, provider: getRpcRouter().provider('read', 'wallet-migration'),
+        collections: config.nftContractAddresses, owner,
+        nameOf: (contract, tokenId) => _nftCatalog?.find(nft => String(nft.contractAddress).toLowerCase() === contract &&
+          String(nft.tokenId) === tokenId)?.name || '', describe: describeMigrationNft }),
+      discord: async address => {
+        if (!creatorProfilesReady) throw new Error('Wallet-linked profiles are restoring');
+        return { discord: creatorProfiles.get(address).discord || null };
+      },
+      contributors: () => repoJson('contributor-accounts.json'),
+      splits: async (wallet, known) => {
+        const catalog = getPlaybackPlaylist();
+        if (!playlistReady || !catalog.length) throw new Error('DJuke catalog is not ready');
+        const songs = new Map(catalog.filter(track => track.trackId).map(track => [id(track.trackId), track.title || track.name]));
+        const albums = new Set(catalog.map(track => track.djukeAlbumId).filter(Boolean));
+        for (const entry of Object.values(known)) {
+          if (entry.kind === 'album') albums.add(entry.id);
+          if (entry.kind === 'song' && !songs.has(entry.id)) songs.set(entry.id, entry.title);
+        }
+        const djuke = migrationDjuke();
+        const items = [];
+        const songIds = [...songs.keys()];
+        // Bounded parallel reads keep a full catalog scan inside public RPC limits.
+        for (let start = 0; start < songIds.length; start += 20) {
+          const page = await Promise.all(songIds.slice(start, start + 20).map(async songId => {
+            const song = await djuke.getSong(songId);
+            return { songId, recipients: [...song.recipients].map(value => value.toLowerCase()), shares: [...song.sharesBps].map(Number) };
+          }));
+          for (const { songId, recipients, shares } of page) {
+            const key = `identity:split:song:${songId}`;
+            if (recipients.includes(wallet) || known[key]) items.push({ key, kind: 'song', id: songId,
+              title: songs.get(songId) || songId.slice(0, 10),
+              recipients: recipients.map((recipient, index) => ({ wallet: recipient, shareBps: shares[index] })) });
+          }
+        }
+        for (const albumId of albums) {
+          const album = await djuke.getAlbum(albumId);
+          const recipients = [...album.recipients].map(value => value.toLowerCase());
+          const key = `identity:split:album:${albumId}`;
+          if (recipients.includes(wallet) || album.mainOwner.toLowerCase() === wallet || known[key]) {
+            items.push({ key, kind: 'album', id: albumId, title: album.title || albumId.slice(0, 10),
+              mainOwner: album.mainOwner.toLowerCase(), recipients: recipients.map((recipient, index) => ({ wallet: recipient, shareBps: Number(album.sharesBps[index]) })) });
+          }
+        }
+        return { items };
+      },
+    },
+  }) : null;
+  const walletMigrationsReady = () => walletMigrations?.initialize()
+    .catch(error => console.warn('[wallet-migrations]', error.message));
+  walletMigrationsReady();
+  setInterval(walletMigrationsReady, 30000).unref();
+  const creatorProfiles = creatorStore ? createCreatorProfiles({ restore: creatorStore.restore, save: creatorStore.save,
+    linkedWallets: address => walletMigrations?.linkedWallets(address) || [],
+    forwardedTo: address => walletMigrations?.forwardedTo(address) || null }) : null;
   let creatorProfilesReady = false;
   const initializeCreators = () => creatorProfiles?.initialize().then(() => { creatorProfilesReady = true; })
     .catch(error => console.warn('[creator-profiles]', error.message));
@@ -2275,6 +2387,7 @@ async function main() {
     authorizeDmtvRadioVerifier: dmtvRadioVerification && createServiceAuthorization({ name: 'DMTV_VERIFIER_SECRET',
       secret: process.env.DMTV_VERIFIER_SECRET, legacySecret: process.env.CHECKPOINT_MIRROR_SECRET }),
     creatorProfiles,
+    walletMigrations,
     getDjukeState: readDjukeState ? async () => {
       const state = await readDjukeState();
       const activePlaylistBatchId = _djukeRuntime?.getActivePlaylistBatchId?.() ?? null;

@@ -5,7 +5,7 @@ import { buildCreatorAuthorizationMessage, buildCreatorWatchlistAuthorizationMes
   buildMusicianCareAuthorizationMessage, normalizeMusicianCareEntry, normalizeMusicianCareState, musicianCareTotals } from '../js/creator-profile-data.mjs';
 import { nftIdentity } from '../js/nft-loader.js';
 
-export function createCreatorProfiles({ restore, save, now = () => Date.now() }) {
+export function createCreatorProfiles({ restore, save, now = () => Date.now(), linkedWallets = () => [], forwardedTo = () => null }) {
   let ready = false;
   let profiles = {};
   let playlists = {};
@@ -38,6 +38,25 @@ export function createCreatorProfiles({ restore, save, now = () => Date.now() })
     const saved = Array.isArray(profiles[address]?.playlists) ? profiles[address].playlists : [];
     return { ...profiles[address], watchlist: currentWatchlist(address), madePlaylists: owned, playlists: saved,
       musicianCare: currentCare(address) };
+  };
+  // A migrated wallet reads its own record first, then fills gaps from forwarded old wallets; Discord stays per wallet.
+  const resolvedRecord = address => {
+    const own = profileRecord(address);
+    const linked = linkedWallets(address).filter(wallet => wallet !== address);
+    const forward = forwardedTo(address);
+    if (!linked.length) return forward ? { ...own, forwardedTo: forward } : own;
+    const olds = linked.map(profileRecord);
+    const merged = { ...own, linkedWallets: linked };
+    for (const field of ['displayName', 'bio', 'avatarURI', 'bannerURI']) {
+      if (!merged[field]) merged[field] = olds.find(record => record[field])?.[field] || merged[field] || '';
+    }
+    const unique = (items, key) => items.filter((item, index, list) => list.findIndex(other => key(other) === key(item)) === index);
+    merged.watchlist = unique([...own.watchlist, ...olds.flatMap(record => record.watchlist)], item => item.nftId);
+    merged.madePlaylists = unique([...own.madePlaylists, ...olds.flatMap(record => record.madePlaylists)], item => item.id);
+    merged.playlists = unique([...own.playlists, ...olds.flatMap(record => record.playlists)], item => `${item.id}:${item.revision}`);
+    merged.musicianCare = { version: 1, entries: unique([...own.musicianCare.entries, ...olds.flatMap(record => record.musicianCare.entries)], item => item.id) };
+    if (forward) merged.forwardedTo = forward;
+    return merged;
   };
   const latestRevision = record => record?.revisions?.[record.revisions.length - 1] || null;
   const authorizePlaylist = (body, origin, action, copy = false) => {
@@ -116,7 +135,7 @@ export function createCreatorProfiles({ restore, save, now = () => Date.now() })
     get(address) {
       requireReady();
       if (!/^0x[0-9a-fA-F]{40}$/.test(address || '')) throw new Error('Invalid creator wallet');
-      return structuredClone({ address: address.toLowerCase(), ...profileRecord(address.toLowerCase()) });
+      return structuredClone({ address: address.toLowerCase(), ...resolvedRecord(address.toLowerCase()) });
     },
     findPlaylistRevision(address, songIds) {
       requireReady();
