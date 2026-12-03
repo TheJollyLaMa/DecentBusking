@@ -39,6 +39,7 @@ async function fixture(t) {
   const claim = { id: 'claim-1', campaignId: 'offer-1', wallet: '0x' + '12'.repeat(20),
     fund: 'dbusk-promotionals', amountUnits: '10000000', status: 'approved' };
   let expectedRecipient = claim.wallet, expectedAmount = claim.amountUnits, expectedLeg = '';
+  let confirmMovedRecipient = true;
   const router = {
     completedWorkReferences: async () => false, DEFAULT_ADMIN_ROLE: async () => ZeroHash, PAYROLL_ROLE: async () => ZeroHash,
     hasRole: async () => true, paused: async () => false, funds: async () => ({ exists: true, active: true }),
@@ -60,9 +61,10 @@ async function fixture(t) {
   const signer = { provider: { getNetwork: async () => ({ chainId: 8453n }) } };
   global.window = { _wallet: { address: owner, signer }, ethers: { id, ZeroHash, Contract: function () { return router; } } };
   const command = async c => {
-    if (c.action === 'prepare-payment') prepared++;
+    if (c.action === 'prepare-payment') { prepared++; assert.equal(c.expectedRecipient, expectedRecipient); }
     if (c.action === 'reconcile') { assert.equal(c.txHash, txHash); reconciled++; }
     return { claims: [{ ...claim, status: reconciled === 2 ? 'paid' : 'payment-pending',
+      ...(claim.nextPaymentWallet && confirmMovedRecipient ? { preparedWallet: claim.nextPaymentWallet } : {}),
       ...(expectedLeg ? { legs: [{ id: expectedLeg, status: reconciled === 2 ? 'paid' : 'payment-pending' }] } : {}) }] };
   };
   const execute = () => payPromotion({ claim, snapshot: { routerAddress }, command, status: {}, storage });
@@ -70,6 +72,10 @@ async function fixture(t) {
   return { execute, router, claim, entries, storage, signer, sends: () => sends,
     executeLeg: leg => payPromotion({ claim, leg, snapshot: { routerAddress }, command, status: {}, storage }),
     expectLeg: leg => { expectedRecipient = leg.recipient; expectedAmount = leg.amountUnits; expectedLeg = leg.id; },
+    moveRecipient: (recipient, confirmed) => {
+      expectedRecipient = claim.nextPaymentWallet = recipient;
+      confirmMovedRecipient = confirmed;
+    },
     enable, prepared: () => prepared, reconciled: () => reconciled, error: e => { sendError = e; } };
 }
 test('payment UI reserves, journals before broadcast, uses fixed fund/reference and reconciles twice', async t => {
@@ -78,6 +84,19 @@ test('payment UI reserves, journals before broadcast, uses fixed fund/reference 
   assert.equal(f.sends(), 1);
   assert.equal(f.reconciled(), 2);
   assert.equal(f.entries.size, 0);
+});
+test('the payout UI uses a moved recipient only when the worker echoes the exact preparation', async t => {
+  const recipient = '0x' + '56'.repeat(20);
+  const unconfirmed = await fixture(t);
+  unconfirmed.moveRecipient(recipient, false);
+  await assert.rejects(unconfirmed.execute(), /did not confirm the new payout destination/);
+  assert.equal(unconfirmed.sends(), 0);
+
+  const confirmed = await fixture(t);
+  confirmed.moveRecipient(recipient, true);
+  await confirmed.execute();
+  assert.equal(confirmed.sends(), 1);
+  assert.equal(confirmed.reconciled(), 2);
 });
 test('unresolved journals and completed references cannot start another payment', async t => {
   const f = await fixture(t);

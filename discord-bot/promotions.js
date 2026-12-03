@@ -442,6 +442,8 @@ export function validatePromotionCheckpoint(value) {
         !Array.isArray(c.history) || !validDate(c.createdAt) ||
         c.txHash && (!/^0x[0-9a-f]{64}$/.test(c.txHash) || transactionHashes.has(c.txHash)) ||
         c.lastRevertedHash && !/^0x[0-9a-f]{64}$/.test(c.lastRevertedHash) ||
+        c.preparedWallet !== undefined && (conversion || !validWallet(c.preparedWallet) ||
+          !validDate(c.paymentPreparedAt) || !['payment-pending', 'paid'].includes(c.status) || campaign.application) ||
         c.status === 'paid' && !conversion && (!c.txHash || !Number.isSafeInteger(c.paymentBlockNumber) || c.paymentBlockNumber < 0 ||
           !/^0x[0-9a-f]{64}$/i.test(c.paymentBlockHash || '') || !validDate(c.paidAt))) fail();
     text(c.evidence, 'Checkpoint evidence');
@@ -517,6 +519,8 @@ export function validatePromotionCheckpoint(value) {
                 !['pending', 'approved', 'payment-pending', 'paid'].includes(leg.status))) ||
               (leg.kind === 'funding-needed' && (leg.fund !== expected[index].fund ||
                 !['funding-needed', 'paid'].includes(leg.status))) ||
+              leg.preparedWallet !== undefined && (leg.kind !== 'wallet' || !validWallet(leg.preparedWallet) ||
+                !validDate(leg.paymentPreparedAt) || !['payment-pending', 'paid'].includes(leg.status) || campaign.application) ||
               leg.txHash && !/^0x[0-9a-f]{64}$/.test(leg.txHash) ||
               leg.status === 'paid' && (!leg.txHash || !Number.isSafeInteger(leg.paymentBlockNumber) ||
                 leg.paymentBlockNumber < 0 || !/^0x[0-9a-f]{64}$/i.test(leg.paymentBlockHash || '') || !validDate(leg.paidAt)))) fail();
@@ -615,11 +619,26 @@ export function validatePromotionCheckpoint(value) {
 const validateCheckpoint = validatePromotionCheckpoint;
 
 export function createPromotions({ restore, save, getCheckpointUri = () => '', provider, routerAddress, ownerWallet,
+  resolveBuskingPayee = wallet => wallet,
   voteOnRadio, readPlaylist = () => [], readFunding, readSupporterInventory, readPinnerProgress, listPinners,
   readFirstProject, readSupporterMint, canopyPinners = false, ommmAddress, announcements, siteUrl, devertContractAddress = '', now = Date.now,
   verifySignature = verifyMessage, nftEscrow = NFT_ESCROW, readEscrowHeld, readEscrowInfo,
   quoteEnsGiftName, verifyEnsGiftCommit, ensGiftCommitStatus, verifyEnsGiftRegistration }) {
   const owner = address(ownerWallet);
+  const nextWallet = (original, campaign) => campaign.application ? original : address(resolveBuskingPayee(original));
+  const claimsForDisplay = () => {
+    const campaigns = new Map(state.campaigns.map(campaign => [campaign.id, campaign]));
+    const preview = (target, original, campaign) => {
+      if (target.status !== 'approved') return target;
+      const recipient = nextWallet(original, campaign);
+      return recipient === original ? target : { ...target, nextPaymentWallet: recipient };
+    };
+    return state.claims.map(claim => {
+      const campaign = campaigns.get(claim.campaignId);
+      if (!claim.legs) return preview(claim, claim.wallet, campaign);
+      return { ...claim, legs: claim.legs.map(leg => leg.kind === 'wallet' ? preview(leg, leg.recipient, campaign) : leg) };
+    });
+  };
   const escrowAddress = nftEscrow?.address ? lower(nftEscrow.address) : '';
   const features = () => ({ referralSettlement: REFERRAL_SETTLEMENT_VERSION,
     referralSettlementVersions: REFERRAL_SETTLEMENT_VERSIONS, pinnerCampaign: PINNER_CAMPAIGN_VERSION,
@@ -1295,7 +1314,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     return structuredClone({ revision: state.revision, features: { ...features(), ommm: ommmAsset }, viewerWallet: wallet, campaigns, fundSlug: PROMOTIONS_FUND, routerAddress,
       funds, fundBalanceUnits: defaultFund?.balanceUnits ?? null, fundingError: defaultFund?.error || '', storageError: fault,
       checkpointUri: getCheckpointUri(),
-      claims: state.claims,
+      claims: claimsForDisplay(),
       members: state.members,
       votes: state.votes,
       inviters: state.inviters || [],
@@ -1381,7 +1400,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     if (Number((await provider.getNetwork()).chainId) !== 8453) throw new Error('Payment reconciliation requires Base');
     if (!/^0x[0-9a-f]{64}$/i.test(hash || '')) throw new Error('Enter a valid Base transaction hash');
     const paymentTarget = leg || claim;
-    const paymentWallet = leg?.recipient || claim.wallet;
+    const paymentWallet = paymentTarget.preparedWallet || leg?.recipient || claim.wallet;
     const paymentUnits = leg?.amountUnits || claim.amountUnits;
     const asset = leg?.asset ? rewardAsset(leg.asset) : campaignAsset(next.campaigns.find(item => item.id === claim.campaignId));
     if (paymentTargets(next).some(item => item !== paymentTarget && item.txHash === lower(hash))) throw new Error('Transaction already assigned');
@@ -1411,6 +1430,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       }
       paymentTarget.txHash = '';
       paymentTarget.status = 'approved';
+      delete paymentTarget.preparedWallet;
       if (leg) claim.status = 'approved';
       claim.lastRevertedHash = lower(hash);
       paymentTarget.lastRevertedHash = lower(hash);
@@ -1510,7 +1530,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             .flatMap(c => c.curatedReferrers || []),
           ...state.campaigns.flatMap(c => supporterEarners(state, c))])].flatMap(wallet =>
           participantStats(wallet, pinning).map(stats => ({ wallet, ...stats })));
-        return structuredClone({ ...state, features: features(), routerAddress, inviters: state.inviters || [], campaigns: state.campaigns.map(c => summary(c, true)),
+        return structuredClone({ ...state, claims: claimsForDisplay(), features: features(), routerAddress, inviters: state.inviters || [], campaigns: state.campaigns.map(c => summary(c, true)),
           checkpointUri: getCheckpointUri(), participantProfiles,
           notice: 'All promotion records, including drafts, evidence, referral links, activity and review notes, are public and checkpointed to IPFS. Do not submit secrets or personal information about others. Drafts are not live offers. Rewards require admin approval; budgets are earmarked, not escrowed.' });
       });
@@ -2251,6 +2271,12 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             const balance = await funding(campaign.fund, asset);
             const reserved = reservedIn(next, campaign, asset.id);
             if (balance < reserved) throw new Error('Promotionals balance cannot cover existing reward commitments');
+            const original = leg?.recipient || claim.wallet;
+            const recipient = nextWallet(original, campaign);
+            if (command.expectedRecipient === undefined ? recipient !== original : address(command.expectedRecipient) !== recipient) {
+              throw new Error('Payout destination changed; refresh the claim and review the recipient again');
+            }
+            if (recipient !== original) (leg || claim).preparedWallet = recipient;
             if (leg) {
               leg.status = 'payment-pending';
               leg.paymentPreparedAt = at;
@@ -2275,6 +2301,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
               leg.status = 'approved';
               claim.status = 'approved';
             } else claim.status = 'approved';
+            delete (leg || claim).preparedWallet;
           } else {
             const leg = isMusicianReferralCampaign(campaign)
               ? claim.legs.find(item => item.id === command.legId && item.kind === 'wallet')

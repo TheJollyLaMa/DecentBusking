@@ -188,24 +188,40 @@ export function publicPromotionRecords(state, campaignId) {
     ${claims.map(c => `<article class="promotion-card">
       <p>${escape(c.wallet)} · ${isMixedAssetReferral(campaign) ? campaignMoneyText(campaign, 'rewardUnits', money) : money(c.amountUnits, campaignAsset(campaign))} · <strong>${escape(c.status)}</strong></p>
       <p class="promotion-terms">${escape(c.evidence)}</p>
-      ${(c.legs || []).map(leg => `<p>${escape(leg.id)} · ${money(leg.amountUnits, referralLegAsset(campaign, leg.id))} · ${escape(leg.status)}${leg.recipient ? ` · ${escape(leg.recipient)}` : ` · ${escape(leg.fund)}`}${leg.match ? ` · ${money(leg.match.usdcUnits)} USDC match (${escape(leg.match.deposit.status)})${leg.match.source.txHash ? ` · <a href="https://basescan.org/tx/${escape(leg.match.source.txHash)}" target="_blank" rel="noopener">source receipt</a>` : ''}` : ''}${leg.txHash ? ` · <a href="https://basescan.org/tx/${escape(leg.txHash)}" target="_blank" rel="noopener">deposit/payment receipt</a>` : ''}</p>`).join('')}
+      ${(c.legs || []).map(leg => `<p>${escape(leg.id)} · ${money(leg.amountUnits, referralLegAsset(campaign, leg.id))} · ${escape(leg.status)}${leg.recipient ? ` · ${escape(promotionPaymentWallet(c, leg))}` : ` · ${escape(leg.fund)}`}${leg.match ? ` · ${money(leg.match.usdcUnits)} USDC match (${escape(leg.match.deposit.status)})${leg.match.source.txHash ? ` · <a href="https://basescan.org/tx/${escape(leg.match.source.txHash)}" target="_blank" rel="noopener">source receipt</a>` : ''}` : ''}${leg.txHash ? ` · <a href="https://basescan.org/tx/${escape(leg.txHash)}" target="_blank" rel="noopener">deposit/payment receipt</a>` : ''}</p>`).join('')}
       ${(c.history || []).map(h => `<p>${escape(h.at)} · ${escape(h.reviewer)} · ${escape(h.action)}: ${escape(h.reason)}</p>`).join('')}
-      ${c.status === 'paid' && /^0x[0-9a-f]{64}$/i.test(c.txHash || '') ? `<a href="https://basescan.org/tx/${escape(c.txHash)}" target="_blank" rel="noopener">Confirmed payment receipt</a>` : ''}
+      ${c.status === 'paid' && /^0x[0-9a-f]{64}$/i.test(c.txHash || '') ? `<p>Paid to ${escape(promotionPaymentWallet(c))} · <a href="https://basescan.org/tx/${escape(c.txHash)}" target="_blank" rel="noopener">Confirmed payment receipt</a></p>` : ''}
     </article>`).join('') || '<p>No claims submitted.</p>'}
     <details><summary>Evidence, referrals and activity audit data (public)</summary>
       <pre class="promotion-terms">${escape(JSON.stringify({ claims, members, votes }, null, 2))}</pre>
     </details></section>`;
 }
 const routerPayout = options => sharedRouterPayout({ ...options, routerAbi: PROMOTIONS_ROUTER_ABI });
+export function promotionPaymentWallet(claim, leg = null) {
+  const target = leg || claim;
+  return target.preparedWallet || target.nextPaymentWallet || leg?.recipient || claim.wallet;
+}
+
 export async function payPromotion({ claim, snapshot, command, status, storage = localStorage, sponsorReviewConfirmed = false, leg = null }) {
   const w = await wallet();
   if (!isAdminWallet(w.address)) throw new Error('Connect the admin wallet');
   const campaign = (snapshot.campaigns || []).find(c => c.id === claim.campaignId);
+  const recipient = promotionPaymentWallet(claim, leg);
   await routerPayout({ w, routerAddress: snapshot.routerAddress, fund: claim.fund, asset: leg ? referralLegAsset(campaign, leg.id) : campaignAsset(campaign),
-    recipientWallet: leg?.recipient || claim.wallet, amountUnits: leg?.amountUnits || claim.amountUnits,
+    recipientWallet: recipient, amountUnits: leg?.amountUnits || claim.amountUnits,
     reference: promotionWorkReference(claim, leg?.id), storage, status,
     key: `decentbusking:promotion-payment:${claim.id}${leg ? `:${leg.id}` : ''}`,
-    prepare: () => command({ action: 'prepare-payment', claimId: claim.id, legId: leg?.id, confirmRefundAndDisputeReview: sponsorReviewConfirmed }),
+    prepare: async () => {
+      const next = await command({ action: 'prepare-payment', claimId: claim.id, legId: leg?.id,
+        expectedRecipient: recipient, confirmRefundAndDisputeReview: sponsorReviewConfirmed });
+      if (recipient !== (leg?.recipient || claim.wallet)) {
+        const updated = next.claims?.find(c => c.id === claim.id);
+        const target = leg ? updated?.legs?.find(item => item.id === leg.id) : updated;
+        if (target?.status !== 'payment-pending' || target.preparedWallet !== recipient) {
+          throw new Error('Worker did not confirm the new payout destination; reconcile the preparation before retrying');
+        }
+      }
+    },
     reconcile: txHash => command({ action: 'reconcile', claimId: claim.id, legId: leg?.id, txHash }),
     isPaid: next => {
       const updated = next.claims.find(c => c.id === claim.id);

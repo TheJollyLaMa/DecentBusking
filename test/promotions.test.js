@@ -1283,6 +1283,60 @@ test('payment proof must match fund, token, amount, reference, recipient and act
   assert.equal(paid.campaigns[0].paidUnits, '10000000');
   await assert.rejects(f.exec({ action: 'prepare-payment', claimId: claim.id }), /not approved/);
 });
+
+test('a migrated payout uses the signed new destination only after releasing any earlier preparation', async () => {
+  const old = alice.address.toLowerCase(), fresh = dave.address.toLowerCase();
+  let destination = old;
+  const f = await fixture({ resolveBuskingPayee: wallet => wallet === old ? destination : wallet });
+  const campaign = await f.create();
+  await f.publish(campaign);
+  await f.join(campaign, alice);
+  const claim = await f.claim(campaign, alice);
+  const reference = f.shared.promotionWorkReference(claim);
+  const claimId = claim.id;
+  await f.exec({ action: 'review', claimId, decision: 'approved', reason: 'Delivery verified' });
+  await f.exec({ action: 'prepare-payment', claimId });
+
+  const iface = new Interface([
+    'event PayrollPaid(bytes32 indexed fundId,address indexed asset,address indexed recipient,uint256 amount,bytes32 workReference,bytes32 repositoryIdHash,bytes32 contributorIdHash,string metadataUri,bytes32 metadataHash)',
+    'event Transfer(address indexed from,address indexed to,uint256 value)',
+  ]);
+  const receipt = recipient => ({ status: 1, to: routerAddress, blockNumber: 99, logs: [
+    { address: routerAddress, ...iface.encodeEventLog('PayrollPaid', [id(claim.fund), f.shared.PROMOTIONS_USDC,
+      recipient, BigInt(claim.amountUnits), id(reference), id('repo'), id('alice'), '', ZeroHash]) },
+    { address: f.shared.PROMOTIONS_USDC, ...iface.encodeEventLog('Transfer', [routerAddress, recipient, BigInt(claim.amountUnits)]) },
+  ] });
+
+  destination = fresh;
+  assert.equal((await f.view()).claims[0].nextPaymentWallet, undefined);
+  f.setReceipt(receipt(fresh));
+  await assert.rejects(f.exec({ action: 'reconcile', claimId, txHash }), /proofs/, 'a migration cannot change an in-flight destination');
+  await assert.rejects(f.exec({ action: 'prepare-payment', claimId, expectedRecipient: fresh }), /unresolved payment/);
+  await f.exec({ action: 'release-payment-preparation', claimId, confirmNoBroadcast: true, reason: 'Reviewed wallet history' });
+  assert.equal((await f.service.publicState()).claims[0].nextPaymentWallet, fresh);
+  assert.equal(f.stored().claims[0].nextPaymentWallet, undefined, 'the read-time destination is not a paid receipt');
+  await assert.rejects(f.exec({ action: 'prepare-payment', claimId }), /destination changed/);
+  await assert.rejects(f.exec({ action: 'prepare-payment', claimId, expectedRecipient: old }), /destination changed/);
+  const prepared = (await f.exec({ action: 'prepare-payment', claimId, expectedRecipient: fresh })).claims[0];
+  assert.equal(prepared.preparedWallet, fresh);
+  assert.equal(prepared.wallet, old);
+  assert.equal(f.shared.promotionWorkReference(prepared), reference);
+
+  const { createPromotions } = await import('../discord-bot/promotions.js');
+  const restored = createPromotions(f.cfg);
+  assert.equal((await restored.publicState()).claims[0].preparedWallet, fresh);
+  const reconcile = async () => restored.execute(await f.body({ action: 'reconcile', claimId, txHash,
+    revision: (await restored.publicState()).revision }), origin);
+  f.setReceipt(receipt(old));
+  await assert.rejects(reconcile(), /proofs/);
+  f.setReceipt(receipt(fresh));
+  const paid = (await reconcile()).claims[0];
+  assert.equal(paid.status, 'paid');
+  assert.equal(paid.preparedWallet, fresh);
+  assert.equal(paid.wallet, old);
+  assert.equal(f.shared.promotionWorkReference(paid), reference);
+});
+
 test('reverted payments release only their own hash; failed storage stops further writes', async () => {
   const f = await fixture(); const c = await f.create(); await f.publish(c); await f.join(c);
   const claim = await f.claim(c);

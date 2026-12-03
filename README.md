@@ -360,10 +360,12 @@ one was linked. Never enter a seed phrase or approve an unlimited token allowanc
 The worker endpoint is off by default (`WALLET_MIGRATION_ENABLED`). Use it only in
 staging until pending payees, campaign attribution and remaining wallet-bound
 access paths are verified. The panel does not edit `contributor-accounts.json`,
-route historical claims to new recipients, or rewrite DJuke ownership and splits.
-Before rollout, verify pending app-managed rewards resolve to the new payee
-without changing work references. Prepared or broadcast payments must be
-reconciled against their original destination before retrying. Credits already
+rewrite past receipts, or change DJuke ownership and splits. In this staged flow,
+new preparations for approved DecentBusking campaign wallet payouts resolve to
+the new wallet without changing work references. Already prepared or broadcast
+payments retain their original destination until confirmed, reverted, or safely
+released after a wallet-history review. Other reward paths still need separate
+coverage. Credits already
 assigned by a legacy on-chain contract may only be claimable by the old wallet;
 do not report them as migrated or replay a payment. On-chain roles need their own
 authorized changes. Wallet links are recorded in the worker checkpoint; do not

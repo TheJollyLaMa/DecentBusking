@@ -1,6 +1,6 @@
 // Payroll → Campaign payouts: one glanceable card per campaign claim (who, which campaign, proof, payout legs).
 import { campaignAsset, formatAssetUnits, isBuskingCampaign, referralLegAsset, isMixedAssetReferral, campaignMoneyText } from './promotions.mjs?v=20261211-ens-name-gift';
-import { fetchPromotionsState, signedPromotionCommand, payPromotion, enablePromotionRecipient,
+import { fetchPromotionsState, signedPromotionCommand, payPromotion, enablePromotionRecipient, promotionPaymentWallet,
   sendCampaignGift, reconcileCampaignGift, releaseCampaignGiftPreparation } from './promotions-ui.mjs?v=20261126-eth-gifts';
 import { isAdminWallet } from './admin-access.mjs';
 
@@ -144,11 +144,16 @@ export function createCampaignPayouts({ root, fetchState = fetchPromotionsState,
       status: claim.status, txHash: claim.txHash, single: true }];
     for (const leg of legs) {
       const asset = leg.single ? campaignAsset(campaign) : referralLegAsset(campaign, leg.id);
+      const recipient = leg.kind === 'wallet' ? promotionPaymentWallet(claim, leg.single ? null : leg) : '';
       const row = el('div', `cp-leg is-${leg.status}`);
       row.dataset.leg = leg.id || 'claim';
       row.append(el('span', 'cp-leg-role', ROLE[leg.recipientRole] || (leg.fund ? `🏦 ${leg.fund}` : '💸 Payout')),
         el('strong', 'cp-leg-amount', formatAssetUnits(leg.amountUnits || 0, asset)));
-      if (leg.recipient) row.append(el('span', 'cp-leg-to', `→ ${last4(leg.recipient)}`));
+      if (recipient) {
+        const to = el('span', 'cp-leg-to', `→ ${last4(recipient)}`);
+        to.title = recipient;
+        row.append(to);
+      }
       row.append(el('span', `cp-chip is-${leg.status}`, leg.status === 'pending' ? 'awaiting review' : leg.status));
       if (leg.match) row.append(el('small', '', `+ ${formatAssetUnits(leg.match.usdcUnits)} USDC match · settles in Fund matches above`));
       const target = leg.single ? {} : { legId: leg.id };
@@ -156,7 +161,7 @@ export function createCampaignPayouts({ root, fetchState = fetchPromotionsState,
       if (leg.kind === 'wallet' && leg.status === 'approved') {
         actionButton(row, `Pay ${formatAssetUnits(leg.amountUnits || 0, asset)}`, async () => {
           if (campaign.template === 'sponsor' && !confirmAction('Have you rechecked the published refund and attribution-dispute policy before this payment?')) return 'Payment not started.';
-          const subject = { ...claim, wallet: leg.recipient, status: 'approved', amountUnits: leg.amountUnits };
+          const subject = { ...claim, wallet: recipient, status: 'approved', amountUnits: leg.amountUnits };
           await enable({ claim: subject, snapshot: state, status: line, confirmAction });
           await pay({ claim, ...(leg.single ? {} : { leg }), snapshot: state, command, status: line,
             sponsorReviewConfirmed: campaign.template === 'sponsor' });

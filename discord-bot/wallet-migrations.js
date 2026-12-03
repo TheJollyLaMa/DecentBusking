@@ -118,7 +118,10 @@ export function createWalletMigrations({ restore, save, ownerWallet = '', reader
       for (const [key, expiry] of Object.entries(snapshot?.nonces || {})) if (Number.isFinite(expiry) && expiry > now()) consumed.set(key, expiry);
       ready = true;
     }),
-    resolveWallet: address => (ready ? resolveWallet(address) : String(address || '').toLowerCase()),
+    resolveWallet(address) {
+      requireReady();
+      return resolveWallet(address);
+    },
     linkedWallets: address => (ready ? linkedWallets(address) : []),
     forwardedTo: address => {
       if (!ready) return null;
