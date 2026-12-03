@@ -108,10 +108,13 @@ test('mixed referral editor offers one completion basket and resumes partial esc
     openReferralCampaignEditor();
   });
   const dialog = page.locator('dialog[open]');
+  assert.equal(await dialog.locator('.rc-row').count(), 8, 'new campaigns keep the compact row panel');
+  await dialog.getByRole('button', { name: 'Gifts', exact: true }).click();
   assert.equal(await dialog.getByRole('checkbox', { name: 'Gift Supporters when the campaign succeeds', exact: true }).count(), 1);
   await dialog.locator('.rc-supporter-dropdown summary').click();
   assert.equal(await dialog.getByRole('checkbox', { name: 'Gift DecentBusking Supporter #75', exact: true }).isChecked(), true);
   await dialog.getByRole('checkbox', { name: 'Gift Canopy Supporter #79', exact: true }).check();
+  await dialog.getByRole('button', { name: 'Budget', exact: true }).click();
   for (const role of ['Top10 match', 'Playback match']) {
     const select = dialog.getByRole('combobox', { name: `${role} currency`, exact: true });
     assert.equal(await select.locator('option').count(), 1);
@@ -123,6 +126,7 @@ test('mixed referral editor offers one completion basket and resumes partial esc
   await page.evaluate(() => { window.holdQuote = false; window.releaseQuote(); });
   await dialog.getByRole('combobox', { name: 'New musician currency', exact: true }).selectOption('eth');
   await page.waitForFunction(() => document.querySelector('.rc-math').textContent === '8 conversions · Ξ0.03 + $80 total');
+  await dialog.getByRole('button', { name: 'Referrers', exact: true }).click();
   for (const wallet of ['0x1111111111111111111111111111111111111111','0x2222222222222222222222222222222222222222']) {
     await dialog.getByRole('textbox', { name: 'Add referrer', exact: true }).fill(wallet);
     await dialog.getByRole('button', { name: 'Add referrer', exact: true }).click();
