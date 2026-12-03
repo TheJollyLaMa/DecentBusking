@@ -66,7 +66,7 @@ test('mixed referral editor offers one completion basket and resumes partial esc
     window.mockState = { revision: 1, campaigns: [], claims: [],
       features: { nftEscrow: 'reward-nft-escrow-v1', referralSettlementVersions: [] } };
     window.DecentConfig = { ipfsUploadServiceUrl: 'http://worker.test' };
-    const provider = { getNetwork: async () => ({ chainId: 8453 }) };
+    const provider = { getNetwork: async () => ({ chainId: 8453 }), getBalance: async () => 10n ** 18n };
     window._wallet = { address: owner, signer: { provider, signMessage: async () => 'fake-signature' } };
     const transfer = async (_from, _to, tokenId, amount, data) => {
       if (String(tokenId) === '79' && window.failSecond) throw new Error('Second escrow declined');
@@ -146,7 +146,8 @@ test('mixed referral editor offers one completion basket and resumes partial esc
   await page.waitForSelector('dialog[open]', { state: 'detached' });
   const result = await page.evaluate(() => ({ commands: window.commands, deposits: window.deposits }));
   assert.deepEqual(result.deposits, ['75', '79']);
-  assert.deepEqual(result.commands.filter(c => c.action === 'save').map(c => c.campaignId || ''), ['', 'saved-referral']);
+  // The unchanged saved draft resumes without a second save signature.
+  assert.deepEqual(result.commands.filter(c => c.action === 'save').map(c => c.campaignId || ''), ['']);
   const campaign = result.commands[0].campaign;
   assert.equal(campaign.budgetUnits, '8');
   assert.equal(campaign.requiredVotes, 10);

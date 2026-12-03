@@ -632,12 +632,26 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     supporterReferral: readSupporterMint ? CANOPY_REFERRAL_VERSION : null, canopyFunds: [...CANOPY_CAMPAIGN_FUNDS],
     ...(escrowAddress ? { nftEscrow: nftEscrow.version, nftEscrowAddress: escrowAddress } : {}) });
   // Supporter copies already locked for this campaign in the shared RewardNftEscrow sidecar.
+  // Money and escrow gates read one pinned recent block: the shared read router caches `latest` eth_calls for up to a
+  // minute, which once refused an activation seconds after its USDC deposit had confirmed.
+  // A few blocks (~0.6s on Base) of slack keeps a slightly lagging public endpoint from answering "header not found";
+  // any pinned-read failure falls back to the previous `latest` behaviour rather than adding a new outage.
+  const gateBlock = async () => {
+    const latest = Number(await provider.getBlockNumber?.().catch(() => NaN));
+    return Number.isSafeInteger(latest) && latest > 3 ? latest - 3 : 'latest';
+  };
+  const pinned = async read => {
+    const blockTag = await gateBlock();
+    if (blockTag === 'latest') return read('latest');
+    try { return await read(blockTag); } catch { return read('latest'); }
+  };
   const escrowHeld = async (campaignId, reward) => {
     if (!escrowAddress) return 0n;
     const escrowId = id(nftEscrowLabel('campaign', campaignId));
     if (readEscrowHeld) return BigInt(await readEscrowHeld({ escrowId, campaignId, reward }));
     // An unreadable escrow counts as empty so the wallet-inventory check stays strict.
-    try { return BigInt(await new Contract(escrowAddress, NFT_ESCROW_ABI, provider).held(escrowId, reward.contract, reward.tokenId)); }
+    const escrow = new Contract(escrowAddress, NFT_ESCROW_ABI, provider);
+    try { return BigInt(await pinned(blockTag => escrow.held(escrowId, reward.contract, reward.tokenId, { blockTag }))); }
     catch { return 0n; }
   };
   async function requireReferralEscrow(campaign, reward) {
@@ -645,9 +659,9 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     const escrowId = id(nftEscrowLabel('campaign', campaign.id));
     const escrow = new Contract(escrowAddress, NFT_ESCROW_ABI, provider);
     const info = readEscrowInfo ? await readEscrowInfo({ campaignId: campaign.id, escrowId, reward }) :
-      await escrow.escrows(escrowId);
+      await pinned(blockTag => escrow.escrows(escrowId, { blockTag }));
     const held = readEscrowHeld ? BigInt(await readEscrowHeld({ campaignId: campaign.id, escrowId, reward })) :
-      BigInt(await escrow.held(escrowId, reward.contract, reward.tokenId));
+      BigInt(await pinned(blockTag => escrow.held(escrowId, reward.contract, reward.tokenId, { blockTag })));
     const kind = info.tokenKind ?? await escrow.tokenKind(reward.contract);
     if (Number(kind) !== 1 || lower(info.depositor) !== owner ||
         Number(info.claimDeadline) * 1000 < Date.parse(campaign.claimDeadline) ||
@@ -892,10 +906,11 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       }
     }
   }
-  async function funding(fundSlug = PROMOTIONS_FUND, asset = CAMPAIGN_ASSETS.usdc) {
+  async function funding(fundSlug = PROMOTIONS_FUND, asset = CAMPAIGN_ASSETS.usdc, { fresh = true } = {}) {
     if (!isPromotionsFund(fundSlug)) throw new Error('A dedicated Promotionals fund is required');
     if (asset.id === 'ommm' && (!ommmAsset || lower(asset.address) !== ommmAsset.address)) throw new Error('This campaign’s shared Ommm deployment is unavailable; never substitute USDC or an old token');
     if (readFunding) return readFunding(fundSlug, asset.id);
+    const read = fresh ? pinned : fn => fn('latest');
     if (asset.id === 'ommm') {
       if (Number((await provider.getNetwork()).chainId) !== 8453) throw new Error('Promotions require Base');
       const shared = new Contract(asset.address, ['function asset() view returns(address)', 'function INITIAL_PRICE() view returns(uint256)',
@@ -908,10 +923,11 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     if (Number((await provider.getNetwork()).chainId) !== 8453) throw new Error('Promotions require Base');
     if (asset.id === 'eth') {
       const fundId = id(fundSlug);
-      const [fund, balance, actual, paused, role] = await Promise.all([
-        router.funds(fundId), router.fundBalances(fundId, asset.address), provider.getBalance(routerAddress),
-        router.paused(), router.hasRole(await router.DEFAULT_ADMIN_ROLE(), owner),
-      ]);
+      const adminRole = await router.DEFAULT_ADMIN_ROLE();
+      const [fund, balance, actual, paused, role] = await read(blockTag => Promise.all([
+        router.funds(fundId, { blockTag }), router.fundBalances(fundId, asset.address, { blockTag }),
+        provider.getBalance(routerAddress, blockTag), router.paused({ blockTag }), router.hasRole(adminRole, owner, { blockTag }),
+      ]));
       if (!fund.exists || !fund.active || paused || !role) {
         throw new Error(`Create and activate ${fundSlug} in Settlements Router; verify owner role and unpaused router`);
       }
@@ -919,12 +935,13 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     }
     const token = new Contract(asset.address, ['function balanceOf(address) view returns (uint256)', 'function decimals() view returns (uint8)'], provider);
     const fundId = id(fundSlug);
-    const [fund, balance, actual, paused, role, decimals] = await Promise.all([
-      router.funds(fundId), router.fundBalances(fundId, asset.address), token.balanceOf(routerAddress),
-      router.paused(), router.hasRole(await router.DEFAULT_ADMIN_ROLE(), owner), token.decimals(),
-    ]);
-    if (!fund.exists || !fund.active || paused || !role || Number(decimals) !== asset.decimals ||
-        !await router.approvedAssets(asset.address)) {
+    const adminRole = await router.DEFAULT_ADMIN_ROLE();
+    const [fund, balance, actual, paused, role, decimals, approved] = await read(blockTag => Promise.all([
+      router.funds(fundId, { blockTag }), router.fundBalances(fundId, asset.address, { blockTag }),
+      token.balanceOf(routerAddress, { blockTag }), router.paused({ blockTag }), router.hasRole(adminRole, owner, { blockTag }),
+      token.decimals(), router.approvedAssets(asset.address, { blockTag }),
+    ]));
+    if (!fund.exists || !fund.active || paused || !role || Number(decimals) !== asset.decimals || !approved) {
       throw new Error(`Create and activate ${fundSlug} in Settlements Router; verify owner role, ${asset.symbol} and unpaused router`);
     }
     return balance < actual ? balance : actual;
@@ -1288,7 +1305,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     const funds = await Promise.all(fundBuckets.map(async bucket => {
       const { fund, asset } = bucket;
       const result = { slug: fund, asset: asset.id, ...(asset.id === 'ommm' ? { ommm: asset } : {}) };
-      try { return { ...result, balanceUnits: (await funding(fund, asset)).toString(), error: '' }; }
+      try { return { ...result, balanceUnits: (await funding(fund, asset, { fresh: false })).toString(), error: '' }; }
       catch (error) { return { ...result, balanceUnits: null, error: error.message }; }
     }));
     const defaultFund = funds.find(fund => fund.slug === PROMOTIONS_FUND && fund.asset === 'usdc');

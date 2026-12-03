@@ -146,13 +146,72 @@ export function referralCampaignPayload({ title, startsAt, endsAt, claimDeadline
     startsAt, endsAt, claimDeadline };
 }
 
-async function readReferralFund(budgetUnits = BUDGET, asset = CAMPAIGN_ASSETS.usdc) {
+// Gas headroom kept in the admin wallet whenever Run still has to send transactions (Base txs cost far less).
+export const REFERRAL_RUN_GAS_MARGIN_WEI = 300000000000000n;
+
+// Pure Run preflight: compares what the fund/escrow still lack with what the wallet holds, before any prompt.
+// assets: { eth|usdc: { shortfall, exists, active } }, wallet: { eth, usdc } (bigint or null = unread),
+// lots: [{ tokenId, needed, held, owned, accepted, conflict }].
+export function referralRunPreflight({ assets = {}, wallet = {}, lots = [], gasMarginWei = REFERRAL_RUN_GAS_MARGIN_WEI }) {
+  const short = [];
+  const progress = [];
+  let txs = 0;
+  for (const [id, fund] of Object.entries(assets)) {
+    const asset = CAMPAIGN_ASSETS[id];
+    const symbol = id === 'eth' ? 'Ξ' : '$';
+    if (!fund.exists || !fund.active) { short.push(`create/activate ${REFERRALS_FUND}`); continue; }
+    const gap = BigInt(fund.shortfall || 0);
+    progress.push(gap ? `${formatAssetUnits(gap, asset)} to fund` : `${symbol} ✓`);
+    if (gap) txs += id === 'eth' ? 1 : 2;
+  }
+  for (const lot of lots) {
+    const needed = BigInt(lot.needed), held = BigInt(lot.held || 0);
+    const missing = needed > held ? needed - held : 0n;
+    progress.push(needed ? `🔒 #${lot.tokenId} ${held}/${needed}` : `🔒 #${lot.tokenId} ${held} idle`);
+    if (!needed) continue;
+    if (!lot.accepted) short.push(`Supporter #${lot.tokenId} not escrowable`);
+    else if (lot.conflict) short.push(`#${lot.tokenId} escrow owner/deadline differs`);
+    else if (missing && lot.owned != null && BigInt(lot.owned) < missing) short.push(`${missing - BigInt(lot.owned)}× Supporter #${lot.tokenId}`);
+    if (missing) txs += 1;
+  }
+  const gas = txs ? BigInt(gasMarginWei) : 0n;
+  const ethNeed = BigInt(assets.eth?.shortfall || 0) + gas;
+  if (wallet.eth != null && BigInt(wallet.eth) < ethNeed) {
+    short.unshift(`${formatAssetUnits(ethNeed - BigInt(wallet.eth), CAMPAIGN_ASSETS.eth)} ETH${gas ? ' (incl. gas)' : ''}`);
+  }
+  const usdcNeed = BigInt(assets.usdc?.shortfall || 0);
+  if (wallet.usdc != null && BigInt(wallet.usdc) < usdcNeed) {
+    short.splice(wallet.eth != null && BigInt(wallet.eth) < ethNeed ? 1 : 0, 0, `${formatAssetUnits(usdcNeed - BigInt(wallet.usdc), CAMPAIGN_ASSETS.usdc)} USDC`);
+  }
+  const ready = !short.length && !txs;
+  return { shortfalls: short, txs, ready,
+    text: short.length ? `⚠️ Wallet short: ${short.join(' · ')} — nothing will be signed`
+      : `${progress.join(' · ')}${progress.length ? ' · ' : ''}${ready ? '✍️ activate only' : `then ✍️ activate`}` };
+}
+
+// A saved draft whose stored terms already match the editor needs no second save signature on resume.
+export function referralDraftMatches(draft, payload) {
+  if (!draft || draft.status !== 'draft') return false;
+  const sorted = list => [...(list || [])].map(item => String(item).toLowerCase()).sort();
+  const rewards = list => (list || []).map(supporterRewardKey).sort();
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  return ['title', 'terms', 'criteria', 'budgetUnits', 'rewardUnits', 'maxAwards', 'requiredVotes', 'fund', 'settlementVersion']
+    .every(key => String(draft[key] ?? '') === String(payload[key] ?? '')) &&
+    ['startsAt', 'endsAt', 'claimDeadline'].every(key => Date.parse(draft[key]) === Date.parse(payload[key])) &&
+    same(sorted(draft.curatedReferrers), sorted(payload.curatedReferrers)) &&
+    same(rewards(draft.supporterRewards), rewards(payload.supporterRewards)) &&
+    ['legAmounts', 'legAssets', 'curatedReferrerNames'].every(key =>
+      same(Object.entries(draft[key] || {}).sort(), Object.entries(payload[key] || {}).sort()));
+}
+
+async function readReferralFund(budgetUnits = BUDGET, asset = CAMPAIGN_ASSETS.usdc, knownState = null) {
   const ethers = window.ethers;
   const provider = getBaseReadProvider();
   if (!ethers || !provider) throw new Error('Base reader unavailable');
   const router = new ethers.Contract(REFERRAL_ROUTER_ADDRESS, ROUTER_ABI, provider);
   const fundId = ethers.id(REFERRALS_FUND);
-  const [fund, balance, state] = await Promise.all([router.funds(fundId), router.fundBalances(fundId, asset.address), fetchPromotionsState()]);
+  const [fund, balance, state] = await Promise.all([router.funds(fundId), router.fundBalances(fundId, asset.address),
+    knownState || fetchPromotionsState()]);
   return { exists: !!(fund.exists ?? fund[2]), active: !!(fund.active ?? fund[1]), revision: state.revision, asset: asset.id,
     features: state.features,
     supportsSettlement: state.features?.referralSettlement === REFERRAL_SETTLEMENT_VERSION,
@@ -945,6 +1004,7 @@ function openMixedReferralEditor({ startsAt, template, campaign, anchor, onRan }
   let draftId = campaign?.id || '', saveUncertain = false, busy = false, converting = 0, inventory = null, inventoryError = '', rate = cachedEthUsd();
   let giftsEnabled = values.supporterRewards.length > 0;
   let features = null;
+  let preflight = null, preflightTimer = 0, preflightPending = '', preflightFailed = '';
   const contributors = [];
   const dialog = el('dialog', 'referral-blob');
   dialog.setAttribute('aria-label', viewing ? campaign.title : 'Referral Campaign');
@@ -1227,7 +1287,45 @@ function openMixedReferralEditor({ startsAt, template, campaign, anchor, onRan }
       : c.valid ? `Allocating ${formatAssetTotals(campaignAssetBudgets(values))} in ${REFERRALS_FUND} · 🏆 📻 shares in USDC`
         : '⚠️ Fix the budget breakdown';
     allocation.dataset.tone = bad || !c.valid ? 'error' : '';
-    if (!viewing) run.disabled = busy || converting > 0 || !c.valid || !!bad;
+    const short = c.valid && !bad && preflight?.key === preflightKey() && preflight.shortfalls.length > 0;
+    if (short) { allocation.textContent = preflight.text; allocation.dataset.tone = 'error'; }
+    else if (c.valid && !bad && !viewing && preflight?.key !== preflightKey()) schedulePreflight();
+    if (!viewing) run.disabled = busy || converting > 0 || !c.valid || !!bad || short;
+  }
+  const currentPayload = () => referralCampaignPayload({ ...values, supporterRewards: giftsEnabled ? values.supporterRewards : [], referrers: [...values.referrers] });
+  const preflightKey = () => { try { return JSON.stringify([currentPayload(), draftId]); } catch { return ''; } };
+  // Reads fund gaps, wallet ETH/USDC and Supporter copies so a short wallet is caught before any signature.
+  async function gatherPreflight(w, payload, state) {
+    const assets = {};
+    for (const [assetId, units] of Object.entries(campaignAssetBudgets(payload))) {
+      assets[assetId] = await readReferralFund(BigInt(units), CAMPAIGN_ASSETS[assetId], state);
+    }
+    const usdc = new w.ethers.Contract(PROMOTIONS_USDC, TOKEN_ABI, w.provider);
+    const [eth, usdcBalance] = await Promise.all([w.provider.getBalance(w.address), usdc.balanceOf(w.address)]);
+    const needed = referralSupporterCount(payload);
+    const lots = await Promise.all(payload.supporterRewards.map(async token => {
+      const lot = await readEscrowLot({ ethers: w.ethers, provider: w.provider, id: draftId || 'run-preflight', token });
+      const held = draftId ? lot.held : 0n;
+      const owned = await new w.ethers.Contract(token.contract, SUPPORTER_REWARD_ABI, w.provider).balanceOf(w.address, token.tokenId);
+      return { tokenId: token.tokenId, needed, held, owned, accepted: lot.accepted,
+        conflict: held > 0n && (lot.depositor.toLowerCase() !== w.address.toLowerCase() || lot.claimDeadline < Date.parse(payload.claimDeadline)) };
+    }));
+    return referralRunPreflight({ assets, wallet: { eth, usdc: usdcBalance }, lots });
+  }
+  function schedulePreflight() {
+    const key = preflightKey();
+    if (!key || key === preflightPending || key === preflightFailed || !isAdminWallet()) return;
+    preflightPending = key;
+    clearTimeout(preflightTimer);
+    preflightTimer = setTimeout(async () => {
+      try {
+        const w = await promotionWallet();
+        const result = await gatherPreflight(w, currentPayload(), await fetchPromotionsState());
+        if (preflightKey() === key) preflight = { ...result, key };
+      } catch { preflight = null; preflightFailed = key; }
+      finally { preflightPending = ''; }
+      if (dialog.isConnected && !busy) changed();
+    }, 500);
   }
   changed();
   run.addEventListener('click', async () => {
@@ -1237,21 +1335,28 @@ function openMixedReferralEditor({ startsAt, template, campaign, anchor, onRan }
       if (!isAdminWallet()) throw new Error('Connect the admin wallet');
       if (saveUncertain) throw new Error('Draft save was not confirmed. Close this window and reopen the saved draft in the calendar before moving funds');
       const w = await promotionWallet();
-      const payload = referralCampaignPayload({ ...values, supporterRewards: giftsEnabled ? values.supporterRewards : [], referrers: [...values.referrers] });
+      const payload = currentPayload();
       if (giftsEnabled && !payload.supporterRewards.length) throw new Error('Select at least one Supporter token or turn the gift off');
       const state = await fetchPromotionsState();
       features = state.features;
       if (!features?.referralSettlementVersions?.includes(REFERRAL_MIXED_SETTLEMENT_VERSION)) throw new Error('Mixed-asset campaign backend update required; no funds have moved');
       if (giftsEnabled && !nftEscrowReady(features)) throw new Error('Campaign NFT escrow verifier unavailable; no funds have moved');
-      say('✍️ Save campaign draft');
-      if (!draftId) saveUncertain = true;
-      const saved = await signedPromotionCommand({ action: 'save', revision: state.revision,
-        ...(draftId ? { campaignId: draftId } : {}), campaign: payload });
-      const drafts = saved.campaigns.filter(c => draftId ? c.id === draftId :
-        !state.campaigns.some(previous => previous.id === c.id) && c.terms === payload.terms && c.startsAt === payload.startsAt);
-      if (drafts.length !== 1) throw new Error('Draft identity is uncertain. Reopen the saved draft in the calendar before moving funds');
-      draftId = drafts[0].id;
-      saveUncertain = false;
+      say('🔎 Checking wallet, fund and escrow');
+      const check = await gatherPreflight(w, payload, state);
+      preflight = { ...check, key: preflightKey() };
+      if (check.shortfalls.length) throw new Error(check.text);
+      const existing = draftId && state.campaigns.find(c => c.id === draftId);
+      if (!existing || !referralDraftMatches(existing, payload)) {
+        say('✍️ Save campaign draft');
+        if (!draftId) saveUncertain = true;
+        const saved = await signedPromotionCommand({ action: 'save', revision: state.revision,
+          ...(draftId ? { campaignId: draftId } : {}), campaign: payload });
+        const drafts = saved.campaigns.filter(c => draftId ? c.id === draftId :
+          !state.campaigns.some(previous => previous.id === c.id) && c.terms === payload.terms && c.startsAt === payload.startsAt);
+        if (drafts.length !== 1) throw new Error('Draft identity is uncertain. Reopen the saved draft in the calendar before moving funds');
+        draftId = drafts[0].id;
+        saveUncertain = false;
+      }
       const needed = referralSupporterCount(payload);
       for (const token of payload.supporterRewards) {
         const lot = await readEscrowLot({ ethers: w.ethers, provider: w.provider, id: draftId, token });
@@ -1302,6 +1407,11 @@ function openMixedReferralEditor({ startsAt, template, campaign, anchor, onRan }
   heading.textContent = titleText();
   dialog.append(header, info, rows, status, footer); document.body.append(dialog);
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+  const recheck = viewing ? 0 : setInterval(() => {
+    if (busy || !(preflight?.shortfalls.length || preflightFailed)) return;
+    preflight = null; preflightFailed = ''; changed();
+  }, 15000);
+  dialog.addEventListener('close', () => { clearInterval(recheck); clearTimeout(preflightTimer); }, { once: true });
   dialog.addEventListener('close', () => { dialog.remove(); if (openDialog === dialog) openDialog = null; }, { once: true });
   dialog.addEventListener('click', event => { if (event.target === dialog && !busy) dialog.close(); });
   dialog.showModal();

@@ -921,6 +921,35 @@ test('authorization binds wallet, origin, exact command and expiry; only admin c
   f.setTime(epoch + 301000);
   await assert.rejects(f.service.execute(await f.body({ action: 'view' }, owner, { issuedAt: new Date(epoch).toISOString() }), origin), /expired/);
 });
+test('activation reads fund coverage at a pinned recent block instead of a cached pre-deposit latest balance', async () => {
+  const shared = await import('../js/promotions.mjs');
+  const router = new Interface(shared.PROMOTIONS_ROUTER_ABI);
+  const erc20 = new Interface(['function balanceOf(address) view returns (uint256)', 'function decimals() view returns (uint8)']);
+  const tags = [];
+  // Mirrors the shared RPC router: `latest` eth_calls are served from a cache filled before the USDC deposit.
+  const call = async ({ to, data, blockTag }) => {
+    tags.push(blockTag ?? 'latest');
+    const funded = typeof blockTag === 'number' || /^0x[0-9a-f]+$/i.test(String(blockTag || ''));
+    const units = funded ? 10000000n : 0n;
+    if (String(to).toLowerCase() !== routerAddress) {
+      const fn = erc20.parseTransaction({ data }).name;
+      return erc20.encodeFunctionResult(fn, [fn === 'decimals' ? 6 : units]);
+    }
+    const fn = router.parseTransaction({ data }).name;
+    const values = { funds: ['', true, true], fundBalances: [units], paused: [false], hasRole: [true],
+      DEFAULT_ADMIN_ROLE: [ZeroHash], approvedAssets: [true] }[fn];
+    if (!values) throw new Error(`unexpected router call ${fn}`);
+    return router.encodeFunctionResult(fn, values);
+  };
+  // The public `view` keeps cheap cached reads (it sees the stale 0); only money gates pay for a pinned read.
+  const f = await fixture({ readFunding: null, provider: { getNetwork: async () => ({ chainId: 8453n }),
+    getBlockNumber: async () => 100, getBlock: async () => ({ hash: blockHash }), call } });
+  const c = await f.create();
+  await f.publish(c);
+  assert.equal(f.stored().campaigns[0].status, 'published');
+  assert.ok(tags.some(tag => tag !== 'latest'), 'the activation gate pins its reads to a block');
+});
+
 test('invalid caps, money, dates and terms fail; publishing requires budget and freezes terms', async () => {
   const f = await fixture();
   for (const change of [{ maxAwards: 0 }, { rewardUnits: '-1' }, { budgetUnits: '1' }, { criteria: '' },
