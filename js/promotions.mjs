@@ -6,6 +6,7 @@ export const PROMOTIONS_FUND = 'dbusk-promotionals';
 export const REFERRALS_FUND = 'dbusk-referrals';
 export const PINNER_CAMPAIGN_FUND = 'dbusk-pinner-campaigns';
 export const CANOPY_APPLICATION = 'decentcanopy';
+export const isBuskingCampaign = campaign => !campaign.application || campaign.application === 'decentbusking';
 export const CANOPY_REFERRAL_FUND = 'dcanopy-referral';
 export const CANOPY_PINNER_FUND = 'dcanopy-pinners';
 export const CANOPY_CAMPAIGN_FUNDS = Object.freeze([CANOPY_REFERRAL_FUND, CANOPY_PINNER_FUND]);

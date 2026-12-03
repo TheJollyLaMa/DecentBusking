@@ -19,7 +19,8 @@
 .dbcal-options label { display: flex; gap: 7px; align-items: center; }
 .dbcal-scroll { overflow: auto; max-height: 58dvh; border: 1px solid #425268; border-radius: 16px; background: #182435; }
 .dbcal-headings, .dbcal-days, .dbcal-bars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.dbcal-headings { position: sticky; top: 0; z-index: 4; background: #26354a; }
+.dbcal-week-header { position: sticky; top: 0; z-index: 4; background: #182435; }
+.dbcal-headings { background: #26354a; }
 .dbcal-headings h4 { font-size: .8rem; margin: 0; padding: 12px 4px; text-align: center; border-right: 1px solid #425268; }
 .dbcal-headings .is-today { background: #315e5a; color: #e3fff2; }
 .dbcal-day { min-width: 0; border-right: 1px solid #425268; border-bottom: 1px solid #425268; }
@@ -35,7 +36,6 @@
 .dbcal-cancel-stamp { position: absolute; left: 20%; top: 20%; border: 2px solid currentColor; padding: 2px 6px; color: #ff5555; font-weight: 900; transform: rotate(-45deg); pointer-events: none; }
 .dbcal-event.is-projection { opacity: .65; border-style: dashed; }
 .dbcal-bars { gap: 4px 0; padding: 5px 0; }
-.dbusk-calendar[data-mode=week] .dbcal-bars { position: sticky; top: 42px; z-index: 3; background: #182435; }
 .dbusk-calendar .dbcal-event.is-interval { flex-direction: row; align-items: center; gap: 8px; margin: 0 3px; padding: 6px 10px; border-radius: 999px; background: linear-gradient(90deg, #5a3a80, #24606a); }
 .dbcal-bars .continues-before { border-left-style: dashed; border-top-left-radius: 4px !important; border-bottom-left-radius: 4px !important; }
 .dbcal-bars .continues-after { border-right-style: dashed; border-top-right-radius: 4px !important; border-bottom-right-radius: 4px !important; }

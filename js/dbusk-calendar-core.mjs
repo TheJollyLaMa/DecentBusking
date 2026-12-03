@@ -1,7 +1,7 @@
 import { utcToZonedInput, zonedInputToUtc, radioCalendarOccurrences } from './radio-calendar.mjs?v=20261024-programming-calendar';
 import { performerRoomUrl } from './performer-room.mjs?v=20261116-curtain';
 import { formatLiveAsset } from './live-bookings.mjs?v=20261108-live-audio-pilot';
-import { campaignAsset, promotionMoney, rewardAsset, pinnerCampaignWindow } from './promotions.mjs';
+import { campaignAsset, promotionMoney, rewardAsset, pinnerCampaignWindow, isBuskingCampaign } from './promotions.mjs';
 import { ethWithUsd } from './eth-usd-quote.mjs?v=20261128-pinner-eth';
 
 export const DCAL_ZONE = 'America/New_York';
@@ -111,7 +111,7 @@ export function publicCalendarData(schedule, promotions, { now = Date.now() } = 
     .map(rule => Object.fromEntries(['id', 'label', 'type', 'weekday', 'window', 'startMinuteLocal', 'endMinuteLocal',
       'startHourLocal', 'endHourLocal', 'startDateLocal'].map(key => [key, rule[key]])));
   const campaigns = (promotions?.campaigns || []).filter(c =>
-    !c.application && ['published', 'paused', 'closed'].includes(c.status)).map(c => ({
+    isBuskingCampaign(c) && ['published', 'paused', 'closed'].includes(c.status)).map(c => ({
     id: `promotion:${c.id}`, title: c.title, startUtc: c.startsAt, endUtc: c.endsAt, type: 'referral_campaign', template: c.template || '',
     interval: true, status: c.status, audience: 'public', provenance: 'ipfs-record',
     portal: campaignPortal(c), details: [
@@ -201,6 +201,7 @@ export function personalCalendarEvents({ bookings, promotions, earnings, ads, ti
     }
   }
   for (const campaign of promotions?.campaigns || []) {
+    if (!isBuskingCampaign(campaign)) continue;
     if (!['published', 'paused', 'closed'].includes(campaign.status)) continue;
     const member = (promotions.members || []).some(m => m.campaignId === campaign.id && walletKey(m.wallet) === owner);
     const invited = (campaign.curatedReferrers || []).some(address => walletKey(address) === owner) ||

@@ -37,6 +37,18 @@ test('public referral calendar makes exhausted conversion capacity explicit', as
   assert.ok(!data.campaigns[1].details.includes('Conversion capacity is filled; no more referral rewards are available.'));
 });
 
+test('public and wallet calendars only include DecentBusking campaigns', async () => {
+  const { publicCalendarData, personalCalendarEvents } = await load();
+  const campaigns = [campaign, { ...campaign, id: 'explicit-busking', application: 'decentbusking' },
+    { ...campaign, id: 'canopy', application: 'decentcanopy' },
+    { ...campaign, id: 'other', application: 'another-app' }];
+  const promotions = { campaigns, members: campaigns.map(c => ({ campaignId: c.id, wallet: A })) };
+  const ids = ['promotion:referral', 'promotion:explicit-busking'];
+  assert.deepEqual(publicCalendarData({}, promotions).campaigns.map(c => c.id), ids);
+  assert.deepEqual(personalCalendarEvents({ promotions }, A, { now }).map(c => c.id), ids);
+  assert.equal(promotions.campaigns.length, 4, 'shared campaign records are not removed');
+});
+
 test('calendar weeks, leap months, NY day boundaries and DST use civil dates', async () => {
   const { calendarRange, localDate } = await load();
   assert.equal(localDate(Date.parse('2026-11-02T04:30:00Z')), '2026-11-01');

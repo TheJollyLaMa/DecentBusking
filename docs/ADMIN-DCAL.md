@@ -9,7 +9,13 @@ the last choice is **Custom**.
 
 The admin calendar puts its title and refresh control together, keeps the gas
 gauge centered at its existing size, and places the week-building instruction
-above the header rule. Campaign bars are half-height. Scheduling and reminder
+above the header rule. The toolbar shows the selected week's date range in
+New York time. Campaign bars are half-height and sit above the weekday headings,
+outside the hourly schedule.
+Both public and admin DecentBusking calendars show only DecentBusking campaigns,
+including on a participating wallet's personal layer and in campaign presets.
+This is a display filter: shared campaign records remain available to Canopy's
+combined views. Scheduling and reminder
 settings are edited from the calendar items rather than a separate Advanced
 section.
 
