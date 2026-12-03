@@ -1,5 +1,5 @@
 // Payroll → Campaign payouts: one glanceable card per campaign claim (who, which campaign, proof, payout legs).
-import { campaignAsset, formatAssetUnits, isBuskingCampaign } from './promotions.mjs?v=20261211-ens-name-gift';
+import { campaignAsset, formatAssetUnits, isBuskingCampaign, referralLegAsset, isMixedAssetReferral, campaignMoneyText } from './promotions.mjs?v=20261211-ens-name-gift';
 import { fetchPromotionsState, signedPromotionCommand, payPromotion, enablePromotionRecipient,
   sendCampaignGift, reconcileCampaignGift, releaseCampaignGiftPreparation } from './promotions-ui.mjs?v=20261126-eth-gifts';
 import { isAdminWallet } from './admin-access.mjs';
@@ -139,11 +139,11 @@ export function createCampaignPayouts({ root, fetchState = fetchPromotionsState,
   }
 
   function payoutRows(claim, campaign) {
-    const asset = campaignAsset(campaign);
     const box = el('div', 'cp-legs');
     const legs = claim.legs || [{ id: '', kind: 'wallet', recipient: claim.wallet, amountUnits: claim.amountUnits,
       status: claim.status, txHash: claim.txHash, single: true }];
     for (const leg of legs) {
+      const asset = leg.single ? campaignAsset(campaign) : referralLegAsset(campaign, leg.id);
       const row = el('div', `cp-leg is-${leg.status}`);
       row.dataset.leg = leg.id || 'claim';
       row.append(el('span', 'cp-leg-role', ROLE[leg.recipientRole] || (leg.fund ? `🏦 ${leg.fund}` : '💸 Payout')),
@@ -262,7 +262,8 @@ export function createCampaignPayouts({ root, fetchState = fetchPromotionsState,
     const head = el('h5', 'cp-head');
     const title = el('a', '', `🎟 ${campaign.title || 'Campaign'}`);
     title.href = `?promotion=${encodeURIComponent(campaign.id)}`;
-    head.append(title, el('span', 'cp-total', formatAssetUnits(claim.amountUnits || 0, campaignAsset(campaign))));
+    head.append(title, el('span', 'cp-total', isMixedAssetReferral(campaign)
+      ? campaignMoneyText(campaign, 'rewardUnits') : formatAssetUnits(claim.amountUnits || 0, campaignAsset(campaign))));
     const people = el('div', 'cp-people');
     people.append(person(claim.wallet, claim.subjectWallet ? 'referrer' : 'claimant'));
     if (claim.subjectWallet) people.append(el('span', 'cp-arrow', '→'), person(claim.subjectWallet, 'musician'));

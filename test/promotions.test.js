@@ -54,6 +54,130 @@ async function fixture(options = {}) {
 const firstProjectInput = () => input({ application: 'decentcanopy', template: 'first-project',
   qualificationVersion: 'canopy-first-project-v1', fund: 'decentcanopy-promotionals', asset: 'usdc',
   title: 'First Project', maxAwards: 12, rewardUnits: '5000000', budgetUnits: '60000000' });
+const mixedReferralInput = (shared, extra = {}) => input({
+  template: 'musician-referral', settlementVersion: shared.REFERRAL_MIXED_SETTLEMENT_VERSION,
+  asset: 'mixed', rewardUnits: '1', budgetUnits: '8', maxAwards: 8, requiredVotes: 10,
+  legAssets: { referrer: 'eth', musician: 'eth', 'dbusk-top10': 'usdc', 'dbusk-playback': 'usdc' },
+  legAmounts: { referrer: '2500000000000000', musician: '1250000000000000', 'dbusk-top10': '5000000', 'dbusk-playback': '5000000' },
+  curatedReferrers: [alice.address, bob.address, carol.address], gifts: [], supporterRewards: [shared.SUPPORTER_REWARD],
+  ...extra,
+});
+
+test('eight mixed conversions reserve ETH and USDC separately and unlock escrowed baskets only after the final approval', async () => {
+  const musicians = Array.from({ length: 8 }, () => Wallet.createRandom());
+  let stock = 0n;
+  const balances = { eth: 30000000000000000n, usdc: 80000000n };
+  const f = await fixture({
+    readFunding: async (_fund, asset) => balances[asset],
+    readEscrowHeld: async () => stock,
+    readEscrowInfo: async () => ({ depositor: owner.address, claimDeadline: Date.parse('2026-11-13T18:00:00Z') / 1000, tokenKind: 1 }),
+    readPlaylist: () => musicians.map((who, i) => ({ trackId: `mixed-track-${i}`, title: 'Campaign song',
+      mintStatus: 'minted', tokenId: String(i + 1), mintRecipient: who.address })),
+  });
+  const second = { ...f.shared.SUPPORTER_REWARD, tokenId: '79' };
+  const c = await f.create(mixedReferralInput(f.shared, { supporterRewards: [f.shared.SUPPORTER_REWARD, second] }));
+  assert.deepEqual(f.shared.campaignAssetBudgets(c), { eth: '30000000000000000', usdc: '80000000' });
+  await assert.rejects(f.publish(c), /Escrow 3 copies/);
+  stock = 2n;
+  await assert.rejects(f.publish(c), /Escrow 3 copies/);
+  stock = 3n;
+  balances.usdc--;
+  await assert.rejects(f.publish(c), /Fund balance/);
+  balances.usdc++;
+  await f.publish(c);
+  await f.join(c, alice); await f.join(c, bob);
+  const claims = [];
+  for (const [i, musician] of musicians.entries()) {
+    const referrer = i % 2 ? bob : alice;
+    await f.join(c, musician, referrer.address);
+    for (let vote = 0; vote < 10; vote++) await f.exec({ action: 'vote', campaignId: c.id, subjectWallet: musician.address,
+      playId: `mixed-${i}-song-${vote}`, voterId: `mixed-browser-${i}-${vote}-0000000`, vote: vote % 2 ? 1 : -1 }, musician);
+    let claim = (await f.view()).claims.find(item => item.subjectWallet === musician.address.toLowerCase());
+    if (!claim) claim = (await f.exec({ action: 'claim', campaignId: c.id, musicianWallet: musician.address,
+      evidence: 'Minted track and ten distinct votes' }, referrer)).claims.at(-1);
+    assert.deepEqual(f.shared.supporterRewardQueue((await f.view()).campaigns), []);
+    await f.exec({ action: 'review', claimId: claim.id, decision: 'approved', reason: 'Reviewed conversion evidence' });
+    claims.push(claim);
+  }
+  const snapshot = await f.view();
+  assert.equal(snapshot.campaigns[0].remainingAwards, 0);
+  assert.deepEqual(snapshot.campaigns[0].supporterToken.eligibleWallets.sort(),
+    [alice.address.toLowerCase(), bob.address.toLowerCase()].sort());
+  assert.equal(f.shared.supporterRewardQueue(snapshot.campaigns).length, 4);
+  const queue = f.shared.referralFundMatchQueue(snapshot.campaigns, snapshot.claims, epoch);
+  assert.equal(queue.length, 16);
+  assert.ok(queue.every(leg => leg.sourceAsset === 'usdc' && leg.amountUnits === '5000000' && leg.usdcUnits === '5000000'));
+  const stats = (await f.service.publicState()).participantProfiles.find(p => p.wallet === alice.address.toLowerCase());
+  assert.equal(stats.assetUnits.eth.approvedUnits, '10000000000000000');
+  assert.equal(stats.assetUnits.usdc.approvedUnits, '0');
+  assert.equal(f.shared.participantMoneyText(stats, 'approvedUnits'), 'Ξ0.01');
+  const claim = claims[0];
+  await f.exec({ action: 'prepare-payment', claimId: claim.id, legId: 'referrer' });
+  const iface = new Interface([
+    'event PayrollPaid(bytes32 indexed fundId,address indexed asset,address indexed recipient,uint256 amount,bytes32 workReference,bytes32 repositoryIdHash,bytes32 contributorIdHash,string metadataUri,bytes32 metadataHash)',
+    'event FundFunded(bytes32 indexed fundId,address indexed asset,address indexed funder,uint256 amount)',
+    'event Transfer(address indexed from,address indexed to,uint256 value)',
+  ]);
+  const receipt = asset => ({ status: 1, to: routerAddress, blockNumber: 99, logs: [{
+    address: routerAddress, ...iface.encodeEventLog('PayrollPaid', [id(f.shared.REFERRALS_FUND), asset, alice.address,
+      2500000000000000n, id(f.shared.promotionWorkReference(claim, 'referrer')), id('repo'), id('alice'), '', ZeroHash]),
+  }] });
+  f.setReceipt(receipt(f.shared.PROMOTIONS_USDC));
+  await assert.rejects(f.exec({ action: 'reconcile', claimId: claim.id, legId: 'referrer', txHash }), /payment|event|match/i);
+  f.setReceipt(receipt(f.shared.CAMPAIGN_ASSETS.eth.address));
+  await f.exec({ action: 'reconcile', claimId: claim.id, legId: 'referrer', txHash });
+  const paid = (await f.view()).campaigns[0];
+  assert.equal(paid.assetTotals.eth.paidUnits, '2500000000000000');
+  assert.equal(paid.assetTotals.usdc.paidUnits, '0');
+  const target = { claimId: claim.id, legId: 'dbusk-top10' };
+  await f.exec({ action: 'prepare-fund-match-source', ...target });
+  const sourceReceipt = asset => ({ status: 1, to: routerAddress, blockNumber: 99, logs: [
+    { address: routerAddress, ...iface.encodeEventLog('PayrollPaid', [id(f.shared.REFERRALS_FUND), asset,
+      owner.address, 5000000n, id(f.shared.promotionWorkReference(claim, target.legId)), id('repo'), id('owner'), '', ZeroHash]) },
+    { address: f.shared.PROMOTIONS_USDC, ...iface.encodeEventLog('Transfer', [routerAddress, owner.address, 5000000n]) },
+  ] });
+  const sourceHash = '0x' + '33'.repeat(32), depositHash = '0x' + '44'.repeat(32);
+  f.setReceipt(sourceReceipt(f.shared.PROMOTIONS_ETH));
+  await assert.rejects(f.exec({ action: 'reconcile-fund-match-source', ...target, txHash: sourceHash }), /proofs/);
+  f.setReceipt(sourceReceipt(f.shared.PROMOTIONS_USDC));
+  await f.exec({ action: 'reconcile-fund-match-source', ...target, txHash: sourceHash });
+  await f.exec({ action: 'prepare-fund-match-deposit', ...target });
+  const depositReceipt = amount => ({ status: 1, to: routerAddress, blockNumber: 99, logs: [
+    { address: routerAddress, ...iface.encodeEventLog('FundFunded', [id('dbusk-top10'), f.shared.PROMOTIONS_USDC, owner.address, amount]) },
+    { address: f.shared.PROMOTIONS_USDC, ...iface.encodeEventLog('Transfer', [owner.address, routerAddress, amount]) },
+  ] });
+  f.setReceipt(depositReceipt(5000001n));
+  await assert.rejects(f.exec({ action: 'reconcile-fund-match-deposit', ...target, txHash: depositHash }), /proofs/);
+  f.setReceipt(depositReceipt(5000000n));
+  const settled = await f.exec({ action: 'reconcile-fund-match-deposit', ...target, txHash: depositHash });
+  assert.equal(settled.claims[0].legs.find(leg => leg.id === 'dbusk-top10').status, 'paid');
+  assert.equal(settled.campaigns[0].assetTotals.usdc.paidUnits, '5000000');
+  assert.equal(f.shared.participantMoneyText({ ...stats, assetUnits: undefined }, 'paidUnits'), 'Amounts unavailable');
+  await f.exec({ action: 'prepare-supporter', campaignId: c.id, wallet: bob.address, tokenKey: f.shared.supporterRewardKey(second) });
+  await assert.rejects(f.exec({ action: 'review', claimId: claims[2].id, decision: 'rejected', reason: 'Reverse after gift started' }), /basket transfer/);
+  const { validatePromotionCheckpoint, createPromotions } = await import('../discord-bot/promotions.js');
+  assert.doesNotThrow(() => validatePromotionCheckpoint(f.stored()));
+  const restored = createPromotions({ ...f.cfg, restore: async () => f.stored() });
+  assert.equal((await restored.publicState()).campaigns[0].assetTotals.eth.paidUnits, '2500000000000000');
+});
+
+test('mixed referrals permit no NFT gift but reject wrong fund currencies, unsupported extras and invalid escrow ownership or deadlines', async () => {
+  let info = { depositor: alice.address, claimDeadline: Date.parse('2026-11-13T18:00:00Z') / 1000, tokenKind: 1 };
+  const f = await fixture({ readFunding: async () => 10n ** 20n, readEscrowHeld: async () => 3n, readEscrowInfo: async () => info });
+  const c = await f.create(mixedReferralInput(f.shared));
+  await assert.rejects(f.publish(c), /Escrow 3 copies/);
+  info = { ...info, depositor: owner.address, claimDeadline: epoch / 1000 };
+  await assert.rejects(f.publish(c), /Escrow 3 copies/);
+  info = { ...info, claimDeadline: Date.parse(c.claimDeadline) / 1000, tokenKind: 2 };
+  await assert.rejects(f.publish(c), /Escrow 3 copies/);
+  const noGift = await f.create(mixedReferralInput(f.shared, { supporterRewards: [] }));
+  await f.publish(noGift);
+  assert.deepEqual(f.shared.promotionSupporterRewards((await f.view()).campaigns.find(x => x.id === noGift.id)), []);
+  await assert.rejects(f.create(mixedReferralInput(f.shared, {
+    legAssets: { referrer: 'eth', musician: 'eth', 'dbusk-top10': 'eth', 'dbusk-playback': 'usdc' },
+  })), /breakdown/);
+  await assert.rejects(f.create(mixedReferralInput(f.shared, { extraRewards: [{ asset: 'usdc', rewardUnits: '1' }] })), /split legs/);
+});
 const verifiedProject = ({ wallet, projectKey = 'first-project', mintTxHash = txHash, listingId = '1' }) => ({
   version: 'canopy-first-project-v1', wallet, projectKey,
   projectId: `decent-project:${wallet}:${projectKey}`, projectHash: id(`decent-project:${wallet}:${projectKey}`),

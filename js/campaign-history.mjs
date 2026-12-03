@@ -1,6 +1,6 @@
 // Participant campaign lifecycle: what stays in For You, and the permanent 🏅 Campaign history on Profile.
 // Built only from the public /api/promotions state.
-import { campaignAsset, formatAssetUnits, CAMPAIGN_GIFT_ICONS } from './promotions.mjs?v=20261211-ens-name-gift';
+import { campaignAsset, formatAssetUnits, CAMPAIGN_GIFT_ICONS, isMixedAssetReferral, referralLegAsset, participantMoneyText } from './promotions.mjs?v=20261211-ens-name-gift';
 import { ensGiftInstructions } from './ens-name-gift.mjs?v=20261211-ens-name-gift';
 
 export const CELEBRATE_MS = 7 * 86400000;
@@ -29,7 +29,8 @@ export function campaignReceipts(state, stats, wallet) {
   for (const claim of claims) {
     const legs = (claim.legs || []).filter(leg => leg.kind !== 'funding-needed' && lower(leg.recipient) === me);
     for (const leg of legs.filter(item => item.status === 'paid')) {
-      receipts.push({ kind: 'payout', role: leg.recipientRole || '', units: String(leg.amountUnits || 0), txHash: leg.txHash || '', at: time(leg.paidAt) });
+      receipts.push({ kind: 'payout', role: leg.recipientRole || '', asset: referralLegAsset(campaign, leg.id).id,
+        units: String(leg.amountUnits || 0), txHash: leg.txHash || '', at: time(leg.paidAt) });
     }
     if (!claim.legs?.length && lower(claim.wallet) === me && claim.status === 'paid') {
       receipts.push({ kind: 'payout', role: '', units: String(claim.amountUnits || 0), txHash: claim.txHash || '', at: time(claim.paidAt) });
@@ -66,7 +67,8 @@ export function campaignUnsettled(state, stats, wallet, now = Date.now()) {
       (stats.nftGifts || []).some(token => ['owed', 'transfer-pending'].includes(token.status)) ||
       (stats.extraRewards || []).some(reward => GIFT_OPEN.includes(reward.status));
   }
-  if (units(stats.pendingUnits) + units(stats.approvedUnits) > 0n) return true;
+  if (isMixedAssetReferral(stats) ? Object.values(stats.assetUnits || {}).some(t => units(t.pendingUnits) + units(t.approvedUnits) > 0n)
+    : units(stats.pendingUnits) + units(stats.approvedUnits) > 0n) return true;
   if ((stats.giftAwards || []).some(award => GIFT_OPEN.includes(award.status) ||
     (award.ensName && award.ensName.status !== 'delivered'))) return true;
   if (stats.supporterToken?.eligible && stats.supporterToken.delivery !== 'delivered') return true;
@@ -185,8 +187,7 @@ export function renderCampaignHistory(entries, { doc = document, own = false } =
   }
   function detail(entry) {
     const { stats } = entry;
-    const asset = campaignAsset(stats);
-    const money = value => formatAssetUnits(value || 0, asset);
+    const money = value => formatAssetUnits(value || 0, campaignAsset(stats));
     const box = el('article', 'campaign-history-card');
     const title = el('a', 'campaign-history-name', stats.title || 'Campaign');
     title.href = `?promotion=${encodeURIComponent(stats.campaignId)}`;
@@ -200,8 +201,9 @@ export function renderCampaignHistory(entries, { doc = document, own = false } =
       if (entry.referred) facts.append(el('span', '', `👽 ${entry.referred} referred · ${entry.qualified} qualified`));
       if (entry.song !== null) facts.append(el('span', '', `🎵 ${entry.song ? '✅' : '—'}`), el('span', '', `🗳 ${entry.votes}`));
     }
-    facts.append(el('span', units(entry.paidUnits) > 0n ? 'is-glow' : '', `💸 ${money(entry.paidUnits)} paid`));
-    if (units(entry.owedUnits) > 0n) facts.append(el('span', '', `⏳ ${money(entry.owedUnits)} owed`));
+    facts.append(el('span', entry.receipts.length ? 'is-glow' : '', `💸 ${participantMoneyText(stats, 'paidUnits')} paid`));
+    if (isMixedAssetReferral(stats) ? Object.values(stats.assetUnits || {}).some(t => units(t.pendingUnits) + units(t.approvedUnits) > 0n)
+      : units(entry.owedUnits) > 0n) facts.append(el('span', '', `⏳ ${participantMoneyText(stats, ['pendingUnits', 'approvedUnits'])} owed`));
     for (const award of entry.gifts) {
       const done = award.status === 'paid' || award.status === 'supporter-only';
       facts.append(el('span', done ? 'is-glow' : '', `${CAMPAIGN_GIFT_ICONS[award.trigger] || '🎁'} ${units(award.amountUnits) > 0n ? money(award.amountUnits) : 'gift'}${done ? ' ✅' : ' 🎁'}`));
@@ -212,7 +214,7 @@ export function renderCampaignHistory(entries, { doc = document, own = false } =
     if (proofs.length) {
       const list = el('div', 'campaign-history-receipts');
       for (const receipt of proofs) {
-        const label = receipt.kind === 'payout' ? `💸 ${money(receipt.units)}` : receipt.kind === 'gift'
+        const label = receipt.kind === 'payout' ? `💸 ${formatAssetUnits(receipt.units, campaignAsset({ ...stats, asset: receipt.asset || stats.asset }))}` : receipt.kind === 'gift'
           ? `${CAMPAIGN_GIFT_ICONS[receipt.trigger] || '🎁'} ${money(receipt.units)}` : receipt.kind === 'bonus'
             ? `🎁 ${formatAssetUnits(receipt.units, campaignAsset({ asset: receipt.asset }))}` : receipt.kind === 'ens' ? `🪪 ${receipt.name}` : '🎖 token';
         const a = link(receipt.kind === 'ens' ? `https://etherscan.io/tx/${receipt.txHash}` : txLink(receipt.txHash), `${label} ↗`);

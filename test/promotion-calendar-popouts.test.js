@@ -15,9 +15,10 @@ try {
 const chrome = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome');
 
-test('calendar campaign popouts preserve preset terms and use the public unsigned snapshot', async t => {
+async function browserFixture(t) {
   if (!chromium || !await access(chrome).then(() => true, () => false)) {
-    return t.skip('Playwright and a Chromium executable are needed for this browser test');
+    t.skip('Playwright and a Chromium executable are needed for this browser test');
+    return null;
   }
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://localhost').pathname;
@@ -43,6 +44,117 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  return { page, errors };
+}
+
+test('mixed referral editor offers one completion basket and resumes partial escrow without duplicate deposits', async t => {
+  const fixture = await browserFixture(t);
+  if (!fixture) return;
+  const { page, errors } = fixture;
+  const ethersPath = join(require.resolve('../discord-bot/node_modules/ethers'), '../..', 'dist/ethers.umd.min.js');
+  await page.addScriptTag({ content: await readFile(ethersPath, 'utf8') });
+  await page.route('**/supporter-inventory.mjs*', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `export async function loadSupporterInventory() { return [75,79].map(id => ({
+      chainId:8453,contract:'0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b',tokenId:String(id),
+      name:id===75?'DecentBusking Supporter':'Canopy Supporter',balance:'3'})); }`,
+  }));
+  await page.evaluate(async () => {
+    const owner = '0x807061df657a7697c04045da7d16d941861caabc';
+    const real = window.ethers;
+    window.commands = []; window.deposits = []; window.failSecond = true; window.locked = {}; window.holdQuote = true;
+    window.mockState = { revision: 1, campaigns: [], claims: [],
+      features: { nftEscrow: 'reward-nft-escrow-v1', referralSettlementVersions: [] } };
+    window.DecentConfig = { ipfsUploadServiceUrl: 'http://worker.test' };
+    const provider = { getNetwork: async () => ({ chainId: 8453 }) };
+    window._wallet = { address: owner, signer: { provider, signMessage: async () => 'fake-signature' } };
+    const transfer = async (_from, _to, tokenId, amount, data) => {
+      if (String(tokenId) === '79' && window.failSecond) throw new Error('Second escrow declined');
+      window.deposits.push(String(tokenId));
+      window.locked[String(tokenId)] = (window.locked[String(tokenId)] || 0n) + amount;
+      window.deadline = Number(real.AbiCoder.defaultAbiCoder().decode(['bytes32','uint64'], data)[1]);
+      return { hash: '0x' + '11'.repeat(32), wait: async () => ({ status: 1 }) };
+    };
+    transfer.staticCall = async () => {};
+    window.ethers = { ...real, Contract: function () { return {
+      held: async (_id, _token, tokenId) => window.locked[String(tokenId)] || 0n,
+      escrows: async () => ({ depositor: owner, claimDeadline: window.deadline || 0 }),
+      tokenKind: async () => 1,
+      balanceOf: async () => 3n,
+      safeTransferFrom: transfer,
+      funds: async () => ({ exists: true, active: true }),
+      fundBalances: async () => 10n ** 25n,
+    }; } };
+    const originalFetch = window.fetch;
+    window.fetch = async (url, options) => {
+      if (String(url).includes('api.coinbase.com')) {
+        if (window.holdQuote) await new Promise(resolve => { window.releaseQuote = resolve; });
+        return Response.json({ data: { amount: '4000' } });
+      }
+      if (!String(url).includes('worker.test/api/promotions')) return originalFetch(url, options);
+      if (options?.method === 'POST') {
+        const { command } = JSON.parse(options.body); window.commands.push(command);
+        if (command.action === 'save') {
+          window.mockState.campaigns = [{ ...command.campaign, id: 'saved-referral', status: 'draft' }];
+        } else if (command.action === 'status') {
+          if (window.locked['75'] !== 2n || window.locked['79'] !== 2n) throw new Error('Publish before full escrow');
+          window.mockState.campaigns[0].status = command.status;
+        }
+        window.mockState.revision++;
+      }
+      return Response.json(structuredClone(window.mockState));
+    };
+    const { openReferralCampaignEditor } = await import('/js/referral-campaign-editor.mjs');
+    openReferralCampaignEditor();
+  });
+  const dialog = page.locator('dialog[open]');
+  assert.equal(await dialog.getByRole('checkbox', { name: 'Gift Supporters when the campaign succeeds', exact: true }).count(), 1);
+  await dialog.locator('.rc-supporter-dropdown summary').click();
+  assert.equal(await dialog.getByRole('checkbox', { name: 'Gift DecentBusking Supporter #75', exact: true }).isChecked(), true);
+  await dialog.getByRole('checkbox', { name: 'Gift Canopy Supporter #79', exact: true }).check();
+  for (const role of ['Top10 match', 'Playback match']) {
+    const select = dialog.getByRole('combobox', { name: `${role} currency`, exact: true });
+    assert.equal(await select.locator('option').count(), 1);
+    assert.equal(await select.inputValue(), 'usdc');
+  }
+  await dialog.getByRole('combobox', { name: 'Referrer currency', exact: true }).selectOption('eth');
+  await page.waitForFunction(() => typeof window.releaseQuote === 'function');
+  assert.equal(await dialog.getByRole('button', { name: 'Fund, escrow and activate campaign' }).isDisabled(), true);
+  await page.evaluate(() => { window.holdQuote = false; window.releaseQuote(); });
+  await dialog.getByRole('combobox', { name: 'New musician currency', exact: true }).selectOption('eth');
+  await page.waitForFunction(() => document.querySelector('.rc-math').textContent === '8 conversions · Ξ0.03 + $80 total');
+  for (const wallet of ['0x1111111111111111111111111111111111111111','0x2222222222222222222222222222222222222222']) {
+    await dialog.getByRole('textbox', { name: 'Add referrer', exact: true }).fill(wallet);
+    await dialog.getByRole('button', { name: 'Add referrer', exact: true }).click();
+  }
+  await dialog.getByRole('button', { name: 'Fund, escrow and activate campaign' }).click();
+  await page.waitForFunction(() => document.querySelector('.rc-status').textContent.includes('backend update required'));
+  assert.equal(await page.evaluate(() => window.commands.length), 0);
+  await page.evaluate(() => { window.mockState.features.referralSettlementVersions = ['mixed-asset-v2']; });
+  await dialog.getByRole('button', { name: 'Fund, escrow and activate campaign' }).click();
+  await page.waitForFunction(() => document.querySelector('.rc-status').textContent.includes('Second escrow declined'));
+  assert.deepEqual(await page.evaluate(() => window.deposits), ['75']);
+  assert.equal(await page.evaluate(() => window.commands.some(c => c.action === 'status')), false);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await dialog.evaluate(el => el.scrollWidth - el.clientWidth) <= 2);
+  await page.evaluate(() => { window.failSecond = false; });
+  await dialog.getByRole('button', { name: 'Fund, escrow and activate campaign' }).click();
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
+  const result = await page.evaluate(() => ({ commands: window.commands, deposits: window.deposits }));
+  assert.deepEqual(result.deposits, ['75', '79']);
+  assert.deepEqual(result.commands.filter(c => c.action === 'save').map(c => c.campaignId || ''), ['', 'saved-referral']);
+  const campaign = result.commands[0].campaign;
+  assert.equal(campaign.budgetUnits, '8');
+  assert.equal(campaign.requiredVotes, 10);
+  assert.deepEqual(campaign.legAssets, { referrer: 'eth', musician: 'eth', 'dbusk-top10': 'usdc', 'dbusk-playback': 'usdc' });
+  assert.deepEqual(campaign.gifts, []);
+  assert.deepEqual(errors, []);
+});
+
+test('calendar campaign popouts preserve preset terms and use the public unsigned snapshot', async t => {
+  const fixture = await browserFixture(t);
+  if (!fixture) return;
+  const { page, errors } = fixture;
   await page.evaluate(async () => {
     const start = Date.now() + 2 * 86400000;
     const source = { id: 'existing-referral', template: 'referral', title: 'Saved rush',
@@ -92,6 +204,7 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
       save: async (events, weeklySchedule) => { window.calendarData = { ...window.calendarData, events, weeklySchedule }; },
       announceNow: event => { window.announcedEvent = event; },
     });
+
   });
   await page.getByRole('button', { name: 'Next week' }).click();
   const drop = async label => {

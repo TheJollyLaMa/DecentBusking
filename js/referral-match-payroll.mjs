@@ -101,7 +101,7 @@ export function createReferralMatchPayroll({ root, fetchState = fetchPromotionsS
     for (const item of items) {
       const row = el('article', 'supporter-payroll-row referral-match-row');
       const campaign = state.campaigns.find(c => c.id === item.campaignId);
-      row.append(el('span', 'supporter-payroll-what', `${item.title} · ${item.fund} · ${formatAssetUnits(item.amountUnits, campaignAsset(campaign))} → ${formatAssetUnits(item.usdcUnits)} USDC`));
+      row.append(el('span', 'supporter-payroll-what', `${item.title} · ${item.fund} · ${formatAssetUnits(item.amountUnits, campaignAsset({ asset: item.sourceAsset || campaign.asset }))} → ${formatAssetUnits(item.usdcUnits)} USDC`));
       const newcomer = el('a', '', `👽 ${item.newcomer.slice(0, 6)}…${item.newcomer.slice(-4)}`);
       newcomer.href = `https://basescan.org/address/${item.newcomer}`; newcomer.title = item.newcomer;
       newcomer.target = '_blank'; newcomer.rel = 'noopener'; row.append(newcomer);

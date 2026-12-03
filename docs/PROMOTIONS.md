@@ -203,32 +203,55 @@ The campaign editor separately checks available budget and commitments.
 
 Choose the referral preset from the campaign control's text dropdown, then drag that same selected title onto a day in **Left ankh → Admin DCal**
 (or tap it on a phone to use the selected day). A compact editor opens with the
-title, start, end, claims-close, referrers and 💵 budget. The default
-title is "Referral Campaign"; a custom title is shown as "<title> Referral
-Campaign". Referrers come from whitelisted contributors in
-`contributor-accounts.json`; extra wallets or ENS names can be added with an
-optional display name (up to 40 characters).
+title, dates, conversion count, song-vote requirement, invited referrers and
+four per-conversion rewards. New campaigns use `mixed-asset-v2`; existing
+campaigns retain their published terms and settlement version.
 
-The budget defaults to the $150 pilot but every part is editable: the total,
-the four per-musician legs (🤝 referrer, 🎤 musician, 🏆 Top 10, 📻 Playback)
-and the 🗳 vote count (1–100). The referrer leg must be above zero, other legs
-may be $0 (zero legs are not created), and the total must be an exact multiple
-of the per-musician reward, up to 100 musicians. Run stays disabled until the
-breakdown is valid. Campaigns saved before this change keep the pilot terms.
+Choose **ETH or USDC separately** for the referrer and musician. Top10 and
+Playback are **USDC only**. For example, at a $4,000 ETH estimate, eight
+conversions with 0.0025 ETH for the referrer, 0.00125 ETH for the musician,
+$5 USDC for Top10 and $5 USDC for Playback need **0.03 ETH + 80 USDC**.
+The ETH amounts are fixed promises; changing dollar estimates are not promises.
+Counts are slots, never money, and ETH and USDC are never added together.
+Choose 1–100 conversions and 1–100 distinct song votes per musician.
+The referrer amount must be positive; other legs may be zero.
 
-Nothing is signed while editing. **Run Campaign** re-reads `dbusk-referrals`.
-If unearmarked USDC is short, the button becomes **Fund $X & Run** and deposits
-only the shortfall through the existing router deposit flow. It then signs a
-single `run` command. The server rejects underfunded or overcommitted runs, and
-saves and publishes the campaign in one journal revision. Only then does its
-bar appear on the calendar. Campaigns that already ran appear as dashed
-template chips so the same rules, breakdown and named referrers can be
-dragged onto new dates.
+**Gift Supporters when the campaign succeeds** is the only NFT gift rule
+for new referrals. Turn it off for no NFTs, or select multiple owned Supporter
+types in the checkbox dropdown (#75 is selected by default). Each invited
+referrer with at least one approved conversion earns one of each selected token
+**only after all slots are completed and approved**, not merely after a join,
+an upload, or payment of one claim. Completion does not wait for cash settlement.
+There are no participation, top-referrer or ENS gift options in this editor.
+
+**Activate campaign** saves a draft, deposits any separate ETH/USDC shortfalls
+into `dbusk-referrals`, transfers the selected NFTs to the existing campaign
+escrow, then signs publication. Wallet confirmations are required. Before
+funding, ownership is checked for enough copies of each type to cover the
+maximum possible winners: the smaller of invited referrers and conversion slots.
+Publication requires the correct depositor, accepted token type, claim deadline
+and escrowed quantity. Unused NFTs can be reclaimed after claims close.
+The monetary allocation is earmarked in the router; it is not the NFT escrow.
+
+If funding or an NFT transfer fails, the saved draft remains. Retry reads
+confirmed balances and escrow holdings and sends only the shortfall; do not
+create a second campaign. If saving was uncertain, close the editor and reopen
+the saved draft in the calendar before moving funds.
+
+Roll out the worker before activating campaigns. `/api/promotions` must advertise
+`mixed-asset-v2` in `features.referralSettlementVersions` and
+`reward-nft-escrow-v1` in `features.nftEscrow` when gifts are enabled.
+The editor blocks before writes or transfers if the capabilities are missing.
+Deploying this code does not create, fund or activate a real campaign.
 
 On the week view each published campaign is one continuous bar across the
 days it runs, stacked above the time grid like iCal all-day events.
 
-### ETH campaigns, fixed fund matches and Supporter baskets
+### Legacy single-currency campaigns, fixed fund matches and Supporter baskets
+
+The following options describe existing single-currency offers only. New referral
+campaigns use the simplified mixed-asset editor above; do not reinterpret an
+existing offer's promises.
 
 **💱 Currency** switches a campaign between 💵 USDC and Ξ ETH. Switching
 converts the current amounts at the Coinbase ETH-USD spot price (the same

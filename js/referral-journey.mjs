@@ -1,5 +1,5 @@
 // The invited musician's referral checklist, built only from the public /api/promotions state.
-import { campaignAsset, formatAssetUnits } from './promotions.mjs?v=20261211-ens-name-gift';
+import { referralLegAsset, formatAssetUnits } from './promotions.mjs?v=20261211-ens-name-gift';
 
 const lower = value => String(value || '').toLowerCase();
 const isWallet = value => /^0x[0-9a-f]{40}$/.test(lower(value));
@@ -29,7 +29,7 @@ export function referralJourney(state = {}, wallet, { campaignId = '', referrer 
   if (!inviter) return null;
   const campaign = pickCampaign(state, me, campaignId, now);
   if (!campaign) return { campaign: null, inviter, steps: [] };
-  const asset = campaignAsset(campaign);
+  const asset = referralLegAsset(campaign, 'musician');
   const money = units => formatAssetUnits(units || 0, asset);
   const enrolled = (state.members || []).some(m => m.campaignId === campaign.id && m.wallet === me);
   const profile = (state.participantProfiles || []).find(p => p.campaignId === campaign.id && p.wallet === me);
