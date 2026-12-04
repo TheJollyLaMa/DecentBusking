@@ -128,7 +128,7 @@ import { buildMintEmbed, buildMintRequestComponents } from './embed.js';
 import { createMintRequestInteractionHandler, ensureDefaultMintArtwork } from './mint-interactions.js';
 import { ROUTER_START_BLOCK, createEarningsLedger } from '../js/creator-earnings.mjs';
 import { createSubmissionIntake, buildWalletButtons } from './submission-intake.js';
-import { mediaTypeFor, normalizeMediaCid, MEDIA_TYPES, DISCORD_UPLOAD_MAX_BYTES, isDiscordAttachmentWithinLimit } from './media.js';
+import { mediaTypeFor, normalizeMediaCid, MEDIA_TYPES, DISCORD_UPLOAD_MAX_BYTES, DISCORD_UPLOAD_MAX_MB, isDiscordAttachmentWithinLimit } from './media.js';
 import { shouldHandleDevertLoopSubmission } from './submission-routing.js';
 import { fetchTrackList, createSession, getSession } from './radio.js';
 import { buildAirplayCalendar } from './airplay-calendar.js';
@@ -3569,7 +3569,7 @@ async function handleAudioAttachment(message, attachment, config, trackId) {
     if (attachment.size > MAX_FILE_BYTES) {
       throw new Error(
         `File is too large (${(attachment.size / 1024 / 1024).toFixed(1)} MB). ` +
-        `Maximum Discord attachment size is 10 MB. Use /jukebox submit with the file CID, or upload through DecentBusking instead.`
+        `DBusker can pin files up to ${DISCORD_UPLOAD_MAX_MB} MB. Use /jukebox submit with the file CID instead.`
       );
     }
 

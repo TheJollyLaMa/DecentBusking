@@ -1,5 +1,6 @@
+import { DISCORD_UPLOAD_MAX_BYTES, DISCORD_UPLOAD_MAX_MB } from './media.js';
+
 export const SUBMISSION_TIMEOUT_MS = 10 * 60 * 1000;
-const DISCORD_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
 const EPHEMERAL = 64;
 
 function mediaTypeFor(filename = '', declaredType = '') {
@@ -113,10 +114,14 @@ export function createSubmissionIntake({
       if (attachment.size > DISCORD_UPLOAD_MAX_BYTES) {
         const components = siteUrl ? [{
           type: 1,
-          components: [{ type: 2, label: 'Open DVert panel', style: 5, url: siteUrl }],
+          components: [{ type: 2, label: 'Open DecentBusking', style: 5, url: siteUrl }],
         }] : [];
+        const size = (attachment.size / 1024 / 1024).toFixed(1);
+        const route = defaultKind === 'advert'
+          ? 'For an advert, upload it in the DVert panel on DecentBusking.'
+          : 'For a song, pin it to IPFS and send the file CID with `/jukebox submit`, or use the guitar case on DecentBusking.';
         await message.reply({
-          content: 'This file is too big for Discord. Upload it here:',
+          content: `**${attachment.name || 'This file'}** is ${size} MB. DBusker can pin files up to ${DISCORD_UPLOAD_MAX_MB} MB. ${route}`,
           components,
           allowedMentions: { parse: [] },
         }).catch(() => {});

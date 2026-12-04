@@ -1,5 +1,8 @@
 import { CID } from 'multiformats/cid';
-export const DISCORD_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
+// Discord enforces each member's own upload allowance (10 MB free, more with Nitro or server boosts).
+// This is DBusker's pinning cap for whatever Discord accepted, matched to the site's 50 MB upload limit.
+export const DISCORD_UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
+export const DISCORD_UPLOAD_MAX_MB = DISCORD_UPLOAD_MAX_BYTES / 1024 / 1024;
 
 export function isDiscordAttachmentWithinLimit(attachment) {
   return Number.isInteger(attachment.size) && attachment.size > 0 && attachment.size <= DISCORD_UPLOAD_MAX_BYTES;
