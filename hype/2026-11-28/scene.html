@@ -18,8 +18,8 @@ svg a.found .hit{filter:drop-shadow(0 0 6px #ffe9a8)}
 svg a:focus{outline:none}
 #b-psyche .zone{fill:transparent;stroke:transparent;stroke-width:3}
 #b-psyche a:is(:hover,:focus-visible) .zone{fill:#fff2;stroke:#fff4bb}
-#hud a{display:inline-flex;align-items:center;min-height:36px;margin-left:10px;color:#ffe4a6;text-underline-offset:.2em}
-@media(pointer:coarse){#hud a{min-height:44px}}
+#hud #poster-toggle{min-height:36px;color:#ffe4a6}
+@media(pointer:coarse){#hud #poster-toggle{min-height:44px}}
 .tw{animation:tw 3s ease-in-out infinite}@keyframes tw{50%{opacity:.25}}
 .blink{animation:tw 1.4s steps(2) infinite}
 .sway{animation:sway 5s ease-in-out infinite;transform-box:fill-box;transform-origin:top center}@keyframes sway{50%{transform:rotate(3deg)}}
@@ -46,6 +46,11 @@ html.embed #hud{top:auto;bottom:calc(var(--safe-bottom,0px) + 62px);right:18px}
 html.embed{--band:calc(100vh - var(--safe-top,0px) - var(--safe-bottom,0px));--art-h:min(calc(100vw / 1.88),var(--band))}
 html.embed #stage{top:var(--safe-top,0px);bottom:var(--safe-bottom,0px)}
 html.embed #tilt{width:min(100vw,calc(var(--band) * 1.88))}
+/* The close-up uses the entire available viewport, including on portrait phones. */
+body:not(.static) #tilt{width:100%;height:100%;min-height:0;aspect-ratio:auto}
+body.poster-closeup #hud{top:auto;bottom:calc(var(--safe-bottom,0px) + 4px);right:6px;padding:2px}
+body.poster-closeup #hunt{display:none}
+body.poster-closeup #poster-toggle{margin:0}
 html.embed body::before{content:"";position:fixed;left:0;right:0;bottom:0;top:calc(var(--safe-top,0px) + (var(--band) - var(--art-h)) / 2 + var(--art-h) * .6);background:linear-gradient(#2a2433,#14111b)}
 body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;width:1880px}body.static svg{border-radius:0}
 </style></head><body>
@@ -135,8 +140,8 @@ body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;wid
 <g id="b-psyche" transform="translate(1606 198)">
 <rect x="10" y="350" width="12" height="52" fill="#46334b"/><rect x="232" y="350" width="12" height="52" fill="#46334b"/>
 <rect width="254" height="382" rx="6" fill="#392340" stroke="#ffca78" stroke-width="4"/>
-<a href="../2026-12-campaigns/" target="_blank" rel="noopener" aria-label="Read Psyche’s full-size campaign poster (opens a new tab)">
-  <title>Read the full-size poster, rewards and deadlines</title>
+<a href="#b-psyche" id="poster-zoom" aria-label="Zoom to Psyche’s campaign poster">
+  <title>Zoom to the poster. Choose coral for referrals or turquoise for pinning.</title>
   <image href="../2026-12-campaigns/keep-the-signal-alive.jpg" x="3" y="5" width="248" height="372"/>
   <rect x="3" y="5" width="248" height="372" rx="3" class="zone"/>
 </a>
@@ -200,7 +205,7 @@ body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;wid
 <g id="checklist"></g>
 </g>
 </svg></div></div>
-<div id="hud">Found <b id="fc">0</b> / <span id="ft">0</span><button id="reset" type="button">reset</button><a href="../2026-12-campaigns/" target="_blank" rel="noopener">🎟 Full-size poster ↗</a></div>
+<div id="hud"><span id="hunt">Found <b id="fc">0</b> / <span id="ft">0</span><button id="reset" type="button">reset</button></span><button id="poster-toggle" type="button" aria-controls="scene">Zoom to poster</button></div>
 <div id="tip" role="status"></div>
 <script>
 const NS='http://www.w3.org/2000/svg',R='https://github.com/TheJollyLaMa/DecentBusking/';
@@ -348,6 +353,28 @@ links.forEach(a=>{const show=e=>{tip.innerHTML=`<div class="k">${a.dataset.k}</d
 a.addEventListener('pointermove',show);a.addEventListener('focus',show);a.addEventListener('pointerleave',()=>tip.style.opacity=0);a.addEventListener('blur',()=>tip.style.opacity=0);
 a.addEventListener('click',()=>{found.add(key(a));localStorage.setItem(store,JSON.stringify([...found]));paint()})});
 const tilt=document.getElementById('tilt'),layers=[...document.querySelectorAll('[data-depth]')];
-if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&!location.search.includes('static'))addEventListener('pointermove',e=>{const dx=e.clientX/innerWidth-.5,dy=e.clientY/innerHeight-.5;tilt.style.transform=`rotateY(${dx*7}deg) rotateX(${-dy*5}deg)`;layers.forEach(l=>l.setAttribute('transform',`translate(${-dx*l.dataset.depth} ${-dy*l.dataset.depth*.5})`))});
+const scene=document.getElementById('scene'),toggle=document.getElementById('poster-toggle');
+const squareBox=scene.getAttribute('viewBox').split(' ').map(Number);
+let closeup=false,zoomFrame=0;
+function showPoster(on){
+  if(on===closeup)return;
+  closeup=on;document.body.classList.toggle('poster-closeup',on);
+  toggle.textContent=on?'Explore Town Square':'Zoom to poster';
+  tilt.style.transform='';layers.forEach(l=>l.removeAttribute('transform'));
+  links.forEach(a=>{if(on)a.setAttribute('tabindex','-1');else a.removeAttribute('tabindex')});
+  const to=on?[1575,130,316,518]:squareBox;
+  const from=scene.getAttribute('viewBox').split(' ').map(Number);
+  cancelAnimationFrame(zoomFrame);
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){scene.setAttribute('viewBox',to.join(' '));return}
+  const start=performance.now();
+  function move(now){const t=Math.min(1,(now-start)/650),k=t*t*(3-2*t);
+    scene.setAttribute('viewBox',from.map((v,i)=>v+(to[i]-v)*k).join(' '));
+    if(t<1)zoomFrame=requestAnimationFrame(move)}
+  zoomFrame=requestAnimationFrame(move);
+}
+document.addEventListener('dbusk:square-view',e=>showPoster(e.detail.poster));
+toggle.addEventListener('click',()=>showPoster(!closeup));
+document.getElementById('poster-zoom').addEventListener('click',e=>{e.preventDefault();showPoster(true);document.querySelector('[data-campaign-tour="referrals"]').focus({preventScroll:true})});
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&!location.search.includes('static'))addEventListener('pointermove',e=>{if(closeup)return;const dx=e.clientX/innerWidth-.5,dy=e.clientY/innerHeight-.5;tilt.style.transform=`rotateY(${dx*7}deg) rotateX(${-dy*5}deg)`;layers.forEach(l=>l.setAttribute('transform',`translate(${-dx*l.dataset.depth} ${-dy*l.dataset.depth*.5})`))});
 if(location.search.includes('static'))document.body.classList.add('static');
 </script></body></html>

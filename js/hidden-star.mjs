@@ -7,7 +7,7 @@ export const HIDDEN_STARS = Object.freeze([
   Object.freeze({
     id: '2026-11-28',
     title: 'I Spy · Decent Town Square · week of Nov 21–28, 2026',
-    src: './hype/2026-11-28/scene.html?embed=1&v=20261204-psyche-bill',
+    src: './hype/2026-11-28/scene.html?embed=1&v=20261204-poster-zoom',
     position: Object.freeze([-70, 46, 105]),
     look: Object.freeze([0, 0, -20]),
     // Where the cluster should appear in the artwork, in artwork coordinates
@@ -168,6 +168,7 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
   let iframe = null;
   let loading = null;
   let state = 'free';
+  let posterOnArrival = false;
   let flight = null;
   let parkedPose = null;
   let homeView = null;
@@ -252,6 +253,7 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
       iframe.setAttribute('allowtransparency', 'true');
       iframe.addEventListener('load', () => {
         sizePage();
+        if (state === 'parked') showArrivalView();
         iframe.contentWindow?.addEventListener('keydown', event => { if (event.key === 'Escape') flyOut(); });
         // Stay in the listening session on an ordinary click. The anchors also
         // work as normal deep links in the standalone square or a new tab.
@@ -286,9 +288,14 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
     flight = { from, to, start: performance.now(), duration: reducedMotion ? 0 : FLIGHT_MS, done };
   }
 
+  function showArrivalView() {
+    iframe?.contentDocument?.dispatchEvent(new CustomEvent('dbusk:square-view', { detail: { poster: posterOnArrival } }));
+  }
+
   function flyIn() {
     if (state === 'flying-in' || state === 'parked') return;
     homeView ||= { position: camera.position.clone(), target: controls?.target.clone() };
+    posterOnArrival = hiddenStarFromSearch(window.location.search)?.id === star.id;
     setUrl(true);
     void ensurePage();
     state = 'flying-in';
@@ -302,6 +309,7 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
       // update keeps the parked view steady.
       if (controls) controls.target.copy(camera.position).addScaledVector(camera.getWorldDirection(new THREE.Vector3()), 6);
       button.hidden = false;
+      showArrivalView();
     });
   }
 
