@@ -4,6 +4,7 @@
   "rpcFallbackUrls": ["https://mainnet.base.org", "https://base.drpc.org"],
   "routerAddress": "0x8ecca903e2a6Daa8CCbB933700e4F2C58C44A4B5",
   "fundSlug": "dbusk-repo-dev",
+  "legacyRadioInventory": { "sealed": true, "receipts": [] },
   "pinnerFundSlug": "dbusk-pinners",
   "liveFundSlug": "dbusk-live-performers",
   "promotionFundSlug": "dbusk-promotionals",

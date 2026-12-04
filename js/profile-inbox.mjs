@@ -142,7 +142,39 @@ export function createProfileInbox({ doc = document, slots = [], isOwnProfile = 
       lists.set(key, cards);
       render();
     },
+    reveal(card) {
+      if (!card || !track.contains(card)) return;
+      element.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      track.scrollTo({ left: card.offsetLeft - track.offsetLeft, behavior: 'smooth' });
+    },
   };
+}
+
+const MIGRATION_ITEM_TEXT = { done: '✓ Done', kept: '⤺ Kept on old', 'needs-admin': '✓ Pending admin approval', unavailable: '⏳ Checking', blocked: 'Not cleared' };
+
+// Shown once the migrator hands off: pending admin approval, then a ✅ notification when the worker puts it through.
+export function renderWalletMigrationCard({ migration, status }, { doc = document } = {}) {
+  const done = !!migration.completedAt;
+  const holds = status?.steps?.flatMap(step => step.items || []).filter(item => ['blocked', 'unavailable'].includes(item.status)) || [];
+  const card = el(doc, 'article', `inbox-referral inbox-migration${done ? ' is-celebrate' : ' is-pending'}`);
+  card.dataset.walletMigrationCard = migration.id;
+  const head = el(doc, 'header', 'inbox-referral-head');
+  head.append(el(doc, 'span', 'inbox-badge inbox-migration-mark', '⇍⇒'), el(doc, 'strong', 'inbox-referral-title', 'Wallet migration'),
+    el(doc, 'span', `inbox-chip ${done ? 'is-migrated' : 'is-admin'}`, done ? '✅ Migrated' : holds.length ? 'Migration on hold' : '✓ Pending admin approval'));
+  const wallets = el(doc, 'p', 'inbox-migration-wallets');
+  wallets.append(el(doc, 'code', '', short(migration.oldWallet)), el(doc, 'span', 'inbox-migration-arrow', done ? '⇢' : '→'),
+    el(doc, 'code', '', short(migration.newWallet)));
+  const items = el(doc, 'ul', 'inbox-migration-items');
+  for (const item of [...(status?.adminItems || []), ...holds.filter(item => !item.admin)]) {
+    const row = el(doc, 'li', `is-${item.status}`);
+    row.append(el(doc, 'span', '', item.label), el(doc, 'span', `inbox-migration-chip is-${item.status}`, MIGRATION_ITEM_TEXT[item.status] || item.status));
+    items.append(row);
+  }
+  card.append(head, wallets, ...(items.children.length ? [items] : []), el(doc, 'p', 'inbox-journey', done
+    ? `Put through ${new Date(migration.completedAt).toLocaleDateString()} · DecentBusking now uses ${short(migration.newWallet)}`
+    : holds.length ? 'Open Migrate wallets for the outstanding items. Nothing is marked complete until it is verified.'
+      : 'You’ve done everything. This card updates when it’s put through.'));
+  return card;
 }
 
 // For You stays short: active offers, anything still owed, then a 7-day ✅ Paid celebration; the rest lives in 🏅 Campaign history.

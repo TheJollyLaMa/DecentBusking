@@ -17,6 +17,7 @@ import { chainIntent, createChainReader } from './chain.mjs';
 import { createAccounting, validUsage } from './accounting.mjs';
 import { createBilling } from './billing.mjs';
 import { fetchLiveMusicEvidence } from './live-music.mjs';
+import { fetchProfileIdentity, identityEndpoint, invitationGrant } from './invitation-access.mjs';
 
 const SESSION_MS = 15 * 60 * 1000;
 const NONCE_MS = 5 * 60 * 1000;
@@ -41,6 +42,7 @@ export function loadSettings(env = process.env) {
     approvalFile: path.resolve(env.DBUSKER_APPROVAL_FILE || path.join(directory, 'approval.json')),
     stateFile: path.resolve(env.DBUSKER_STATE_FILE || path.join(directory, 'state.sqlite')), maxCalls,
     chainEnabled: env.DBUSKER_CHAIN_ENABLED === 'true', accessMode,
+    profileIdentityUrl: identityEndpoint(env.DBUSKER_PROFILE_IDENTITY_URL),
     billingKey: env.DBUSKER_BILLING_KEY || '', billingProject: env.DBUSKER_BILLING_PROJECT_ID || '',
     monthlyBudget: Number(env.DBUSKER_MONTHLY_BUDGET_USD || 0),
     owner: env.DBUSKER_OWNER_ADDRESS ? getAddress(env.DBUSKER_OWNER_ADDRESS) : '',
@@ -48,7 +50,7 @@ export function loadSettings(env = process.env) {
 }
 
 export function createAgentServer(settings, { modelCall = askModel, chainRead = createChainReader(), now = Date.now, logger = console,
-  billingFetch = fetch, musicRead = fetchLiveMusicEvidence } = {}) {
+  billingFetch = fetch, musicRead = fetchLiveMusicEvidence, profileIdentity, identityFetch = fetch } = {}) {
   const pack = readHandoff();
   const retrieve = createRetriever(pack.sources, pack.topics);
   const db = new DatabaseSync(settings.stateFile);
@@ -85,13 +87,25 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
     }
     if (++entry.count > ceiling) throw problem(429, 'Please wait a minute before trying again.');
   }
-  function authorized(request) {
+  async function grant(wallet) {
+    const resolve = profileIdentity || (settings.profileIdentityUrl
+      ? (() => fetchProfileIdentity(settings.profileIdentityUrl, wallet, identityFetch))
+      : () => ({ originWallet: wallet, currentWallet: wallet, wallets: [wallet] }));
+    const identity = await resolve(wallet);
+    const live = access();
+    return live.enabled && invitationGrant(wallet, live.wallets, () => identity);
+  }
+  function credentialSession(request) {
     const credential = request.headers.authorization;
     if (!/^Bearer [a-f0-9]{64}$/.test(credential || '')) throw problem(401, 'Please sign in to DBusker.');
     const key = hash(credential.slice(7));
     const session = sessions.get(key);
     if (!session || session.expires <= now()) throw problem(401, 'Your chat sign-in has expired.');
-    if (!access().wallets.has(session.wallet)) {
+    return { key, session };
+  }
+  async function authorized(request) {
+    const { key, session } = credentialSession(request);
+    if (!await grant(session.wallet) || sessions.get(key) !== session || session.expires <= now()) {
       sessions.delete(key);
       throw problem(403, 'This wallet no longer has DBusker access.');
     }
@@ -125,7 +139,8 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
       }
     };
     try {
-      if (request.url === '/health' && request.method === 'GET') return send(200, { status: 'running', enabled: settings.enabled });
+      if (request.url === '/health' && request.method === 'GET') return send(200, {
+        status: 'running', enabled: settings.enabled, profileIdentityAuthority: settings.profileIdentityUrl ? hash(settings.profileIdentityUrl) : null });
       if (request.headers.origin !== settings.origin) throw problem(403, 'Site origin is not allowed.');
       response.setHeader('Access-Control-Allow-Origin', settings.origin);
       response.setHeader('Vary', 'Origin');
@@ -135,7 +150,7 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
         response.writeHead(204); response.end(); return;
       }
       if (request.method === 'DELETE' && request.url === '/session') {
-        const { key } = authorized(request);
+        const { key } = await authorized(request);
         active.get(key)?.abort(problem(401, 'Signed out.'));
         sessions.delete(key);
         return send(200, { cleared: true });
@@ -162,32 +177,33 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
       }
       ready();
       if (request.url === '/budget' && request.method === 'GET') {
-        authorized(request);
+        await authorized(request);
         limit(`billing:${request.socket.remoteAddress}`, 30);
         return send(200, await billing());
       }
       if (request.url === '/usage' && request.method === 'GET') {
-        const { session } = authorized(request);
+        const { session } = await authorized(request);
         privateSession(session);
         return send(200, accounting.usage(session.wallet));
       }
       if (request.url === '/reviews' && request.method === 'GET') {
-        const { session } = authorized(request);
+        const { session } = await authorized(request);
         privateSession(session);
         return send(200, { reviews: accounting.reviews(session.wallet) });
       }
       if (request.url === '/review' && request.method === 'POST') {
-        const { key, session } = authorized(request);
+        credentialSession(request);
+        const { exchangeId, consent } = await body(request);
+        const { key, session } = await authorized(request);
         privateSession(session);
         limit(`review:${session.wallet}`, 6);
-        const { exchangeId, consent } = await body(request);
         if (consent !== true) throw problem(400, 'Preview and explicitly consent before sharing this exchange.');
         if (active.has(key)) throw problem(409, 'Wait for your current answer before sharing.');
         if (!session.exchange || session.exchange.id !== exchangeId) throw problem(409, 'This exchange is no longer available. Ask again before sharing.');
         return send(200, accounting.share(session.wallet, session.exchange));
       }
       if (/^\/review\/[a-f0-9]{64}$/.test(request.url) && request.method === 'DELETE') {
-        const { session } = authorized(request);
+        const { session } = await authorized(request);
         privateSession(session);
         accounting.remove(session.wallet, request.url.slice('/review/'.length));
         return send(200, { deleted: true });
@@ -197,7 +213,7 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
         const { address, chainId } = await body(request);
         let wallet;
         try { wallet = getAddress(address); } catch { throw problem(400, 'Invalid wallet address.'); }
-        return send(200, { invited: chainId === 8453 && access().wallets.has(wallet.toLowerCase()),
+        return send(200, { invited: chainId === 8453 && !!await grant(wallet.toLowerCase()),
           accessMode: settings.accessMode });
       }
       if (request.url === '/challenge' && request.method === 'POST') {
@@ -206,7 +222,7 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
         let wallet;
         try { wallet = getAddress(address); } catch { throw problem(400, 'Invalid wallet address.'); }
         if (chainId !== 8453) throw problem(400, 'Connect your wallet to Base before signing in.');
-        if (!access().wallets.has(wallet.toLowerCase())) throw problem(403, 'This wallet is not invited to DBusker yet.');
+        if (!await grant(wallet.toLowerCase())) throw problem(403, 'This wallet is not invited to DBusker yet.');
         if (challenges.size >= 1000 || sessions.size >= 1000) throw problem(503, 'Sign-in capacity reached.');
         const nonce = token();
         const message = new SiweMessage({
@@ -234,21 +250,23 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
           } catch { throw problem(401, 'Wallet signature could not be verified.'); }
         }
         ready();
-        if (!access().wallets.has(challenge.wallet)) throw problem(403, 'This wallet is not invited to DBusker.');
+        const invitedBy = await grant(challenge.wallet);
+        if (!invitedBy) throw problem(403, 'This wallet is not invited to DBusker.');
         const credential = token(), expires = now() + SESSION_MS;
-        sessions.set(hash(credential), { wallet: challenge.wallet, expires, messages: [], calls: 0, verified });
+        sessions.set(hash(credential), { wallet: challenge.wallet, invitedBy, expires, messages: [], calls: 0, verified });
         return send(200, { token: credential, expiresAt: expires, wallet: challenge.wallet,
           capabilities: { chain: settings.chainEnabled === true, reviews: verified },
           ...(verified ? { usage: accounting.usage(challenge.wallet) } : {}),
           handoff: { digest: pack.digest, commit: pack.commit, indexedAt: pack.indexedAt } });
       }
       if (request.url === '/chat' && request.method === 'POST') {
-        const { key, session } = authorized(request);
+        credentialSession(request);
+        const { message, consent, mode = 'balanced' } = await body(request);
+        const { key, session } = await authorized(request);
         limit(`wallet:${session.wallet}`, 6);
         if (active.has(key)) throw problem(409, 'Wait for your current answer.');
         if (active.size >= 3) throw problem(429, 'DBusker is busy. Please try shortly.');
         if (session.calls >= 20) throw problem(429, 'This session has reached its pilot limit.');
-        const { message, consent, mode = 'balanced' } = await body(request);
         if (session.verified && consent !== true) throw problem(400, 'Consent to send messages to the model provider is required.');
         if (typeof message !== 'string' || !message.trim() || message.length > 2000) throw problem(400, 'Enter a question of 1-2000 characters.');
         if (!MODES.includes(mode)) throw problem(400, 'Choose Efficient, Balanced or Deep dive.');
@@ -304,7 +322,7 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
             const evidence = await chainRead(intent, { signal: controller.signal });
             controller.signal.throwIfAborted();
             ready();
-            authorized(request);
+            await authorized(request);
             sources.unshift(evidence);
             const { text: _text, ...reference } = evidence;
             chainSource = reference;
@@ -315,7 +333,7 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
           for (let attempt = 1; attempt <= 2; attempt++) {
             controller.signal.throwIfAborted();
             ready();
-            authorized(request);
+            await authorized(request);
             context = fitContext({ instructions, sources, messages, draft });
             if (session.calls >= 20) throw problem(429, 'This session has reached its pilot provider-call limit.');
             if (!accounting.reserve(session.wallet, settings.maxCalls)) throw problem(429, 'The pilot usage budget is exhausted. Please contact the steward.');
@@ -343,7 +361,7 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
           }
           controller.signal.throwIfAborted();
           ready();
-          authorized(request);
+          await authorized(request);
           const answer = finalAnswer(candidate);
           session.messages = [...context.messages, { role: 'assistant', content: answer.answer }].slice(-6);
           session.task = route.task;
@@ -393,7 +411,7 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
       try {
         ready();
         const session = sessions.get(key);
-        if (!session || !access().wallets.has(session.wallet)) throw problem(403, 'DBusker access has ended.');
+        if (!session || !access().wallets.has(session.invitedBy)) throw problem(403, 'DBusker access has ended.');
       } catch {
         controller.abort(problem(403, 'DBusker access ended or the service was paused.'));
       }

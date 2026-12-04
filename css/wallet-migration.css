@@ -1,0 +1,150 @@
+.wallet-migration { --wm-ink: #eef4fb; --wm-soft: #b9c7d8; --wm-done: #b9f49b; --wm-warn: #ffcf7a; --wm-bad: #ff9b9b; --wm-admin: #8fd3ff;
+  position: fixed; inset: 0; margin: auto; box-sizing: border-box; width: min(560px, 94vw); max-height: 92dvh; padding: 0 0 14px; overflow: auto;
+  color: var(--wm-ink); background: linear-gradient(160deg, #2a1f3ecc, #13283099), #141a2a; border: 1px solid #d5a8ff55; border-radius: 26px;
+  box-shadow: 0 18px 50px #000a, 0 0 0 6px #d5a8ff12; font-family: system-ui, sans-serif; }
+.wm-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 6px; padding: 14px 16px 8px; background: #1b1a2cee; }
+.wm-head h3 { display: flex; align-items: center; gap: 10px; flex: 1; margin: 0; font-size: 1.1rem; }
+.wm-mark { display: inline-block; font-size: 1.8em; font-weight: 800; line-height: .9; letter-spacing: -.12em; }
+.wallet-migration::backdrop { background: #000b; }
+.wallet-migration .rc-pill.is-on { background: linear-gradient(135deg, #b98cf055, #6fd0c455); border-color: #d5a8ff; font-weight: 700; }
+.wm-wallets { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 4px 16px 10px; }
+.wm-wallet { display: grid; justify-items: center; gap: 2px; min-width: 110px; padding: 8px 12px; border: 1px solid #ffffff22; border-radius: 18px; background: #ffffff0c; }
+.wm-wallet.is-connected { border-color: var(--wm-done); box-shadow: 0 0 0 3px #b9f49b22; }
+.wm-wallet-icon { font-size: 2rem; font-weight: 800; line-height: 1; letter-spacing: -.12em; }
+.wm-wallet small, .wm-wallet em { color: var(--wm-soft); font-size: .72rem; font-style: normal; }
+.wm-arrow { font-size: 1.6rem; color: #d5a8ff; }
+.wm-roadmap { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); margin: 0; padding: 6px 12px 12px; list-style: none; }
+.wm-roadmap::before { content: ''; position: absolute; top: 30px; left: 10%; right: 10%; height: 2px; background: #ffffff1f; }
+.wm-step { position: relative; display: grid; justify-items: center; }
+.wm-step button { display: grid; justify-items: center; gap: 4px; padding: 0; border: 0; color: inherit; background: none; cursor: pointer; }
+.wm-step button:disabled { cursor: default; }
+.wm-step-icon { display: grid; place-items: center; width: 46px; height: 46px; border: 2px solid #ffffff33; border-radius: 999px; background: #1a2232; font-size: 1.25rem; transition: transform .2s, box-shadow .2s; }
+.wm-step-label { color: var(--wm-soft); font-size: .74rem; }
+.wm-step.is-done .wm-step-icon { border-color: var(--wm-done); color: #10241b; background: var(--wm-done); font-weight: 800; }
+.wm-step.is-active .wm-step-icon { border-color: #d5a8ff; box-shadow: 0 0 0 4px #d5a8ff22; }
+.wm-step.is-unavailable .wm-step-icon { border-color: var(--wm-warn); box-shadow: 0 0 0 4px #ffcf7a22; }
+.wm-step.is-awaiting-admin .wm-step-icon { border-color: var(--wm-admin); color: #06263a; background: var(--wm-admin); font-weight: 800; }
+.wm-step.is-locked { opacity: .45; }
+.wm-step.is-selected .wm-step-icon { transform: scale(1.12); }
+.wm-step.is-selected .wm-step-label { color: var(--wm-ink); font-weight: 700; }
+.wm-stage { display: grid; gap: 10px; padding: 0 16px; }
+.wm-stage-title { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; font-size: 1rem; }
+.wm-hero { margin: 4px 0 0; text-align: center; font-size: 3rem; font-weight: 800; letter-spacing: -.12em; line-height: 1; }
+.wm-lead { margin: 0; font-weight: 650; }
+.wm-hint, .wm-empty { margin: 0; color: var(--wm-soft); font-size: .85rem; }
+.wm-error { margin: 0; padding: 8px 12px; border: 1px solid #ff9b9b66; border-radius: 12px; color: var(--wm-bad); background: #ff9b9b14; }
+.wm-callout { margin: 0; padding: 8px 12px; border-left: 3px solid var(--wm-warn); border-radius: 8px; background: #ffcf7a12; font-size: .85rem; }
+.wm-need { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; color: var(--wm-soft); font-size: .85rem; }
+.wm-start { display: grid; gap: 10px; }
+.wm-start label { display: grid; gap: 4px; }
+.wm-start input { padding: 10px 12px; border: 1px solid #ffffff33; border-radius: 12px; color: inherit; background: #0d1320; font: .95rem ui-monospace, monospace; }
+.wm-items { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.wm-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #ffffff1c; border-radius: 16px; background: #ffffff09; }
+.wm-item.is-done { border-color: #b9f49b44; }
+.wm-item.is-needs-admin { border-color: #8fd3ff55; }
+.wm-item.is-unavailable { border-color: #ff9b9b55; }
+.wm-thumb { width: 42px; height: 42px; border-radius: 10px; object-fit: cover; }
+.wm-item-body { display: grid; flex: 1; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.wm-item-side { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
+.wm-evidence { color: var(--wm-soft); font-size: .74rem; }
+.wm-chip { padding: 2px 9px; border-radius: 999px; background: #ffffff14; font-size: .72rem; white-space: nowrap; }
+.wm-chip.is-done { color: #10241b; background: var(--wm-done); font-weight: 700; }
+.wm-chip.is-kept { background: #9ec5ff33; }
+.wm-chip.is-needs-admin, .wm-chip.is-awaiting-admin { color: #06263a; background: var(--wm-admin, #8fd3ff); font-weight: 700; }
+.wm-chip.is-unavailable { color: #2a0d0d; background: var(--wm-bad); }
+.wm-chip.is-active, .wm-chip.is-pending { background: #d5a8ff33; }
+.wm-action { height: 30px; font-size: .8rem; color: inherit; text-decoration: none; display: inline-flex; align-items: center; }
+.wm-action:disabled { opacity: .4; cursor: not-allowed; }
+.wm-action.is-quiet { background: transparent; }
+.wm-code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px dashed #d5a8ff88; border-radius: 14px; }
+.wm-code code { font-size: .95rem; }
+.wm-code small { flex-basis: 100%; color: var(--wm-soft); }
+.wm-status { min-height: 1.2em; margin: 10px 16px 0; color: var(--wm-soft); font-size: .8rem; }
+.wm-complete { display: grid; justify-items: center; gap: 6px; padding: 14px; border: 1px solid #b9f49b66; border-radius: 20px; background: radial-gradient(circle at 50% 0, #b9f49b22, transparent 70%); text-align: center; }
+.wm-complete h4 { margin: 0; font-size: 1.2rem; }
+.wm-complete-mark { font-size: 2.4rem; animation: wm-bob 2.4s ease-in-out infinite; }
+.wm-facts { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; text-align: left; }
+.wm-facts li { display: flex; gap: 8px; }
+.wallet-migration.is-complete { border-color: #b9f49b88; animation: wm-glow 3s ease-in-out infinite; }
+.wallet-migration.is-complete .wm-step-icon { animation: wm-pop .6s ease-out both; }
+.wallet-migration.is-complete .wm-step:nth-child(2) .wm-step-icon { animation-delay: .1s; }
+.wallet-migration.is-complete .wm-step:nth-child(3) .wm-step-icon { animation-delay: .2s; }
+.wallet-migration.is-complete .wm-step:nth-child(4) .wm-step-icon { animation-delay: .3s; }
+.wallet-migration.is-celebrating { animation: wm-cheer .8s ease-out; }
+.wallet-migration.is-busy .wm-stage { opacity: .7; }
+.wm-nft-picker { border: 1px solid #ffffff1c; border-radius: 16px; background: #ffffff09; }
+.wm-nft-picker summary { padding: 10px 12px; cursor: pointer; font-weight: 650; }
+.wm-nft-picker summary small { color: var(--wm-soft); font-weight: 400; }
+.wm-all { display: flex; align-items: center; gap: 8px; padding: 0 12px 6px; color: var(--wm-soft); font-size: .82rem; }
+.wm-nft-list { display: grid; gap: 4px; max-height: 260px; margin: 0; padding: 0 8px 8px; overflow-y: auto; list-style: none; overscroll-behavior: contain; }
+.wm-nft { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 12px; }
+.wm-nft:hover { background: #ffffff0c; }
+.wm-nft input { width: 18px; height: 18px; accent-color: #d5a8ff; }
+.wm-nft .wm-thumb { display: grid; place-items: center; flex: none; width: 38px; height: 38px; background: #ffffff10; }
+.wm-nft-name { display: grid; flex: 1; min-width: 0; }
+.wm-nft-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-nft-name small, .wm-qty { color: var(--wm-soft); font-size: .76rem; }
+.wm-nft.is-done, .wm-nft.is-kept { opacity: .7; }
+.wm-nft-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.wm-steward-card { display: grid; gap: 8px; padding: 10px; border: 1px solid #ffffff22; border-radius: 18px; }
+.wm-steward-card header { display: flex; align-items: center; gap: 8px; }
+.wm-steward-card header code { flex: 1; }
+@keyframes wm-glow { 50% { box-shadow: 0 18px 50px #000a, 0 0 0 6px #b9f49b2a, 0 0 40px #b9f49b33; } }
+@keyframes wm-pop { 0% { transform: scale(.6); } 70% { transform: scale(1.2); } 100% { transform: scale(1); } }
+@keyframes wm-bob { 50% { transform: translateY(-6px) rotate(-6deg); } }
+@keyframes wm-cheer { 40% { transform: scale(1.02); } }
+.wm-handoff { display: grid; justify-items: center; gap: 8px; padding: 16px 14px; border: 1px solid #8fd3ff66; border-radius: 20px;
+  background: radial-gradient(circle at 50% 0, #8fd3ff2e, transparent 70%); text-align: center; }
+.wm-handoff h4 { margin: 0; font-size: 1.25rem; }
+.wm-handoff-mark { display: grid; place-items: center; width: 74px; height: 74px; border-radius: 999px; color: #06263a; background: var(--wm-admin);
+  font-size: 2.6rem; font-weight: 900; box-shadow: 0 0 0 8px #8fd3ff22, 0 0 40px #8fd3ff55; animation: wm-pop .6s ease-out both, wm-ripple 2.4s 0.6s ease-out infinite; }
+.wm-handoff-items { display: grid; gap: 6px; width: 100%; margin: 4px 0 0; padding: 0; list-style: none; }
+.wm-handoff-items li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 1px solid #8fd3ff33; border-radius: 14px; background: #ffffff08; text-align: left; font-size: .86rem; }
+.wallet-migration.is-handed-off { border-color: #8fd3ff88; box-shadow: 0 18px 50px #000a, 0 0 0 6px #8fd3ff1c; }
+.wallet-migration.is-departing { animation: wm-depart .72s cubic-bezier(.5, 0, .75, 0) forwards; }
+.wallet-migration.is-departing::backdrop { opacity: 0; transition: opacity .7s; }
+@keyframes wm-ripple { 0% { box-shadow: 0 0 0 0 #8fd3ff66, 0 0 40px #8fd3ff55; } 100% { box-shadow: 0 0 0 22px #8fd3ff00, 0 0 40px #8fd3ff55; } }
+@keyframes wm-depart { 0% { transform: none; opacity: 1; } 30% { transform: scale(1.02); } 100% { transform: translateY(-38vh) scale(.12); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .wallet-migration *, .wallet-migration { animation: none !important; } }
+@media (max-width: 420px) { .wm-item { flex-wrap: wrap; } .wm-step-icon { width: 38px; height: 38px; } .wm-roadmap::before { top: 26px; } }
+
+/* Payroll → ⇍⇒ Wallet migrations (admin) */
+.wallet-migration-admin { --wma-admin: #8fd3ff; --wma-soft: #a8b7c9; }
+.wma-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 10px 12px; border: 1px solid #8fd3ff33;
+  border-radius: 14px; color: inherit; background: linear-gradient(135deg, #8fd3ff14, #d5a8ff10); font: 700 1rem system-ui, sans-serif; cursor: pointer; }
+.wma-toggle:hover { border-color: #8fd3ff77; }
+.wma-toggle[aria-expanded="true"] { border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; }
+.wma-title { display: inline-flex; align-items: center; gap: 10px; }
+.wma-mark { font-size: 1.5em; font-weight: 800; line-height: .9; letter-spacing: -.12em; color: var(--wma-admin); }
+.wma-chevron { color: var(--wma-soft); font-size: .9rem; }
+.wma-body { display: grid; gap: 10px; padding: 10px 2px 2px; animation: wma-open .22s ease-out; }
+.wma-card { display: grid; gap: 8px; padding: 12px; border: 1px solid #ffffff1c; border-radius: 16px; background: #ffffff08; }
+.wma-card.is-waiting { border-color: #8fd3ff66; box-shadow: 0 0 0 3px #8fd3ff14; }
+.wma-card.is-done { opacity: .8; }
+.wma-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.wma-state { padding: 2px 10px; border-radius: 999px; background: #ffffff14; font-size: .74rem; white-space: nowrap; }
+.wma-state.is-waiting { color: #06263a; background: var(--wma-admin); font-weight: 700; }
+.wma-state.is-done { color: #10241b; background: #b9f49b; font-weight: 700; }
+.wma-wallets { display: flex; align-items: center; gap: 10px; margin: 0; font: .82rem ui-monospace, monospace; }
+.wma-wallets a { color: #d4efff; }
+.wma-arrow { font: 800 1.2rem system-ui; letter-spacing: -.12em; color: var(--wma-admin); }
+.wma-items { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.wma-item { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 10px; padding: 8px 10px; border: 1px solid #ffffff14; border-radius: 12px; background: #0000001f; }
+.wma-item.is-needs-admin { border-color: #8fd3ff55; }
+.wma-item-label { font-size: .86rem; }
+.wma-chip { padding: 2px 9px; border-radius: 999px; background: #ffffff14; font-size: .72rem; white-space: nowrap; }
+.wma-chip.is-needs-admin { color: #06263a; background: var(--wma-admin); font-weight: 700; }
+.wma-chip.is-done { color: #10241b; background: #b9f49b; font-weight: 700; }
+.wma-chip.is-kept { background: #9ec5ff33; }
+.wma-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.wma-actions:empty { display: none; }
+.wma-btn { padding: 5px 12px; border: 1px solid #ffffff2e; border-radius: 999px; color: inherit; background: #ffffff10; font: 600 .78rem system-ui; text-decoration: none; cursor: pointer; }
+.wma-btn.is-primary { color: #06263a; background: var(--wma-admin); border-color: var(--wma-admin); }
+.wma-btn.is-quiet { color: var(--wma-soft); background: none; }
+.wma-btn:disabled { opacity: .5; cursor: default; }
+.wma-card-foot { display: flex; justify-content: flex-end; }
+.wma-note, .wma-empty { margin: 0; color: var(--wma-soft); font-size: .8rem; }
+.wma-note.is-live { color: #d4efff; }
+.wma-error { margin: 0; color: #ff9b9b; font-size: .82rem; }
+@keyframes wma-open { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .wma-body { animation: none; } }

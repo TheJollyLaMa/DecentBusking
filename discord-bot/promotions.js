@@ -1,4 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { promotionIdentities } from './promotions-identity.js';
+import { promotionMigrationItems } from './promotions-migration-evidence.js';
 import { Contract, Interface, id, verifyMessage, isAddress, ensNormalize } from 'ethers';
 import { PAYMENT_EVENT_ABI } from './payment-ledger.js';
 import { currentPayrollPeriod } from '../js/payroll-week.mjs';
@@ -165,6 +167,9 @@ export function validatePromotionCheckpoint(value) {
   const validDate = date => typeof date === 'string' && Number.isFinite(Date.parse(date));
   const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
   const validWallet = wallet => typeof wallet === 'string' && isAddress(wallet) && wallet === wallet.toLowerCase() && !/^0x0{40}$/.test(wallet);
+  const validGiftPayee = (award, campaign) => award.preparedWallet === undefined ||
+    !campaign.application && validWallet(award.preparedWallet) && validDate(award.paymentPreparedAt) &&
+      ['approved', 'payment-pending', 'paid'].includes(award.status);
   if (value?.schemaVersion !== 1 || !Number.isSafeInteger(value.revision) || value.revision < 0 ||
       !['campaigns', 'claims', 'members', 'votes'].every(key => Array.isArray(value[key])) ||
       value.campaigns.length > 1000 || value.claims.length > 10000 || value.members.length > 10000 || value.votes.length > 30000) fail();
@@ -255,7 +260,7 @@ export function validatePromotionCheckpoint(value) {
       for (const award of c.giftAwards) {
         const gift = c.gifts?.find(item => item.trigger === award?.trigger);
         if (!award || !gift || award.id !== `gift-${award.trigger}` || !validWallet(award.wallet) ||
-            !(c.template === 'custom' ? value.claims.some(claim => claim.campaignId === c.id && claim.wallet === award.wallet && held(claim))
+            !validGiftPayee(award, c) || !(c.template === 'custom' ? value.claims.some(claim => claim.campaignId === c.id && claim.wallet === award.wallet && held(claim))
               : c.curatedReferrers.includes(award.wallet)) || awarded.has(`${award.id}:${award.wallet}`) ||
             !/^(?:0|[1-9]\d{0,29})$/.test(award.amountUnits || '') || BigInt(award.amountUnits) > BigInt(gift.amountUnits) ||
             !['approved', 'payment-pending', 'paid', 'supporter-only'].includes(award.status) ||
@@ -325,7 +330,7 @@ export function validatePromotionCheckpoint(value) {
         const claim = value.claims.find(q => q.id === award?.claimId);
         const kind = c.template === 'pinner' ? 'pinner-bonus' : 'campaign-bonus';
         if (!award || !extra || award.kind !== kind || award.id !== `${award.asset}-${award.claimId}` || seen.has(award.id) ||
-            !claim || claim.campaignId !== c.id || claim.wallet !== award.wallet || !validWallet(award.wallet) ||
+            !claim || claim.campaignId !== c.id || claim.wallet !== award.wallet || !validWallet(award.wallet) || !validGiftPayee(award, c) ||
             award.amountUnits !== extra.rewardUnits || !['approved', 'payment-pending', 'paid'].includes(award.status) ||
             award.txHash && (!/^0x[0-9a-f]{64}$/.test(award.txHash) || transactionHashes.has(award.txHash)) ||
             award.status === 'paid' && (!award.txHash || !Number.isSafeInteger(award.paymentBlockNumber) ||
@@ -346,6 +351,7 @@ export function validatePromotionCheckpoint(value) {
         const tokenKey = d?.tokenKey || supporterRewardKey();
         if (!(promotionSupporterRewards(c) || []).some(token => supporterRewardKey(token) === tokenKey)) fail();
         if (!d || !validWallet(d.wallet) || !c.supporterToken.eligibleWallets.includes(d.wallet) || delivered.has(`${d.wallet}:${tokenKey}`) ||
+            d.preparedWallet !== undefined && (c.application || !validWallet(d.preparedWallet)) ||
             !['owed', 'transfer-pending', 'delivered'].includes(d.status) || !validDate(d.preparedAt) ||
             d.txHash && (!/^0x[0-9a-f]{64}$/.test(d.txHash) || transactionHashes.has(d.txHash)) ||
             d.lastRevertedHash !== undefined && !/^0x[0-9a-f]{64}$/.test(d.lastRevertedHash) ||
@@ -410,6 +416,9 @@ export function validatePromotionCheckpoint(value) {
       text(h.reason, 'Checkpoint attribution reason');
     }
     members.set(key, m);
+    if (m.uploadMintRecipients !== undefined && (!m.uploadMintRecipients || typeof m.uploadMintRecipients !== 'object' ||
+        Array.isArray(m.uploadMintRecipients) || Object.entries(m.uploadMintRecipients).some(([track, recipient]) =>
+          !m.uploadTrackIds?.includes(track) || !validWallet(recipient)))) fail();
   }
   if (value.members.some(m => m.referrer && !members.has(`${m.campaignId}:${m.referrer}`) &&
       !campaigns.get(m.campaignId)?.curatedReferrers?.includes(m.referrer))) fail();
@@ -442,6 +451,8 @@ export function validatePromotionCheckpoint(value) {
         !Array.isArray(c.history) || !validDate(c.createdAt) ||
         c.txHash && (!/^0x[0-9a-f]{64}$/.test(c.txHash) || transactionHashes.has(c.txHash)) ||
         c.lastRevertedHash && !/^0x[0-9a-f]{64}$/.test(c.lastRevertedHash) ||
+        c.preparedWallet !== undefined && (conversion || !validWallet(c.preparedWallet) ||
+          !validDate(c.paymentPreparedAt) || !['approved', 'payment-pending', 'paid'].includes(c.status) || campaign.application) ||
         c.status === 'paid' && !conversion && (!c.txHash || !Number.isSafeInteger(c.paymentBlockNumber) || c.paymentBlockNumber < 0 ||
           !/^0x[0-9a-f]{64}$/i.test(c.paymentBlockHash || '') || !validDate(c.paidAt))) fail();
     text(c.evidence, 'Checkpoint evidence');
@@ -508,7 +519,8 @@ export function validatePromotionCheckpoint(value) {
             !c.qualification.track || c.qualification.track.mintStatus !== 'minted' ||
             !member.uploadTrackIds?.includes(c.qualification.track.trackId) ||
             !/^\d+$/.test(String(c.qualification.track.tokenId || '')) ||
-            lower(c.qualification.track.mintRecipient) !== c.subjectWallet ||
+            lower(c.qualification.track.mintRecipient) !== (Object.hasOwn(member.uploadMintRecipients || {}, c.qualification.track.trackId)
+              ? member.uploadMintRecipients[c.qualification.track.trackId] : c.subjectWallet) ||
             !Array.isArray(c.legs) || c.legs.length !== expected.length ||
             c.legs.some((leg, index) => leg.id !== expected[index].id || leg.kind !== expected[index].kind ||
               leg.asset !== expected[index].asset ||
@@ -517,6 +529,8 @@ export function validatePromotionCheckpoint(value) {
                 !['pending', 'approved', 'payment-pending', 'paid'].includes(leg.status))) ||
               (leg.kind === 'funding-needed' && (leg.fund !== expected[index].fund ||
                 !['funding-needed', 'paid'].includes(leg.status))) ||
+              leg.preparedWallet !== undefined && (leg.kind !== 'wallet' || !validWallet(leg.preparedWallet) ||
+                !validDate(leg.paymentPreparedAt) || !['approved', 'payment-pending', 'paid'].includes(leg.status) || campaign.application) ||
               leg.txHash && !/^0x[0-9a-f]{64}$/.test(leg.txHash) ||
               leg.status === 'paid' && (!leg.txHash || !Number.isSafeInteger(leg.paymentBlockNumber) ||
                 leg.paymentBlockNumber < 0 || !/^0x[0-9a-f]{64}$/i.test(leg.paymentBlockHash || '') || !validDate(leg.paidAt)))) fail();
@@ -603,6 +617,7 @@ export function validatePromotionCheckpoint(value) {
     const key = `${v?.campaignId}:${v?.wallet}:${isMusicianReferralCampaign(campaign) ? `${v?.subjectWallet}:${v?.playId}` : v?.week}`;
     const member = members.get(`${v?.campaignId}:${v?.wallet}`);
     if (!v || !validWallet(v.wallet) || !member || Date.parse(v.at) < Date.parse(member.joinedAt) ||
+        v.signerWallet !== undefined && (!validWallet(v.signerWallet) || campaign.application) ||
         isMusicianReferralCampaign(campaign) && (!validWallet(v.subjectWallet) || !members.has(`${v.campaignId}:${v.subjectWallet}`)) ||
         !/^0x[0-9a-f]{64}$/.test(v.browser) || !validDate(v.at) ||
         currentPayrollPeriod(Date.parse(v.at)).week !== v.week || votes.has(key) ||
@@ -615,11 +630,38 @@ export function validatePromotionCheckpoint(value) {
 const validateCheckpoint = validatePromotionCheckpoint;
 
 export function createPromotions({ restore, save, getCheckpointUri = () => '', provider, activationProvider, routerAddress, ownerWallet,
+  resolveBuskingPayee, profileIdentity,
   voteOnRadio, readPlaylist = () => [], readFunding, readSupporterInventory, readPinnerProgress, listPinners,
   readFirstProject, readSupporterMint, canopyPinners = false, ommmAddress, announcements, siteUrl, devertContractAddress = '', now = Date.now,
   verifySignature = verifyMessage, nftEscrow = NFT_ESCROW, readEscrowHeld, readEscrowInfo,
   quoteEnsGiftName, verifyEnsGiftCommit, ensGiftCommitStatus, verifyEnsGiftRegistration }) {
   const owner = address(ownerWallet);
+  const nextWallet = (original, campaign) => campaign.application || !resolveBuskingPayee ? original : address(resolveBuskingPayee(original));
+  const checkExpected = (command, original, recipient) => {
+    if ((command.expectedRecipient === undefined ? original : address(command.expectedRecipient)) !== recipient) {
+      throw new Error('Payout destination changed; refresh and review the recipient again');
+    }
+  };
+  // The router deduplicates by work reference, not recipient. An old wallet prompt may still settle it.
+  const pinnedWallet = (claim, leg, original) => {
+    const target = leg || claim;
+    return target.preparedWallet || ((target.paymentPreparedAt || target.lastRevertedHash ||
+      claim.paymentHistory?.some(entry => entry.action === 'no-broadcast-confirmed' && entry.legId === leg?.id)) ? original : '');
+  };
+  const claimsForDisplay = () => {
+    const campaigns = new Map(state.campaigns.map(campaign => [campaign.id, campaign]));
+    const preview = (claim, leg, original, campaign) => {
+      const target = leg || claim;
+      if (target.status !== 'approved') return target;
+      const recipient = pinnedWallet(claim, leg, original) || nextWallet(original, campaign);
+      return recipient === original ? target : { ...target, nextPaymentWallet: recipient };
+    };
+    return state.claims.map(claim => {
+      const campaign = campaigns.get(claim.campaignId);
+      if (!claim.legs) return preview(claim, null, claim.wallet, campaign);
+      return { ...claim, legs: claim.legs.map(leg => leg.kind === 'wallet' ? preview(claim, leg, leg.recipient, campaign) : leg) };
+    });
+  };
   const escrowAddress = nftEscrow?.address ? lower(nftEscrow.address) : '';
   const features = () => ({ referralSettlement: REFERRAL_SETTLEMENT_VERSION,
     referralSettlementVersions: REFERRAL_SETTLEMENT_VERSIONS, pinnerCampaign: PINNER_CAMPAIGN_VERSION,
@@ -675,6 +717,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
   const router = new Contract(routerAddress, PROMOTIONS_ROUTER_ABI, provider);
   const ommmAsset = ommmAddress ? configuredOmmmAsset(ommmAddress) : null;
   let state = { schemaVersion: 1, revision: 0, campaigns: [], claims: [], members: [], votes: [] };
+  let identities;
   let initialization;
   let fault = '';
   let queue = Promise.resolve();
@@ -698,6 +741,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     const latest = await restore();
     if (!latest) {
       if (state.revision !== 0) throw new Error('Promotions storage lost its current state; writes stopped');
+      identities = promotionIdentities(state, profileIdentity, address);
       return;
     }
     validateCheckpoint(latest);
@@ -708,10 +752,11 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       throw new Error(fault);
     }
     state = latest;
+    identities = promotionIdentities(state, profileIdentity, address);
   };
   // Shared by signed promotion votes and wallet-pass radio votes so both follow identical qualification rules.
   // Returns 'counted', 'already' (no change needed), 'stale' (an earlier anonymous vote) or 'other-wallet'.
-  function qualifyCampaignVote(next, campaign, { wallet, voterId, playId, duplicate }) {
+  function qualifyCampaignVote(next, campaign, { wallet, signer, voterId, playId, duplicate }) {
     const browser = id(voterId);
     if (next.votes.some(v => v.browser === browser && v.wallet !== wallet)) return 'other-wallet';
     const musician = isMusicianReferralCampaign(campaign);
@@ -722,18 +767,21 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     if (already) return 'already';
     if (duplicate) return 'stale';
     if (next.votes.length >= 30000) throw new Error('Promotion activity capacity reached');
-    next.votes.push({ campaignId: campaign.id, wallet, browser, week, playId, at: new Date(now()).toISOString(),
+    next.votes.push({ campaignId: campaign.id, wallet, ...(signer !== wallet ? { signerWallet: signer } : {}),
+      browser, week, playId, at: new Date(now()).toISOString(),
       ...(musician ? { subjectWallet: wallet } : {}) });
     return 'counted';
   }
   const persist = async next => {
     validateCheckpoint(next);
     if (fault) throw new Error(fault);
+    identities.assertUnchanged();
     next.revision = state.revision + 1;
     try {
       const uri = await save(structuredClone(next), state.revision);
       if (!/^ipfs:\/\//.test(uri || '')) throw new Error('Public IPFS storage receipt missing');
       state = next;
+      identities = promotionIdentities(state, profileIdentity, address);
     } catch (error) {
       if (error.code === 'PROMOTIONS_STALE') {
         await refresh();
@@ -783,9 +831,22 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       .reduce((n, leg) => n + BigInt(leg.amountUnits), 0n);
     const special = isMusicianReferralCampaign(campaign);
     const supporterRewards = campaignSupporterBasket(campaign);
+    const eligibleWallets = supporterRewards?.length ? supporterEarners(state, campaign) : [];
+    const displayAward = award => {
+      if (award.status !== 'approved') return award;
+      const recipient = pinnedWallet(award, null, award.wallet) || nextWallet(award.wallet, campaign);
+      return recipient === award.wallet ? award : { ...award, nextPaymentWallet: recipient };
+    };
     return { ...offer, ...(admin && announcement ? { announcement } : {}),
+      ...(campaign.giftAwards && { giftAwards: campaign.giftAwards.map(displayAward) }),
+      ...(campaign.bonusAwards && { bonusAwards: campaign.bonusAwards.map(displayAward) }),
       ...(supporterRewards?.length ? { supporterToken: { ...campaign.supporterToken,
-        eligibleWallets: supporterEarners(state, campaign) } } : {}),
+        eligibleWallets, nextWallets: Object.fromEntries(eligibleWallets.flatMap(w => {
+          // Only previously unprepared lots can move. A delivery row always pins that token's route.
+          const recipient = campaignSupporterBasket(campaign).some(token => !campaign.supporterToken?.deliveries?.some(d =>
+            d.wallet === w && (d.tokenKey || supporterRewardKey()) === supporterRewardKey(token))) ? nextWallet(w, campaign) : w;
+          return recipient !== w ? [[w, recipient]] : [];
+        })) } } : {}),
       ...(isMusicianReferralCampaign(campaign) || campaign.template === 'custom' ? { giftReserveUnits: giftReserve(campaign).toString(),
         giftPaidUnits: giftPaid(campaign).toString() } : {}),
       committedUnits: committed.toString(), approvedUnits: special && !isMixedAssetReferral(campaign) ? legTotal('approved').toString() : total('approved').toString(),
@@ -990,14 +1051,14 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
   async function setSponsorEvidence(next, claim, campaign, command) {
     claim.purchaseHash = text(command.purchaseHash, 'Purchase hash', 66).toLowerCase();
     claim.purchaser = address(command.purchaser);
-    if (claim.purchaser === claim.wallet) throw new Error('Sponsor self-referrals are not eligible');
+    if (identities.key(claim.purchaser) === claim.wallet) throw new Error('Sponsor self-referrals are not eligible');
     claim.advertId = text(command.advertId, 'Advert campaign ID', 30);
     if (next.claims.some(c => c.id !== claim.id && c.purchaseHash === claim.purchaseHash && c.advertId === claim.advertId &&
         c.status !== 'rejected')) throw new Error('DVert conversion already claimed');
     claim.qualification = await sponsorEvidence(claim, campaign);
   }
   function setBuddySubject(next, claim, command) {
-    claim.subjectWallet = address(command.subjectWallet);
+    claim.subjectWallet = identities.key(address(command.subjectWallet));
     if (claim.subjectWallet === claim.wallet) throw new Error('The helper and musician must be different wallets');
     if (next.claims.some(c => c.id !== claim.id && c.subjectWallet === claim.subjectWallet && c.status !== 'rejected')) {
       throw new Error('This musician already has a buddy-onboarding claim');
@@ -1008,7 +1069,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     const joins = next.members.filter(m => m.campaignId === claim.campaignId && m.referrer === claim.wallet);
     const active = new Map(next.votes.filter(v => v.campaignId === campaign.id &&
       (campaign.activityWindow === 'offer-window' || v.week === week)).map(v => [v.wallet, v]));
-    const qualified = joins.filter(m => active.has(m.wallet));
+    const qualified = joins.filter(m => active.has(m.wallet) && identities.get(m.wallet).recordWallet === m.wallet);
     if (qualified.length < campaign.requiredReferrals) {
       const count = campaign.requiredReferrals === 2 ? 'Two' : campaign.requiredReferrals;
       const window = campaign.activityWindow === 'current-week' ? 'this New York week' : 'during this offer';
@@ -1025,9 +1086,11 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     const tracks = readPlaylist();
     if (!Array.isArray(tracks)) throw new Error('Playlist evidence is unavailable; do not qualify this conversion');
     const allowed = Array.isArray(uploadTrackIds) ? new Set(uploadTrackIds) : null;
+    const profile = identities.get(wallet);
+    if (!profile.recordWallet) throw new Error('Conflicting musician profiles; steward review required');
     const track = tracks.find(item => item && item.mintStatus === 'minted' && (!allowed || allowed.has(item.trackId)) &&
       /^\d+$/.test(String(item.tokenId || '')) &&
-      lower(item.mintRecipient) === wallet && item.trackId);
+      profile.wallets.includes(lower(item.mintRecipient)) && item.trackId);
     if (!track) throw new Error('Referred musician needs a verified minted track in the DecentBusking playlist');
     return { trackId: track.trackId, tokenId: String(track.tokenId), mintStatus: track.mintStatus,
       mintRecipient: lower(track.mintRecipient), title: text(track.title || '', 'Minted track title', 120) };
@@ -1044,25 +1107,37 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       throw new Error(`${playIds.length}/${requiredVotes} distinct signed song votes recorded; qualification is all-or-nothing`);
     }
     playIds.splice(requiredVotes);
-    return { voteCount: playIds.length, playIds, track: mintedTrackEvidence(member.wallet, member.uploadTrackIds) };
+    identities.key(member.referrer);
+    const track = mintedTrackEvidence(member.wallet, member.uploadTrackIds);
+    if (track.mintRecipient !== member.wallet) {
+      member.uploadMintRecipients = { ...member.uploadMintRecipients, [track.trackId]: track.mintRecipient };
+    }
+    return { voteCount: playIds.length, playIds, track };
   }
   function pinnerStandings(next, campaign) {
     if (!readPinnerProgress) throw new Error('Independent pinning qualification is not configured');
     const rows = next.members.filter(m => m.campaignId === campaign.id).map(member => {
       const claim = next.claims.find(c => c.campaignId === campaign.id && c.wallet === member.wallet);
-      const progress = readPinnerProgress({ wallet: member.wallet, campaignId: campaign.id,
+      const readNode = wallet => readPinnerProgress({ wallet, campaignId: campaign.id,
         startsAt: campaign.startsAt, endsAt: campaign.endsAt, joinedAt: member.joinedAt, qualifyingDays: campaign.qualifyingDays,
         ...(campaign.application ? { application: campaign.application } : {}) });
+      let progress = readNode(member.wallet);
+      // Do not splice days across node registrations. If there is no registration
+      // on the ledger wallet, look for the actual node on the current Busking wallet.
+      if (!campaign.application && progress.status === 'not-enrolled') {
+        const profile = identities.get(member.wallet);
+        if (profile.recordWallet && profile.currentWallet !== member.wallet) progress = readNode(profile.currentWallet);
+      }
       return { wallet: member.wallet, joinedAt: member.joinedAt, ...progress,
         ...(claim && held(claim) ? { ...claim.qualification, status: 'active', completedDays: campaign.qualifyingDays } : {}),
         rejected: claim?.status === 'rejected' };
     });
     const completed = rows.filter(row => row.completedAt && !row.rejected)
       .sort((a, b) => a.completedAt.localeCompare(b.completedAt) || a.joinedAt.localeCompare(b.joinedAt) || a.wallet.localeCompare(b.wallet));
-    const identities = new Set();
+    const nodeKeys = new Set();
     const winners = completed.filter(row => {
-      if (identities.has(row.participantKey)) return false;
-      identities.add(row.participantKey);
+      if (nodeKeys.has(row.participantKey)) return false;
+      nodeKeys.add(row.participantKey);
       return true;
     });
     return rows.map(row => ({ ...row, rank: winners.findIndex(winner => winner.wallet === row.wallet) + 1 || null,
@@ -1087,7 +1162,9 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
         pinnersFor.set(app, listed.filter(pinner => pinner.status === 'active' && validPinnerSince(pinner.activeSince)));
       }
       for (const pinner of pinnersFor.get(app)) {
-        const wallet = lower(pinner.wallet);
+        const nodeWallet = lower(pinner.wallet);
+        const wallet = campaign.application ? nodeWallet : identities.get(nodeWallet).recordWallet;
+        if (!wallet) continue;
         if (next.members.some(m => m.wallet === wallet && m.campaignId === campaign.id) || next.members.length >= 10000) continue;
         const joinedAt = new Date(Math.min(now(), Math.max(Date.parse(campaign.startsAt), Date.parse(pinner.activeSince)))).toISOString();
         next.members.push({ wallet, campaignId: campaign.id, referrer: '', joinedAt, termsVersion: campaign.version,
@@ -1105,7 +1182,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     if (!isMusicianReferralCampaign(campaign) || !open(campaign) ||
       next.members.some(m => m.wallet === wallet)) return false;
     const referrer = next.inviters?.find(i => i.wallet === wallet)?.referrer;
-    if (!referrer || referrer === wallet) return false;
+    if (!referrer || referrer === wallet || !identities.get(referrer).recordWallet) return false;
     const curated = campaign.curatedReferrers?.includes(referrer);
     if (!curated && !next.members.some(m => m.wallet === referrer && m.campaignId === campaign.id)) return false;
     if (next.members.length >= 9999) return false;
@@ -1131,13 +1208,15 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       if (campaign.template === 'pinner' && campaign.qualificationVersion === PINNER_CAMPAIGN_VERSION) {
         let rows;
         try { rows = pinnerStandings(next, campaign); } catch { continue; }
-        for (const row of rows.filter(r => r.eligible && !next.claims.some(c => c.campaignId === campaign.id && c.wallet === r.wallet))) {
+        for (const row of rows.filter(r => r.eligible && (campaign.application || identities.get(r.wallet).recordWallet) &&
+          !next.claims.some(c => c.campaignId === campaign.id && c.wallet === r.wallet))) {
           const claim = { ...base(row.wallet), evidence: 'Independently verified pinning days inside the campaign timebox' };
           try { claim.qualification = pinnerEvidence(next, claim, campaign); } catch { continue; }
           next.claims.push(claim); claimed++;
         }
       } else if (isMusicianReferralCampaign(campaign)) {
         for (const member of next.members.filter(m => m.campaignId === campaign.id && m.referrer)) {
+          if (!identities.get(member.wallet).recordWallet || !identities.get(member.referrer).recordWallet) continue;
           if (next.claims.filter(c => c.campaignId === campaign.id && c.status !== 'rejected').length >= campaign.maxAwards) break;
           if (!next.members.some(m => m.campaignId === campaign.id && m.wallet === member.referrer) ||
             next.claims.some(c => c.campaignId === campaign.id && c.subjectWallet === member.wallet)) continue;
@@ -1154,8 +1233,8 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     }
     return claimed;
   }
-  function participantStats(wallet, pinning = new Map()) {
-    const campaigns = state.campaigns.filter(c => isMusicianReferralCampaign(c));
+  function participantStats(wallet, pinning = new Map(), external = false) {
+    const campaigns = state.campaigns.filter(c => !external && isMusicianReferralCampaign(c));
     const result = [];
     for (const campaign of campaigns) {
       const memberWallets = state.members.filter(m => m.campaignId === campaign.id).map(m => m.wallet);
@@ -1229,7 +1308,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           note: isMixedAssetReferral(campaign) ? 'Earned Supporter baskets are released only from this campaign’s NFT escrow in Payroll.'
             : 'Earned Supporter tokens join the dev payroll queue and are released from the campaign NFT escrow when it holds them, otherwise sent from the admin wallet.' } });
     }
-    for (const campaign of state.campaigns.filter(c => c.template === 'pinner' &&
+    for (const campaign of state.campaigns.filter(c => !!c.application === external && c.template === 'pinner' &&
       c.qualificationVersion === PINNER_CAMPAIGN_VERSION && !['draft', 'archived'].includes(c.status))) {
       if (!state.members.some(m => m.campaignId === campaign.id && m.wallet === wallet)) continue;
       let progress;
@@ -1285,25 +1364,28 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       ...qualifyingClaims.map(item => item.wallet)])];
     campaign.supporterToken.evaluatedAt = new Date(now()).toISOString();
   }
-  async function snapshot(wallet, admin) {
+  async function snapshot(signer, admin) {
+    const wallet = identities.get(signer).recordWallet;
+    const external = new Set(state.campaigns.filter(c => c.application).map(c => c.id));
+    const viewerFor = m => external.has(m.campaignId) ? signer : wallet;
     const campaigns = state.campaigns.filter(c => admin || c.status !== 'draft' && c.status !== 'archived').map(c => summary(c, admin));
     const week = currentPayrollPeriod(now()).week;
     const active = new Set(state.votes.filter(v => v.week === week).map(v => `${v.campaignId}:${v.wallet}`));
     const activeDuringOffer = new Set(state.votes.map(v => `${v.campaignId}:${v.wallet}`));
     const referralCounts = new Map();
     for (const member of state.members) {
-      if (member.referrer !== wallet) continue;
+      if (member.referrer !== viewerFor(member)) continue;
       const count = referralCounts.get(member.campaignId) || { registered: 0, activeThisWeek: 0, activeDuringOffer: 0 };
       count.registered++;
       if (active.has(`${member.campaignId}:${member.wallet}`)) count.activeThisWeek++;
       if (activeDuringOffer.has(`${member.campaignId}:${member.wallet}`)) count.activeDuringOffer++;
       referralCounts.set(member.campaignId, count);
     }
-    const participation = wallet ? state.members.filter(m => m.wallet === wallet).map(member => {
+    const participation = state.members.filter(m => m.wallet === viewerFor(m)).map(member => {
       return { campaignId: member.campaignId, week, voted: active.has(`${member.campaignId}:${member.wallet}`),
         votedDuringOffer: activeDuringOffer.has(`${member.campaignId}:${member.wallet}`),
         ...(referralCounts.get(member.campaignId) || { registered: 0, activeThisWeek: 0, activeDuringOffer: 0 }) };
-    }) : [];
+    });
     const fundBuckets = admin ? [...new Map([
       { fund: PROMOTIONS_FUND, asset: CAMPAIGN_ASSETS.usdc },
       { fund: REFERRALS_FUND, asset: CAMPAIGN_ASSETS.usdc },
@@ -1320,15 +1402,16 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       catch (error) { return { ...result, balanceUnits: null, error: error.message }; }
     }));
     const defaultFund = funds.find(fund => fund.slug === PROMOTIONS_FUND && fund.asset === 'usdc');
-    return structuredClone({ revision: state.revision, features: { ...features(), ommm: ommmAsset }, viewerWallet: wallet, campaigns, fundSlug: PROMOTIONS_FUND, routerAddress,
+    return structuredClone({ revision: state.revision, features: { ...features(), ommm: ommmAsset }, viewerWallet: signer,
+      profileLinks: identities.publicLinks(), campaigns, fundSlug: PROMOTIONS_FUND, routerAddress,
       funds, fundBalanceUnits: defaultFund?.balanceUnits ?? null, fundingError: defaultFund?.error || '', storageError: fault,
       checkpointUri: getCheckpointUri(),
-      claims: state.claims,
+      claims: claimsForDisplay(),
       members: state.members,
       votes: state.votes,
       inviters: state.inviters || [],
       participation,
-      participantStats: participantStats(wallet),
+      participantStats: [...(wallet ? participantStats(wallet) : []), ...participantStats(signer, new Map(), true)],
       activity: wallet ? { week, voted: state.votes.some(v => v.wallet === wallet && v.week === week) } : null,
     });
   }
@@ -1367,8 +1450,9 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     const tokenId = BigInt(reward.tokenId), quantity = BigInt(reward.quantity);
     const escrowId = id(nftEscrowLabel('campaign', campaignId));
     const workRef = id(supporterWorkLabel(campaignId, delivery.wallet, supporterRewardKey(reward)));
+    const recipient = delivery.preparedWallet || delivery.wallet;
     const exactRelease = args => lower(args[0]) === escrowId && lower(args[1]) === lower(reward.contract) &&
-      BigInt(args[2]) === tokenId && lower(args[3]) === delivery.wallet && BigInt(args[4]) === quantity && lower(args[5]) === workRef;
+      BigInt(args[2]) === tokenId && lower(args[3]) === recipient && BigInt(args[4]) === quantity && lower(args[5]) === workRef;
     if (Number(receipt.status) !== 1) {
       if (delivery.txHash && delivery.txHash !== txHash) throw new Error('Check the originally recorded transfer before another hash');
       const tx = await provider.getTransaction(txHash);
@@ -1378,7 +1462,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       const exact = viaEscrow
         ? tx && lower(tx.to) === escrowAddress && lower(tx.from) === owner && parsed?.name === 'release' && exactRelease(args)
         : tx && lower(tx.to) === lower(reward.contract) && lower(tx.from) === owner && parsed?.name === 'safeTransferFrom' &&
-          lower(args[0]) === owner && lower(args[1]) === delivery.wallet && args[2] === tokenId && args[3] === quantity;
+          lower(args[0]) === owner && lower(args[1]) === recipient && args[2] === tokenId && args[3] === quantity;
       if (!exact) {
         throw new Error('Reverted transaction does not prove this exact admin Supporter transfer attempt');
       }
@@ -1392,7 +1476,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       if (lower(log.address) !== lower(reward.contract)) return false;
       let e;
       try { e = supporterInterface.parseLog(log); } catch { return false; }
-      return e?.name === 'TransferSingle' && lower(e.args.from) === sender && lower(e.args.to) === delivery.wallet &&
+      return e?.name === 'TransferSingle' && lower(e.args.from) === sender && lower(e.args.to) === recipient &&
         e.args.id === tokenId && e.args.value === quantity;
     });
     const released = !viaEscrow || receipt.logs.some(log => {
@@ -1409,7 +1493,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     if (Number((await provider.getNetwork()).chainId) !== 8453) throw new Error('Payment reconciliation requires Base');
     if (!/^0x[0-9a-f]{64}$/i.test(hash || '')) throw new Error('Enter a valid Base transaction hash');
     const paymentTarget = leg || claim;
-    const paymentWallet = leg?.recipient || claim.wallet;
+    const paymentWallet = paymentTarget.preparedWallet || leg?.recipient || claim.wallet;
     const paymentUnits = leg?.amountUnits || claim.amountUnits;
     const asset = leg?.asset ? rewardAsset(leg.asset) : campaignAsset(next.campaigns.find(item => item.id === claim.campaignId));
     if (paymentTargets(next).some(item => item !== paymentTarget && item.txHash === lower(hash))) throw new Error('Transaction already assigned');
@@ -1517,6 +1601,19 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     claim.status = claim.legs.every(item => item.status === 'paid') ? 'paid' : 'approved';
   }
   return {
+    migrationEvidence(oldAddress, newAddress) {
+      return run(async () => {
+        try {
+          await refresh();
+          if (fault) throw new Error(fault);
+          const oldWallet = address(oldAddress), newWallet = address(newAddress);
+          if (oldWallet === newWallet) throw new Error('Migration requires two different wallets');
+          return promotionMigrationItems({ state, oldWallet, newWallet, identities, pinnedWallet, supporterEarners,
+            basket: campaignSupporterBasket, tokenKey: supporterRewardKey, canRoute: !!resolveBuskingPayee,
+            nextWallet, identityConfigured: !!profileIdentity, now: now() });
+        } catch (error) { return { error: error.message }; }
+      });
+    },
     async calendarEvents() {
       return run(async () => {
         await refresh();
@@ -1537,9 +1634,11 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           ...state.campaigns.filter(c => isMusicianReferralCampaign(c) && c.status !== 'draft' && c.status !== 'archived')
             .flatMap(c => c.curatedReferrers || []),
           ...state.campaigns.flatMap(c => supporterEarners(state, c))])].flatMap(wallet =>
-          participantStats(wallet, pinning).map(stats => ({ wallet, ...stats })));
-        return structuredClone({ ...state, features: features(), routerAddress, inviters: state.inviters || [], campaigns: state.campaigns.map(c => summary(c, true)),
-          checkpointUri: getCheckpointUri(), participantProfiles,
+          [...(identities.get(wallet).recordWallet === wallet ? participantStats(wallet, pinning).map(stats => ({
+            wallet: identities.get(wallet).currentWallet, recordWallet: wallet, ...stats })) : []),
+            ...participantStats(wallet, pinning, true).map(stats => ({ wallet, ...stats }))]);
+        return structuredClone({ ...state, claims: claimsForDisplay(), features: features(), routerAddress, inviters: state.inviters || [], campaigns: state.campaigns.map(c => summary(c, true)),
+          checkpointUri: getCheckpointUri(), participantProfiles, profileLinks: identities.publicLinks(),
           notice: 'All promotion records, including drafts, evidence, referral links, activity and review notes, are public and checkpointed to IPFS. Do not submit secrets or personal information about others. Drafts are not live offers. Rewards require admin approval; budgets are earmarked, not escrowed.' });
       });
     },
@@ -1561,16 +1660,18 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       return run(async () => {
         await refresh();
         if (fault) throw new Error(fault);
-        const member = address(wallet);
+        const signer = address(wallet);
+        if (identities.get(signer).currentWallet !== signer) throw new Error('Use your current profile wallet to vote');
+        const member = identities.key(signer);
         if (!/^[a-zA-Z0-9_-]{16,128}$/.test(voterId || '')) throw new Error('Invalid radio listener');
         const play = text(playId, 'Play ID', 200);
         const next = structuredClone(state);
         const at = new Date(now()).toISOString();
         const enrolled = next.campaigns.filter(campaign => autoEnrollInvited(next, campaign, member, at)).length;
-        const results = next.campaigns.filter(campaign => open(campaign) &&
+        const results = next.campaigns.filter(campaign => !campaign.application && open(campaign) &&
           campaign.template !== 'pinner' && campaign.template !== 'first-project' &&
           next.members.some(m => m.wallet === member && m.campaignId === campaign.id))
-          .map(campaign => ({ campaign, outcome: qualifyCampaignVote(next, campaign, { wallet: member, voterId, playId: play, duplicate }) }));
+          .map(campaign => ({ campaign, outcome: qualifyCampaignVote(next, campaign, { wallet: member, signer, voterId, playId: play, duplicate }) }));
         const claimed = results.some(item => item.outcome === 'counted') ? autoClaims(next, at) : 0;
         if (enrolled || claimed || results.some(item => item.outcome === 'counted')) await persist(next);
         return results.map(({ campaign, outcome }) => {
@@ -1587,13 +1688,21 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     async execute(body, origin) {
       return run(async () => {
         await refresh();
-        const wallet = address(body.address);
+        const signer = address(body.address);
         if (body.origin !== origin || Math.abs(now() - Date.parse(body.issuedAt)) > 300000 || !Number.isFinite(Date.parse(body.issuedAt)) ||
-            lower(verifySignature(promotionAuthorization(body), body.signature)) !== wallet) throw new Error('Invalid or expired promotions authorization');
+            lower(verifySignature(promotionAuthorization(body), body.signature)) !== signer) throw new Error('Invalid or expired promotions authorization');
         const command = body.command;
         if (!command || typeof command.action !== 'string') throw new Error('Missing promotion action');
-        const admin = wallet === owner;
-        if (command.action === 'view') return snapshot(wallet, admin);
+        const admin = signer === owner;
+        const view = () => snapshot(signer, admin);
+        if (command.action === 'view') return view();
+        const external = body.application === CANOPY_APPLICATION;
+        // Never translate the signer of an external command or an admin permission.
+        // Global inviter actions do not belong to an external application.
+        if (external && ['set-inviter', 'correct-inviter'].includes(command.action)) throw new Error('Use the Busking signed inviter flow');
+        const recordKey = value => external ? address(value) : identities.key(address(value));
+        if (!external && identities.get(signer).currentWallet !== signer) throw new Error('Use your current profile wallet for promotion changes');
+        const wallet = recordKey(signer);
         for (const [key, entry] of limits) if (entry.until <= now()) limits.delete(key);
         const limit = limits.get(wallet) || { count: 0, until: now() + 3600000 };
         if (limit.count >= 60 || !limits.has(wallet) && limits.size >= 2000) throw new Error('Promotion request limit reached; retry later');
@@ -1602,7 +1711,9 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
         if (fault) throw new Error(fault);
         const next = structuredClone(state);
         const at = new Date(now()).toISOString();
-        const referencedCampaignId = command.campaignId || next.claims.find(c => c.id === command.claimId)?.campaignId;
+        const claimCampaignId = command.claimId && next.claims.find(c => c.id === command.claimId)?.campaignId;
+        if (claimCampaignId && command.campaignId && claimCampaignId !== command.campaignId) throw new Error('Claim belongs to a different campaign');
+        const referencedCampaignId = claimCampaignId || command.campaignId;
         let campaign = next.campaigns.find(c => c.id === referencedCampaignId);
         if (campaign && (campaign.application || undefined) !== body.application) {
           throw new Error('Campaign belongs to a different application; use its own signed flow');
@@ -1624,10 +1735,10 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           }
           const draft = promotionAnnouncementDraft({ campaignId: campaign.id, version: campaign.version,
             posterUrl: command.posterUrl, sentence: command.sentence, site: siteUrl });
-          return { ...await snapshot(wallet, admin), announcementPreview: draft };
+          return { ...await view(), announcementPreview: draft };
         } else if (command.action === 'send-discord') {
           if (!announcements || !campaign) throw new Error('Discord announcements are unavailable');
-          if (campaign.announcement?.status === 'sent') return { ...await snapshot(wallet, admin), announcementDuplicate: true };
+          if (campaign.announcement?.status === 'sent') return { ...await view(), announcementDuplicate: true };
           if (campaign.announcement?.status === 'pending') throw new Error('Discord delivery is pending; reconcile instead of sending again');
           if (campaign.status !== 'published' || now() >= Date.parse(campaign.endsAt)) throw new Error('Offer is not available for announcement');
           const draft = promotionAnnouncementDraft({ campaignId: campaign.id, version: campaign.version,
@@ -1656,7 +1767,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           } catch (error) {
             throw new Error(`Discord delivery is uncertain; reconcile the journal before any retry. ${error.message}`);
           }
-          return snapshot(wallet, admin);
+          return view();
         } else if (command.action === 'reconcile-discord') {
           if (!announcements || campaign?.announcement?.status !== 'pending') throw new Error('No pending Discord delivery to reconcile');
           Object.assign(campaign.announcement, await announcements.reconcile(campaign.announcement), { status: 'sent' });
@@ -1699,7 +1810,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             : (() => {
               if (!Array.isArray(input.curatedReferrers) || input.curatedReferrers.length > 50 ||
                   input.curatedReferrers.some(item => !isAddress(item) || /^0x0{40}$/i.test(item))) throw new Error('Curated referrers must be 0–50 valid wallets');
-              return [...new Set(input.curatedReferrers.map(address))];
+              return [...new Set(input.curatedReferrers.map(recordKey))];
             })();
           let qualification = {};
           if (input.template === 'first-project') {
@@ -1769,7 +1880,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             const names = input.curatedReferrerNames === undefined ? campaign?.curatedReferrerNames || {} : input.curatedReferrerNames;
             if (!names || typeof names !== 'object' || Array.isArray(names)) throw new Error('Referrer names must be wallet → name');
             const curatedReferrerNames = Object.fromEntries(Object.entries(names)
-              .map(([w, name]) => [isAddress(w) ? w.toLowerCase() : w, String(name ?? '').trim()])
+              .map(([w, name]) => [isAddress(w) ? recordKey(w) : w, String(name ?? '').trim()])
               .filter(([w, name]) => name && curatedReferrers.includes(w)));
             if (Object.values(curatedReferrerNames).some(name => name.length > 40)) throw new Error('Referrer names are 40 characters max');
             const asset = input.asset === undefined ? campaign?.asset || 'usdc' : input.asset;
@@ -1851,7 +1962,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
         } else if (command.action === 'curate-referrer') {
           if (!campaign || !isMusicianReferralCampaign(campaign) || !['draft', 'published', 'paused'].includes(campaign.status) ||
               now() > Date.parse(campaign.endsAt)) throw new Error('Curated referrers can only be changed in an active or draft pilot');
-          const referrer = address(command.referrer);
+          const referrer = recordKey(command.referrer);
           campaign.curatedReferrers ||= [];
           if (campaign.curatedReferrers.includes(referrer)) throw new Error('Referrer is already curated');
           campaign.curatedReferrers.push(referrer);
@@ -1918,7 +2029,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           if (campaign.template === 'first-project' && next.members.filter(m => m.campaignId === campaign.id).length >= 12) {
             throw new Error('First Project participant capacity reached: twelve registrations maximum');
           }
-          const referrer = command.referrer ? address(command.referrer) : '';
+          const referrer = command.referrer ? recordKey(command.referrer) : '';
           const recordedInviter = next.inviters?.find(item => item.wallet === wallet);
           if (referrer && recordedInviter && recordedInviter.referrer !== referrer) {
             throw new Error('Campaign referrer must match your recorded inviter; ask the steward to review a correction');
@@ -1932,19 +2043,20 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             : isMusicianReferralCampaign(campaign) ? ownMintedTrack(wallet) : [];
           if (uploadTrackIds.length) {
             const track = readPlaylist().find(item => item?.trackId === uploadTrackIds[0] &&
-              lower(item.mintRecipient) === wallet);
+              (external ? lower(item.mintRecipient) === wallet : identities.get(wallet).wallets.includes(lower(item.mintRecipient))));
             if (!track) throw new Error('Submitted track is not owned by this connected musician wallet');
           }
           next.members.push({ wallet, campaignId: campaign.id, referrer, joinedAt: at,
             termsVersion: campaign.version, acceptedAt: at, attributionHistory: [], uploadTrackIds });
-          if (referrer && !next.inviters?.some(i => i.wallet === wallet)) {
-            try { recordInviter(next, wallet, referrer, at, 'join'); } catch {}
+          if (referrer && !next.inviters?.some(i => i.wallet === wallet) &&
+              (!external || [wallet, referrer].every(w => identities.get(w).wallets.length === 1))) {
+            recordInviter(next, wallet, referrer, at, 'join');
           }
         } else if (command.action === 'set-inviter') {
-          recordInviter(next, wallet, address(command.referrer), at, command.source);
+          recordInviter(next, wallet, recordKey(command.referrer), at, command.source);
         } else if (command.action === 'correct-inviter') {
-          const member = address(command.wallet);
-          const referrer = address(command.referrer);
+          const member = recordKey(command.wallet);
+          const referrer = recordKey(command.referrer);
           const reason = text(command.reason, 'Inviter correction reason');
           const current = next.inviters?.find(i => i.wallet === member);
           if (!current) recordInviter(next, member, referrer, at, 'profile');
@@ -1964,15 +2076,16 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           if (campaign.template === 'first-project') throw new Error('First Project requires public project and mint/listing evidence, not song votes');
           if (!/^[a-zA-Z0-9_-]{16,128}$/.test(command.voterId || '') || ![1, -1].includes(command.vote)) throw new Error('Invalid promotion vote');
           const subjectWallet = isMusicianReferralCampaign(campaign) ? address(command.subjectWallet) : '';
-          if (subjectWallet && subjectWallet !== wallet) {
+          if (subjectWallet && subjectWallet !== signer) {
             throw new Error('A musician must sign each qualifying song vote with their own wallet');
           }
           const playId = text(command.playId, 'Play ID', 200);
           if (next.votes.some(v => v.browser === id(command.voterId) && v.wallet !== wallet)) throw new Error('This browser has already qualified a different wallet');
+          if (next.votes.some(v => v.wallet === wallet && v.campaignId === campaign.id && v.playId === playId)) return view();
           if (!voteOnRadio) throw new Error('Radio voting is unavailable');
           const result = await voteOnRadio({ playId, voterId: command.voterId, vote: command.vote });
           if (result.playId !== playId || ![1, -1].includes(result.vote)) throw new Error('Radio did not confirm a song vote');
-          const outcome = qualifyCampaignVote(next, campaign, { wallet, voterId: command.voterId, playId, duplicate: result.duplicate });
+          const outcome = qualifyCampaignVote(next, campaign, { wallet, signer, voterId: command.voterId, playId, duplicate: result.duplicate });
           if (outcome === 'stale') throw new Error('An earlier anonymous or other-offer vote cannot qualify this offer; vote on the next song after registration');
         } else if (command.action === 'claim') {
           if (next.claims.length >= 10000) throw new Error('Promotion claim capacity reached');
@@ -2000,7 +2113,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
               throw new Error('All musician referral conversion slots are already recorded');
             }
             const duplicate = next.claims.some(c => c.campaignId === campaign.id && c.wallet === wallet &&
-              (!isMusicianReferralCampaign(campaign) || c.subjectWallet === address(command.musicianWallet)));
+              (!isMusicianReferralCampaign(campaign) || c.subjectWallet === recordKey(command.musicianWallet)));
             if (duplicate) throw new Error(isMusicianReferralCampaign(campaign) ?
               'This musician conversion is already recorded' : 'One claim per participant per campaign');
             const claim = { id: randomUUID(), campaignId: campaign.id, wallet, fund: campaign.fund, amountUnits: campaign.rewardUnits,
@@ -2016,7 +2129,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             if (campaign.template === 'referral') claim.qualification = referralEvidence(next, claim, campaign);
             if (campaign.template === 'pinner') claim.qualification = pinnerEvidence(next, claim, campaign);
             if (isMusicianReferralCampaign(campaign)) {
-              claim.subjectWallet = address(command.musicianWallet);
+              claim.subjectWallet = recordKey(command.musicianWallet);
               claim.qualification = musicianReferralEvidence(next, claim, campaign);
               claim.legs = musicianReferralLegs(claim.wallet, claim.subjectWallet, campaign);
             }
@@ -2026,10 +2139,10 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           }
         } else if (command.action === 'correct-attribution') {
           if (!campaign) throw new Error('Promotion not found');
-          const memberWallet = address(command.memberWallet);
+          const memberWallet = recordKey(command.memberWallet);
           const member = next.members.find(m => m.campaignId === campaign.id && m.wallet === memberWallet);
           if (!member) throw new Error('Participant not found');
-          const referrer = command.referrer ? address(command.referrer) : '';
+          const referrer = command.referrer ? recordKey(command.referrer) : '';
           const reason = text(command.reason, 'Attribution correction reason');
           if (referrer === member.referrer && !command.trackId) throw new Error('Attribution is unchanged');
           const curated = isMusicianReferralCampaign(campaign) && campaign.curatedReferrers?.includes(referrer);
@@ -2054,7 +2167,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           if (next.claims.some(c => c.campaignId === campaign.id && c.subjectWallet === wallet)) {
             throw new Error('This musician already has a claim; resolve the attribution dispute before changing frozen evidence');
           }
-          const referrer = command.referrer ? address(command.referrer) : '';
+          const referrer = command.referrer ? recordKey(command.referrer) : '';
           const recordedInviter = next.inviters?.find(item => item.wallet === wallet);
           if (referrer && recordedInviter && recordedInviter.referrer !== referrer) {
             throw new Error('Campaign referrer must match your recorded inviter; ask the steward to review a correction');
@@ -2068,13 +2181,13 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
               m.wallet === referrer && Date.parse(m.joinedAt) <= Date.parse(member.joinedAt))))) {
             throw new Error('Choose a different registered or curated referrer');
           }
-          member.attributionHistory.push({ at, reviewer: wallet, from: member.referrer, to: referrer,
+          member.attributionHistory.push({ at, reviewer: signer, from: member.referrer, to: referrer,
             reason: text(command.reason, 'Attribution correction reason') });
           member.referrer = referrer;
           if (command.trackId) {
             const trackId = text(command.trackId, 'Submitted track ID', 200);
             const track = readPlaylist().find(item => item?.trackId === trackId &&
-              lower(item.mintRecipient) === wallet);
+              identities.get(wallet).wallets.includes(lower(item.mintRecipient)));
             if (!track) throw new Error('Submitted track is not owned by this connected musician wallet');
             member.uploadTrackIds ||= [];
             if (!member.uploadTrackIds.includes(trackId)) member.uploadTrackIds.push(trackId);
@@ -2163,6 +2276,11 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             if (!(['submitted', 'needs-evidence'].includes(claim.status) ||
                 claim.status === 'approved' && command.decision === 'rejected') ||
                 !['approved', 'rejected', 'needs-evidence'].includes(command.decision)) throw new Error('Claim is not reviewable');
+            if (command.decision !== 'approved' && (claim.legs
+              ? claim.legs.some(leg => leg.kind === 'wallet' && pinnedWallet(claim, leg, leg.recipient))
+              : pinnedWallet(claim, null, claim.wallet))) {
+              throw new Error('Do not reverse a reward whose prepared payment can still settle');
+            }
             if (isMusicianReferralCampaign(campaign) && command.decision !== 'approved' &&
                 claim.legs.some(leg => leg.kind === 'wallet' && ['paid', 'payment-pending'].includes(leg.status) ||
                   leg.match && ['paid', 'payment-pending'].includes(leg.match.source.status))) {
@@ -2181,10 +2299,14 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
                 : 'Do not reverse an award after its Supporter transfer is pending or delivered');
             }
             if (campaignSupportsExtras(campaign) && command.decision !== 'approved' &&
-                campaign.bonusAwards?.some(a => a.claimId === claim.id && a.status !== 'approved')) {
+                campaign.bonusAwards?.some(a => a.claimId === claim.id && (a.status !== 'approved' || pinnedWallet(a, null, a.wallet)))) {
               throw new Error('Do not reverse an award after an extra bonus payment is pending or paid');
             }
             if (command.decision === 'approved') {
+              if (!campaign.application) {
+                for (const w of [claim.wallet, claim.subjectWallet, ...(claim.qualification?.wallets || [])].filter(Boolean)) identities.key(w);
+                if (claim.purchaser && identities.key(claim.purchaser) === claim.wallet) throw new Error('Sponsor self-referrals are not eligible');
+              }
               if (campaign.template === 'first-project') {
                 if (command.confirmParticipantReview !== true) throw new Error('Review the participant and project before approving the First Project reward; wallets do not prove unique people');
                 if (!readFirstProject) throw new Error('First Project verification is unavailable');
@@ -2258,6 +2380,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
                 ? { newAdvertiserReviewed: true, refundAndDisputeReviewed: true } : {}) });
           } else if (command.action === 'prepare-payment') {
             if (claim.status !== 'approved') throw new Error('Reward is not approved or already has an unresolved payment');
+            if (!campaign.application) for (const w of [claim.wallet, claim.subjectWallet].filter(Boolean)) identities.key(w);
             if (campaign.template === 'first-project') {
               if (!readFirstProject) throw new Error('First Project verification is unavailable');
               const member = next.members.find(m => m.wallet === claim.wallet && m.campaignId === campaign.id);
@@ -2279,6 +2402,10 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             const balance = await funding(campaign.fund, asset);
             const reserved = reservedIn(next, campaign, asset.id);
             if (balance < reserved) throw new Error('Promotionals balance cannot cover existing reward commitments');
+            const original = leg?.recipient || claim.wallet;
+            const recipient = pinnedWallet(claim, leg, original) || nextWallet(original, campaign);
+            checkExpected(command, original, recipient);
+            if (recipient !== original) (leg || claim).preparedWallet = recipient;
             if (leg) {
               leg.status = 'payment-pending';
               leg.paymentPreparedAt = at;
@@ -2316,6 +2443,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           if (!campaign || !(isMusicianReferralCampaign(campaign) || campaign.template === 'custom') || !campaign.gifts?.length) throw new Error('This campaign has no gifts');
           if (campaign.giftAwards) throw new Error('Gifts are already awarded');
           const campaignClaims = next.claims.filter(c => c.campaignId === campaign.id);
+          for (const w of [...(campaign.curatedReferrers || []), ...next.members.filter(m => m.campaignId === campaign.id).map(m => m.wallet)]) identities.key(w);
           if (now() < Date.parse(campaign.claimDeadline) && campaignClaims.filter(held).length < campaign.maxAwards) {
             throw new Error('Gifts are awarded once the campaign fills or its claim window closes');
           }
@@ -2340,10 +2468,14 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           if (!award) throw new Error('Gift award not found');
           if (command.action === 'prepare-gift') {
             if (award.status !== 'approved') throw new Error('Gift is not ready to send');
+            if (!campaign.application) identities.key(award.wallet);
             const giftAsset = award.asset ? rewardAsset(award.asset) : campaignAsset(campaign);
             if (await funding(campaign.fund, giftAsset) < reservedIn(next, campaign, giftAsset.id)) {
               throw new Error('Fund balance cannot cover existing reward and gift commitments');
             }
+            const recipient = pinnedWallet(award, null, award.wallet) || nextWallet(award.wallet, campaign);
+            checkExpected(command, award.wallet, recipient);
+            if (recipient !== award.wallet) award.preparedWallet = recipient;
             award.status = 'payment-pending';
             award.paymentPreparedAt = at;
           } else if (command.action === 'release-gift-preparation') {
@@ -2427,7 +2559,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             throw new Error('ENS registration is not prepared or mainnet commit verification is unavailable');
           }
           if (ens.status === 'committed' && ens.commitTxHash === String(command.txHash || '').toLowerCase()) {
-            return snapshot(wallet, admin);
+            return view();
           }
           const proof = await verifyEnsGiftCommit({ txHash: command.txHash, commitment: ens.commitment, admin: owner });
           Object.assign(ens, { status: 'committed', commitTxHash: proof.txHash,
@@ -2459,7 +2591,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             throw new Error('ENS registration is not committed or mainnet registration verification is unavailable');
           }
           if (ens.status === 'delivered' && ens.registerTxHash === String(command.txHash || '').toLowerCase()) {
-            return snapshot(wallet, admin);
+            return view();
           }
           const proof = await verifyEnsGiftRegistration({ txHash: command.txHash, commitment: ens.commitment,
             label: ens.label, owner: award.wallet, admin: owner, capWei: ens.maxValueWei });
@@ -2478,11 +2610,15 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             (item.tokenKey || supporterRewardKey()) === tokenKey);
           if (command.action === 'prepare-supporter') {
             if (delivery && delivery.status !== 'owed') throw new Error('Supporter token is already pending or delivered');
+            if (!campaign.application) identities.key(recipient);
+            const payee = delivery ? delivery.preparedWallet || delivery.wallet : nextWallet(recipient, campaign);
+            checkExpected(command, recipient, payee);
             if (!campaign.supporterToken.eligibleWallets.includes(recipient)) campaign.supporterToken.eligibleWallets.push(recipient);
             campaign.supporterToken.status = 'payroll-queue';
             campaign.supporterToken.evaluatedAt ||= at;
             if (!delivery) campaign.supporterToken.deliveries.push(delivery = { wallet: recipient,
               ...(campaign.supporterRewards ? { tokenKey } : {}) });
+            if (payee !== recipient) delivery.preparedWallet = payee;
             delivery.status = 'transfer-pending';
             delivery.preparedAt = at;
           } else if (command.action === 'release-supporter-preparation') {
@@ -2512,7 +2648,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
         if (['join', 'vote'].includes(command.action) && !open(campaign)) throw new Error('Promotion closed before participation could be recorded');
         if (command.action === 'claim' && now() > Date.parse(campaign.claimDeadline)) throw new Error('Claim window closed before submission completed');
         await persist(next);
-        return snapshot(wallet, admin);
+        return view();
       });
     },
   };

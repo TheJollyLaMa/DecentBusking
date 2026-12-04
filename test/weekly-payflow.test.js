@@ -39,6 +39,51 @@ test('weekly payflow freezes funded closed-week shares, reserves unpaid receipts
   assert.equal(value.uploads(), 2);
 });
 
+test('linked wallet weekly estimate reads preserve actual recipients and frozen references', async () => {
+  const { createWeeklyPayflow } = await import(url);
+  const { options } = await fixture();
+  const old = `0x${'2'.repeat(40)}`, fresh = `0x${'3'.repeat(40)}`;
+  let linked = false;
+  const scheduler = createWeeklyPayflow({ ...options, profileIdentity: w => linked ? { originWallet: old, currentWallet: fresh, wallets: [old, fresh] }
+    : { originWallet: w, currentWallet: w, wallets: [w] } });
+  await scheduler.initialize();
+  linked = true;
+  const personal = scheduler.getState({ wallet: fresh });
+  assert.equal(personal.currentSongs[0].wallet, old);
+  assert.deepEqual(personal.historyWallets, [old, fresh]);
+  assert.deepEqual(personal.allocations, scheduler.getState().allocations);
+  assert.equal(personal.allocations.length, 2);
+  assert.ok(personal.allocations.every(record => record.allocation.entries.every(entry =>
+    entry.wallet === old && entry.workReferenceText.includes(old))));
+});
+
+test('unpublished weeks hold across identity changes during upload, restore, and a disappearing report; only corrected source shares release the hold', async () => {
+  const { createWeeklyPayflow } = await import(url);
+  const { options, reports, snapshots } = await fixture();
+  const old = reports[0].tracks[0].wallet, fresh = `0x${'3'.repeat(40)}`;
+  let linked = false;
+  const deps = { ...options, upload: async () => { linked = true; return 'ipfs://allocation'; },
+    profileIdentity: w => linked && [old, fresh].includes(w) ? { originWallet: old, currentWallet: fresh, wallets: [old, fresh] }
+      : { originWallet: w, currentWallet: w, wallets: [w] } };
+  const scheduler = createWeeklyPayflow(deps);
+  await scheduler.initialize();
+  assert.equal(scheduler.getState().allocations.length, 0);
+  assert.equal(scheduler.getState().migrationHolds.length, 2);
+  const [closed] = reports.splice(0, 1);
+  const restored = createWeeklyPayflow({ ...deps, restore: async () => snapshots.at(-1) });
+  await restored.initialize();
+  assert.equal(restored.getState().funds.playback.budgetUnits, '0');
+  closed.tracks[0].wallet = `0x${'4'.repeat(40)}`;
+  reports.unshift(closed);
+  await restored.tick();
+  assert.equal(restored.getState().allocations.length, 0);
+  closed.tracks[0].wallet = fresh;
+  await restored.tick();
+  assert.equal(restored.getState().allocations.length, 2);
+  assert.equal(restored.getState().migrationHolds.length, 0);
+  assert.ok(restored.getState().allocations.every(row => row.allocation.entries[0].wallet === fresh));
+});
+
 test('validated past allocations remain ready when the first current balance refresh fails', async () => {
   const { createWeeklyPayflow } = await import(url);
   const value = await fixture();

@@ -1,6 +1,6 @@
 import './header-right-ankh-override.js?v=20261025-header-compat';
 import { DECENT_HEAD_BASE } from './header-source.mjs';
-import { connectWallet } from '../wallet.js';
+import { connectWallet, disconnectWallet } from '../wallet.js';
 const readPinnerRegistry = async () => (await import('../pinner-rewards-ui.mjs?v=20261207-relay-outage')).fetchPinnerState();
 const DBUSKER_AVATAR_URL = new URL('../../img/D_Busker.jpeg', import.meta.url).href;
 const IPFS_LOGO_URL = new URL('../../img/IPFS_Logo.png', import.meta.url).href;
@@ -332,6 +332,8 @@ const BRAND_TITLE_STYLE = `
 const MOBILE_WALLET_STYLE = `
   #walletHeaderContainer { pointer-events: none; }
   #wallet-connect { pointer-events: auto; }
+  #wallet-connect[data-connected="true"] { border-color: #42cf83 !important; background-color: #12482c !important; box-shadow: 0 0 0 3px #42cf83, 0 0 16px rgba(66, 207, 131, .75) !important; }
+  #wallet-connect[data-connected="false"] { border-color: #ef6565 !important; background-color: #561f27 !important; box-shadow: 0 0 0 3px #ef6565, 0 0 16px rgba(239, 101, 101, .75) !important; }
   @media (max-width: 600px) {
     #walletHeaderContainer {
       position: relative;
@@ -497,12 +499,16 @@ class DecentBuskingHeader extends HTMLElement {
     button.addEventListener('click', event => {
       if (!window.ethereum) return;
       event.stopImmediatePropagation();
-      void connectWallet();
+      if (window._wallet?.address) disconnectWallet();
+      else void connectWallet();
     }, { capture: true });
     this._syncWallet = () => {
       wallet.walletAddress = window._wallet?.address || null;
       wallet.walletConnected = !!wallet.walletAddress;
       wallet.updateWalletUI();
+      button.dataset.connected = String(wallet.walletConnected);
+      button.setAttribute('aria-label', wallet.walletConnected ? 'Disconnect MetaMask from this site' : 'Connect MetaMask');
+      button.title = wallet.walletConnected ? 'Connected · click to disconnect' : 'Disconnected · click to connect';
     };
     document.addEventListener('wallet-connected', this._syncWallet);
     document.addEventListener('wallet-disconnected', this._syncWallet);

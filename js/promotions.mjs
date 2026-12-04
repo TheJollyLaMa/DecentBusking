@@ -178,11 +178,18 @@ export function supporterRewardQueue(campaigns = []) {
     const tokenKey = supporterRewardKey(token);
     const delivery = (campaign.supporterToken.deliveries || []).find(item => item.wallet === wallet &&
       (item.tokenKey || supporterRewardKey()) === tokenKey);
-    return { campaignId: campaign.id, title: campaign.title, wallet,
+    const recipient = delivery ? delivery.preparedWallet : campaign.supporterToken.nextWallets?.[wallet];
+    return { campaignId: campaign.id, title: campaign.title, wallet, ...(recipient && { recipient }),
       token, tokenKey,
       name: campaign.curatedReferrerNames?.[wallet] || '', status: delivery?.status || 'owed',
       txHash: delivery?.txHash || '', deliveredAt: delivery?.deliveredAt || '', earnedAt: campaign.supporterToken.evaluatedAt || '' };
   })));
+}
+// Joins and claims use historical ledger keys. This helper is for display, never payment.
+export function promotionRecordWallet(state, wallet, campaign) {
+  const raw = String(wallet || '').toLowerCase();
+  const link = !campaign?.application && state?.profileLinks?.[raw];
+  return link ? link.recordWallet : raw;
 }
 export const CAMPAIGN_GIFT_TRIGGERS = Object.freeze(['participation', 'completion', 'top']);
 export const CAMPAIGN_GIFT_ICONS = Object.freeze({ participation: '🎟', completion: '🏁', top: '🥇' });

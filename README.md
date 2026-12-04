@@ -337,6 +337,80 @@ unavailability rather than implying the song has not been minted.
 
 Open the [DecentBusking town square](https://thejollylama.github.io/DecentBusking/) and explore the 3D music timeline. Select a track in the archive to click **Preview** for a free 30-second taste or **Listen** to play the whole song, inspect its NFT details, and tip the artist. Connect MetaMask on Base when you want to send a tip.
 
+The MetaMask header button toggles the site's wallet connection: green means connected;
+red means disconnected. Disconnect clears the site's signer and stays disconnected
+through reloads in that tab until you explicitly connect again. It does not lock
+MetaMask, revoke extension permissions, transfer NFTs, or migrate your profile.
+
+Profile editing provides **Link Discord**, **refresh link**, and **Unlink Discord**
+using a free wallet signature and the existing five-minute `/creator-link` code.
+Unlink removes the Discord association and its name/avatar fallback, cancels pending
+codes, and preserves the wallet's other profile data. It does not sign out of Discord
+itself or migrate NFTs, campaign eligibility, history, or royalty destinations.
+Linking that Discord account to another wallet requires a fresh signature and code
+confirmation after unlinking it from the old wallet.
+
+The staged **Migrate wallets** panel is in **Profile → Edit profile → Changing
+wallets?** It requires both wallets, snapshots the tracked Base NFT inventory,
+and prompts for one batch transaction per selected ERC-1155 collection. Unchecked
+NFTs stay on the old wallet only after an explicit signed choice. Reopen the panel
+from either wallet to resume; finish by relinking the original Discord account when
+one was linked. Never enter a seed phrase or approve an unlimited token allowance.
+
+The worker endpoint is off by default (`WALLET_MIGRATION_ENABLED`). Use it only in
+staging until pending payees, campaign attribution and remaining wallet-bound
+access paths are verified. On a single worker with a private persistent disk, initialize
+the journal once with `node discord-bot/wallet-migration-store.js init <absolute-path> <deployment-id>`,
+then configure `WALLET_MIGRATION_STORAGE_PATH` and `WALLET_MIGRATION_DEPLOYMENT` to match.
+Use a unique journal per deployment and preserve it across restarts. Do not initialize a
+replacement journal or import an IPFS checkpoint if the authoritative journal goes missing:
+stop payout writes and reconcile against a trusted database backup before resuming.
+Earlier staging signatures for history-only migration cannot authorize the expanded profile rights.
+Use fresh approvals and a separate test journal for a rehearsal; never replace a live journal.
+Before enabling the flow, configure `DBUSKER_PROFILE_IDENTITY_URL` on both services to the same trusted
+worker identity endpoint, and `DBUSKER_MIGRATION_SERVICE_URL` on the worker to the DBusker service origin.
+The deployment also needs the original live-booking and legacy DMTv journals, complete payroll and
+promotion history, and a Base RPC able to read historical logs and pinned contract state. Missing evidence
+is a hold, not an empty ledger. A release rehearsal must include real read-only evidence and a disposable
+two-wallet run through the same worker, Pages and DBusker versions.
+
+Both wallet approvals cover automatic profile and library linking once the worker
+verifies direct ERC-1155 transfer events and destination balances at a finalized Base block.
+The active wallet edits existing playlists under the original ID and attribution; saved copies
+keep their revision. A historical profile address is not a second signer. App-managed referrals,
+votes and claims preserve their ledger keys. Destination participation or access conflicts require
+review instead of combining accounts. Identity is read-only and
+updates while the panel is open. Contributor registry and DJuke split changes the
+migrator cannot make show a light-blue **✓ Pending admin approval**. Once only those
+remain (and Discord is relinked), the new wallet signs to hand off: the panel shows
+"You're all set", then closes into **✨ For you** on the profile, where a card tracks
+the pending items and turns ✅ when the worker puts the migration through.
+
+The admin works the hand-off in **Payroll → ⇍⇒ Wallet migrations**, the collapsible
+section below the pinners. A light-blue ⇍⇒ badge follows the left ankh → Payroll →
+section trail while migrations wait (the public `GET /api/wallet-migration/queue`
+returns only a count). Expanding the section signs a read-only admin request; each
+waiting item offers **Update split** (DJuke `configureSong` with the old wallet's
+share moved to the new wallet), **Edit registry ↗** for `contributor-accounts.json`,
+or a signed **Keep on old**. The worker completes the migration automatically once
+finalized Base data shows every item resolved.
+
+Linking history alone does not redirect any payouts. The old wallet approves the payout destination at the start; the new
+wallet signs to finish after the worker rechecks the checklist, and payout routing
+switches only when the migration completes. Only new preparations
+for approved DecentBusking campaign wallet payouts then use the new destination.
+A reward that was ever prepared keeps its pinned destination and work reference,
+even after a preparation is released or a transaction reverts. Published payroll allocations,
+old advertising refunds, queued video reservations and booked-performer escrow retain
+their original recipient and proof. New direct DMTv quotes follow the signed profile link, not an
+address supplied in NFT metadata; existing video registrations that still name the old wallet
+need a catalog-role update. Multi-artist video payees still come from the song split.
+Credits already
+assigned by a legacy on-chain contract may only be claimable by the old wallet;
+do not report them as migrated or replay a payment. On-chain roles need their own
+authorized changes. Wallet links are exposed by the worker's individual wallet lookup; do not
+use this flow if the wallet link must remain private.
+
 The site radio streams and preloads recordings through the worker's public `GET /api/radio/media?cid=…` endpoint, which only serves recordings known to the radio playlist. The worker uses its dedicated IPFS gateway (or the original Discord upload) without sharing gateway credentials with browsers, and forwards HTTP ranges for seeking. The configured public gateway remains a browser fallback. Deploy both the worker and site when updating this route.
 
 The portable radio scopes asynchronous `play()` results to each loaded recording.

@@ -30,6 +30,7 @@ async function fixture(t, options = {}) {
   });
   let time = Date.now();
   const server = createAgentServer(settings, { modelCall, ...(options.chainRead ? { chainRead: options.chainRead } : {}),
+    profileIdentity: options.profileIdentity, identityFetch: options.identityFetch,
     ...(options.billingFetch ? { billingFetch: options.billingFetch } : {}),
     ...(options.musicRead ? { musicRead: options.musicRead } : {}),
     now: () => time, logger: { error: message => logs.push(message) } });
@@ -69,6 +70,42 @@ test('pilot fails closed when disabled or handoff is not approved', async t => {
   writeFileSync(f.settings.approvalFile, '{"digest":"outdated"}');
   assert.equal((await f.request('/challenge', { address: f.wallet.address, chainId: 8453 })).status, 503);
   assert.equal(f.calls.length, 0);
+});
+
+test('a forwarded private invitation accepts only the current signer and revokes existing sessions and challenges', async t => {
+  let link;
+  const f = await fixture(t, { profileIdentity: wallet => link?.wallets.includes(wallet)
+    ? link : { originWallet: wallet, currentWallet: wallet, wallets: [wallet] } });
+  const old = f.wallet.address.toLowerCase(), fresh = f.other.address.toLowerCase();
+  f.access({ enabled: true, wallets: [old] });
+  const signed = await f.login();
+  const outstanding = await f.request('/challenge', { address: old, chainId: 8453 });
+  const oldSignature = await f.wallet.signMessage(outstanding.body.message);
+  link = { originWallet: old, currentWallet: fresh, wallets: [old, fresh] };
+  assert.equal((await f.request('/invitation', { address: old, chainId: 8453 })).body.invited, false);
+  assert.equal((await f.request('/challenge', { address: old, chainId: 8453 })).status, 403);
+  assert.equal((await f.request('/session', { message: outstanding.body.message, signature: oldSignature })).status, 403);
+  assert.equal((await f.request('/usage', null, signed.token, 'GET')).status, 403);
+  const migrated = await f.login(f.other);
+  assert.equal(migrated.wallet, fresh);
+  assert.equal((await f.request('/reviews', null, migrated.token, 'GET')).status, 200);
+  f.access({ enabled: true, wallets: [] });
+  assert.equal((await f.request('/usage', null, migrated.token, 'GET')).status, 403);
+});
+
+test('configured identity service failure never falls back to a raw invitation', async t => {
+  let response = Response.json({ error: 'restoring' }, { status: 503 });
+  const f = await fixture(t, { settings: { profileIdentityUrl: 'https://worker.example/api/wallet-migration/identity' },
+    identityFetch: async (url, options) => {
+      assert.equal(url.origin, 'https://worker.example');
+      assert.equal(options.cache, 'no-store');
+      assert.equal(options.redirect, 'error');
+      return response;
+    } });
+  const body = { address: f.wallet.address, chainId: 8453 };
+  assert.equal((await f.request('/challenge', body)).status, 503);
+  response = Response.json({ currentWallet: f.wallet.address, wallets: [] });
+  assert.equal((await f.request('/invitation', body)).status, 503);
 });
 
 test('address-only sessions do not expose or capture private review records', async t => {

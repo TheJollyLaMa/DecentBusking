@@ -54,6 +54,135 @@ async function fixture(options = {}) {
 const firstProjectInput = () => input({ application: 'decentcanopy', template: 'first-project',
   qualificationVersion: 'canopy-first-project-v1', fund: 'decentcanopy-promotionals', asset: 'usdc',
   title: 'First Project', maxAwards: 12, rewardUnits: '5000000', budgetUnits: '60000000' });
+
+function migrationFixture() {
+  const links = new Map();
+  return {
+    link(from, to) {
+      const wallets = [from, to].map(w => w.address.toLowerCase());
+      const profile = { originWallet: wallets[0], currentWallet: wallets[1], wallets };
+      for (const w of wallets) links.set(w, profile);
+    },
+    profileIdentity: w => links.get(w) || { originWallet: w, currentWallet: w, wallets: [w] },
+  };
+}
+
+test('linked profiles continue inviter attribution, curated eligibility, minted evidence and distinct votes without moving payment authority', async () => {
+  const m = migrationFixture(), artist = Wallet.createRandom(), current = Wallet.createRandom();
+  const ref = alice.address.toLowerCase(), subject = artist.address.toLowerCase(), newArtist = current.address.toLowerCase();
+  const f = await fixture({ profileIdentity: m.profileIdentity, readPlaylist: () => [{ trackId: 'linked-track', tokenId: '7',
+    mintStatus: 'minted', title: 'New mint', mintRecipient: newArtist }] });
+  const c = await f.create(input({ template: 'musician-referral', rewardUnits: '25000000', budgetUnits: '150000000',
+    maxAwards: 6, curatedReferrers: [alice.address] }));
+  f.setBalance(150000000n);
+  await f.publish(c);
+  await f.exec({ action: 'set-inviter', referrer: alice.address }, artist);
+  const radio = (w, n) => f.service.recordRadioVote({ wallet: w.address, voterId: 'same-browser-and-profile', playId: `linked-${n}` });
+  await radio(artist, 0);
+  m.link(alice, bob); m.link(artist, current);
+  const before = f.stored().revision;
+  await assert.rejects(radio(artist, 1), /current profile wallet/);
+  await assert.rejects(f.exec({ action: 'set-inviter', referrer: bob.address }, current), /already recorded/);
+  await assert.rejects(f.join(c, current, bob.address), /Already registered/);
+  await assert.rejects(f.exec({ action: 'vote', campaignId: c.id, subjectWallet: artist.address, playId: 'linked-1',
+    voterId: 'same-browser-and-profile', vote: 1 }, current), /own wallet/);
+  assert.equal(f.stored().revision, before);
+  assert.equal((await radio(current, 0))[0].outcome, 'already');
+  for (let i = 1; i < 10; i++) await radio(current, i);
+  const snapshot = await f.view(bob);
+  assert.equal(snapshot.viewerWallet, bob.address.toLowerCase());
+  assert.equal(snapshot.participantStats[0].invited, true);
+  assert.deepEqual(snapshot.members.map(r => r.wallet), [ref, subject]);
+  assert.equal(snapshot.votes.length, 10);
+  assert.equal(snapshot.votes.at(-1).signerWallet, newArtist);
+  const [claim] = snapshot.claims;
+  assert.deepEqual([claim.wallet, claim.subjectWallet, claim.qualification.track.mintRecipient], [ref, subject, newArtist]);
+  await assert.rejects(f.exec({ action: 'claim', campaignId: c.id, musicianWallet: newArtist, evidence: 'Again?' }, bob), /already recorded/);
+  const forged = await f.body({ action: 'set-inviter', referrer: dave.address }, alice, { address: bob.address });
+  await assert.rejects(f.service.execute(forged, origin), /authorization/);
+  await assert.rejects(f.exec({ action: 'set-inviter', referrer: current.address }, bob), /loop/);
+  const approved = (await f.exec({ action: 'review', claimId: claim.id, decision: 'approved', reason: 'Reviewed linked musician' })).claims[0];
+  assert.equal(approved.legs[0].nextPaymentWallet, undefined);
+  assert.equal(f.shared.promotionWorkReference(approved, 'referrer'), f.shared.promotionWorkReference(claim, 'referrer'));
+  assert.deepEqual(await f.service.syncCampaigns(), { joined: 0, claimed: 0 });
+  const state = await f.service.publicState();
+  const { referralJourney } = await import('../js/referral-journey.mjs');
+  const journey = referralJourney(state, current.address, { campaignId: c.id, now: epoch });
+  assert.equal(journey.inviter, ref);
+  assert.equal(journey.steps.find(s => s.id === 'review').status, 'done');
+  assert.equal(state.participantProfiles.filter(p => p.wallet === bob.address.toLowerCase()).length, 1);
+});
+
+test('promotion migration evidence blocks independent destination records before link and refuses their use even if linking races', async () => {
+  const m = migrationFixture();
+  const f = await fixture({ profileIdentity: m.profileIdentity });
+  const c = await f.create(); await f.publish(c); await f.join(c, alice); await f.join(c, bob);
+  const claim = await f.claim(c, alice);
+  const check = () => f.service.migrationEvidence(alice.address, bob.address);
+  const revision = f.stored().revision;
+  assert.ok((await check()).items.some(i => i.blocksLink && i.status === 'blocked'));
+  m.link(alice, bob);
+  assert.ok((await check()).items.some(i => i.blocksLink));
+  await assert.rejects(f.claim(c, bob), /Conflicting promotion/);
+  await assert.rejects(f.exec({ action: 'set-inviter', referrer: carol.address }, alice), /current profile wallet/);
+  await assert.rejects(f.exec({ action: 'review', claimId: claim.id, decision: 'approved', reason: 'Collision' }), /Conflicting promotion/);
+  assert.equal(f.stored().revision, revision);
+});
+
+test('linking during asynchronous verification cannot journal a stale signer vote', async () => {
+  const m = migrationFixture();
+  const f = await fixture({ profileIdentity: m.profileIdentity, voteOnRadio: async v => { m.link(alice, bob); return v; } });
+  const c = await f.create(); await f.publish(c); await f.join(c, alice);
+  await assert.rejects(f.exec({ action: 'vote', campaignId: c.id, playId: 'race-song', voterId: 'race-browser-00000000', vote: 1 }, alice), /migration changed/);
+  assert.equal(f.stored().votes.length, 0);
+});
+
+test('gift and Supporter payments pin the independently resolved payee, retain the earning reference, and report old-wallet preparations', async () => {
+  const m = migrationFixture(), source = alice.address.toLowerCase(), target = bob.address.toLowerCase();
+  let route = source;
+  const f = await fixture({ profileIdentity: m.profileIdentity, resolveBuskingPayee: w => w === source ? route : w,
+    readPlaylist: () => [{ trackId: 'gift-track', title: 'Gift track', tokenId: '1', mintStatus: 'minted', mintRecipient: carol.address }] });
+  const campaign = await f.create(input({ template: 'musician-referral', asset: 'eth', maxAwards: 1, requiredVotes: 1,
+    rewardUnits: '200', budgetUnits: '200', legAmounts: { referrer: '100', musician: '100', 'dbusk-top10': '0', 'dbusk-playback': '0' },
+    curatedReferrers: [alice.address], gifts: [{ trigger: 'top', amountUnits: '11', supporter: true }] }));
+  await f.publish(campaign); await f.join(campaign, alice); await f.join(campaign, carol, source);
+  await f.exec({ action: 'vote', campaignId: campaign.id, subjectWallet: carol.address, voterId: 'gift-browser-00000000', playId: 'song', vote: 1 }, carol);
+  const [claim] = (await f.exec({ action: 'claim', campaignId: campaign.id, musicianWallet: carol.address, evidence: 'Qualified' }, alice)).claims;
+  await f.exec({ action: 'review', claimId: claim.id, decision: 'approved', reason: 'Reviewed conversion' });
+  await f.exec({ action: 'award-gifts', campaignId: campaign.id });
+  await f.exec({ action: 'prepare-payment', legId: 'referrer', claimId: claim.id });
+  m.link(alice, bob); route = target;
+  const evidence = () => f.service.migrationEvidence(source, target);
+  let items = (await evidence()).items;
+  assert.ok(items.some(i => i.key.endsWith(`${claim.id}:referrer`) && i.status === 'blocked' && !i.blocksLink));
+  assert.ok(items.some(i => i.key.includes(':gift:') && i.status === 'done'));
+  const gift = { campaignId: campaign.id, giftId: 'gift-top', wallet: source };
+  await assert.rejects(f.exec({ action: 'prepare-gift', ...gift }), /destination changed/);
+  await f.exec({ action: 'prepare-gift', ...gift, expectedRecipient: target });
+  const lot = { campaignId: campaign.id, wallet: source };
+  await assert.rejects(f.exec({ action: 'prepare-supporter', ...lot, expectedRecipient: source }), /destination changed/);
+  await f.exec({ action: 'prepare-supporter', ...lot, expectedRecipient: target });
+  route = dave.address.toLowerCase();
+  await f.exec({ action: 'release-gift-preparation', ...gift, confirmNoBroadcast: true, reason: 'Confirmed no broadcast' });
+  await assert.rejects(f.exec({ action: 'prepare-gift', ...gift, expectedRecipient: route }), /destination changed/);
+  await f.exec({ action: 'prepare-gift', ...gift, expectedRecipient: target });
+  const iface = new Interface(['event PayrollPaid(bytes32 indexed fundId,address indexed asset,address indexed recipient,uint256 amount,bytes32 workReference,bytes32 repositoryIdHash,bytes32 contributorIdHash,string metadataUri,bytes32 metadataHash)']);
+  const proof = (w, refWallet) => ({ status: 1, to: routerAddress, blockNumber: 99, logs: [{ address: routerAddress,
+    ...iface.encodeEventLog('PayrollPaid', [id(campaign.fund), f.shared.PROMOTIONS_ETH, w, 11n,
+      id(f.shared.promotionWorkReference({ campaignId: campaign.id, wallet: refWallet }, gift.giftId)), id('repo'), id('winner'), '', ZeroHash]) }] });
+  for (const [w, ref] of [[source, source], [target, target]]) {
+    f.setReceipt(proof(w, ref)); await assert.rejects(f.exec({ action: 'reconcile-gift', ...gift, txHash }), /proofs/);
+  }
+  f.setReceipt(proof(target, source)); await f.exec({ action: 'reconcile-gift', ...gift, txHash });
+  const nft = f.shared.SUPPORTER_REWARD, transfers = new Interface(f.shared.SUPPORTER_REWARD_ABI), nftHash = '0x' + '99'.repeat(32);
+  const transfer = w => ({ status: 1, to: nft.contract, blockNumber: 99, logs: [{ address: nft.contract,
+    ...transfers.encodeEventLog('TransferSingle', [owner.address, owner.address, w, nft.tokenId, 1]) }] });
+  f.setReceipt(transfer(source)); await assert.rejects(f.exec({ action: 'reconcile-supporter', ...lot, txHash: nftHash }), /Missing a transfer/);
+  f.setReceipt(transfer(target)); await f.exec({ action: 'reconcile-supporter', ...lot, txHash: nftHash });
+  items = (await evidence()).items;
+  for (const hash of [txHash, nftHash]) assert.ok(items.some(i => i.status === 'done' && i.evidence.includes(target) && i.evidence.includes(hash)));
+  assert.deepEqual(f.shared.supporterRewardQueue((await f.view()).campaigns).map(r => [r.wallet, r.recipient, r.status]), [[source, target, 'delivered']]);
+});
 const mixedReferralInput = (shared, extra = {}) => input({
   template: 'musician-referral', settlementVersion: shared.REFERRAL_MIXED_SETTLEMENT_VERSION,
   asset: 'mixed', rewardUnits: '1', budgetUnits: '8', maxAwards: 8, requiredVotes: 10,
@@ -240,6 +369,22 @@ test('First Project rechecks public mint/listing evidence on claim, steward revi
   const restored = createPromotions({ ...f.cfg, restore: async () => f.stored() });
   assert.equal((await restored.publicState()).claims[0].status, 'payment-pending');
   assert.equal(f.shared.promotionWorkReference(claim), `decentcanopy:first-project:v1:8453:${alice.address.toLowerCase()}`);
+});
+test('a Busking profile link does not assume Canopy membership, payee or signing authority', async () => {
+  const m = migrationFixture(), source = alice.address.toLowerCase(), target = bob.address.toLowerCase();
+  const f = await fixture({ application: 'decentcanopy', profileIdentity: m.profileIdentity, resolveBuskingPayee: () => target,
+    readFirstProject: async args => verifiedProject(args) });
+  const c = await f.create(firstProjectInput());
+  await f.publish(c); await f.join(c); const claim = await f.claim(c);
+  m.link(alice, bob);
+  assert.equal((await f.view(bob)).participation.length, 0);
+  await assert.rejects(f.claim(c, bob), /Register before/);
+  await f.exec({ action: 'review', claimId: claim.id, decision: 'approved', reason: 'Reviewed', confirmParticipantReview: true });
+  await assert.rejects(f.exec({ action: 'prepare-payment', claimId: claim.id, expectedRecipient: target }), /destination changed/);
+  await f.exec({ action: 'prepare-payment', claimId: claim.id, expectedRecipient: source });
+  const { items } = await f.service.migrationEvidence(source, target);
+  assert.ok(items.some(i => i.key.includes(claim.id) && i.status === 'blocked' && i.evidence.includes(source)));
+  assert.ok(items.every(i => !i.blocksLink));
 });
 test('First Project reserves exactly twelve rewards and cannot pay a wallet again in another Canopy campaign', async () => {
   const f = await fixture({ application: 'decentcanopy', readFirstProject: async args => verifiedProject(args) });
@@ -1319,6 +1464,72 @@ test('payment proof must match fund, token, amount, reference, recipient and act
   assert.equal(paid.campaigns[0].paidUnits, '10000000');
   await assert.rejects(f.exec({ action: 'prepare-payment', claimId: claim.id }), /not approved/);
 });
+
+test('a newly prepared migrated payout is bound to the reviewed destination and preserves its work reference', async () => {
+  const old = alice.address.toLowerCase(), fresh = dave.address.toLowerCase();
+  let destination = old;
+  const f = await fixture({ resolveBuskingPayee: wallet => wallet === old ? destination : wallet });
+  const campaign = await f.create();
+  await f.publish(campaign);
+  await f.join(campaign, alice);
+  const claim = await f.claim(campaign, alice);
+  const reference = f.shared.promotionWorkReference(claim);
+  const claimId = claim.id;
+  await f.exec({ action: 'review', claimId, decision: 'approved', reason: 'Delivery verified' });
+
+  const iface = new Interface([
+    'event PayrollPaid(bytes32 indexed fundId,address indexed asset,address indexed recipient,uint256 amount,bytes32 workReference,bytes32 repositoryIdHash,bytes32 contributorIdHash,string metadataUri,bytes32 metadataHash)',
+    'event Transfer(address indexed from,address indexed to,uint256 value)',
+  ]);
+  const receipt = recipient => ({ status: 1, to: routerAddress, blockNumber: 99, logs: [
+    { address: routerAddress, ...iface.encodeEventLog('PayrollPaid', [id(claim.fund), f.shared.PROMOTIONS_USDC,
+      recipient, BigInt(claim.amountUnits), id(reference), id('repo'), id('alice'), '', ZeroHash]) },
+    { address: f.shared.PROMOTIONS_USDC, ...iface.encodeEventLog('Transfer', [routerAddress, recipient, BigInt(claim.amountUnits)]) },
+  ] });
+
+  destination = fresh;
+  assert.equal((await f.service.publicState()).claims[0].nextPaymentWallet, fresh);
+  assert.equal(f.stored().claims[0].nextPaymentWallet, undefined, 'the read-time destination is not a paid receipt');
+  await assert.rejects(f.exec({ action: 'prepare-payment', claimId }), /destination changed/);
+  await assert.rejects(f.exec({ action: 'prepare-payment', claimId, expectedRecipient: old }), /destination changed/);
+  const prepared = (await f.exec({ action: 'prepare-payment', claimId, expectedRecipient: fresh })).claims[0];
+  assert.equal(prepared.preparedWallet, fresh);
+  assert.equal(prepared.wallet, old);
+  assert.equal(f.shared.promotionWorkReference(prepared), reference);
+  await f.exec({ action: 'release-payment-preparation', claimId, confirmNoBroadcast: true, reason: 'Reviewed wallet history' });
+
+  const { createPromotions } = await import('../discord-bot/promotions.js');
+  const restored = createPromotions(f.cfg);
+  assert.equal((await restored.publicState()).claims[0].preparedWallet, fresh);
+  const reconcile = async () => restored.execute(await f.body({ action: 'reconcile', claimId, txHash,
+    revision: (await restored.publicState()).revision }), origin);
+  f.setReceipt(receipt(old));
+  await assert.rejects(reconcile(), /proofs/);
+  f.setReceipt(receipt(fresh));
+  const paid = (await reconcile()).claims[0];
+  assert.equal(paid.status, 'paid');
+  assert.equal(paid.preparedWallet, fresh);
+  assert.equal(paid.wallet, old);
+  assert.equal(f.shared.promotionWorkReference(paid), reference);
+});
+
+test('a preparation made before migration retains its original destination after release', async () => {
+  const old = alice.address.toLowerCase(), fresh = dave.address.toLowerCase();
+  let destination = old;
+  const f = await fixture({ resolveBuskingPayee: wallet => wallet === old ? destination : wallet });
+  const campaign = await f.create();
+  await f.publish(campaign);
+  await f.join(campaign, alice);
+  const { id: claimId } = await f.claim(campaign, alice);
+  await f.exec({ action: 'review', claimId, decision: 'approved', reason: 'Delivery verified' });
+  await f.exec({ action: 'prepare-payment', claimId });
+  await f.exec({ action: 'release-payment-preparation', claimId, confirmNoBroadcast: true, reason: 'Reviewed wallet history' });
+  destination = fresh;
+  assert.equal((await f.view()).claims[0].nextPaymentWallet, undefined);
+  await assert.rejects(f.exec({ action: 'prepare-payment', claimId, expectedRecipient: fresh }), /destination changed/);
+  assert.equal((await f.exec({ action: 'prepare-payment', claimId, expectedRecipient: old })).claims[0].status, 'payment-pending');
+});
+
 test('reverted payments release only their own hash; failed storage stops further writes', async () => {
   const f = await fixture(); const c = await f.create(); await f.publish(c); await f.join(c);
   const claim = await f.claim(c);
@@ -2061,12 +2272,14 @@ test('approved Supporter gifts enter payroll immediately, deduplicate, and survi
 
 test('ENS name gifts require recipient choice, admin price approval, and verified mainnet ownership', async () => {
   const musician = Wallet.createRandom();
+  const migration = migrationFixture();
   const ensCommitHash = '0x' + 'cd'.repeat(32);
   const ensRegisterHash = '0x' + 'de'.repeat(32);
   const ensCommitBlockHash = '0x' + '34'.repeat(32);
   const ensRegisterBlockHash = '0x' + '56'.repeat(32);
   let premium = 0n, commitState = 'active';
   const f = await fixture({
+    profileIdentity: migration.profileIdentity,
     readPlaylist: () => [{ trackId: 'ens-gift-track', title: 'Minted track', mintStatus: 'minted',
       tokenId: '71', mintRecipient: musician.address }],
     readSupporterInventory: async () => ({ erc1155: true, balanceUnits: 11n }),
@@ -2105,7 +2318,10 @@ test('ENS name gifts require recipient choice, admin price approval, and verifie
   assert.equal(award.ensName.status, 'owed');
   await assert.rejects(f.exec({ action: 'choose-ens-name', campaignId: campaign.id, giftId: award.id,
     label: 'myname' }, bob), /no selectable ENS name gift/);
-  await f.exec({ action: 'choose-ens-name', campaignId: campaign.id, giftId: award.id, label: 'myname.eth' }, alice);
+  migration.link(alice, bob);
+  await assert.rejects(f.exec({ action: 'choose-ens-name', campaignId: campaign.id, giftId: award.id, label: 'myname.eth' }, alice), /current profile wallet/);
+  await f.exec({ action: 'choose-ens-name', campaignId: campaign.id, giftId: award.id, label: 'myname.eth' }, bob);
+  assert.ok((await f.service.migrationEvidence(alice.address, bob.address)).items.some(i => i.key.includes(':ens:') && i.status === 'blocked'));
   premium = 1n;
   await assert.rejects(f.exec({ action: 'approve-ens-name', campaignId: campaign.id,
     giftId: award.id, wallet: alice.address }), /Premium ENS names/);
@@ -2141,13 +2357,13 @@ test('ENS name gifts require recipient choice, admin price approval, and verifie
   f.setTime(Date.parse(campaign.claimDeadline) + 1);
   const { activeReferralInvites } = await import('../js/profile-inbox.mjs');
   const publicState = await f.service.publicState();
-  const cards = activeReferralInvites(publicState, alice.address, Date.parse(campaign.claimDeadline) + 1);
+  const cards = activeReferralInvites(publicState, bob.address, Date.parse(campaign.claimDeadline) + 1);
   assert.equal(cards.length, 1, 'the public profile keeps the card while the approved referral payout is owed');
   assert.equal(cards[0].giftAwards[0].ensName.name, 'myname.eth');
   const monthLater = Date.parse(delivered.deliveredAt) + 30 * 86400000;
-  assert.equal(activeReferralInvites(publicState, alice.address, monthLater)[0]?.forYou, 'unsettled', 'the approved referral payout keeps the card until it is paid');
+  assert.equal(activeReferralInvites(publicState, bob.address, monthLater)[0]?.forYou, 'unsettled', 'the approved referral payout keeps the card until it is paid');
   const { campaignHistory } = await import('../js/campaign-history.mjs');
-  const [history] = campaignHistory(publicState, alice.address, monthLater);
+  const [history] = campaignHistory(publicState, bob.address, monthLater);
   assert.equal(history.gifts[0].ensName.name, 'myname.eth', 'renewal details stay reachable in Campaign history');
   assert.ok(history.receipts.some(receipt => receipt.kind === 'ens'));
 });

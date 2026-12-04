@@ -25,6 +25,24 @@ window._wallet = {
   provider: null,   // ethers.BrowserProvider (or null)
   chainId:  null,   // chain ID as a Number (or null)
 };
+const DISCONNECTED_KEY = 'decentbusking:wallet-disconnected';
+let disconnected = false;
+let revision = 0;
+try {
+  disconnected = window.sessionStorage?.getItem(DISCONNECTED_KEY) === '1';
+} catch (error) {
+  console.warn('[wallet] cannot read connection preference:', error.message);
+}
+
+function rememberDisconnected(value) {
+  disconnected = value;
+  try {
+    if (value) window.sessionStorage?.setItem(DISCONNECTED_KEY, '1');
+    else window.sessionStorage?.removeItem(DISCONNECTED_KEY);
+  } catch (error) {
+    console.warn('[wallet] cannot save connection preference:', error.message);
+  }
+}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -38,7 +56,8 @@ function _dispatch(eventName) {
   }));
 }
 
-async function _applyAccounts(accounts) {
+async function _applyAccounts(accounts, request = ++revision) {
+  if (disconnected || request !== revision) return;
   if (!accounts || accounts.length === 0) {
     window._wallet.address  = null;
     window._wallet.signer   = null;
@@ -52,6 +71,7 @@ async function _applyAccounts(accounts) {
     const provider = new ethers.BrowserProvider(window.ethereum);
     const signer   = await provider.getSigner();
     const network  = await provider.getNetwork();
+    if (disconnected || request !== revision) return;
 
     window._wallet.address  = accounts[0];
     window._wallet.signer   = signer;
@@ -75,12 +95,21 @@ export async function connectWallet() {
     console.warn('[wallet] MetaMask not available');
     return;
   }
+  rememberDisconnected(false);
+  const request = ++revision;
   try {
     const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
-    await _applyAccounts(accounts);
+    await _applyAccounts(accounts, request);
   } catch (err) {
     console.warn('[wallet] connect cancelled or failed:', err.message);
   }
+}
+
+export function disconnectWallet() {
+  rememberDisconnected(true);
+  revision++;
+  Object.assign(window._wallet, { address: null, signer: null, provider: null, chainId: null });
+  _dispatch('wallet-disconnected');
 }
 
 /**
@@ -95,6 +124,7 @@ export function initWallet() {
   // Expose connect() on the global object so shadow-DOM components can call it
   // without needing a direct module import.
   window._wallet.connect = connectWallet;
+  window._wallet.disconnect = disconnectWallet;
 
   if (!window.ethereum) {
     console.info('[wallet] MetaMask not detected — wallet features disabled.');
@@ -103,23 +133,30 @@ export function initWallet() {
 
   // React to the user switching accounts in MetaMask.
   window.ethereum.on('accountsChanged', async (accounts) => {
+    if (disconnected) return;
     await _applyAccounts(accounts);
   });
 
   // React to chain/network changes.
   window.ethereum.on('chainChanged', async () => {
+    if (disconnected) return;
+    const request = ++revision;
     // Re-fetch accounts to rebuild provider state after a chain switch.
     try {
       const accounts = await window.ethereum.request({ method: 'eth_accounts' });
-      await _applyAccounts(accounts);
-    } catch (_) {}
+      await _applyAccounts(accounts, request);
+    } catch (error) {
+      console.warn('[wallet] network change check failed:', error.message);
+    }
   });
 
   // Auto-connect silently if already authorised (no browser popup).
+  if (disconnected) return;
+  const request = ++revision;
   window.ethereum.request({ method: 'eth_accounts' })
     .then(accounts => {
       if (accounts && accounts.length > 0) {
-        _applyAccounts(accounts);
+        _applyAccounts(accounts, request);
       }
     })
     .catch(err => {

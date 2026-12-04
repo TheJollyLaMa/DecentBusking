@@ -172,5 +172,12 @@
     "aliases": ["eth name", "ens name", "ens gift", "name gift", "free ens", "renew my ens", "renew the name", "renew my name", "one year name"],
     "terms": ["ENS one-year eth name gift Ethereum mainnet registration recipient renew expiry grace period cap"],
     "files": ["docs/PROMOTIONS.md", "js/ens-name-gift.mjs", "js/profile-inbox.mjs"]
+  },
+  {
+    "id": "wallet-change",
+    "entryFiles": ["README.md"],
+    "aliases": ["new wallet", "change wallet", "change wallets", "changing wallets", "change my wallet", "switch wallet", "switch wallets", "migrate wallet", "migrate wallets", "migrate my wallet", "wallet migration", "move my nfts", "old wallet", "discord name", "discord avatar", "unlink discord", "relink discord", "creator-link"],
+    "terms": ["wallet migration profile Discord link unlink creator-link"],
+    "files": ["README.md"]
   }
 ]

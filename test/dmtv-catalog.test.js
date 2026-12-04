@@ -51,6 +51,22 @@ test('registrar backfills, picks up a later video mint and adds radio without du
     probe: async () => ({ radio: true, video: true }),
     log: { log() {}, warn() {} },
   });
+
+  test('direct video quotes follow the proved payee; catalog sync cannot silently change an existing reservation destination', async () => {
+    const { dmtvCatalogEntries, createDmtvCatalogRegistrar } = await import('../discord-bot/dmtv-catalog.js');
+    const destination = '0x3333333333333333333333333333333333333333';
+    const [entry] = dmtvCatalogEntries({ nfts: [nft], playlist: [], directPayees: { [creator]: destination } });
+    assert.equal(entry.creator, destination);
+    assert.equal(entry.nft.creator, creator, 'NFT provenance is unchanged');
+    const warnings = [], writes = [];
+    const run = createDmtvCatalogRegistrar({ getEntries: () => [entry], contract: {
+      videos: () => ({ creator, mediaHash: entry.mediaHash, lanes: 1 }), configureVideo: (...args) => writes.push(args) },
+      getCreator: () => destination, requiresSteward: (from, to) => from === creator && to === destination,
+      log: { warn: text => warnings.push(text) } });
+    assert.equal(await run(), 0);
+    assert.equal(writes.length, 0);
+    assert.match(warnings[0], /steward update/);
+  });
   const initial = run();
   assert.equal(run(), initial);
   assert.equal(await initial, 1);

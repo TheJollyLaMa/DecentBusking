@@ -1,6 +1,7 @@
 import { workerEnsProvider } from './ens-client.mjs?v=20261016-ens-worker';
 import { resolveCreatorENS, creatorImageURL, creatorPresentation } from './creator-profile-data.mjs?v=20261119-musician-care';
 import { isAdminWallet } from './admin-access.mjs';
+import { promotionRecordWallet } from './promotions.mjs';
 
 const lower = value => String(value || '').toLowerCase();
 const isWallet = value => /^0x[0-9a-f]{40}$/i.test(String(value || ''));
@@ -43,8 +44,8 @@ export function loadPromotionsState(fetchImpl = globalThis.fetch) {
 }
 
 /** Journal records win over the founding roster; returns null when nobody is recorded. */
-export function inviterFor(wallet, { inviters = [], roster = [] } = {}) {
-  const target = lower(wallet);
+export function inviterFor(wallet, { inviters = [], roster = [], profileLinks } = {}) {
+  const target = promotionRecordWallet({ profileLinks }, wallet);
   if (!isWallet(target)) return null;
   const record = inviters.find(item => item.wallet === target);
   if (record) return { wallet: record.referrer, name: '', source: 'journal', at: record.at };
@@ -54,17 +55,19 @@ export function inviterFor(wallet, { inviters = [], roster = [] } = {}) {
 
 /** Everyone needs a recorded inviter except the root admin and founding roots; invitation links (`journalOnly`) ask anyone without a signed record, admin included, so the link can be previewed. */
 // Invitation links need a signed journal record for campaign credit, so `journalOnly` ignores the founding roster.
-export function needsInviter(wallet, { inviters = [], roster = [], admin = isAdminWallet, journalOnly = false } = {}) {
-  const target = lower(wallet);
-  if (!isWallet(target) || (!journalOnly && admin(target)) || inviterFor(target, { inviters, roster: journalOnly ? [] : roster })) return false;
+export function needsInviter(wallet, { inviters = [], roster = [], profileLinks, admin = isAdminWallet, journalOnly = false } = {}) {
+  const target = promotionRecordWallet({ profileLinks }, wallet);
+  const link = profileLinks?.[lower(wallet)];
+  if (!isWallet(target) || (link && link.currentWallet !== lower(wallet)) ||
+      (!journalOnly && admin(lower(wallet))) || inviterFor(target, { inviters, roster: journalOnly ? [] : roster })) return false;
   const foundingRoot = roster.some(item => item.referredBy === target) && !roster.some(item => item.wallet === target);
   return !foundingRoot;
 }
 
 /** Only the selected referrers from open campaigns; the roster supplies names, not extra choices.
  * `includeSelf` keeps a referrer's own chip (flagged `self`) so they can preview the card newcomers see. */
-export function inviterChoices(wallet, { roster = [], campaigns = [], campaignId = '', now = Date.now(), includeSelf = false } = {}) {
-  const self = lower(wallet);
+export function inviterChoices(wallet, { roster = [], campaigns = [], profileLinks, campaignId = '', now = Date.now(), includeSelf = false } = {}) {
+  const self = promotionRecordWallet({ profileLinks }, wallet);
   const choices = new Map();
   for (const campaign of campaigns) {
     if (campaignId && campaign.id !== campaignId || campaign.template !== 'musician-referral' ||
@@ -203,7 +206,7 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
   if (openDialog) return openDialog;
   const wallet = lower(current.address);
   const [roster, state] = await Promise.all([loadRoster(), loadPromotionsState()]);
-  const choices = inviterChoices(wallet, { roster, campaigns: state.campaigns || [], includeSelf: true,
+  const choices = inviterChoices(wallet, { roster, campaigns: state.campaigns || [], profileLinks: state.profileLinks, includeSelf: true,
     campaignId: new URLSearchParams(location.search).get('promotion') || '' });
   const dialog = doc.createElement('dialog');
   dialog.className = 'inviter-prompt';
@@ -260,7 +263,7 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
   }
   chipBox.hidden = !choices.length;
   const ref = new URLSearchParams(location.search).get('ref');
-  const initial = ref || inviterFor(wallet, { inviters: state.inviters || [], roster })?.wallet;
+  const initial = ref || inviterFor(wallet, { ...state, roster })?.wallet;
   if (initial) {
     void prefillInviterInput(other, initial).catch(error => {
       console.warn('[inviter] ENS prefill unavailable:', error);
@@ -298,7 +301,7 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
       status.textContent = '…';
       try {
         const referrer = chosen || await resolveInput(other.value);
-        if (referrer === wallet) throw new Error('That’s you 🙂');
+        if (promotionRecordWallet(state, referrer) === promotionRecordWallet(state, wallet)) throw new Error('That’s you 🙂');
         if (record) {
           status.textContent = '✍️';
           const { signedPromotionCommand } = await import('./promotions-ui.mjs?v=20261126-eth-gifts');
@@ -327,7 +330,7 @@ export async function maybePromptInviter(options = {}, { ignoreSnooze = false, j
     if (!isWallet(wallet) || (!ignoreSnooze && snoozed.has(wallet))) return '';
     if (document.body?.classList?.contains('decentbusking-tutorial-open')) return '';
     const [roster, state] = await Promise.all([loadRoster(), loadPromotionsState()]);
-    if (!needsInviter(wallet, { inviters: state.inviters || [], roster, journalOnly })) return '';
+    if (!needsInviter(wallet, { ...state, roster, journalOnly })) return '';
     return await openInviterPrompt(options);
   } catch {
     return '';
@@ -344,7 +347,7 @@ export async function renderReferredBadge(element, { wallet, own = false, state 
   const current = () => element.dataset.render === token;
   const [roster, promotions] = await Promise.all([loadRoster(), state ? Promise.resolve(state) : loadPromotionsState()]);
   if (!current()) return;
-  const inviter = inviterFor(target, { inviters: promotions.inviters || [], roster });
+  const inviter = inviterFor(target, { ...promotions, roster });
   const doc = element.ownerDocument;
   if (!inviter) {
     if (!own) { element.hidden = true; element.replaceChildren(); return; }
@@ -398,7 +401,7 @@ export function watchInviterLink({ doc = document, search = globalThis.location?
       const wallet = lower(window._wallet?.address);
       if (isWallet(wallet)) {
         const state = await loadPromotionsState();
-        if (!(state.inviters || []).some(item => item.wallet === wallet)) {
+        if (!inviterFor(wallet, state)) {
           await openInviterPrompt({ source: 'discord', doc });
           return;
         }

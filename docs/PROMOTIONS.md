@@ -4,6 +4,12 @@ The admin panel supports small, capped, owner-reviewed promotional pilots.
 Deploying the code does not create, publish, announce, fund, approve, or pay
 any offer. An actual funded pilot requires separate steward authorization.
 
+### Wallet migration
+
+Busking membership, inviter, vote and award records keep their historical wallet and work reference. After a verified profile link, sign with the **current** wallet. Independent records on a proposed destination require steward review; they are not merged. The worker's synchronous `profileIdentity(wallet)` option supplies `{originWallet,currentWallet,wallets}` for participation only. It does not grant admin permissions or select a payee.
+
+Only `resolveBuskingPayee(wallet)` can change a *new* Busking Base payout or Supporter transfer. A prepared item keeps its recipient, including after release/retry. ENS registrations and Canopy obligations retain their original owners. `await promotions.migrationEvidence(oldWallet,newWallet)` reads the checkpoint without writing; check for errors and `blocksLink` before linking, and for unresolved items before completing a migration.
+
 Admin DCal's campaign selector combines the presets and saved reusable campaigns;
 **Custom** is last. Browsing uses public GET without signing. Custom campaigns
 reuse the promotion draft/checkpoint and protected save commands. Reusing a saved

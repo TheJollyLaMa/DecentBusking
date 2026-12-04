@@ -12,7 +12,7 @@ import { isAdminWallet } from './admin-access.mjs';
 import { escapeLive as escape } from './live-bookings.mjs';
 import { routerPayout as sharedRouterPayout } from './promotion-payout.mjs';
 import { workerEnsProvider } from './ens-client.mjs?v=20261016-ens-worker';
-import { isMixedAssetReferral, referralLegAsset, campaignMoneyText } from './promotions.mjs';
+import { isMixedAssetReferral, referralLegAsset, campaignMoneyText, promotionRecordWallet } from './promotions.mjs';
 
 const service = () => {
   const value = window.DecentConfig?.ipfsUploadServiceUrl;
@@ -70,12 +70,12 @@ export async function recordMusicianReferralUpload({ referrer, trackId } = {}) {
   const w = await wallet();
   // Evidence freezes once a claim exists; a later upload has nothing to add, so skip the extra signatures.
   if ((publicState.claims || []).some(claim => claim.campaignId === campaign.id && claim.status !== 'rejected' &&
-      claim.subjectWallet === w.address.toLowerCase())) return null;
+      claim.subjectWallet === promotionRecordWallet(publicState, w.address, campaign))) return null;
   const referrerWallet = await resolvedWallet(referral, w.provider);
   const mine = await signed({ action: 'view' });
   const member = mine.members?.find(item => item.campaignId === campaign.id &&
-    item.wallet === w.address.toLowerCase());
-  if (member && member.referrer === referrerWallet.toLowerCase() && !trackId) return mine;
+    item.wallet === promotionRecordWallet(mine, w.address, campaign));
+  if (member && member.referrer === promotionRecordWallet(mine, referrerWallet, campaign) && !trackId) return mine;
   return member
     ? signed({ action: 'correct-my-attribution', campaignId: campaign.id, referrer: referrerWallet,
         trackId, reason: 'Attributed at first upload in the active musician referral campaign' })
@@ -188,24 +188,40 @@ export function publicPromotionRecords(state, campaignId) {
     ${claims.map(c => `<article class="promotion-card">
       <p>${escape(c.wallet)} · ${isMixedAssetReferral(campaign) ? campaignMoneyText(campaign, 'rewardUnits', money) : money(c.amountUnits, campaignAsset(campaign))} · <strong>${escape(c.status)}</strong></p>
       <p class="promotion-terms">${escape(c.evidence)}</p>
-      ${(c.legs || []).map(leg => `<p>${escape(leg.id)} · ${money(leg.amountUnits, referralLegAsset(campaign, leg.id))} · ${escape(leg.status)}${leg.recipient ? ` · ${escape(leg.recipient)}` : ` · ${escape(leg.fund)}`}${leg.match ? ` · ${money(leg.match.usdcUnits)} USDC match (${escape(leg.match.deposit.status)})${leg.match.source.txHash ? ` · <a href="https://basescan.org/tx/${escape(leg.match.source.txHash)}" target="_blank" rel="noopener">source receipt</a>` : ''}` : ''}${leg.txHash ? ` · <a href="https://basescan.org/tx/${escape(leg.txHash)}" target="_blank" rel="noopener">deposit/payment receipt</a>` : ''}</p>`).join('')}
+      ${(c.legs || []).map(leg => `<p>${escape(leg.id)} · ${money(leg.amountUnits, referralLegAsset(campaign, leg.id))} · ${escape(leg.status)}${leg.recipient ? ` · ${escape(promotionPaymentWallet(c, leg))}` : ` · ${escape(leg.fund)}`}${leg.match ? ` · ${money(leg.match.usdcUnits)} USDC match (${escape(leg.match.deposit.status)})${leg.match.source.txHash ? ` · <a href="https://basescan.org/tx/${escape(leg.match.source.txHash)}" target="_blank" rel="noopener">source receipt</a>` : ''}` : ''}${leg.txHash ? ` · <a href="https://basescan.org/tx/${escape(leg.txHash)}" target="_blank" rel="noopener">deposit/payment receipt</a>` : ''}</p>`).join('')}
       ${(c.history || []).map(h => `<p>${escape(h.at)} · ${escape(h.reviewer)} · ${escape(h.action)}: ${escape(h.reason)}</p>`).join('')}
-      ${c.status === 'paid' && /^0x[0-9a-f]{64}$/i.test(c.txHash || '') ? `<a href="https://basescan.org/tx/${escape(c.txHash)}" target="_blank" rel="noopener">Confirmed payment receipt</a>` : ''}
+      ${c.status === 'paid' && /^0x[0-9a-f]{64}$/i.test(c.txHash || '') ? `<p>Paid to ${escape(promotionPaymentWallet(c))} · <a href="https://basescan.org/tx/${escape(c.txHash)}" target="_blank" rel="noopener">Confirmed payment receipt</a></p>` : ''}
     </article>`).join('') || '<p>No claims submitted.</p>'}
     <details><summary>Evidence, referrals and activity audit data (public)</summary>
       <pre class="promotion-terms">${escape(JSON.stringify({ claims, members, votes }, null, 2))}</pre>
     </details></section>`;
 }
 const routerPayout = options => sharedRouterPayout({ ...options, routerAbi: PROMOTIONS_ROUTER_ABI });
+export function promotionPaymentWallet(claim, leg = null) {
+  const target = leg || claim;
+  return target.preparedWallet || target.nextPaymentWallet || leg?.recipient || claim.wallet;
+}
+
 export async function payPromotion({ claim, snapshot, command, status, storage = localStorage, sponsorReviewConfirmed = false, leg = null }) {
   const w = await wallet();
   if (!isAdminWallet(w.address)) throw new Error('Connect the admin wallet');
   const campaign = (snapshot.campaigns || []).find(c => c.id === claim.campaignId);
+  const recipient = promotionPaymentWallet(claim, leg);
   await routerPayout({ w, routerAddress: snapshot.routerAddress, fund: claim.fund, asset: leg ? referralLegAsset(campaign, leg.id) : campaignAsset(campaign),
-    recipientWallet: leg?.recipient || claim.wallet, amountUnits: leg?.amountUnits || claim.amountUnits,
+    recipientWallet: recipient, amountUnits: leg?.amountUnits || claim.amountUnits,
     reference: promotionWorkReference(claim, leg?.id), storage, status,
     key: `decentbusking:promotion-payment:${claim.id}${leg ? `:${leg.id}` : ''}`,
-    prepare: () => command({ action: 'prepare-payment', claimId: claim.id, legId: leg?.id, confirmRefundAndDisputeReview: sponsorReviewConfirmed }),
+    prepare: async () => {
+      const next = await command({ action: 'prepare-payment', claimId: claim.id, legId: leg?.id,
+        expectedRecipient: recipient, confirmRefundAndDisputeReview: sponsorReviewConfirmed });
+      if (recipient !== (leg?.recipient || claim.wallet)) {
+        const updated = next.claims?.find(c => c.id === claim.id);
+        const target = leg ? updated?.legs?.find(item => item.id === leg.id) : updated;
+        if (target?.status !== 'payment-pending' || target.preparedWallet !== recipient) {
+          throw new Error('Worker did not confirm the new payout destination; reconcile the preparation before retrying');
+        }
+      }
+    },
     reconcile: txHash => command({ action: 'reconcile', claimId: claim.id, legId: leg?.id, txHash }),
     isPaid: next => {
       const updated = next.claims.find(c => c.id === claim.id);
@@ -234,13 +250,21 @@ export async function sendCampaignGift({ campaign, award, snapshot, command, sta
   if (!isAdminWallet(w.address)) throw new Error('Connect the admin wallet');
   if (award.status !== 'approved') throw new Error('Gift payment is pending; reconcile it or release its preparation after wallet-history review');
   const target = { campaignId: campaign.id, giftId: award.id, wallet: award.wallet };
-  await enablePromotionRecipient({ claim: { wallet: award.wallet, status: 'approved' }, snapshot, status });
-  await routerPayout({ w, routerAddress: snapshot.routerAddress, fund: campaign.fund, asset: campaignAsset(campaign),
-    recipientWallet: award.wallet, amountUnits: award.amountUnits, storage, status,
+  const recipient = promotionPaymentWallet(award);
+  await enablePromotionRecipient({ claim: { wallet: recipient, status: 'approved' }, snapshot, status });
+  await routerPayout({ w, routerAddress: snapshot.routerAddress, fund: campaign.fund,
+    asset: award.asset ? rewardAsset(award.asset) : campaignAsset(campaign),
+    recipientWallet: recipient, amountUnits: award.amountUnits, storage, status,
     reference: promotionWorkReference({ campaignId: campaign.id, wallet: award.wallet,
       ...(campaign.application && campaign.template !== 'first-project' ? { application: campaign.application } : {}) }, award.id),
     key: `decentbusking:promotion-gift:${campaign.id}:${award.id}:${award.wallet}`,
-    prepare: () => command({ action: 'prepare-gift', ...target }),
+    prepare: async () => {
+      const next = await command({ action: 'prepare-gift', ...target, expectedRecipient: recipient });
+      if (recipient !== award.wallet) {
+        const prepared = campaignAwards(next.campaigns?.find(c => c.id === campaign.id)).find(a => a.id === award.id && a.wallet === award.wallet);
+        if (prepared?.status !== 'payment-pending' || prepared.preparedWallet !== recipient) throw new Error('Worker did not confirm the gift recipient');
+      }
+    },
     reconcile: txHash => command({ action: 'reconcile-gift', ...target, txHash }),
     isPaid: next => campaignAwards(next.campaigns.find(c => c.id === campaign.id))
       .find(item => item.id === award.id && item.wallet === award.wallet)?.status === 'paid' });
@@ -1141,6 +1165,7 @@ export function mountPublicPromotion() {
     <button type="button" data-promo-connect>Connect wallet</button>
     <button type="button" data-promo-refresh>Refresh offer</button>
     <button type="button" data-promo-mine>My participation (wallet signature)</button>
+    <p data-promo-identity-notice hidden></p>
     <div data-promo-member hidden>
       <p data-promo-activity></p>
       <label>Invited by (ENS or wallet; confirm before registration)<input data-promo-ref value="${escape(params.get('ref') || '')}"></label>
@@ -1180,8 +1205,19 @@ export function mountPublicPromotion() {
     overlay.querySelector('[data-promo-public-records]').innerHTML = publicPromotionRecords(state, campaignId);
     overlay.querySelector('[data-promo-referral-guide]').hidden = campaign?.template !== 'musician-referral';
     memberPanel.hidden = !participantState || !campaign;
+    const identityNotice = overlay.querySelector('[data-promo-identity-notice]');
+    identityNotice.hidden = true;
     if (!participantState || !campaign) return;
-    const member = participantState.members.find(m => m.campaignId === campaignId && m.wallet === participantState.viewerWallet);
+    const me = promotionRecordWallet(participantState, participantState.viewerWallet, campaign);
+    const member = participantState.members.find(m => m.campaignId === campaignId && m.wallet === me);
+    const identity = !campaign.application && participantState.profileLinks?.[participantState.viewerWallet];
+    if (identity && (!me || identity.currentWallet !== participantState.viewerWallet)) {
+      memberPanel.hidden = true;
+      identityNotice.hidden = false;
+      identityNotice.textContent = me ? `Connect ${identity.currentWallet} to manage this participation.`
+        : 'Conflicting promotion records on linked wallets. Ask the steward to review them before participating.';
+      return;
+    }
     const activity = participantState.participation.find(item => item.campaignId === campaignId);
     overlay.querySelector('[data-promo-activity]').textContent = member
       ? `Registered · ${activity.week} · ${activity.voted ? 'Song vote recorded this week' : 'No song vote recorded this week'} · Referrals for this offer: ${activity.registered} registered, ${activity.activeThisWeek} active this week, ${activity.activeDuringOffer} active during this offer`
@@ -1224,7 +1260,7 @@ export function mountPublicPromotion() {
     const musician = overlay.querySelector('[data-promo-musician]');
     musician.hidden = campaign.template !== 'musician-referral';
     musician.querySelectorAll('input').forEach(el => { el.required = !musician.hidden; el.disabled = musician.hidden; });
-    const claims = participantState.claims.filter(c => c.campaignId === campaignId && c.wallet === participantState.viewerWallet);
+    const claims = participantState.claims.filter(c => c.campaignId === campaignId && c.wallet === me);
     overlay.querySelector('[data-promo-my-claims]').innerHTML = claims.map(c => `<p>${escape(c.status)} · ${isMixedAssetReferral(campaign) ? campaignMoneyText(campaign, 'rewardUnits', money) : money(c.amountUnits, campaignAsset(campaign))}</p>
       ${(c.legs || []).map(leg => `<p>${escape(leg.id)} · ${money(leg.amountUnits)} · ${escape(leg.status)}${leg.kind === 'funding-needed' ? ' · settlement funding needed, not paid' : leg.txHash ? ` · <a href="https://basescan.org/tx/${escape(leg.txHash)}">receipt</a>` : ''}</p>`).join('')}
       ${c.history.map(h => `<p>${escape(h.action)}: ${escape(h.reason)}</p>`).join('')}
@@ -1288,7 +1324,8 @@ export function mountPublicPromotion() {
       }
       if (target.matches('[data-promo-invite]')) {
         const w = await wallet();
-        if (!participantState?.members.some(m => m.campaignId === campaignId && m.wallet === w.address.toLowerCase())) throw new Error('Register first');
+        if (!participantState?.members.some(m => m.campaignId === campaignId && m.wallet ===
+            promotionRecordWallet(participantState, w.address, state?.campaigns.find(c => c.id === campaignId)))) throw new Error('Register first');
         return navigator.clipboard.writeText(promotionLink(campaignId, w.address));
       }
       if (target.dataset.promoVote) {

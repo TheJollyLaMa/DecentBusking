@@ -90,9 +90,15 @@ export function normalizeCreatorWatchlistEntry(input = {}) {
   return entry;
 }
 
-export function buildCreatorAuthorizationMessage({ address, origin, action, nonce, issuedAt, profile = {} }) {
+export function discordLinkRevision(discord) {
+  if (!discord?.id || !discord.verifiedAt) return '';
+  return discord.linkRevision || `${discord.id}:${discord.verifiedAt}`;
+}
+
+export function buildCreatorAuthorizationMessage({ address, origin, action, nonce, issuedAt, profile = {}, linkRevision }) {
   return ['DecentBusking creator profile', `Wallet: ${address.toLowerCase()}`, `Origin: ${origin}`,
     `Action: ${action}`, `Nonce: ${nonce}`, `Issued At: ${issuedAt}`,
+    ...(action === 'unlink-discord' ? [`Discord link revision: ${JSON.stringify(linkRevision || '')}`] : []),
     `Profile: ${JSON.stringify(normalizeCreatorProfile(profile))}`].join('\n');
 }
 

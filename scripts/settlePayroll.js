@@ -72,8 +72,8 @@ async function main() {
   const proven = [];
   for (const entry of candidates) {
     try {
-      await verifyRepositoryPayment({ entry, config, txHash, provider });
-      proven.push(entry);
+      const { recipient } = await verifyRepositoryPayment({ entry, config, txHash, provider, registry: accounts });
+      proven.push({ entry, recipient });
     } catch (error) {
       if (exact || !/No exact router payment proof/.test(error.message)) throw error;
     }
@@ -82,7 +82,7 @@ async function main() {
 
   const settledAt = new Date().toISOString();
   const settledBy = process.env.GITHUB_ACTOR || 'github-actions[bot]';
-  const settled = proven.flatMap(entry => settleEntries({
+  const settled = proven.flatMap(({ entry, recipient }) => settleEntries({
     queue,
     accounts,
     contributorGithub: entry.contributorGithub,
@@ -90,6 +90,7 @@ async function main() {
     role: String(entry.role || 'contributor').toLowerCase(),
     currency: String(entry.currency || '').toUpperCase(),
     txHash,
+    recipient,
     settledAt,
     settledBy,
   }));

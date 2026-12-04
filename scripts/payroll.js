@@ -410,6 +410,7 @@ function settleEntries({
   role = '',
   currency = '',
   txHash = '',
+  recipient,
   settledAt,
   settledBy,
 }) {
@@ -427,6 +428,8 @@ function settleEntries({
 
   const settled = selected.map(entry => ({
     ...entry,
+    ...(recipient && recipient.toLowerCase() !== entry.contributor.toLowerCase() ?
+      { queuedContributor: entry.contributor, contributor: recipient } : {}),
     settledAt,
     settledBy,
     ...(txHash ? { txHash } : {}),

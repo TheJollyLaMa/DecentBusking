@@ -76,18 +76,20 @@ export function nftMatchesQuery(nft, query = '') {
   return terms.every(term => text.includes(term));
 }
 
-export function nftCatalogPage(nfts, { query = '', artist = '', wallet = '', before = '', after = '', media = '', ...paging } = {}) {
+export function nftCatalogPage(nfts, { query = '', artist = '', wallet = '', wallets = [], before = '', after = '', media = '', ...paging } = {}) {
   const terms = nftSearchTerms(query);
   const lower = after ? Date.parse(after) : null;
   const upper = before ? Date.parse(before) : null;
   if ((after && !Number.isFinite(lower)) || (before && !Number.isFinite(upper))) throw new Error('Invalid timeline dates');
   const music = nfts.filter(media === 'video' ? dmtvExperienceVideo : isMusicNft);
+  const owners = new Set(wallet ? [wallet, ...wallets].map(value => String(value).toLowerCase()) : []);
   const artists = [...new Map(music.map(nft => [nftArtistKey(nft), nftArtistLabel(nft)])).entries()]
     .map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
   const matching = music.filter(nft => {
     const date = Date.parse(nft.mintedAt);
     const splitWallets = Array.isArray(nft.creatorSplits) ? nft.creatorSplits.map(entry => entry?.wallet || entry?.address) : [];
-    const walletMatch = !wallet || [nft.artist, nft.creator, ...splitWallets].some(value => String(value || '').toLowerCase() === wallet.toLowerCase());
+    // `wallets` adds forwarded old wallets so a migrated creator's library still includes earlier releases.
+    const walletMatch = !wallet || [nft.artist, nft.creator, ...splitWallets].some(value => owners.has(String(value || '').toLowerCase()));
     return (!artist || nftArtistKey(nft) === artist.toLowerCase()) && walletMatch && nftMatchesQuery(nft, terms) &&
       (lower === null || date >= lower) && (upper === null || date < upper);
   }).sort((a, b) => (Date.parse(b.mintedAt) || 0) - (Date.parse(a.mintedAt) || 0) || b.tokenId - a.tokenId ||

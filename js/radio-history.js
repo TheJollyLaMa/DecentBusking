@@ -104,11 +104,12 @@ function renderFunding() {
   const funds = Object.entries(state.funds || {});
   let yourTotal = 0n;
   const fundingRows = funds.map(([category, fund]) => {
-    const share = fund.estimatedShares.find(entry => entry.wallet.toLowerCase() === address.toLowerCase());
-    const amount = BigInt(share?.amountUnits || '0');
+    const wallets = state.historyWallets || [address.toLowerCase()];
+    const shares = fund.estimatedShares.filter(entry => wallets.includes(entry.wallet.toLowerCase()));
+    const amount = shares.reduce((sum, entry) => sum + BigInt(entry.amountUnits), 0n);
     yourTotal += amount;
     return [category === 'playback' ? 'Playback' : 'Top 10 votes', `${usdc(fund.balanceUnits)} USDC`,
-      `${usdc(fund.reservedUnits)} USDC`, `${usdc(fund.availableUnits)} USDC`, `${usdc(amount)} USDC${share && !share.payable ? ' · below minimum' : ''}`];
+      `${usdc(fund.reservedUnits)} USDC`, `${usdc(fund.availableUnits)} USDC`, `${usdc(amount)} USDC${shares.length && shares.every(entry => !entry.payable) ? ' · below minimum' : ''}`];
   });
   const { details, body } = section('funding', `Weekly funding & estimates · ${state.currentPeriod.week}`,
     `Your estimate ${usdc(yourTotal)} USDC · provisional`, false);

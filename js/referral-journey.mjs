@@ -1,5 +1,5 @@
 // The invited musician's referral checklist, built only from the public /api/promotions state.
-import { referralLegAsset, formatAssetUnits } from './promotions.mjs?v=20261211-ens-name-gift';
+import { referralLegAsset, formatAssetUnits, promotionRecordWallet } from './promotions.mjs?v=20261211-ens-name-gift';
 
 const lower = value => String(value || '').toLowerCase();
 const isWallet = value => /^0x[0-9a-f]{40}$/.test(lower(value));
@@ -22,7 +22,7 @@ function pickCampaign(state, me, campaignId, now) {
  * Step status: done · current (their move) · waiting (someone else's move) · blocked.
  */
 export function referralJourney(state = {}, wallet, { campaignId = '', referrer = '', now = Date.now() } = {}) {
-  const me = lower(wallet);
+  const me = promotionRecordWallet(state, wallet);
   if (!isWallet(me)) return null;
   const inviter = (state.inviters || []).find(item => item.wallet === me)?.referrer ||
     (state.members || []).find(m => m.wallet === me && m.referrer)?.referrer || (isWallet(referrer) ? lower(referrer) : '');
@@ -32,7 +32,7 @@ export function referralJourney(state = {}, wallet, { campaignId = '', referrer 
   const asset = referralLegAsset(campaign, 'musician');
   const money = units => formatAssetUnits(units || 0, asset);
   const enrolled = (state.members || []).some(m => m.campaignId === campaign.id && m.wallet === me);
-  const profile = (state.participantProfiles || []).find(p => p.campaignId === campaign.id && p.wallet === me);
+  const profile = (state.participantProfiles || []).find(p => p.campaignId === campaign.id && (p.recordWallet || p.wallet) === me);
   const self = profile?.referred?.find(item => item.self);
   const required = profile?.requiredVotes ?? campaign.requiredVotes ?? 10;
   const claim = (state.claims || []).find(c => c.campaignId === campaign.id && c.subjectWallet === me && c.status !== 'rejected') ||

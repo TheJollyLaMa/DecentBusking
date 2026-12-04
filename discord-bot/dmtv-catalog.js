@@ -16,7 +16,7 @@ function videoCid(uri) {
   try { return CID.parse(root).toV1().toString(); } catch { return ''; }
 }
 
-export function dmtvCatalogEntries({ nfts, playlist, campaigns = [], blockedMedia = [], splitPayee = null }) {
+export function dmtvCatalogEntries({ nfts, playlist, campaigns = [], blockedMedia = [], splitPayee = null, directPayees = {} }) {
   const allowedTracks = new Map(playlist.filter(isEligibleRadioMusic).map(track => [track.ipfsCid, track]));
   const tracksByCid = new Map(playlist.filter(track => track.trackId)
     .map(track => [videoCid(`ipfs://${String(track.ipfsCid || '').replace(/^ipfs:\/\//i, '').split('/')[0]}`), track])
@@ -32,7 +32,7 @@ export function dmtvCatalogEntries({ nfts, playlist, campaigns = [], blockedMedi
       ...(track?.creatorSplits ? { creatorSplits: track.creatorSplits } : {}) };
   });
   const records = new Map(minted.map(nft => [nft.nftId, nft]));
-  return dmtvArchiveItems(minted, campaigns, { splitPayee }).flatMap(item => {
+  return dmtvArchiveItems(minted, campaigns, { splitPayee, directPayees }).flatMap(item => {
     const ipfsCid = videoCid(item.videoUrl);
     if (!ipfsCid || blocked.has(ipfsCid)) return [];
     const nft = records.get(item.nftId);
@@ -62,7 +62,7 @@ export async function probeDmtvVideo(url) {
     video: !firstVideo.includes('(attached pic)') };
 }
 
-export function createDmtvCatalogRegistrar({ contract, getEntries, getCreator, preparePayee = async () => {},
+export function createDmtvCatalogRegistrar({ contract, getEntries, getCreator, preparePayee = async () => {}, requiresSteward = () => false,
   resolveMediaUrl, probe = probeDmtvVideo, batchSize = 4, now = Date.now, log = console }) {
   const deferred = new Map();
   const confirmed = new Map();
@@ -89,6 +89,7 @@ export function createDmtvCatalogRegistrar({ contract, getEntries, getCreator, p
           const exists = current.creator !== ZeroAddress;
           if (exists && current.mediaHash !== mediaHash) throw new Error('Existing media differs; admin review required');
           const moved = exists && current.creator.toLowerCase() !== creator.toLowerCase();
+          if (moved && requiresSteward(current.creator, creator)) throw new Error('Registered migration payee requires a steward update; existing reservations are not redirected');
           // A configured but disabled entry may have been intentionally disabled by an admin.
           if ((exists && !lanes) || (!moved && (lanes & maxLanes) === maxLanes)) {
             confirmed.set(key, now() + 300_000);

@@ -124,13 +124,14 @@ function pilotInvitationCard(b) {
  return card;
 }
 
-export function liveReceiptEntry(bookings, wallet) {
- const paid = bookings.filter(b => b.mode === 'phase1' && b.escrowVersion !== LIVE_ASSET_VERSION && b.wallet.toLowerCase() === wallet.toLowerCase() && BigInt(b.paidUnits || 0) > 0n);
+export function liveReceiptEntry(bookings, wallet, historyWallets = []) {
+ const wallets = new Set([wallet.toLowerCase(), ...historyWallets]);
+ const paid = bookings.filter(b => b.mode === 'phase1' && b.escrowVersion !== LIVE_ASSET_VERSION && wallets.has(b.wallet.toLowerCase()) && BigInt(b.paidUnits || 0) > 0n);
  if (!paid.length) return null;
  return { kind:'live-performance', label:'Live performances', asset:'USDC', status:'paid', count:paid.length,
    units:paid.reduce((n,b) => n + BigInt(b.paidUnits),0n), transactions:paid.map(b => {
      const tx = b.transactions.PerformancePaid;
-     return { title:b.title, hash:tx.hash, blockNumber:tx.blockNumber, units:b.paidUnits, url:`https://basescan.org/tx/${tx.hash}` };
+     return { title:b.title, recipient:b.wallet, hash:tx.hash, blockNumber:tx.blockNumber, units:b.paidUnits, url:`https://basescan.org/tx/${tx.hash}` };
    }) };
 }
 export function verifyAssetFeeReceipt(receipt, booking, ethers) {
@@ -280,7 +281,7 @@ function feePicture(path) {
  return image;
 }
 
-export async function renderLivePerformances({ container, wallet, serviceUrl, ethers, onReceipt = () => {}, onRefresh, fetchImpl = fetch, bookingState }) {
+export async function renderLivePerformances({ container, wallet, historyWallets = [], serviceUrl, ethers, onReceipt = () => {}, onRefresh, fetchImpl = fetch, bookingState }) {
  if (!container || !serviceUrl) return;
  let state = bookingState;
  if (!state) {
@@ -290,11 +291,18 @@ export async function renderLivePerformances({ container, wallet, serviceUrl, et
    if (!response.ok) throw new Error('Live performance bookings unavailable');
    state = await response.json();
  }
- const bookings = state.bookings.filter(b => b.wallet.toLowerCase() === wallet.toLowerCase())
+ const profileWallets = new Set([wallet.toLowerCase(), ...historyWallets]);
+ const bookings = state.bookings.filter(b => profileWallets.has(b.wallet.toLowerCase()))
    .sort((a, b) => Date.parse(b.startUtc) - Date.parse(a.startUtc));
  const curtains = [];
  container.innerHTML = '';
  for (const b of bookings) {
+   if (b.wallet.toLowerCase() !== wallet.toLowerCase()) {
+     const history = document.createElement('p');
+     history.textContent = `${b.title} · ${b.status || 'Status unavailable'} · Booked with previous wallet ${b.wallet}.`;
+     container.append(history);
+     continue;
+   }
    const assetVersion = b.escrowVersion === LIVE_ASSET_VERSION;
    const reentry = await resolvePerformerReentry(b, { serviceUrl, fetchImpl });
    const stagePending = ['active', 'unavailable'].includes(reentry.status);
@@ -614,7 +622,7 @@ export async function renderLivePerformances({ container, wallet, serviceUrl, et
      onReveal: () => celebrateLiveInvitation() });
    if (gift) container.append(gift);
  }
- const receipt = liveReceiptEntry(bookings, wallet);
+ const receipt = liveReceiptEntry(bookings, wallet, historyWallets);
  if (receipt) onReceipt(receipt);
  return () => curtains.forEach(curtain => curtain.activate());
 }

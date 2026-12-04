@@ -173,6 +173,15 @@ test('newcomer guidance follows visitor intent without consuming unrelated gover
   assert.match(pack.welcome, /genuinely missing, stale or conflicting facts explicit/);
 });
 
+test('wallet-change guidance appears only for wallet or Discord changes', () => {
+  for (const question of ['I got a new wallet, how do I migrate my wallet?', 'How do I change my Discord name?']) {
+    assert.match(questionInstructions(pack, question), /Migrate wallets[\s\S]*Pending admin approval/, question);
+  }
+  for (const question of ['How can I earn money around here?', 'Can we multisig this?']) {
+    assert.doesNotMatch(questionInstructions(pack, question), /Migrate wallets/, question);
+  }
+});
+
 test('newcomer anchors retain upload, review, public-storage and wallet-free evidence in either pass', () => {
   const question = pack.evaluation[0].question;
   for (const draft of [undefined, {

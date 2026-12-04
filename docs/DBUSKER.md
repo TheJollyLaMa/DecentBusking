@@ -449,6 +449,8 @@ claiming a tested whole-ecosystem integration.
 
 ## Access, privacy and shutdown
 
+Before enabling Busking wallet migration, configure `DBUSKER_PROFILE_IDENTITY_URL` on this service to the **exact HTTPS `/api/wallet-migration/identity` endpoint on your trusted Busking worker**. Do not configure a client-supplied host. Deploy the worker endpoint before configuring the pilot; when configured, failed or malformed identity reads deny access rather than restoring an old grant. The pilot still uses its private `access.json`, not the contributor/payroll registry. Challenges, session creation and subsequent requests re-check the currently authorized wallet. An existing grant follows the profile without listing both wallets. If both already have independent invitations, the steward must review the conflict before linkage. Private reviews, prior usage, and steward commands remain bound to their actual wallets; the shared budget is not reset. No roster or private review data is published by the migration check.
+
 ### Wallet credits and voluntary review
 
 The private persistent database now also contains `wallet_usage`: lowercase

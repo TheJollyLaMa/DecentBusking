@@ -1,11 +1,12 @@
 import { Interface, id, parseUnits } from 'ethers';
 import { createFailoverProvider } from './rpc-failover.js';
+import { repositoryPayee } from '../js/repository-payroll-identity.mjs';
 
 export const PAYMENT_EVENT_ABI = ['event PayrollPaid(bytes32 indexed fundId,address indexed asset,address indexed recipient,uint256 amount,bytes32 workReference,bytes32 repositoryIdHash,bytes32 contributorIdHash,string metadataUri,bytes32 metadataHash)'];
 const iface = new Interface(PAYMENT_EVENT_ABI);
 const repositoryHash = id('TheJollyLaMa/DecentBusking');
 
-export async function verifyRepositoryPayment({ entry, config, txHash, provider = createFailoverProvider(config) }) {
+export async function verifyRepositoryPayment({ entry, config, txHash, registry, provider = createFailoverProvider(config) }) {
   const currency = String(entry.currency || '').toUpperCase();
   const asset = config.assets[currency];
   if (!asset || currency === 'ETH') throw new Error('Only configured Base repository assets can settle');
@@ -16,18 +17,20 @@ export async function verifyRepositoryPayment({ entry, config, txHash, provider 
   if ((await provider.getBlock(receipt.blockNumber))?.hash !== receipt.blockHash) throw new Error('Repository payment is not canonical');
   const base = `${entry.issueRef}:${entry.contributorGithub}:${entry.role || 'contributor'}`;
   const workReference = id(currency === 'ART' ? base : `${base}:${currency}`);
+  const recipients = new Set([entry.contributor.toLowerCase()]);
+  if (registry) recipients.add(repositoryPayee(entry, registry).toLowerCase());
   const matches = receipt.logs.filter(log => {
     if (log.address?.toLowerCase() !== config.routerAddress.toLowerCase()) return false;
     let event;
     try { event = iface.parseLog(log); } catch { return false; }
     const args = event?.args;
     return event?.name === 'PayrollPaid' && args.fundId === id(entry.fund || config.fundSlug) &&
-      args.asset.toLowerCase() === asset.address.toLowerCase() && args.recipient.toLowerCase() === entry.contributor.toLowerCase() &&
+      args.asset.toLowerCase() === asset.address.toLowerCase() && recipients.has(args.recipient.toLowerCase()) &&
       args.amount === parseUnits(String(entry.amount), asset.decimals) && args.workReference === workReference &&
       args.repositoryIdHash === id(entry.issueRef.split('#')[0]) && args.contributorIdHash === id(entry.contributorGithub.trim());
   });
   if (matches.length !== 1) throw new Error('No exact router payment proof for this repository ledger entry');
-  return { txHash, workReference, blockNumber: receipt.blockNumber };
+  return { txHash, workReference, blockNumber: receipt.blockNumber, recipient: iface.parseLog(matches[0]).args.recipient };
 }
 
 export function createPaymentLedger({ provider, routerAddress, restore = async () => null, save = async () => '', startBlock,
