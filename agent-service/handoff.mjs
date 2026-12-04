@@ -58,6 +58,9 @@ export function questionInstructions(pack, message, history = []) {
     guides.push(pack.stewardship);
   }
   if (matches.some(({ topic }) => topic.id === 'newcomer')) guides.push(pack.welcome);
+  if (matches.some(({ topic }) => topic.id === 'wallet-change')) {
+    guides.push('For wallet or Discord changes: Discord name/avatar is Profile → Edit profile → Discord; unlink, then relink from the wanted wallet with a fresh /creator-link code used only in Discord. A new wallet uses Profile → Edit profile → Changing wallets? → Migrate wallets. Both wallets sign; selected NFTs move in one MetaMask batch per collection, so compare destination, token IDs and quantities first. Profile, playlists, referrals, votes and claims follow automatically; no money is moved and amounts owed are claimed from the new wallet. ✓ Pending admin approval means the visitor is done and the admin finishes contract splits or registry entries. Never ask for keys, seed phrases or codes, and never promise to reroute an already-prepared payout; send blockers to the steward.');
+  }
   return [pack.instructions, ...guides].join('\n\n');
 }
 
