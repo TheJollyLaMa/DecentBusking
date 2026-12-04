@@ -70,11 +70,42 @@ test('linked referral guide opens even after the general tour, while inviter lin
   first.context.window.location = { search: '?tutorial=referrals' };
   vm.runInContext('initTutorial();', first.context);
   first.timerQueue.find(Boolean)();
-  assert.equal(vm.runInContext('_referralOnly && !_overlay.hidden', first.context), true);
+  assert.equal(vm.runInContext('_campaignGuide === "referrals" && !_overlay.hidden', first.context), true);
   const inviter = createTutorialContext();
   inviter.context.window.location = { search: '?inviter=1&ref=thejollylama.eth' };
   vm.runInContext('initTutorial();', inviter.context);
   assert.equal(inviter.timerQueue.filter(Boolean).length, 0);
+});
+
+test('a linked pinning tour visits the offer and My node; only finishing hands off to the real node panel', () => {
+  for (const finish of [false, true]) {
+    const { context, storage, timerQueue, targets, dispatched, clicks } = createTutorialContext();
+    storage.setItem('decentbusking:tutorial:completed:v1', '1');
+    context.window.location = { search: '?tutorial=pinning' };
+    const nodeDialog = targets['#community-pin-dialog'];
+    const openedPages = [];
+    context.window.dispatchEvent = e => {
+      assert.equal(e.type, 'open-community-pinning');
+      openedPages.push(e.detail.page);
+      nodeDialog.open = true;
+    };
+    vm.runInContext('initTutorial()', context);
+    timerQueue.find(Boolean)();
+    assert.match(vm.runInContext('_titleEl.textContent', context), /another home/);
+    vm.runInContext('nextTutorialStep()', context);
+    assert.equal(targets['#radio-schedule-dialog'].open, true);
+    vm.runInContext('nextTutorialStep()', context);
+    assert.equal(targets['#radio-schedule-dialog'].open, false);
+    assert.equal(vm.runInContext('_overlay.parentNode', context), nodeDialog);
+    vm.runInContext('nextTutorialStep()', context);
+    assert.equal(vm.runInContext('_nextButton.textContent', context), 'Open My node →');
+    vm.runInContext(finish ? 'nextTutorialStep()' : 'skipTutorial()', context);
+    assert.equal(nodeDialog.open, finish);
+    assert.deepEqual(openedPages, finish ? ['mine', 'mine'] : ['mine']);
+    assert.equal(dispatched.at(-1).detail.card, 'pinning');
+    assert.deepEqual(clicks, []);
+    assert.equal(storage.getItem('decentbusking:tutorial:progress:v1'), null);
+  }
 });
 
 function makeClassList() {
@@ -156,7 +187,7 @@ function createTutorialContext(storage = makeStorage()) {
   targets['#mint-modal'].classList.add('hidden');
   const dispatched = [];
   const intervals = [];
-  for (const [id, opener] of [['radio-schedule-dialog', 'open-radio-schedule'], ['creator-profile', 'open-creator-profile']]) {
+  for (const [id, opener] of [['radio-schedule-dialog', 'open-radio-schedule'], ['creator-profile', 'open-creator-profile'], ['community-pin-dialog', 'open-community-pinning']]) {
     const dialog = makeNode('dialog');
     dialog.id = id;
     dialog.open = false;

@@ -1,15 +1,16 @@
 # Earn by pinning: keep the music, share the rewards
 
-[Wiki home](Home.md) · [Technical design](../docs/PINNER-NETWORK.md) · [Open DecentBusking](https://thejollylama.github.io/DecentBusking/)
+[📡 Open My node](https://thejollylama.github.io/DecentBusking/?pinning=mine) · [Wiki home](Home.md) · [Technical design](../docs/PINNER-NETWORK.md)
 
-Every song on DecentBusking lives on IPFS: a public, content-addressed network
-where anyone can keep an exact copy of a file. Today most of our copies sit with
-one hosting company (Pinata) and one operator computer. **Each new pinner is
-another independent home for the music.** If one copy goes dark, the radio
-keeps playing from the others. The more pinners we have, the more *decent*
-(decentralized) we become.
+DecentBusking publishes a list of music to keep on IPFS, a network where a
+content ID identifies an exact file or folder. **Each new pinner gives the songs
+another independent home.** If one copy goes offline, others can still serve it.
 
-In return, approved pinners share a weekly fund in Base USDC.
+Approved nodes that pass enough independent checks can earn weekly Base USDC.
+New here? Run IPFS Desktop on the computer that will stay online. In **My node**,
+choose **Pin music to my node**, then **Join with this node**. Joining signs a
+free message; it does not pin the songs or approve the node. Keep IPFS running
+while the owner verifies it. Already approved on this computer? Don't join again.
 
 ```mermaid
 flowchart LR
@@ -24,8 +25,8 @@ flowchart LR
 
 | | |
 | --- | --- |
-| **What you keep** | About **2.2 GB** today (November 2026): every song in the radio and jukebox catalogue (279), 17 Jones Drive Sessions albums and the public playlist record. It grows as musicians add songs. |
-| **What you need** | A computer that stays on most of the day, at least 10 GB free disk space, home internet, and a Base wallet linked to your Discord account in **Profile**. |
+| **What you keep** | Songs, albums and the public playlist record. **My node → Pin the music** shows the current number of content IDs (CIDs), not a download size. Leave room for new releases. |
+| **What you need** | An awake computer running reachable IPFS Desktop or Kubo, disk space for the catalogue and growth, internet, and a Base wallet linked to Discord in **Profile**. The browser and wallet can close after setup; the node must keep running. |
 | **What you earn** | A share of the weekly `dbusk-pinners` fund. It receives 8% of every song payment and a quarter of each radio fee. Each week, 100% of the fund's unreserved closing balance is split between qualified pinners, weighted by passed checks. |
 | **Who can join** | Musicians and listeners. One Discord member = one wallet = one node. An admin approves every node. |
 | **What it costs** | No fees and no gas. Joining is a free signature. You supply electricity, disk space and bandwidth. |
@@ -37,20 +38,28 @@ Rewards come from your own node answering our independent checks.
 
 Watch **right ankh → DCal** for a published **Pin Reward Campaign**; its
 **🛰 Open the IPFS pinning map** button opens the IPFS panel. There is
-nothing to sign up for: while a campaign is open, every approved node is in it
+nothing extra to sign up for: while a campaign is open, every approved node is in it
 automatically from the later of the campaign start and its approval, and a
-qualifying bonus claim files itself for admin review. Pinning with no campaign
-running still earns your share of the weekly fund.
+qualifying bonus claim files itself for admin review. With no campaign running,
+you can still qualify for the weekly fund.
 Your **Profile → ✨ For you** banner card shows your qualifying days, daily checks
 and any pending, approved or paid bonus. Campaigns have their own dates, required
 days and limited winner slots.
 
 A **qualifying day** is one full midnight-to-midnight New York day with at
-least 20 independent checks and at least 90% of them passed. The day you join
-never counts (it is only partial), nor do partial opening or closing days, but
-the days need not be consecutive. Each campaign shows a **join-by** time: be
+least 20 independent checks and at least 90% passing **that day**. Only days
+wholly inside the offer and your approved participation count. Partial days
+do not count; the days need not be consecutive. Each campaign shows a **join-by** time: be
 approved and pinning by then, or the campaign may end before you can count
-enough days. Joining later still earns weekly USDC.
+enough days. Joining later can still qualify you for weekly USDC.
+
+**December 2026 example — [Primordial Pins](https://thejollylama.github.io/DecentBusking/?promotion=8ba2a584-c375-4a43-be7c-ab7a68d099a2).**
+The offer runs **Dec 6 noon to Dec 21 noon, New York time**. Be approved and
+pinning by the **end of Dec 10**: Dec 11–20 are the last ten full days. The
+first **three** to finish ten qualifying days can each earn **0.012 ETH + one
+DecentCalendar Supporter #77**, after review, once per Discord-linked identity.
+Finishing a day is not a payout. Qualifying claims file automatically for
+review; the claim deadline is **Dec 28 at noon New York time**.
 
 These optional promotional ETH payments (and NFT gifts only when explicitly
 offered) are **in addition to**, not a replacement for, ordinary weekly USDC
@@ -80,7 +89,8 @@ Turn off automatic sleep while plugged in, or your node can't answer checks:
 
 ### 2. Let DecentBusking talk to your node
 
-**Automatic local setup (recommended):** from your DecentBusking clone, run:
+**Automatic local setup:** if you have [Node.js 22+](https://nodejs.org/) and
+a [copy of DecentBusking](#the-sync-helper), open a terminal in that folder and run:
 
 ```sh
 node discord-bot/community-pinner-client.js --setup
@@ -127,14 +137,15 @@ whether the site may reach devices on your local network, allow it.
 
 ### 3. Check that the internet can reach you
 
-Our checker connects straight to your node from the internet. Most home
-routers open the way automatically (UPnP). Give a freshly started node about
+Our checker must be able to retrieve data directly from your own node. Some
+home routers set up the swarm connection automatically. Give a freshly started node about
 10 minutes, then run:
 
 - **Mac/Linux (Terminal):** `curl -s -X POST http://127.0.0.1:5001/api/v0/swarm/addrs/autonat`
 - **Windows (PowerShell):** `curl.exe -s -X POST http://127.0.0.1:5001/api/v0/swarm/addrs/autonat`
 
-`"reachability":"Public"` means you're ready. If it says `Private` or `Unknown`:
+`"reachability":"Public"` is a useful estimate, **not** proof that the platform
+verifier can fetch your marker or music. If it says `Private` or `Unknown`:
 
 - In your router's admin page, turn on **UPnP**, or forward port **4001**
   (TCP and UDP) to this computer.
@@ -144,24 +155,12 @@ routers open the way automatically (UPnP). Give a freshly started node about
 
 ### 4. Pin the shared music
 
-The header's IPFS button briefly reports the upload connection, then dismisses
-that popup after four seconds; the result remains in the button's tooltip and
-status dot. An online Pinata worker does **not** mean your own node is verified
-or earning. The button opens a network dashboard first. **Network** shows real
-registered nodes, recent verification and the weekly pot (tap ⓘ for the rules
-and verifier snapshot time) as a DecentCanopy-style constellation: the DBusk
-archive at the centre, shared Pinata on the inner orbit and one star per
-registered node. It is a schematic, not a geographic tracker or a live
-peer-to-peer connection graph. Tap a star to inspect it. When your node is
-verified, a pin run finishes or you join, IPFS logos burst into the header.
-The **◎ Network** and **📡 My node** buttons sit in the header, which stays at
-the top at a stable size while you scroll; it does not shrink or expand with
-scroll position. **📡 My node** holds a wallet/Discord/music/node
-checklist, joining, your checks and awards and **🎵 Pin the music**, the step
-the verifier relies on: it spot-checks that your node serves random songs, and
-joining alone only pins your ownership marker. **Pinata backup** is an optional
-extra copy in your own Pinata account and is not rewarded, because the shared
-archive already lives on Pinata.
+The header’s **IPFS** button opens **◎ Network**: its stars show registered
+nodes, their recent checks and the weekly pot. An online upload service does
+**not** mean your node is verified or earning. Switch to **📡 My node** for
+your checklist, pin controls, approval, checks and awards. The checker samples
+music served by your own node. **Pinata backup** is an optional extra copy;
+it does not earn.
 
 The glowing **$** IPFS orb in the header opens the cost & earnings calculator:
 computer (one-time), internet bill and share, power, other costs, the weekly
@@ -173,11 +172,11 @@ worth staying online.
 
 Pick one:
 
-- **Easy:** open [DecentBusking](https://thejollylama.github.io/DecentBusking/),
-  press the **IPFS** button on the left of the header → **📡 My node** → **🎵 Pin the music**, choose **My node**
-  and press **Pin music to my node**. Keep the tab open. The first run downloads
-  about 2.2 GB and can take an hour or more; later runs only fetch what's new.
-  Press it again about **once a week** to pick up new songs.
+- **In the browser:** open [📡 My node](https://thejollylama.github.io/DecentBusking/?pinning=mine) → **🎵 Pin the music**.
+  Choose **My node**, not **Pinata backup**, and press **Pin music to my node**.
+  Keep the tab open until it reports the result. The first run depends on your
+  connection and the current catalogue. Run it again after new releases or if
+  items failed; it can reuse content already on disk.
 - **Hands-free (recommended):** run the [sync helper](#the-sync-helper). It
   does the same job every 15 minutes with no browser tab.
 
@@ -187,7 +186,8 @@ Pinning never deletes anything. You can stop and resume at any time.
 
 1. Connect your Base wallet (MetaMask or similar) in the header. The **📡 My node**
    checklist shows whether Discord is linked; **Connect Discord** opens Profile at the
-   link step (sign, then send the `/creator-link` command in Discord).
+   link step. Sign for a code and run the displayed `/creator-link code:…` command
+   in the DecentBusking Discord. If the checklist already shows your Discord name, skip this.
 2. Open the **IPFS** button → **📡 My node** → **Join with this node** and sign. It's free, with
    no gas. Your node pins a small, random *ownership marker* locally, not on
    shared Pinata. The verifier must fetch that marker directly from your node.
@@ -213,13 +213,10 @@ sample. **Pinned locally is not the same as externally verified.** Even
 - **Marker pinned, verifier fails:** keep the marker. Do not keep resetting it
   or sending payments. Allow IPFS through your firewall and router swarm
   TCP/UDP ports; never expose the API on port **5001**.
-- **Public + pinned, but still failing:** keep the existing marker. A successful
-  connection is not a successful block read. The verifier must send its block
-  request to your peer even on its first connection. This is a verifier setting,
-  not a change to make in IPFS Desktop. Give DBusker the report or follow
-  [the verifier investigation](https://github.com/TheJollyLaMa/DecentBusking/issues/546).
-  Setup tests do not count as failed weekly checks. Even the founding node
-  starts accumulating weekly checks only after independent verification and owner approval.
+- **Public + pinned, but still failing:** keep the marker. A successful
+  connection is not a successful block read. Give DBusker the error shown for
+  the **marker** or **music** in the setup report, not a config backup or key.
+  Setup tests do not count as weekly checks; scheduled checks start after owner approval.
 - **Marker passes, music fails:** pin/update the music, then check again.
 
 When the verifier retrieves the music, **My node** lights the music note and
@@ -283,7 +280,7 @@ blocked the direct path.
   passed**, and one passed check in the final 24 hours. Until you have 20
   checks the panel shows a count (for example *1 of 20 checks this week*), not
   a percentage: one early pass is progress, not a 100% score.
-- **Your share** = your passed checks ÷ everyone's passed checks × the week's
+- **Your share** = your passed checks ÷ all **qualified pinners’** passed checks × the week's
   unreserved pinner fund. Watch your running estimate in the IPFS panel.
   Estimates can change until the week closes.
 - After the close, an admin pays the frozen weekly receipt in Base USDC with an
@@ -299,7 +296,7 @@ The helper keeps your node in step with the shared list. Every 15 minutes it
 pins anything new and never removes anything. It needs:
 
 - [Node.js](https://nodejs.org/) 22 or newer.
-- A copy of this repository (18 MB). Use `git clone`, or **Code → Download ZIP** on GitHub.
+- A copy of this repository. Use `git clone`, or **Code → Download ZIP** on GitHub.
 
 No `npm install`, keys, wallet or secrets are needed.
 
@@ -315,7 +312,7 @@ IPFS checks every block against its content ID, so a gateway can't slip in
 different bytes. Set `PINNER_CAR_GATEWAY` to use another trustless gateway.
 Each pinner who holds a song also makes it easier for the next pinner to fetch.
 
-Update occasionally with `git pull`, then restart the helper.
+To update a clone, run `git pull`; for a ZIP download, get a fresh copy. Restart the helper afterwards.
 
 ### Start the helper automatically
 
@@ -375,21 +372,19 @@ journalctl --user -u community-pinner -f
 
 #### Windows (Task Scheduler)
 
-```powershell
-schtasks /Create /SC ONLOGON /TN "DecentBusking pinner" /TR "\"C:\Program Files\nodejs\node.exe\" C:\Users\YOU\DecentBusking\discord-bot\community-pinner-client.js --watch"
-```
+Create a task triggered **At log on**. Under **Start a program**, browse to
+`node.exe`. In **Add arguments**, enter
+`"C:\Users\YOU\DecentBusking\discord-bot\community-pinner-client.js" --watch`,
+using your actual folder. IPFS Desktop must also start at login.
 
 ## Path 2: an always-on box
 
 1. Install [Kubo](https://docs.ipfs.tech/install/command-line/) (the IPFS
    command-line node), run `ipfs init`, and start `ipfs daemon` as a service.
    On a Raspberry Pi, keep the IPFS data on an SSD, not the SD card.
-2. Allow the site, then restart the daemon:
-
-   ```sh
-   ipfs config --json API.HTTPHeaders.Access-Control-Allow-Origin '["https://thejollylama.github.io"]'
-   ipfs config --json API.HTTPHeaders.Access-Control-Allow-Methods '["PUT","POST","GET"]'
-   ```
+2. On that box, follow [the local setup step](#2-let-decentbusking-talk-to-your-node)
+   for that Kubo repository, then restart the daemon. Keep the control API on
+   loopback and preserve your other trusted origins.
 
 3. Check reachability with `ipfs swarm addrs autonat`, as in step 3.
 4. Run the [sync helper](#the-sync-helper) on the box.
@@ -402,8 +397,8 @@ schtasks /Create /SC ONLOGON /TN "DecentBusking pinner" /TR "\"C:\Program Files\
 
 ## Disk space
 
-- The shared list is about 2.2 GB and grows with each new song (a few MB each)
-  and album. Keep at least 10 GB free.
+- The list grows with each new release. Allow several GB of headroom and
+  monitor actual free space and your IPFS storage limit; CID counts are not byte counts.
 - IPFS Desktop's automatic cleanup removes only *unpinned* cache. Your pinned
   music is never cleaned up.
 - If your node also holds other content, raise its storage limit in IPFS Config
@@ -420,19 +415,20 @@ schtasks /Create /SC ONLOGON /TN "DecentBusking pinner" /TR "\"C:\Program Files\
   your wallet, node ID, check counts and amounts. If that's a concern, use a
   rented server (Path 2).
 - Never share your Pinata key or wallet recovery phrase, and never expose port 5001.
-- The ownership marker is random bytes that stay on your node. It proves the node is yours.
+- Enrollment pins a random ownership marker on your node, not to shared Pinata.
+  The verifier must retrieve it from that peer; never publish your node's private key or config backup.
 
 ## Troubleshooting
 
 | You see | Try |
 | --- | --- |
 | *Detecting your IPFS Desktop peer…* fails, or *Failed to fetch* | Redo [step 2](#2-let-decentbusking-talk-to-your-node), restart IPFS and allow local-network access in the browser. |
-| Approval says your node can't be reached | Redo [step 3](#3-check-that-the-internet-can-reach-you) until it says `Public`. |
+| Approval says your node can't be reached | Check reachability in [step 3](#3-check-that-the-internet-can-reach-you), then use **My node → Check my setup** to see whether the external verifier can actually fetch the marker. |
 | *Registered IPFS peer is not reachable* after a power cut or router restart | Follow [After a power outage or router restart](#after-a-power-outage-or-router-restart). Keep your marker. |
-| *verified gateway copy failed: gateway returned 403* | That item isn't publicly downloadable yet. A few missing items won't stop you qualifying. |
+| *verified gateway copy failed: gateway returned 403* | The gateway did not supply that item. Retry the pin run or sync helper. If it persists, give DBusker the CID and error; a missing item can fail a sampled check. |
 | *3 of 20 checks this week* | Normal for a new node or a new week. Checks run about hourly, so 20 takes about a day. Keep the computer awake and IPFS running; at 20 checks up to 2 may fail. |
-| You reinstalled IPFS or lost the marker | IPFS panel → **Reset lost node marker**, then ask for approval again. Earlier awards are kept. |
-| You want to switch wallets | Ask an admin to suspend the old node first. Awards already frozen stay with the old wallet. |
+| You reinstalled IPFS or suspect the marker is lost | Run **My node → Check my setup** first. Only use **Replace missing node marker** if the marker is missing or you're deliberately replacing the node. This returns it to pending approval; earlier awards are kept. |
+| You want to use another wallet for the same node | Contact the owner **before** re-enrolling. A second wallet cannot claim an already registered peer or Discord identity while its old registration is active. Connecting a new wallet does not rewrite a frozen pinner receipt. |
 
 ## Questions
 
