@@ -163,7 +163,7 @@ export function initDjukePlaylists() {
     info.append(title, meta);
     row.append(info);
     row.append(safeButton('Load to DJuke', () => loadPlaylist(playlist), false, 'Load this exact immutable playlist revision'));
-    if (!isOwn && playlist.maker.toLowerCase() !== window._wallet?.address?.toLowerCase()) {
+    if (!isOwn && (playlist.editorWallet || playlist.maker).toLowerCase() !== window._wallet?.address?.toLowerCase()) {
       row.append(safeButton('Save copy', async () => {
         await run(async () => { await client.saveCopy(playlist); await refreshProfile(profileAddress); profileStatus.textContent = 'Saved immutable playlist copy; attribution preserved.'; });
       }, busy, 'Pin this immutable revision to your profile'));
@@ -243,9 +243,9 @@ export function initDjukePlaylists() {
       if (!name || name.length > 60) throw new Error('Playlist name must be 1–60 characters');
       const items = draft.list();
       if (!items.length || items.length > 24) throw new Error('Choose 1–24 songs');
-      const own = currentProfile?.madePlaylists?.find(item => item.id === selectedRevision?.id && item.maker.toLowerCase() === wallet.address.toLowerCase());
+      const own = currentProfile?.madePlaylists?.find(item => item.id === selectedRevision?.id && (item.editorWallet || item.maker).toLowerCase() === wallet.address.toLowerCase());
       const playlist = {
-        id: own?.id || makePlaylistId(), maker: wallet.address.toLowerCase(), name,
+        id: own?.id || makePlaylistId(), maker: own?.maker || wallet.address.toLowerCase(), name,
         revision: own ? Number(own.revision) + 1 : 1, songIds: items.map(item => item.songId),
       };
       const saved = await client.saveOriginal(playlist);
@@ -267,7 +267,7 @@ export function initDjukePlaylists() {
         const title = document.createElement('span');
         title.textContent = `${playlist.name} · ${playlist.songCount} songs · ${playlist.maker} · ${playlist.id}`;
         row.append(title, safeButton('Load', () => loadPlaylist(playlist)));
-        if (playlist.maker.toLowerCase() !== window._wallet?.address?.toLowerCase()) {
+        if ((playlist.editorWallet || playlist.maker).toLowerCase() !== window._wallet?.address?.toLowerCase()) {
           row.append(safeButton('Save copy', async () => {
             await run(async () => { await client.saveCopy(playlist); await refreshProfile(); profileStatus.textContent = 'Saved immutable revision with maker attribution.'; });
           }, busy));
@@ -315,9 +315,9 @@ export function initDjukePlaylists() {
         if (playlist || newName) {
           const wallet = window._wallet;
           if (!wallet?.address || !wallet?.signer) throw new Error('Connect your wallet to save this playlist.');
-          const own = playlist?.maker.toLowerCase() === wallet.address.toLowerCase();
+          const own = ownLibrary?.madePlaylists?.some(item => item.id === playlist?.id && (item.editorWallet || item.maker).toLowerCase() === wallet.address.toLowerCase());
           if (!own && ((ownLibrary?.madePlaylists?.length || 0) + (ownLibrary?.playlists?.length || 0)) >= DJUKE_PLAYLIST_MAX_PER_PROFILE) throw new Error('Your profile playlist library is full.');
-          const revision = { id: own ? playlist.id : makePlaylistId(), maker: wallet.address.toLowerCase(), name: newName || playlist.name, revision: own ? playlist.revision + 1 : 1, songIds: items.map(song => song.songId) };
+          const revision = { id: own ? playlist.id : makePlaylistId(), maker: own ? playlist.maker : wallet.address.toLowerCase(), name: newName || playlist.name, revision: own ? playlist.revision + 1 : 1, songIds: items.map(song => song.songId) };
           busy = true; updateGate();
           try {
             const saved = await client.saveOriginal(revision);

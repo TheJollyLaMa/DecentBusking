@@ -6,6 +6,17 @@ const agency = '0xcaeed8422fb5682c298b7f0971906d446ffd4e7a';
 const vacuum = '0x405bb3cdf23833bb27bad6629b7cd4f01688235f';
 const fresh = '0x' + '12'.repeat(20);
 
+test('the current wallet sees its journal inviter and cannot pick a historical self', async () => {
+  const { inviterChoices, inviterFor, needsInviter } = await import('../js/inviter-prompt.mjs');
+  const link = { recordWallet: vacuum, currentWallet: fresh };
+  const state = { profileLinks: { [fresh]: link, [vacuum]: link }, inviters: [{ wallet: vacuum, referrer: agency }],
+    campaigns: [{ template: 'musician-referral', status: 'published', startsAt: '2026-01-01', endsAt: '2027-01-01',
+      curatedReferrers: [vacuum, agency] }], now: Date.parse('2026-06-01') };
+  assert.equal(inviterFor(fresh, state).wallet, agency);
+  assert.equal(needsInviter(fresh, state), false);
+  assert.deepEqual(inviterChoices(fresh, state).map(c => c.wallet), [agency]);
+});
+
 test('founding roster supplies inviters until the public journal records one', async () => {
   const { rosterPeople, inviterFor } = await import('../js/inviter-prompt.mjs');
   const roster = rosterPeople(require('../contributor-accounts.json'));

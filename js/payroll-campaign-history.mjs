@@ -34,7 +34,7 @@ export function campaignFunnel(campaign, state = {}) {
   const paid = new Set(claims.filter(claim => claim.status === 'paid').map(subject));
   const qualified = new Set(claimed);
   for (const profile of (state.participantProfiles || []).filter(item => item.campaignId === campaign.id)) {
-    if (profile.template === 'pinner' && profile.eligible) qualified.add(lower(profile.wallet));
+    if (profile.template === 'pinner' && profile.eligible) qualified.add(lower(profile.recordWallet || profile.wallet));
     for (const person of profile.referred || []) {
       if (!person.radar && person.trackState === 'minted' && person.voteProgress >= (profile.requiredVotes ?? 10)) qualified.add(lower(person.wallet));
     }

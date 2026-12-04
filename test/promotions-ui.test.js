@@ -458,6 +458,21 @@ test('campaign gifts pay native ETH from the campaign fund with their own work r
   assert.equal(paid[3], 10000000000000000n);
   assert.equal(paid[4], id(`decentbusking:promotions:v1:8453:offer-eth:${winner}:gift-top`));
   assert.equal(entries.size, 0);
+  const recipient = '0x' + '67'.repeat(20);
+  const moved = { ...award, nextPaymentWallet: recipient };
+  paid = null;
+  await assert.rejects(sendCampaignGift({ campaign, award: moved, snapshot: { routerAddress }, command, status: {}, storage }),
+    /did not confirm the gift recipient/);
+  assert.equal(paid, null);
+  let reconciles = 0;
+  await sendCampaignGift({ campaign, award: moved, snapshot: { routerAddress }, status: {}, storage, command: async c => {
+    assert.equal(c.wallet, winner);
+    if (c.action === 'prepare-gift') assert.equal(c.expectedRecipient, recipient);
+    if (c.action === 'reconcile-gift') reconciles++;
+    return { campaigns: [{ ...campaign, giftAwards: [{ ...award, preparedWallet: recipient, status: reconciles === 2 ? 'paid' : 'payment-pending' }] }] };
+  } });
+  assert.equal(paid[2], recipient);
+  assert.equal(paid[4], id(`decentbusking:promotions:v1:8453:offer-eth:${winner}:gift-top`));
 });
 
 test('gift payment recovery reconciles a journal hash and releases only a confirmed no-broadcast preparation', async () => {

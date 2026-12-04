@@ -897,18 +897,17 @@ async function main() {
     beforeUpload: checkpointMirror ? (bytes, options) => checkpointMirror.mirror(bytes, options) : undefined,
     serialize: value => value, deserialize: value => value,
   }) : null;
-  const walletMigrationStore = process.env.WALLET_MIGRATION_ENABLED === 'true' && config.pinataJwt
-    ? createPinataStateStore({ ...config.checkpointStorage, pinataJwt: config.pinataJwt,
-    uploadUrl: config.pinataApiUrl, filesApiUrl: config.pinataFilesApiUrl, gateway: config.ipfsGateway,
-    name: 'decentbusking-wallet-migrations.json', tags: { app: 'decentbusking', kind: 'wallet-migrations', schema: '1' },
-    restoreLatestOnly: true, rejectAmbiguousLatest: true,
-    serialize: value => value, deserialize: value => value }) : null;
+  const walletMigrationStore = process.env.WALLET_MIGRATION_ENABLED === 'true'
+    ? (await import('./wallet-migration-store.js')).createWalletMigrationStore({
+      file: process.env.WALLET_MIGRATION_STORAGE_PATH, deployment: process.env.WALLET_MIGRATION_DEPLOYMENT,
+    }) : null;
+  const migrationProvider = () => getRpcRouter().provider('critical', 'wallet-migration');
   const repoJson = (() => {
     const cache = new Map();
     // The site and payroll UI read these registries from main on GitHub, so migration evidence does too.
-    return async file => {
+    return async (file, { refresh = false } = {}) => {
       const hit = cache.get(file);
-      if (hit && hit.expiresAt > Date.now()) return hit.value;
+      if (!refresh && hit && hit.expiresAt > Date.now()) return hit.value;
       const response = await fetch(`https://raw.githubusercontent.com/TheJollyLaMa/DecentBusking/main/${file}`,
         { signal: AbortSignal.timeout(10_000), cache: 'no-store' });
       if (!response.ok) throw new Error(`${file} returned HTTP ${response.status}`);
@@ -923,7 +922,7 @@ async function main() {
     return new Contract(address, [
       'function getSong(bytes32) view returns ((string audioURI,bool enabled,address[] recipients,uint16[] sharesBps))',
       'function getAlbum(bytes32) view returns ((address mainOwner,string title,string manifestURI,uint256 revision,uint256 listenPrice,uint256 albumPrice,address[] recipients,uint16[] sharesBps,string[] positions,bytes32[] songIds))',
-    ], getRpcRouter().provider('read', 'wallet-migration'));
+    ], migrationProvider());
   };
   // Token metadata (name/image) as wallets like MetaMask display it; metadata is immutable per token, so cache it.
   const migrationNftMeta = new Map();
@@ -952,19 +951,43 @@ async function main() {
     })().catch(error => { migrationNftMeta.delete(key); throw error; }));
     return migrationNftMeta.get(key);
   };
+  const migrationTransfers = walletMigrationStore ? (await import('./wallet-migration-transfers.js')).readMigrationTransfers : null;
+  let migrationObligations;
+  if (walletMigrationStore) {
+    const { createWalletMigrationObligationsReader, createObligationCheckpointReaders } = await import('./wallet-migration-obligations.js');
+    migrationObligations = createWalletMigrationObligationsReader({ provider: migrationProvider(),
+      ...createObligationCheckpointReaders({ pinataJwt: config.pinataJwt, filesApiUrl: config.pinataFilesApiUrl,
+        gateway: config.ipfsGateway, ...config.checkpointStorage }) });
+  }
   const walletMigrations = walletMigrationStore ? createWalletMigrations({
-    restore: walletMigrationStore.restore, save: walletMigrationStore.save, ownerWallet: config.mintOwnerWallet,
+    store: walletMigrationStore, ownerWallet: config.mintOwnerWallet,
     readers: {
-      holdings: owner => readCollectionHoldings({ Contract, provider: getRpcRouter().provider('read', 'wallet-migration'),
-        collections: config.nftContractAddresses, owner,
+      blockTag: async ({ finalized }) => {
+        const provider = migrationProvider();
+        if (Number((await provider.getNetwork()).chainId) !== 8453) throw new Error('Wallet migration requires Base');
+        return (await provider.getBlock(finalized ? 'finalized' : 'latest'))?.number;
+      },
+      holdings: (owner, blockTag) => readCollectionHoldings({ Contract, provider: migrationProvider(),
+        collections: config.nftContractAddresses, owner, blockTag,
         nameOf: (contract, tokenId) => _nftCatalog?.find(nft => String(nft.contractAddress).toLowerCase() === contract &&
           String(nft.tokenId) === tokenId)?.name || '', describe: describeMigrationNft }),
       discord: async address => {
         if (!creatorProfilesReady) throw new Error('Wallet-linked profiles are restoring');
         return { discord: creatorProfiles.get(address).discord || null };
       },
-      contributors: () => repoJson('contributor-accounts.json'),
-      splits: async (wallet, known) => {
+      profile: async address => {
+        if (!creatorProfilesReady) throw new Error('Wallet-linked profiles are restoring');
+        return creatorProfiles.get(address);
+      },
+      transfers: options => migrationTransfers({ ...options, provider: migrationProvider() }),
+      obligations: migrationObligations,
+      payroll: (...args) => migrationPayroll(...args),
+      referrals: (from, to) => {
+        if (!promotions) throw new Error('Referral and claim history is unavailable');
+        return promotions.migrationEvidence(from, to);
+      },
+      contributors: options => repoJson('contributor-accounts.json', options),
+      splits: async (wallet, known, blockTag) => {
         const catalog = getPlaybackPlaylist();
         if (!playlistReady || !catalog.length) throw new Error('DJuke catalog is not ready');
         const songs = new Map(catalog.filter(track => track.trackId).map(track => [id(track.trackId), track.title || track.name]));
@@ -979,7 +1002,7 @@ async function main() {
         // Bounded parallel reads keep a full catalog scan inside public RPC limits.
         for (let start = 0; start < songIds.length; start += 20) {
           const page = await Promise.all(songIds.slice(start, start + 20).map(async songId => {
-            const song = await djuke.getSong(songId);
+            const song = await djuke.getSong(songId, { blockTag });
             return { songId, recipients: [...song.recipients].map(value => value.toLowerCase()), shares: [...song.sharesBps].map(Number) };
           }));
           for (const { songId, recipients, shares } of page) {
@@ -990,7 +1013,7 @@ async function main() {
           }
         }
         for (const albumId of albums) {
-          const album = await djuke.getAlbum(albumId);
+          const album = await djuke.getAlbum(albumId, { blockTag });
           const recipients = [...album.recipients].map(value => value.toLowerCase());
           const key = `identity:split:album:${albumId}`;
           if (recipients.includes(wallet) || album.mainOwner.toLowerCase() === wallet || known[key]) {
@@ -1008,6 +1031,7 @@ async function main() {
   setInterval(walletMigrationsReady, 30000).unref();
   const creatorProfiles = creatorStore ? createCreatorProfiles({ restore: creatorStore.restore, save: creatorStore.save,
     linkedWallets: address => walletMigrations?.linkedWallets(address) || [],
+    linkedProfile: address => walletMigrations?.linkedProfile(address) || {},
     forwardedTo: address => walletMigrations?.forwardedTo(address) || null }) : null;
   let creatorProfilesReady = false;
   const initializeCreators = () => creatorProfiles?.initialize().then(() => { creatorProfilesReady = true; })
@@ -1217,7 +1241,8 @@ async function main() {
         if (!payrollAssets.assets[currency]) continue;
         const base = `${entry.issueRef}:${entry.contributorGithub}:${entry.role || 'contributor'}`;
         if (id(currency === 'ART' ? base : `${base}:${currency}`) !== payment.workReference) continue;
-        await verifyRepositoryPayment({ entry, config: payrollAssets, txHash: payment.txHash, provider: paymentProvider });
+        await verifyRepositoryPayment({ entry, config: payrollAssets, txHash: payment.txHash, provider: paymentProvider,
+          registry: await repoJson('contributor-accounts.json', { refresh: true }) });
         const response = await fetch('https://api.github.com/repos/TheJollyLaMa/DecentBusking/actions/workflows/settle-payroll.yml/dispatches', {
           method: 'POST', headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'content-type': 'application/json' },
           body: JSON.stringify({ ref: 'main', inputs: { contributor_github: entry.contributorGithub, issue_ref: entry.issueRef,
@@ -1344,11 +1369,27 @@ async function main() {
       assetAddress: payrollAssets.assets.USDC.address, blockTag, allocations });
   };
   const payflow = createWeeklyPayflow({ router: payflowRouter, config: payrollAssets,
+    profileIdentity: walletMigrations ? wallet => walletMigrations.profileIdentity(wallet) : undefined,
     getReports: () => getWeeklyPlayHistory({ weeks: 12, calendar: 'new-york' }),
     upload: createIpfsUploader({ provider: config.ipfsUploadProvider, pinataJwt: config.pinataJwt, pinataApiUrl: config.pinataApiUrl, ipfsApiUrl: config.ipfsApiUrl }),
     restore: payflowStore ? payflowStore.restore : undefined,
     getClosingBalance,
     save: payflowStore ? payflowStore.save : async () => { throw new Error('Durable weekly payflow requires configured Pinata snapshots'); } });
+  let migrationPayroll;
+  if (walletMigrationStore) {
+    const { createPayrollMigrationReader, readDBuskerMigrationAccess } = await import('./wallet-migration-payroll.js');
+    migrationPayroll = createPayrollMigrationReader({ config: payrollAssets, repoJson,
+      getWeeklyPayflow: () => payflow.getState({}),
+      getPaymentLedger: () => {
+        if (!paymentLedgerReady) throw new Error('Payment ledger is restoring');
+        return paymentLedger.getState();
+      },
+      completedWorkReference: (ref, blockTag) => archivePayflowRouter.completedWorkReferences(ref, { blockTag }),
+      identityUrl: process.env.DBUSKER_PROFILE_IDENTITY_URL,
+      getDBuskerAccess: pair => readDBuskerMigrationAccess({ serviceUrl: process.env.DBUSKER_MIGRATION_SERVICE_URL,
+        siteOrigin: new URL(config.siteUrl).origin, ...pair }),
+    });
+  }
   let payflowReady = false;
   let payflowTask = null;
   const refreshPayflow = () => {
@@ -1850,7 +1891,7 @@ async function main() {
         const nft = _nftCatalog.find(item => nftIdentity(item) === nftId);
         if (nft?.mediaType !== 'video/mp4') return null;
         const adState = await readDevertState?.();
-        const [item] = dmtvArchiveItems([nft], adState?.campaigns || [], { splitPayee });
+        const [item] = dmtvArchiveItems([nft], adState?.campaigns || [], { splitPayee, directPayees: walletMigrations?.aliases() });
         const cid = item?.videoUrl.match(/^ipfs:\/\/(?:ipfs\/)?([a-z0-9]+)$/i)?.[1];
         if (!cid) return null;
         const track = getPlaybackPlaylist().find(track => String(track.ipfsCid || '').replace(/^ipfs:\/\//i, '') === cid);
@@ -1882,7 +1923,7 @@ async function main() {
       const allowed = item => /^ipfs:\/\/(?:ipfs\/)?[a-z0-9]+$/i.test(item.videoUrl) &&
         !blocked.has(item.videoUrl.split('/').at(-1));
       return { archive: dmtvCatalogEntries({ nfts: catalog, playlist: getPlaybackPlaylist(),
-        campaigns: state?.campaigns, blockedMedia: state?.contentBlockedMedia, splitPayee }),
+        campaigns: state?.campaigns, blockedMedia: state?.contentBlockedMedia, splitPayee, directPayees: walletMigrations?.aliases() }),
         ads: state?.paused ? [] : dmtvVideoAds(state?.campaigns || [], catalog).filter(allowed) };
     };
     const splitFactory = process.env.SONG_SPLIT_WALLET_FACTORY;
@@ -1897,11 +1938,15 @@ async function main() {
       const register = createDmtvCatalogRegistrar({
         contract: writer, resolveMediaUrl,
         getCreator: async nft => {
-          const creatorOf = item => new Contract(item.contractAddress,
-            ['function creatorOf(uint256) view returns (address)'], provider).creatorOf(item.tokenId);
+          const creatorOf = async item => {
+            const original = await new Contract(item.contractAddress,
+              ['function creatorOf(uint256) view returns (address)'], provider).creatorOf(item.tokenId);
+            return walletMigrations?.forwardedTo(original) || original;
+          };
           return songSplits ? songSplits.payeeFor(nft, creatorOf) : creatorOf(nft);
         },
         preparePayee: (nft, payee) => songSplits?.prepare(nft, payee),
+        requiresSteward: (from, to) => walletMigrations?.forwardedTo(from) === to.toLowerCase(),
         getEntries: async () => (await getArchive()).archive,
       });
       let catalogTask;
@@ -2273,6 +2318,7 @@ async function main() {
         getCheckpointUri: promotionsStore.getCheckpointUri,
         provider: paymentProvider, routerAddress: payrollAssets.routerAddress, ownerWallet: config.mintOwnerWallet,
         resolveBuskingPayee: walletMigrations ? wallet => walletMigrations.resolveWallet(wallet) : undefined,
+        profileIdentity: walletMigrations ? wallet => walletMigrations.profileIdentity(wallet) : undefined,
         activationProvider: getRpcRouter().provider('critical', 'promotions-activation'),
         quoteEnsGiftName: ensNameGiftVerifier.quote,
         verifyEnsGiftCommit: ensNameGiftVerifier.verifyCommit,
@@ -2419,7 +2465,13 @@ async function main() {
             djukeAlbumState: 'album',
           } : { djukeAlbumState: track.djukeAlbumState || 'unverified' }) } : effectiveNft;
       });
-      return { ...nftCatalogPage(catalog, options), lastCheckedAt: new Date(_nftCatalogCheckedAt).toISOString(),
+      const page = nftCatalogPage(catalog, options);
+      const aliases = options.media === 'video' && walletMigrations ? walletMigrations.aliases() : {};
+      const dmtvDirectPayees = Object.fromEntries((page.nfts || []).flatMap(nft => {
+        const original = [nft.creator, nft.artist, nft.recipient, nft.tipWallet].find(v => ethers.isAddress(v || ''))?.toLowerCase();
+        return aliases[original] ? [[original, aliases[original]]] : [];
+      }));
+      return { ...page, ...(options.media === 'video' ? { dmtvDirectPayees } : {}), lastCheckedAt: new Date(_nftCatalogCheckedAt).toISOString(),
         refreshError: _nftCatalogError };
     },
     getRadioSchedule: () => ({

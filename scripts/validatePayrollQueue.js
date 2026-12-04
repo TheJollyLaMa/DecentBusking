@@ -59,6 +59,7 @@ for (const [symbol, asset] of Object.entries(PAYROLL_ASSET_CONFIG.assets || {}))
 }
 
 const contributors = new Map();
+const walletOwners = new Map();
 for (const [index, contributor] of accounts.contributors.entries()) {
   if (!contributor || typeof contributor !== 'object' || Array.isArray(contributor)) {
     fail(`contributor-accounts.json.contributors[${index}] must be an object`);
@@ -73,7 +74,29 @@ for (const [index, contributor] of accounts.contributors.entries()) {
   if (!retain && blockedPayoutReason(wallet)) fail(`contributor-accounts.json.contributors[${index}].walletAddress is blocked: ${blockedPayoutReason(wallet)}`);
   const key = github.toLowerCase();
   if (contributors.has(key)) fail(`duplicate contributor GitHub handle: ${github}`);
-  contributors.set(key, retain ? null : wallet.toLowerCase());
+  const history = contributor.previousWalletAddresses ?? [];
+  if (!Array.isArray(history) || (retain && history.length)) fail(`Invalid previousWalletAddresses for ${github}`);
+  const addresses = new Set();
+  for (const address of [...(retain ? [] : [wallet]), ...history]) {
+    if (!ADDRESS_RE.test(address) || /^0x0{40}$/i.test(address)) fail(`Invalid wallet address for ${github}`);
+    const lower = address.toLowerCase();
+    if (walletOwners.has(lower)) fail(`Duplicate or reassigned contributor wallet for ${github}`);
+    walletOwners.set(lower, github);
+    addresses.add(lower);
+  }
+  const reviews = contributor.reviewedPayrollRoutes ?? [];
+  if (!Array.isArray(reviews)) fail(`Invalid reviewedPayrollRoutes for ${github}`);
+  const uniqueReviews = new Set();
+  for (const review of reviews) {
+    if (!ADDRESS_RE.test(review?.from || '') || !ADDRESS_RE.test(review?.to || '') ||
+        !addresses.has(review.from.toLowerCase()) || !addresses.has(review.to.toLowerCase()) ||
+        review.from.toLowerCase() === review.to.toLowerCase() || typeof review.workReferenceText !== 'string' ||
+        !review.workReferenceText.includes(`:${github}:`)) fail(`Invalid reviewed payroll recipient/reference for ${github}`);
+    const key = `${review.from.toLowerCase()}:${review.to.toLowerCase()}:${review.workReferenceText}`;
+    if (uniqueReviews.has(key)) fail(`Duplicate payroll route review for ${github}`);
+    uniqueReviews.add(key);
+  }
+  contributors.set(key, retain ? null : addresses);
 }
 
 const seen = new Set();
@@ -115,7 +138,9 @@ function validateEntry(entry, section, index) {
   if (!contributors.has(github.toLowerCase())) fail(`${section}[${index}].contributorGithub is not registered in contributor-accounts.json`);
   const registeredWallet = contributors.get(github.toLowerCase());
   if (section !== 'retained' && registeredWallet === null) fail(`${section}[${index}] cannot be paid: ${github} retains credit in the fund`);
-  if (section !== 'retained' && registeredWallet !== wallet.toLowerCase()) fail(`${section}[${index}].contributor does not match the registered wallet for ${github}`);
+  if (section !== 'retained' && !registeredWallet.has(wallet.toLowerCase())) fail(`${section}[${index}].contributor does not match the registered wallet or history for ${github}`);
+  if (entry.queuedContributor !== undefined && (section !== 'settled' || !ADDRESS_RE.test(entry.queuedContributor) ||
+      !registeredWallet.has(entry.queuedContributor.toLowerCase()))) fail(`${section}[${index}] has invalid historical queuedContributor`);
   if (section === 'retained' && registeredWallet !== null) fail(`${section}[${index}].contributorGithub must use payoutMode "retain-in-fund"`);
 
   if (!queuedAt) fail(`${section}[${index}].queuedAt is required`);

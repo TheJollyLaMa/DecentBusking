@@ -1,5 +1,5 @@
 // Payroll → Campaign payouts: one glanceable card per campaign claim (who, which campaign, proof, payout legs).
-import { campaignAsset, formatAssetUnits, isBuskingCampaign, referralLegAsset, isMixedAssetReferral, campaignMoneyText } from './promotions.mjs?v=20261211-ens-name-gift';
+import { campaignAsset, formatAssetUnits, isBuskingCampaign, referralLegAsset, isMixedAssetReferral, campaignMoneyText, rewardAsset } from './promotions.mjs?v=20261211-ens-name-gift';
 import { fetchPromotionsState, signedPromotionCommand, payPromotion, enablePromotionRecipient, promotionPaymentWallet,
   sendCampaignGift, reconcileCampaignGift, releaseCampaignGiftPreparation } from './promotions-ui.mjs?v=20261126-eth-gifts';
 import { isAdminWallet } from './admin-access.mjs';
@@ -36,7 +36,9 @@ export function claimProofs(claim, campaign, state = {}) {
   const track = claim.qualification?.track;
   if (track || subject) {
     const recipient = track?.mintRecipient;
-    proofs.push({ id: 'song', ok: track?.mintStatus === 'minted' && (!subject || recipient === subject),
+    const member = state.members?.find(m => m.campaignId === campaign.id && m.wallet === subject);
+    proofs.push({ id: 'song', ok: track?.mintStatus === 'minted' && (!subject || recipient === subject ||
+      !!recipient && member?.uploadMintRecipients?.[track.trackId] === recipient),
       text: track ? `Minted “${track.title || 'song'}” #${track.tokenId}` : 'Minted song missing', tokenId: track?.tokenId });
   }
   if (claim.qualification?.voteCount != null) {
@@ -182,7 +184,7 @@ export function createCampaignPayouts({ root, fetchState = fetchPromotionsState,
           return now?.status === 'paid' ? 'Receipt verified.' : 'Still unresolved; do not send again.';
         });
         if (!leg.txHash) actionButton(row, 'Review unsent', async () => {
-          if (!confirmAction('Inspect the owner wallet history. Confirm only if no payment transaction was broadcast.')) return 'Nothing changed.';
+          if (!confirmAction('Inspect the owner wallet history. Confirm only if no payment transaction was broadcast. Releasing this preparation does not change its payout destination.')) return 'Nothing changed.';
           const reason = String(ask('Record why no payment was broadcast:') || '').trim();
           if (!reason) return 'A wallet-history reason is required.';
           await command({ action: 'release-payment-preparation', claimId: claim.id, ...target, confirmNoBroadcast: true, reason });
@@ -205,7 +207,7 @@ export function createCampaignPayouts({ root, fetchState = fetchPromotionsState,
     for (const award of (campaign.bonusAwards || []).filter(item => item.claimId === claim.id)) {
       const row = el('div', `cp-leg is-${award.status}`);
       row.dataset.bonus = award.id;
-      row.append(el('span', 'cp-leg-role', '🎁 Bonus'), el('strong', 'cp-leg-amount', formatAssetUnits(award.amountUnits || 0, campaignAsset({ asset: award.asset }))),
+      row.append(el('span', 'cp-leg-role', '🎁 Bonus'), el('strong', 'cp-leg-amount', formatAssetUnits(award.amountUnits || 0, rewardAsset(award.asset))),
         el('span', `cp-chip is-${award.status}`, award.status));
       if (award.status === 'approved') actionButton(row, 'Pay bonus', async () => {
         await sendGift({ campaign, award, snapshot: state, command, status: line });

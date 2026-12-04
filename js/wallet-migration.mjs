@@ -1,14 +1,14 @@
-import { MIGRATION_STEPS, buildWalletMigrationMessage, migrationWallet } from './wallet-migration-data.mjs?v=20261214-wallet-migration';
-import { buildCreatorAuthorizationMessage, normalizeCreatorProfile } from './creator-profile-data.mjs?v=20261119-musician-care';
-import { isAdminWallet } from './admin-access.mjs';
+import { MIGRATION_STEPS, buildWalletMigrationMessage, migrationWallet } from './wallet-migration-data.mjs?v=profile-authority-1';
+import { buildCreatorAuthorizationMessage, discordLinkRevision, normalizeCreatorProfile } from './creator-profile-data.mjs?v=20261214-discord-revision';
 import { confetti, replayClass } from './celebrate.mjs?v=20261204-ipfs-canopy';
 
 // Remembers which migration this browser is following; the worker record stays the source of truth.
 export const MIGRATION_STORAGE_KEY = 'decentbusking:wallet-migration';
-const REPO = 'https://github.com/TheJollyLaMa/DecentBusking';
 const ERC1155_ABI = ['function safeBatchTransferFrom(address from,address to,uint256[] ids,uint256[] values,bytes data)'];
-const STATUS_TEXT = { done: '✓ Done', active: 'In progress', locked: 'Locked', unavailable: '⚠ Unavailable', pending: 'To do',
-  kept: '⤺ Kept on old', 'needs-admin': '🛠 Steward', 'left-elsewhere': '✓ Moved elsewhere' };
+const STATUS_TEXT = { done: '✓ Done', active: 'In progress', locked: 'Locked', unavailable: '⚠ Unavailable', blocked: 'Not cleared', pending: 'To do',
+  kept: '⤺ Kept on old', 'needs-admin': '✓ Pending admin approval', 'awaiting-admin': '✓ Pending admin approval',
+  'left-elsewhere': '✓ Moved elsewhere' };
+const DEPART_MS = 2600;
 const short = wallet => wallet ? `${wallet.slice(0, 6)}…${wallet.slice(-4)}` : '—';
 
 function element(tag, props = {}, ...children) {
@@ -44,6 +44,7 @@ export function initWalletMigration() {
   const roadmap = dialog.querySelector('[data-migration-roadmap]');
   const stage = dialog.querySelector('[data-migration-stage]');
   const statusLine = dialog.querySelector('[data-migration-status]');
+  const refreshButton = dialog.querySelector('[data-migration-refresh]');
   let state = { migration: null, status: null };
   let selected = '';
   let busy = false;
@@ -51,9 +52,12 @@ export function initWalletMigration() {
   let loadError = '';
   let discordCode = null;
   let pollTimer = null;
+  let identityTimer = null;
   let celebratedId = '';
   let revision = 0;
   let picks = {};
+  let departTimer = null;
+  let departedId = '';
 
   const service = () => String(window.DecentConfig?.ipfsUploadServiceUrl || '').replace(/\/$/, '');
   const connected = () => String(window._wallet?.address || '').toLowerCase();
@@ -88,7 +92,14 @@ export function initWalletMigration() {
     const activeSigner = signer(expected);
     const body = { address: expected, origin: window.location.origin, action, profile: normalizeCreatorProfile({}),
       nonce: crypto.randomUUID(), issuedAt: new Date().toISOString() };
+    if (action === 'unlink-discord') {
+      const profile = await fetchJson(`/api/creator/profile?${new URLSearchParams({ address: expected })}`);
+      body.linkRevision = discordLinkRevision(profile.discord);
+      if (!body.linkRevision) throw new Error('Discord link is missing; refresh the checklist');
+    }
+    if (signer(expected) !== activeSigner) throw new Error('Wallet changed; sign again');
     const signature = await activeSigner.signMessage(buildCreatorAuthorizationMessage(body));
+    if (signer(expected) !== activeSigner) throw new Error('Wallet changed while signing; sign again');
     return fetchJson(`/api/creator/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ ...body, signature }) });
   };
@@ -108,9 +119,10 @@ export function initWalletMigration() {
       discordCode = null;
       selected = '';
     }
-    if (state.migration && (!selected || ['locked', 'done'].includes(previousStep?.status))) selected = state.status?.current || 'discord';
+    if (state.migration && (!selected || ['locked', 'done', 'awaiting-admin'].includes(previousStep?.status))) selected = state.status?.current || 'discord';
   };
   async function load({ refresh = false } = {}) {
+    clearTimeout(identityTimer);
     const check = ++revision;
     const hint = readHint();
     const remembered = state.migration || hint;
@@ -129,20 +141,38 @@ export function initWalletMigration() {
         return load({ refresh });
       }
       accept(result);
+      if (result.migration && !result.migration.completedAt && (result.migration.handedOffAt ||
+          result.status?.current === 'identity' && !result.migration.identity?.forwardedAt)) {
+        render();
+        const checked = await post({ action: 'check-identity', migrationId: result.migration.id });
+        if (check !== revision) return;
+        accept(checked);
+      }
     } catch (failure) {
       if (check !== revision) return;
       loadError = failure.message;
     }
     render();
-    await maybeComplete();
-  }
-  async function maybeComplete() {
-    const { migration, status } = state;
-    if (!migration || !status?.complete || migration.completedAt || ![migration.oldWallet, migration.newWallet].includes(connected())) return celebrate();
-    try { accept(await post({ action: 'complete', migrationId: migration.id })); }
-    catch (failure) { error = failure.message; }
-    render();
     celebrate();
+    if (dialog.open && (['nfts', 'identity'].includes(state.status?.current) || handedOff())) {
+      identityTimer = setTimeout(() => { void load(); }, 25_000);
+    }
+  }
+  const handedOff = () => !!(state.migration?.handedOffAt && !state.migration.completedAt);
+  // After the hand-off the panel flies toward ✨ For you, where the migration card keeps showing its status.
+  function depart() {
+    clearTimeout(departTimer);
+    const migration = state.migration;
+    if (!dialog.open || !migration) return;
+    departedId = migration.id;
+    dialog.classList.add('is-departing');
+    const finish = () => {
+      dialog.classList.remove('is-departing');
+      if (dialog.open) dialog.close();
+      document.dispatchEvent(new CustomEvent('wallet-migration-handoff', { detail: { migrationId: migration.id, wallet: migration.newWallet } }));
+    };
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) finish();
+    else setTimeout(finish, 720);
   }
   function celebrate() {
     const migration = state.migration;
@@ -176,13 +206,15 @@ export function initWalletMigration() {
     return connected() === expected ? null : element('p', { class: 'wm-need' }, element('span', { text: '🦊' }),
       ` Connect ${short(expected)} to do this `, button('Switch account', () => run(switchAccount, { refresh: false })));
   }
-  function itemCard(item, actions = []) {
+  function itemCard(item, actions = [], statusLabel) {
     return element('li', { class: `wm-item is-${item.status}`, 'data-item': item.key },
       item.image ? element('img', { class: 'wm-thumb', src: item.image, alt: '' }) : null,
       element('div', { class: 'wm-item-body' }, element('strong', { text: item.label }),
         item.evidence ? element('small', { class: 'wm-evidence', text: item.evidence }) : null,
         item.recipients?.length ? element('small', { class: 'wm-evidence', text: `Recipients: ${item.recipients.map(r => `${short(r.wallet)} ${(r.shareBps / 100).toFixed(2)}%`).join(' · ')}` }) : null),
-      element('div', { class: 'wm-item-side' }, chip(item.status, item.note), ...actions));
+      element('div', { class: 'wm-item-side' },
+        statusLabel ? element('span', { class: `wm-chip is-${item.status}`, text: statusLabel }) : chip(item.status, item.note),
+        ...actions));
   }
 
   function renderWallets() {
@@ -198,7 +230,7 @@ export function initWalletMigration() {
     roadmap.replaceChildren(...steps.map((step, index) => element('li', { class: `wm-step is-${step.status} ${selected === step.id ? 'is-selected' : ''}`, 'data-step': step.id },
       element('button', { type: 'button', 'aria-label': `${index + 1}. ${step.title}: ${STATUS_TEXT[step.status] || step.status}`,
         disabled: step.status === 'locked' || !state.migration, onclick: () => { selected = step.id; render(); } },
-      element('span', { class: 'wm-step-icon', text: step.status === 'done' ? '✓' : step.icon }),
+      element('span', { class: 'wm-step-icon', text: ['done', 'awaiting-admin'].includes(step.status) ? '✓' : step.icon }),
       element('span', { class: 'wm-step-label', text: step.short })))));
   }
 
@@ -297,15 +329,10 @@ export function initWalletMigration() {
         step.items.length ? null : element('p', { class: 'wm-empty', text: 'No DecentBusking NFTs were found on the old wallet.' })];
     },
     identity(step) {
-      const migration = state.migration;
-      return [element('ul', { class: 'wm-items' }, step.items.map(item => itemCard(item, item.key === 'identity:forwarding'
-        ? (item.status === 'done' ? [] : [button('Link my profile', () => run(() => signed('move-identity', migration.newWallet)), {
-          disabled: connected() !== migration.newWallet || state.status?.steps.find(entry => entry.id === 'nfts')?.status !== 'done' })])
-        : adminActions(item, item.key.startsWith('identity:registry:') ? 'contributor-accounts.json' : '')))),
-      step.items.some(item => item.kind === 'split' && item.status === 'needs-admin')
-        ? element('p', { class: 'wm-callout', text: '🎵 Song payouts follow the on-chain split, not the NFT. A split update naming the new wallet moves future payouts.' }) : null,
-      step.items.some(item => item.action === 'move-identity') ? needWallet(migration.newWallet) : null,
-      element('p', { class: 'wm-hint', text: 'This step does not redirect previous payout arrangements or change contract permissions. Past receipts still show where you were paid.' })];
+      return [element('ul', { class: 'wm-items' }, step.items.map(({ key, label, status, evidence }) =>
+        itemCard({ key, label, status, ...(['blocked', 'unavailable'].includes(status) ? { evidence } : {}) }, [], status === 'pending'
+          ? state.status.current === 'nfts' ? 'Waiting for NFTs' : 'Verifying on Base'
+          : undefined)))];
     },
     discord(step) {
       const migration = state.migration;
@@ -331,13 +358,16 @@ export function initWalletMigration() {
     },
   };
 
-  function adminActions(item, file) {
-    if (!item.admin || ['done', 'kept', 'unavailable'].includes(item.status)) return [];
-    const actions = [];
-    if (file) actions.push(element('a', { class: 'rc-pill wm-action is-quiet', href: `${REPO}/edit/main/${file}`, target: '_blank', rel: 'noopener', text: `✎ ${file}` }));
-    if (item.kind === 'split') actions.push(button('Open splits', () => document.dispatchEvent(new CustomEvent('open-creator-profile', { detail: { address: state.migration.newWallet } })), { kind: 'is-quiet' }));
-    if (isAdminWallet()) actions.push(button('Keep on old', () => run(() => signed('admin-keep', connected(), { itemKey: item.key, detail: item.key })), { title: 'Steward signature: this item intentionally stays with the old wallet' }));
-    return actions;
+  function handoffStage() {
+    const items = state.status?.adminItems || [];
+    return element('section', { class: 'wm-handoff', 'data-migration-handoff': '' },
+      element('div', { class: 'wm-handoff-mark', text: '✓', 'aria-hidden': 'true' }),
+      element('h4', { text: 'You’re all set' }),
+      element('span', { class: 'wm-chip is-needs-admin', text: STATUS_TEXT['needs-admin'] }),
+      items.length ? element('ul', { class: 'wm-handoff-items' }, items.map(item => element('li', {},
+        element('span', { text: item.label }), chip(item.status)))) : null,
+      element('p', { class: 'wm-hint', text: 'Watch for the result in ✨ For you on your profile.' }),
+      departedId === state.migration.id || departTimer ? null : button('Go to ✨ For you', depart, { kind: 'is-quiet' }));
   }
 
   function summaryStage() {
@@ -357,7 +387,9 @@ export function initWalletMigration() {
   function render() {
     renderWallets();
     renderRoadmap();
+    refreshButton.hidden = selected === 'identity';
     dialog.classList.toggle('is-complete', !!(state.migration?.completedAt && state.status?.complete));
+    dialog.classList.toggle('is-handed-off', handedOff());
     dialog.classList.toggle('is-busy', busy);
     const parts = [];
     if (loadError) parts.push(element('p', { class: 'wm-error', role: 'alert', text: `⚠ Migration service unavailable: ${loadError}` }));
@@ -366,7 +398,17 @@ export function initWalletMigration() {
     else {
       if (state.migration.completedAt && state.status?.complete) parts.push(summaryStage());
       else if (state.migration.completedAt) parts.push(element('p', { class: 'wm-error', text: '⚠ Completed earlier, but current evidence no longer shows every step done. See the highlighted step.' }));
-      const step = state.status?.steps.find(entry => entry.id === selected);
+      else if (handedOff()) parts.push(handoffStage());
+      else if ((state.status?.complete || state.status?.awaitingAdmin) && !state.status.current) parts.push(needWallet(state.migration.newWallet),
+        element('p', { class: 'wm-hint', text: 'Recent Base transactions may appear here before they are final. The worker verifies finalized records when you finish.' }),
+        button('Sign and finish migration', () => run(async () => {
+          const result = await signed('complete', state.migration.newWallet);
+          if (result.migration?.handedOffAt && !result.migration.completedAt) {
+            departTimer = setTimeout(depart, DEPART_MS);
+          }
+          return result;
+        }), { disabled: connected() !== state.migration.newWallet }));
+      const step = handedOff() ? null : state.status?.steps.find(entry => entry.id === selected);
       if (step) {
         parts.push(element('h4', { class: 'wm-stage-title' }, element('span', { text: step.icon }), ` ${step.title} `, chip(step.status)));
         if (step.status === 'unavailable') parts.push(element('p', { class: 'wm-error', text: `⚠ ${step.error || 'Some evidence could not be read; this step stays incomplete until it can.'}` }));
@@ -374,8 +416,11 @@ export function initWalletMigration() {
         else parts.push(...stages[step.id](step).flat().filter(Boolean));
       }
     }
-    stage.replaceChildren(...parts);
-    if (!busy && !error && !loadError) say(state.status?.complete ? '' : state.migration ? 'Progress is saved by the worker — you can close this and come back any time.' : '');
+    stage.replaceChildren(...parts.filter(Boolean));
+    if (!busy && !error && !loadError) {
+      say(state.status?.complete || handedOff() ? '' : selected === 'identity' ? 'Updates automatically.' :
+        state.migration ? 'Progress is saved by the worker — you can close this and come back any time.' : '');
+    }
   }
 
   function watchDiscord() {
@@ -394,12 +439,17 @@ export function initWalletMigration() {
   }
 
   dialog.querySelector('[data-migration-close]').addEventListener('click', () => { clearInterval(pollTimer); dialog.close(); });
-  dialog.querySelector('[data-migration-refresh]').addEventListener('click', () => run(async () => {}));
+  refreshButton.addEventListener('click', () => run(async () => {}));
   document.addEventListener('open-wallet-migration', () => { void open(); });
   for (const name of ['wallet-connected', 'wallet-disconnected']) {
     document.addEventListener(name, () => { if (dialog.open) void load(); });
   }
-  dialog.addEventListener('close', () => clearInterval(pollTimer));
+  dialog.addEventListener('close', () => {
+    clearTimeout(departTimer);
+    departTimer = null;
+    clearInterval(pollTimer);
+    clearTimeout(identityTimer);
+  });
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initWalletMigration, { once: true });

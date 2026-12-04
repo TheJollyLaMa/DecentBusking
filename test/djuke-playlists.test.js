@@ -117,6 +117,35 @@ test('profile playlist library preserves immutable saved revisions, maker author
   await assert.rejects(reloaded.savePlaylistCopy(copy, origin), /already used/);
 });
 
+test('migration changes the editor, preserves maker and revisions, and removed inherited copies do not reappear after restart', async () => {
+  const { createCreatorProfiles } = await import('../discord-bot/creator-profiles.js');
+  const { buildCreatorPlaylistAuthorizationMessage, buildCreatorPlaylistCopyAuthorizationMessage } = await import('../js/creator-profile-data.mjs');
+  const old = Wallet.createRandom(), next = Wallet.createRandom(), maker = old.address.toLowerCase(), editor = next.address.toLowerCase();
+  const origin = 'https://busking.example';
+  const original = { id: 'a'.repeat(32), maker, name: 'Set list', revision: 1, songIds: [song(1)] };
+  const copied = { ...original, id: 'b'.repeat(32), songIds: [song(3)], maker: Wallet.createRandom().address.toLowerCase() };
+  let snapshot = { schemaVersion: 2, profiles: {}, playlists: Object.fromEntries([original, copied].map(p => [p.id, { maker: p.maker, revisions: [p] }])) };
+  const options = { restore: async () => snapshot, save: async record => { snapshot = structuredClone(record); return 'ipfs://next'; },
+    linkedWallets: wallet => wallet === editor ? [maker] : [], linkedProfile: () => ({ playlists: [copied] }),
+    forwardedTo: wallet => wallet === maker ? editor : null };
+  const store = createCreatorProfiles(options); await store.initialize();
+  const issue = async (wallet, payload, build = buildCreatorPlaylistAuthorizationMessage) => {
+    const body = { ...payload, address: wallet.address, origin, nonce: crypto.randomUUID(), expiresAt: new Date(Date.now() + 120000).toISOString() };
+    return { ...body, signature: await wallet.signMessage(build(body)) };
+  };
+  assert.equal(store.get(editor).madePlaylists[0].editorWallet, editor);
+  const edit = { action: 'update-playlist', playlist: { ...original, revision: 2, songIds: [song(2)] } };
+  await assert.rejects(store.savePlaylist(await issue(old, edit), origin), /new wallet/);
+  await store.savePlaylist(await issue(next, edit), origin);
+  assert.equal(store.findPlaylistRevision(editor, original.songIds).maker, maker);
+  assert.equal(store.discoverPlaylists().find(row => row.id === original.id).maker, maker);
+  await store.savePlaylistCopy(await issue(next, { action: 'remove-playlist-copy', playlistId: copied.id, revision: 1 },
+    buildCreatorPlaylistCopyAuthorizationMessage), origin);
+  const restored = createCreatorProfiles(options); await restored.initialize();
+  assert.deepEqual(restored.get(editor).playlists, []);
+  assert.equal(restored.get(editor).madePlaylists[0].revision, 2);
+});
+
 test('profile limits original and saved playlists to 20 combined and rejects expired/invalid playlist signatures', async () => {
   const { createCreatorProfiles } = await import('../discord-bot/creator-profiles.js');
   const { buildCreatorPlaylistAuthorizationMessage, buildCreatorPlaylistCopyAuthorizationMessage } = await import('../js/creator-profile-data.mjs');

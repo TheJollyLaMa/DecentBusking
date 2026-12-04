@@ -148,11 +148,11 @@
       "./js/fund-contribution.mjs?v=20261124-verified-funds":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
       "./js/fund-contribution.mjs?v=20261124-fund-bunny":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
       "./js/fund-contribution.mjs?v=20261124-fund-bunny-keys":"./js/fund-contribution.mjs?v=20261128-pinner-eth",
-      "./js/profile-inbox.mjs?v=20261127-for-you":"./js/profile-inbox.mjs?v=20261203-mixed-referrals",
-      "./js/profile-inbox.mjs?v=20261213-campaign-history":"./js/profile-inbox.mjs?v=20261203-mixed-referrals",
-      "./js/profile-inbox.mjs?v=20261128-pinner-eth":"./js/profile-inbox.mjs?v=20261203-mixed-referrals",
-      "./js/profile-inbox.mjs?v=20261130-station-inbox":"./js/profile-inbox.mjs?v=20261203-mixed-referrals",
-      "./js/profile-inbox.mjs?v=20261202-referral-next-steps":"./js/profile-inbox.mjs?v=20261203-mixed-referrals",
+      "./js/profile-inbox.mjs?v=20261127-for-you":"./js/profile-inbox.mjs?v=20261215-admin-handoff",
+      "./js/profile-inbox.mjs?v=20261213-campaign-history":"./js/profile-inbox.mjs?v=20261215-admin-handoff",
+      "./js/profile-inbox.mjs?v=20261128-pinner-eth":"./js/profile-inbox.mjs?v=20261215-admin-handoff",
+      "./js/profile-inbox.mjs?v=20261130-station-inbox":"./js/profile-inbox.mjs?v=20261215-admin-handoff",
+      "./js/profile-inbox.mjs?v=20261202-referral-next-steps":"./js/profile-inbox.mjs?v=20261215-admin-handoff",
       "./js/campaign-history.mjs?v=20261213-campaign-history":"./js/campaign-history.mjs?v=20261203-mixed-referrals",
       "./js/fund-admin.mjs?v=20261124-admin-funds":"./js/fund-admin.mjs?v=20261128-fund-create",
       "./js/fund-admin.mjs":"./js/fund-admin.mjs?v=20261128-fund-create",
@@ -162,9 +162,9 @@
   <link rel="stylesheet" href="css/radio-programming.css?v=20261203-compact-referrals" />
   <link rel="stylesheet" href="css/dbusk-calendar.css?v=20261203-busking-calendar" />
   <link rel="stylesheet" href="css/fund-admin.css?v=20261129-pinner-fund-load" />
-  <link rel="stylesheet" href="css/profile-inbox.css?v=20261213-campaign-history" />
+  <link rel="stylesheet" href="css/profile-inbox.css?v=20261215-admin-handoff" />
   <link rel="stylesheet" href="css/inviter-prompt.css?v=20261202-referral-next-steps" />
-  <link rel="stylesheet" href="css/wallet-migration.css?v=20261214-wallet-symbol" />
+  <link rel="stylesheet" href="css/wallet-migration.css?v=20261215-admin-handoff" />
 
   <!-- CDN dependencies -->
   <script src="https://cdn.jsdelivr.net/npm/ethers@6.7.1/dist/ethers.umd.min.js"></script>
@@ -1454,6 +1454,7 @@
       </div>
 
       <section id="payroll-pinner-rewards" class="payroll-section pinner-rewards" aria-label="Pinner approvals and weekly payroll"></section>
+      <section id="payroll-wallet-migrations" class="payroll-section wallet-migration-admin" aria-label="Wallet migrations waiting for admin approval"></section>
     </div>
   </div>
 
@@ -1504,11 +1505,12 @@
   <script type="module" src="js/top-ten-board.mjs?v=20261130-top-ten-title-scroll"></script>
   <script type="module" src="js/djuke.mjs?v=20261112-playlist-continuity"></script>
   <script type="module" src="js/devert-site.mjs?v=20261107-review"></script>
-  <script type="module" src="js/creator-profile.mjs?v=20261214-wallet-migration"></script>
-  <script type="module" src="js/wallet-migration.mjs?v=20261214-wallet-symbol"></script>
+  <script type="module" src="js/creator-profile.mjs?v=profile-authority-1"></script>
+  <script type="module" src="js/wallet-migration.mjs?v=profile-authority-1"></script>
+  <script type="module" src="js/wallet-migration-admin.mjs?v=profile-authority-1"></script>
   <script type="module" src="js/artwork-editor.mjs?v=20261118-artist-artwork"></script>
   <script type="module" src="js/listens.mjs?v=20261025-seamless-handoff"></script>
-  <script type="module" src="js/djuke-playlists-ui.mjs?v=20261025-scheduling-info"></script>
+  <script type="module" src="js/djuke-playlists-ui.mjs?v=profile-authority-1"></script>
   <script type="module" src="js/community-pinning.mjs?v=20261207-reconnect"></script>
   <script type="module" src="js/worker-gas.mjs?v=20261126-pinner-dashboard"></script>
   <script type="module" src="js/panel-equalizers.mjs?v=20261025-seamless-handoff"></script>

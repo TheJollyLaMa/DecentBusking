@@ -339,7 +339,7 @@ export function mount(element, options = {}) {
       draft = tracks; $('name').value = playlist.name; renderDraft();
       report(`Loaded immutable revision ${playlist.revision}; saving creates your own attributed mix.`);
     }));
-    if (wallet.address && wallet.address.toLowerCase() !== playlist.maker.toLowerCase()) {
+    if (wallet.address && wallet.address.toLowerCase() !== (playlist.editorWallet || playlist.maker).toLowerCase()) {
       row.append(button('Save copy to Profile', async () => {
         wallet.signer = await signer(); await client.saveCopy(playlist); await profile();
       }));

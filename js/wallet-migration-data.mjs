@@ -4,16 +4,16 @@
 export const MIGRATION_STEPS = Object.freeze([
   { id: 'ownership', icon: '🔏', title: 'Prove both wallets', short: 'Prove' },
   { id: 'nfts', icon: '🎴', title: 'Move your NFTs', short: 'NFTs' },
-  { id: 'identity', icon: '🪪', title: 'Move profile & access', short: 'Identity' },
+  { id: 'identity', icon: '🪪', title: 'Profile & access', short: 'Identity' },
   { id: 'discord', icon: '💬', title: 'Relink Discord', short: 'Discord' },
 ]);
 
 export const MIGRATION_ACTIONS = Object.freeze({
-  intent: 'I control the old wallet and ask DecentBusking to move my identity to the new wallet.',
-  accept: 'I control the new wallet and accept the identity of the old wallet.',
-  'move-identity': 'Link my DecentBusking profile and library history from the old wallet to this new wallet.',
+  intent: 'I control the old wallet and authorize the new wallet to manage my DecentBusking profile, library, playlists, invitations and campaign participation, including referrals, votes and claims, after the NFT checklist is verified on Base. Use the new wallet for future direct DMTv creator payments; this does not change existing reservations or split contracts. After signed completion, eligible never-prepared DecentBusking campaign payouts may use the new wallet. Existing credits and receipts keep their history. This does not transfer money or external roles.',
+  accept: 'I accept management of the old wallet’s DecentBusking profile, library, playlists, invitations, referrals, votes and claims after the NFT checklist is verified on Base, and accept future direct DMTv creator payments at the new wallet. Prior reservations, credits and receipts keep their history.',
   'keep-nft': 'I am intentionally keeping these NFTs on the old wallet.',
   'admin-keep': 'As steward I reviewed this item and it intentionally stays with the old wallet.',
+  complete: 'I have finished my part. Complete this migration once every remaining admin item is verified, then accept DecentBusking campaign wallet payouts that have never been prepared at the new wallet. Existing attempts and paid receipts stay at their original destinations.',
   cancel: 'Cancel this wallet migration and stop forwarding the old wallet.',
 });
 
@@ -30,7 +30,14 @@ export function buildWalletMigrationMessage({ action, oldWallet, newWallet, migr
   return ['DecentBusking wallet migration', MIGRATION_ACTIONS[action], `Action: ${action}`,
     `Old wallet: ${migrationWallet(oldWallet)}`, `New wallet: ${migrationWallet(newWallet)}`,
     `Migration: ${migrationId || 'new'}`, `Detail: ${String(detail || '-')}`, `Origin: ${origin}`,
-    `Nonce: ${nonce}`, `Issued At: ${issuedAt}`, 'No transaction, payment or token approval.'].join('\n');
+    'Network: Base (8453)', `Nonce: ${nonce}`, `Issued At: ${issuedAt}`, 'This message does not send a transaction or approve a token.'].join('\n');
+}
+
+export const ADMIN_QUEUE_ACTION = 'View DecentBusking wallet migrations waiting for admin review. Read only.';
+
+export function buildMigrationAdminQueueMessage({ admin, origin, issuedAt }) {
+  return ['DecentBusking wallet migration admin queue', ADMIN_QUEUE_ACTION, `Admin: ${migrationWallet(admin)}`,
+    `Origin: ${origin}`, 'Network: Base (8453)', `Issued At: ${issuedAt}`, 'This message does not send a transaction or approve a token.'].join('\n');
 }
 
 export const nftKey = token => `nft:${String(token.contract).toLowerCase()}:${String(token.tokenId)}`;
@@ -65,9 +72,10 @@ function nfts(record, evidence) {
         : { ...base, status: 'pending', action: 'transfer', evidence: `On-chain: ${onOld.get(key).balance} still on the old wallet` };
     }
     const gained = BigInt(base.newBalance) - BigInt(token.startingNewBalance || '0');
-    return gained >= BigInt(token.startingOldBalance || '1')
-      ? { ...base, status: 'done', evidence: `Base balances: ${gained} more on the new wallet than at acceptance` }
-      : { ...base, status: 'unavailable', evidence: 'Base balances do not account for all starting copies on the new wallet' };
+    const sent = BigInt(read.transfers?.[key] || '0'), required = BigInt(token.startingOldBalance || '1');
+    return gained >= required && sent >= required
+      ? { ...base, status: 'done', evidence: `Base confirms the direct transfer and balance of ${required} starting copies` }
+      : { ...base, status: 'unavailable', evidence: 'Still verifying the direct transfer and destination balance for every starting copy' };
   });
   return { status: statusOf(items), items, readAt: read.readAt };
 }
@@ -84,9 +92,23 @@ const splitWork = (split, wallet) => ({
 
 function identity(record, evidence) {
   const forwarded = record.identity?.forwardedAt;
-  const items = [{ key: 'identity:forwarding', label: 'Profile and library history link to the new wallet',
-    status: forwarded ? 'done' : 'pending', action: forwarded ? '' : 'move-identity',
-    evidence: forwarded ? `New wallet signed; worker forwarding active since ${forwarded}` : '' }];
+  const items = [{ key: 'identity:forwarding', label: 'Profile & library',
+    status: forwarded ? 'done' : 'pending',
+    evidence: forwarded ? `Worker linked the profile and library on ${forwarded}` : 'Links automatically once the NFT checklist is verified on Base' }];
+  for (const [source, label] of [['referrals', 'Referrals, votes & claims'], ['payroll', 'Payroll & access'], ['obligations', 'Bookings, credits & refunds']]) {
+    const check = evidence.profileChecks?.[source];
+    if (!Array.isArray(check?.items) || check.error) {
+      items.push({ key: `identity:${source}`, label, status: 'unavailable', evidence: check?.error || `${label} not verified` });
+      continue;
+    }
+    const blockers = check.items.filter(item => item.status !== 'done');
+    if (blockers.length) {
+      for (const item of blockers) items.push({ key: `identity:${source}:${item.key}`, label: item.label,
+        status: 'blocked', evidence: item.evidence });
+    } else {
+      items.push({ key: `identity:${source}`, label, status: 'done', evidence: 'No unresolved items found by the worker' });
+    }
+  }
   const registry = evidence.contributors;
   if (!registry || registry.error) {
     items.push({ key: 'identity:registry', label: 'Contributor & whitelist registry', status: 'unavailable',
@@ -97,17 +119,17 @@ function identity(record, evidence) {
       const handle = entry.github || entry.displayName || 'invited participant';
       if (!handles.has(handle)) handles.set(handle, { role: entry.role || entry.status || 'contributor' });
     }
-    for (const [handle, info] of handles) {
+    for (const handle of handles.keys()) {
       const key = `identity:registry:${handle}`;
       const entries = [...(registry.contributors || []), ...(registry.invitedParticipants || [])]
         .filter(entry => (entry.github || entry.displayName) === handle);
       const stillOld = entries.some(entry => String(entry.walletAddress || '').toLowerCase() === record.oldWallet);
-      const nowNew = entries.some(entry => String(entry.walletAddress || '').toLowerCase() === record.newWallet);
-      const ack = record.acks?.[key];
-      items.push({ key, label: `Whitelist/contributor entry @${handle} (${info.role})`, admin: true,
-        status: !stillOld && nowNew ? 'done' : ack && stillOld ? 'kept' : 'needs-admin',
+      const nowNew = entries.some(entry => String(entry.walletAddress || '').toLowerCase() === record.newWallet &&
+        entry.previousWalletAddresses?.some(wallet => wallet.toLowerCase() === record.oldWallet));
+      items.push({ key, label: `Contributor access · @${handle}`, admin: true,
+        status: !stillOld && nowNew ? 'done' : 'needs-admin',
         evidence: !stillOld && nowNew ? 'contributor-accounts.json now lists the new wallet'
-          : ack && stillOld ? `Steward kept it on the old wallet ${ack.at}` : 'Contributor registry needs a steward update to the new wallet' });
+          : 'Update the existing registration and retain the old address in previousWalletAddresses' });
     }
   }
   // On-chain DJuke payout splits can't be forwarded at read time; each one needs a split update naming the new wallet.
@@ -128,7 +150,7 @@ function identity(record, evidence) {
       const fresh = current && splitWork(current, record.newWallet);
       const verified = fresh && !old.ownsAlbum && !old.bps && (!info.ownsAlbum || fresh.ownsAlbum) &&
         (!info.bps || fresh.bps >= info.bps + (info.startingNewBps || 0));
-      items.push({ key, kind: 'split', admin: true, label: `${info.kind === 'album' ? 'Album owner & split' : 'Song split'} · ${info.title}`,
+      items.push({ key, kind: 'split', admin: true, label: `${info.kind === 'album' ? 'DJuke album' : 'DJuke split'} · ${info.title}`,
         recipients: current?.recipients || [],
         status: verified ? 'done' : ack ? 'kept' : 'needs-admin',
         evidence: verified ? 'Base confirms the matching share or ownership on the new wallet'
@@ -161,8 +183,12 @@ function discord(record, evidence) {
 
 function statusOf(items) {
   if (items.some(item => item.status === 'unavailable')) return 'unavailable';
-  return items.every(item => ['done', 'kept'].includes(item.status)) ? 'done' : 'active';
+  if (items.every(item => ['done', 'kept'].includes(item.status))) return 'done';
+  // Only admin work remains: the migrator has nothing left to do on this step.
+  return items.every(item => ['done', 'kept', 'needs-admin'].includes(item.status)) ? 'awaiting-admin' : 'active';
 }
+
+const migratorDone = status => ['done', 'awaiting-admin'].includes(status);
 
 /** Judge every roadmap step from evidence. Steps after ownership stay locked until both signatures are verified. */
 export function evaluateWalletMigration(record, evidence = {}) {
@@ -175,8 +201,11 @@ export function evaluateWalletMigration(record, evidence = {}) {
     return first.status !== 'done' ? { ...step, status: 'locked', items: [] } : { ...step, ...builders[step.id](record, evidence) };
   });
   const complete = !record.cancelledAt && steps.every(step => step.status === 'done');
-  const current = steps.find(step => step.status !== 'done')?.id || null;
-  return { steps, complete, current,
+  const awaitingAdmin = !complete && !record.cancelledAt && steps.every(step => migratorDone(step.status));
+  const current = steps.find(step => !migratorDone(step.status))?.id || null;
+  const adminItems = steps.flatMap(step => step.items || []).filter(item => item.admin)
+    .map(({ key, label, status, kind }) => ({ key, label, status, ...(kind ? { kind } : {}) }));
+  return { steps, complete, awaitingAdmin, current, adminItems,
     summary: complete ? migrationSummary(steps) : null };
 }
 
@@ -195,6 +224,8 @@ export function migrationSummary(steps) {
 /** Item keys the worker should remember so a resolved item stays visible (and verifiable) after it leaves the old wallet. */
 export function migrationSightings(record, evidence = {}) {
   const seen = { nfts: { ...(record.seen?.nfts || {}) }, contributors: { ...(record.seen?.contributors || {}) },
+    payrollKeys: [...new Set([...(record.seen?.payrollKeys || []), ...(evidence.profileChecks?.payroll?.items || [])
+      .map(item => item.key).filter(key => /^payroll:(repo|frozen):/.test(key))])],
     splits: { ...(record.seen?.splits || {}) }, ...(record.seen?.discord ? { discord: record.seen.discord } : {}) };
   if (!seen.discord && evidence.discord?.old?.id) seen.discord = { id: evidence.discord.old.id };
   const newBalances = new Map((evidence.holdings?.new || []).map(token => [nftKey(token), token.balance]));

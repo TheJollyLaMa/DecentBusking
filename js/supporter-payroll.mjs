@@ -57,7 +57,7 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
   async function sendFromEscrow(item, w, reward, tokenId, quantity) {
     const escrow = new w.ethers.Contract(NFT_ESCROW.address, NFT_ESCROW_ABI, w.signer);
     const escrowId = nftEscrowId(w.ethers, 'campaign', item.campaignId);
-    const args = [escrowId, reward.contract, tokenId, item.wallet, quantity,
+    const args = [escrowId, reward.contract, tokenId, item.recipient || item.wallet, quantity,
       w.ethers.id(supporterWorkLabel(item.campaignId, item.wallet, rewardKey(item)))];
     await escrow.release.staticCall(...args);
     return { contract: escrow, method: 'release', args };
@@ -78,11 +78,17 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
         throw new Error(lot?.error || 'Required campaign NFT escrow balance is unavailable; refresh before retrying');
       }
       if (await token.balanceOf(w.address, tokenId) < quantity) throw new Error(`Admin wallet holds no Supporter #${tokenId}`);
-      route = { contract: token, method: 'safeTransferFrom', args: [w.address, item.wallet, tokenId, quantity, '0x'] };
+      route = { contract: token, method: 'safeTransferFrom', args: [w.address, item.recipient || item.wallet, tokenId, quantity, '0x'] };
       await token.safeTransferFrom.staticCall(...route.args);
     }
     state = await fetchState();
-    await command({ action: 'prepare-supporter', campaignId: item.campaignId, wallet: item.wallet, tokenKey: rewardKey(item) });
+    const prepared = await command({ action: 'prepare-supporter', campaignId: item.campaignId, wallet: item.wallet, tokenKey: rewardKey(item),
+      expectedRecipient: item.recipient || item.wallet });
+    if (item.recipient) {
+      const delivery = prepared.campaigns?.find(c => c.id === item.campaignId)?.supporterToken?.deliveries?.find(d =>
+        d.wallet === item.wallet && (d.tokenKey || supporterRewardKey()) === rewardKey(item));
+      if (delivery?.status !== 'transfer-pending' || delivery.preparedWallet !== item.recipient) throw new Error('Worker did not confirm the Supporter recipient');
+    }
     await w.check();
     storage.setItem(journalKey(item), JSON.stringify({ status: 'awaiting-wallet' }));
     let tx;
@@ -170,7 +176,8 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
     for (const item of open) {
       const row = el('li', `supporter-payroll-row is-${item.status}`);
       const who = el('span', 'supporter-payroll-who', `👽 ${item.name || short(item.wallet)}`);
-      who.title = item.wallet;
+      who.title = item.recipient || item.wallet;
+      if (item.recipient) who.textContent += ` → ${short(item.recipient)}`;
       const what = el('span', 'supporter-payroll-what', `🎖 ${item.token?.name || `Supporter #${item.token?.tokenId || '75'}`} ×1 · ${item.title || 'Referral Campaign'}`);
       const actions = el('span', 'supporter-payroll-actions');
       const button = (label, title, fn) => {

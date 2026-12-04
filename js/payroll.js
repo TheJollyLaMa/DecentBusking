@@ -30,6 +30,7 @@ import { recordPayrollConfirmation, setPayrollConfirmationStatus } from './payro
 import { getBaseReadProvider } from './base-chain.mjs?v=20261018-shared-provider';
 import { formatUsdcUnits } from './usdc-format.mjs?v=20261017-mercury-release';
 import { repositoryWorkReferenceText } from './repository-payroll-status.mjs?v=20261118-verified-backlog';
+import { repositoryQueueView } from './repository-payroll-identity.mjs';
 import { loadSupporterPayroll } from './supporter-payroll.mjs?v=20261123-supporter-queue';
 import { loadReferralMatchPayroll } from './referral-match-payroll.mjs?v=20261126-referral-match';
 import { loadCampaignPayouts } from './campaign-payouts.mjs?v=20261202-campaign-payouts';
@@ -518,8 +519,9 @@ export async function loadPayrollQueue() {
 
   try {
     const queue = await _fetchJSON(PAYROLL_QUEUE_URL);
-    const pending = Array.isArray(queue.pending) ? queue.pending.filter(entry => _entryCurrency(entry) !== 'ETH') : [];
-    _pendingEntries = pending;
+    const pending = queue.pending.filter(entry => _entryCurrency(entry) !== 'ETH');
+    const registry = pending.length ? await _fetchJSON(ACCOUNTS_URL) : null;
+    _pendingEntries = pending.map(entry => repositoryQueueView(entry, registry));
 
     if (_isRouterConfigured() && pending.some(entry => _entryCurrency(entry) !== 'ETH')) {
       try {
@@ -537,6 +539,8 @@ export async function loadPayrollQueue() {
       }
     }
   } catch (err) {
+    _pendingEntries = [];
+    if (settleBtn) settleBtn.disabled = true;
     tableBody.innerHTML = `<tr><td colspan="5" class="payroll-loading payroll-error">❌ ${_esc(err.message)}</td></tr>`;
     return;
   }
@@ -570,7 +574,8 @@ export async function loadPayrollQueue() {
             @${_esc(entry.contributorGithub)}
           </a>
         </td>
-        <td class="payroll-td">${walletDisplay}</td>
+        <td class="payroll-td">${walletDisplay}${entry.queuedContributor && entry.queuedContributor.toLowerCase() !== wallet.toLowerCase()
+          ? `<br><small title="${_esc(entry.queuedContributor)}">Queued for ${_esc(_shortAddr(entry.queuedContributor))} · ${entry.routeNeedsReview ? 'check original wallet transaction before rerouting' : 'registered route reviewed'}</small>` : ''}</td>
         <td class="payroll-td payroll-amount">
           <strong>${_esc(_displayEntryAmount(entry))} ${_esc(currency)}</strong>
           ${isRouterEntry ? `<br><small>Base · ${_esc(entry.fund || _payrollAssetConfig?.fundSlug || '')}</small>` : ''}
@@ -583,7 +588,7 @@ export async function loadPayrollQueue() {
         <td class="payroll-td">
           ${canPay
             ? `<button class="payroll-pay-btn" data-index="${i}">💸 Pay</button>`
-            : `<span class="payroll-pay-disabled">${!isOwner ? '🔒' : !wallet ? '⚠️ No wallet' : isRouterEntry ? '⚠️ Router/token not configured' : 'Review prior payment'}</span>`
+            : `<span class="payroll-pay-disabled">${!isOwner ? '🔒' : !wallet ? '⚠️ No wallet' : entry.routeNeedsReview ? 'Review old payment first' : isRouterEntry ? '⚠️ Router/token not configured' : 'Review prior payment'}</span>`
           }
         </td>
       </tr>`;
@@ -628,7 +633,7 @@ function _isRouterConfigured() {
 }
 
 function _isPayableEntry(entry) {
-  return isValidEthAddress(entry?.contributor) && _entryCurrency(entry) !== 'ETH' && _isRouterConfigured() && Boolean(_getAssetConfig(_entryCurrency(entry)));
+  return !entry?.routeNeedsReview && isValidEthAddress(entry?.contributor) && _entryCurrency(entry) !== 'ETH' && _isRouterConfigured() && Boolean(_getAssetConfig(_entryCurrency(entry)));
 }
 
 function _payrollReadProvider() {
@@ -693,6 +698,19 @@ export function groupPayoutEntries(entries, keyOf = _payoutGroupKey, maxBatch = 
 
 async function _payTokenEntry(entry) {
   return _payTokenEntries([entry]);
+}
+
+async function _assertCurrentRepoEntries(entries) {
+  const [queue, registry] = await Promise.all([_fetchJSON(PAYROLL_QUEUE_URL), _fetchJSON(ACCOUNTS_URL)]);
+  for (const entry of entries) {
+    const matches = queue.pending.filter(row => repositoryWorkReferenceText(row) === repositoryWorkReferenceText(entry));
+    const fresh = matches.length === 1 && repositoryQueueView(matches[0], registry);
+    if (!fresh || fresh.routeNeedsReview || fresh.contributor.toLowerCase() !== entry.contributor.toLowerCase() ||
+        fresh.queuedContributor.toLowerCase() !== entry.queuedContributor.toLowerCase() ||
+        fresh.fund !== entry.fund || String(fresh.amount) !== String(entry.amount)) {
+      throw new Error('The payroll queue or registered recipient changed. Refresh and review before paying.');
+    }
+  }
 }
 
 // Pays every entry for one recipient/fund/asset in a single router transaction.
@@ -762,6 +780,7 @@ async function _payTokenEntries(entries) {
     if (!(await router.hasRole(contributorAdminRole, owner))) {
       throw new Error('The connected wallet cannot approve contributors on the shared Settlement Router.');
     }
+    await _assertCurrentRepoEntries(entries);
     _setStatus(statusEl, `⏳ Approving @${githubName} on the shared router… confirm in MetaMask.`);
     await (await router.setContributorApproved(recipient, contributorHash, true)).wait();
   }
@@ -791,6 +810,7 @@ async function _payTokenEntries(entries) {
     const payoutArgs = [fundId, asset.address, recipient, amounts[0], workReferences[0],
       metadata[0].repositoryIdHash, contributorHash, metadata[0].uri, metadata[0].hash];
     await router.payout.staticCall(...payoutArgs);
+    await _assertCurrentRepoEntries(entries);
     _setStatus(statusEl, `⏳ Paying ${_displayEntryAmount(first)} ${currency} to @${githubName} from ${fundSlug}… confirm in MetaMask.`);
     tx = await router.payout(...payoutArgs);
   } else {
@@ -798,6 +818,7 @@ async function _payTokenEntries(entries) {
       metadata.map(item => item.repositoryIdHash), entries.map(() => contributorHash),
       metadata.map(item => item.uri), metadata.map(item => item.hash)];
     await router.payoutBatch.staticCall(...batchArgs);
+    await _assertCurrentRepoEntries(entries);
     _setStatus(statusEl, `⏳ Paying ${entries.length} entries (${totalText} ${currency}) to @${githubName} in one transaction… confirm once in MetaMask.`);
     tx = await router.payoutBatch(...batchArgs);
   }
@@ -1435,6 +1456,9 @@ function _radioBatchState(category, report) {
   else if (report.current) { label = 'Week in progress'; reason = 'This week is still collecting plays and votes. Choose a completed week to pay.'; }
   else if (!saved && _weeklyPayflow?.ignoredWeeks?.includes(report.week)) {
     label = 'Excluded week'; reason = 'This rollout week is excluded from payouts. Its history is retained for audit.';
+  } else if (!saved && _weeklyPayflow?.migrationHolds?.some(hold => hold.category === category && hold.week <= report.week)) {
+    tone = 'blocked'; label = 'Payee update required';
+    reason = 'Preparation is held: the source report or split names a retired wallet. Reconcile its payee before preparing this fund’s next receipt.';
   } else if (saved && !receiptMatches) {
     tone = 'blocked'; label = 'Receipt needs review';
     reason = 'The frozen receipt does not match the recovered weekly report. Do not pay or recreate it. Refresh; if it persists, reconcile the original receipt.';
@@ -1572,6 +1596,7 @@ async function _finalizeRadioPayroll() {
     const asset = _getAssetConfig('USDC');
     if (!report || report.current || report.week === 'all-time') throw new Error('Select a completed week');
     if (report.week.startsWith('NY-')) throw new Error('New York allocations are prepared automatically; use the published weekly receipt');
+    if (_payrollAssetConfig?.legacyRadioInventory?.sealed) throw new Error('Legacy allocations are sealed. Import the original frozen receipt; do not prepare a replacement.');
     if (!asset || asset.decimals !== 6) throw new Error('Native Base USDC is required');
     const minimumUnits = ethers.parseUnits(document.getElementById('radio-minimum-payout').value || '0', 6);
     const records = _reviewRecords();

@@ -54,7 +54,7 @@ export function dmtvExperienceVideo(nft) {
   return uri;
 }
 
-export function dmtvArchiveItems(nfts, campaigns = [], { splitPayee = null } = {}) {
+export function dmtvArchiveItems(nfts, campaigns = [], { splitPayee = null, directPayees = {} } = {}) {
   const adMedia = new Set(campaigns.map(ad => mediaKey(ad.videoUrl || ad.audioURI)).filter(Boolean));
   const seen = new Set();
   return nfts.flatMap(nft => {
@@ -67,8 +67,8 @@ export function dmtvArchiveItems(nfts, campaigns = [], { splitPayee = null } = {
     seen.add(nftId);
     const owners = songSplitOwners(nft);
     // Shared songs pay their split wallet; without one they stay unpaid rather than paying a single owner.
-    const creator = owners ? (splitPayee?.(owners) || '') :
-      [nft.creator, nft.artist, nft.recipient, nft.tipWallet].find(value => ADDRESS.test(value || '')) || '';
+    const original = [nft.creator, nft.artist, nft.recipient, nft.tipWallet].find(value => ADDRESS.test(value || '')) || '';
+    const creator = owners ? (splitPayee?.(owners) || '') : directPayees[original.toLowerCase()] || original;
     const artist = [nft.ensName, nft.discordName, nft.artistName, nft.artist].find(value => typeof value === 'string' && value.trim() && !ADDRESS.test(value)) || '';
     return [{ nftId, creator, artist, videoUrl, title: title || `Video #${nft.tokenId}`, ...(owners ? { owners } : {}) }];
   });
@@ -468,19 +468,21 @@ export function initDmtv() {
         return null;
       });
       const records = [];
+      const directPayees = {};
       let offset = 0;
       while (offset !== null) {
         const page = await getJson(base, `/api/nfts?media=video&offset=${offset}&limit=25`);
         if (!Array.isArray(page.nfts) || (page.nextOffset !== null &&
           (!Number.isSafeInteger(page.nextOffset) || page.nextOffset <= offset))) throw new Error('Invalid archive page.');
         records.push(...page.nfts);
+        Object.assign(directPayees, page.dmtvDirectPayees);
         offset = page.nextOffset;
       }
       const advertState = await adsRequest;
       const campaigns = advertState?.campaigns || [];
       const blocked = new Set((advertState?.contentBlockedMedia || []).map(mediaKey));
       catalog = records;
-      const next = dmtvArchiveItems(records, campaigns, { splitPayee })
+      const next = dmtvArchiveItems(records, campaigns, { splitPayee, directPayees })
         .filter(item => !blocked.has(mediaKey(item.videoUrl)));
       const changed = initial || JSON.stringify(archive) !== JSON.stringify(next);
       archive = next;

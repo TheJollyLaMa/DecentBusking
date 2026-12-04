@@ -3,9 +3,12 @@ import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
-import { access, readFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createWalletMigrations } from '../discord-bot/wallet-migrations.js';
-import { buildWalletMigrationMessage, nftKey } from '../js/wallet-migration-data.mjs';
+import { createWalletMigrationStore, initializeWalletMigrationStore } from '../discord-bot/wallet-migration-store.js';
+import { buildMigrationAdminQueueMessage, buildWalletMigrationMessage, nftKey } from '../js/wallet-migration-data.mjs';
 const { Wallet } = createRequire(new URL('../discord-bot/package.json', import.meta.url))('ethers');
 
 const old = Wallet.createRandom();
@@ -14,22 +17,35 @@ const other = Wallet.createRandom();
 const oldWallet = old.address.toLowerCase(), newWallet = fresh.address.toLowerCase();
 const origin = 'https://thejollylama.github.io';
 const token = { contract: other.address.toLowerCase(), tokenId: '42', balance: '2', name: 'A song' };
-const discord = { id: '123456789012345678', displayName: 'Musician' };
+const discord = { id: '123456789012345678', displayName: 'Musician', verifiedAt: '2026-10-12T00:00:00.000Z' };
 
-async function fixture() {
-  let checkpoint = null, time = Date.now();
+async function fixture({ ownerWallet } = {}) {
+  let checkpoint = { schemaVersion: 2, revision: 0, migrations: {}, nonces: {} }, time = Date.now(), splitsAvailable = true;
   const holdings = { [oldWallet]: [token], [newWallet]: [{ ...token, balance: '1' }] };
+  let finalizedHoldings = null;
   const links = { [oldWallet]: discord };
   const splits = [];
+  const checks = { payroll: { items: [] }, referrals: { items: [] }, obligations: { items: [] } };
+  let transferProof = true;
   const options = {
-    restore: async () => structuredClone(checkpoint),
-    save: async next => { checkpoint = structuredClone(next); return 'ipfs://checkpoint'; },
+    ownerWallet,
+    store: {
+      read: () => structuredClone(checkpoint),
+      commit: (next, expected) => {
+        assert.equal(checkpoint.revision, expected);
+        checkpoint = structuredClone(next);
+      },
+    },
     now: () => time,
     readers: {
-      holdings: async wallet => ({ tokens: holdings[wallet] || [] }),
+      holdings: async (wallet, block) => ({ tokens: ((block === 1 && finalizedHoldings) || holdings)[wallet] || [] }),
+      transfers: async ({ tokens }) => transferProof ? Object.fromEntries(tokens.map(item => [nftKey(item), item.startingOldBalance])) : {},
       discord: async wallet => ({ discord: links[wallet] || null }),
-      contributors: async () => ({ contributors: [] }),
-      splits: async () => ({ items: splits }),
+      blockTag: async ({ finalized }) => finalized ? 1 : 2,
+      profile: async () => ({ displayName: 'Musician' }),
+      contributors: async () => ({ contributors: [], invitedParticipants: [] }),
+      splits: async () => { if (!splitsAvailable) throw new Error('RPC unavailable'); return { items: splits }; },
+      ...Object.fromEntries(Object.keys(checks).map(name => [name, () => checks[name]])),
     },
   };
   const restore = async () => {
@@ -42,43 +58,86 @@ async function fixture() {
       issuedAt: new Date(time).toISOString() };
     return { ...fields, ...extra, signature: await signer.signMessage(buildWalletMigrationMessage({ ...fields, detail })) };
   }
-  return { worker: await restore(), holdings, links, splits, restore, sign, tick: () => { time += 25_000; },
+  return { worker: await restore(), holdings, links, splits, checks, restore, sign, tick: () => { time += 25_000; },
+    freezeFinalizedHoldings: () => { finalizedHoldings = structuredClone(holdings); },
+    releaseFinalizedHoldings: () => { finalizedHoldings = null; },
+    setSplitsAvailable: available => { splitsAvailable = available; },
+    setTransferProof: value => { transferProof = value; },
     stored: () => checkpoint };
 }
+
+test('wallet migration journal keeps one authoritative revision across workers and restarts', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'wallet-migration-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const options = { file: join(dir, 'journal.sqlite'), deployment: 'test-deployment' };
+  assert.throws(() => createWalletMigrationStore(options), /ENOENT/);
+  initializeWalletMigrationStore(options);
+  assert.throws(() => createWalletMigrationStore({ ...options, deployment: 'other-deployment' }), /different deployment/);
+  const a = createWalletMigrationStore(options), b = createWalletMigrationStore(options);
+  try {
+    const snapshot = a.read();
+    b.commit({ ...snapshot, revision: 1, nonces: { seen: Date.now() + 300_000 } }, snapshot.revision);
+    assert.throws(() => a.commit({ ...snapshot, revision: 1 }, snapshot.revision), /changed concurrently/);
+    assert.equal(a.read().revision, 1);
+    assert.ok(a.read().nonces.seen);
+  } finally { a.close(); b.close(); }
+  const reopened = createWalletMigrationStore(options);
+  try { assert.equal(reopened.read().revision, 1); } finally { reopened.close(); }
+});
 
 test('migration persists after restart and only completes after the NFT and original Discord account are verified', async () => {
   const f = await fixture();
   const started = await f.worker.execute(await f.sign('intent', old), origin);
   const args = { migrationId: started.migration.id };
+  const checkLink = worker => worker.execute({ action: 'check-identity', ...args }, origin);
+  assert.equal((await checkLink(f.worker)).migration.identity.forwardedAt, undefined, 'an intent alone does not link the profile');
   await assert.rejects(f.worker.execute(await f.sign('accept', other, args), origin), /required wallet/);
+  f.setSplitsAvailable(false);
+  await assert.rejects(f.worker.execute(await f.sign('accept', fresh, args), origin), /baseline: splits unavailable/);
+  f.setSplitsAvailable(true);
   await f.worker.execute(await f.sign('accept', fresh, args), origin);
 
   const worker = await f.restore();
-  const signedMove = () => f.sign('move-identity', fresh, args);
-  await assert.rejects(worker.execute(await signedMove(), origin), /Resolve the NFT checklist/);
+  assert.equal((await checkLink(worker)).migration.identity.forwardedAt, undefined);
+  f.freezeFinalizedHoldings();
   f.holdings[oldWallet] = [];
   f.tick();
-  await assert.rejects(worker.execute(await signedMove(), origin), /Resolve the NFT checklist/,
+  assert.equal((await checkLink(worker)).migration.identity.forwardedAt, undefined,
     'a pre-existing copy on the new wallet does not verify a transfer');
 
   f.holdings[newWallet] = [{ ...token, balance: '3' }];
   delete f.links[oldWallet];
   f.links[newWallet] = { ...discord, id: '000000000000000001' };
   f.tick();
-  const forwarded = await worker.execute(await signedMove(), origin);
+  const preview = await worker.get({ id: args.migrationId });
+  assert.equal(preview.status.steps.find(step => step.id === 'nfts').status, 'done');
+  assert.equal((await checkLink(worker)).migration.identity.forwardedAt, undefined, 'latest balances are not final');
+  f.releaseFinalizedHoldings();
+  f.tick();
+  const forwarded = await checkLink(worker);
   assert.equal(forwarded.status.steps.find(step => step.id === 'nfts').status, 'done');
   assert.equal(forwarded.status.steps.find(step => step.id === 'discord').status, 'active');
-  assert.equal(worker.resolveWallet(oldWallet), newWallet);
+  assert.equal(worker.resolveWallet(oldWallet), oldWallet);
   assert.deepEqual(worker.linkedWallets(newWallet), [oldWallet]);
-  await assert.rejects(worker.execute({ action: 'complete', ...args }, origin), /Relink Discord/);
+  assert.equal(worker.linkedProfile(newWallet).displayName, 'Musician');
+  assert.equal((await checkLink(worker)).migration.identity.forwardedAt, forwarded.migration.identity.forwardedAt);
+  assert.equal(f.stored().migrations[args.migrationId].events.filter(event => event.action === 'link-profile').length, 1);
+  await assert.rejects(worker.execute({ action: 'complete', ...args }, origin), /Invalid or expired/);
+  await assert.rejects(worker.execute(await f.sign('complete', fresh, args), origin), /Relink Discord/);
 
   f.links[newWallet] = discord;
   f.tick();
-  const completed = await worker.execute({ action: 'complete', ...args }, origin);
+  assert.equal((await worker.get({ id: args.migrationId })).status.complete, true);
+  f.setSplitsAvailable(false);
+  await assert.rejects(worker.execute(await f.sign('complete', fresh, args), origin), /Profile & access/);
+  assert.equal(worker.resolveWallet(oldWallet), oldWallet);
+  f.setSplitsAvailable(true);
+  const completed = await worker.execute(await f.sign('complete', fresh, args), origin);
   assert.equal(completed.status.complete, true);
   assert.equal(completed.migration.summary.nftsMoved, 1);
   assert.doesNotMatch(JSON.stringify(f.stored()), /"signature"/);
   const restarted = await f.restore();
+  assert.equal(restarted.resolveWallet(oldWallet), newWallet);
   assert.equal((await restarted.get({ address: newWallet })).migration.completedAt, completed.migration.completedAt);
 });
 
@@ -94,6 +153,98 @@ test('a signed keep applies only to held NFTs and an accepted wallet cannot join
   const kept = await f.worker.execute(await keep(token), origin);
   assert.equal(kept.status.steps.find(step => step.id === 'nfts').items[0].status, 'kept');
   assert.equal(f.holdings[oldWallet][0].balance, '2');
+});
+
+test('profile collisions block cutover, unrelated NFT balances are not proof, and an escrow hold cannot be waived', async () => {
+  const f = await fixture(), { worker } = f;
+  const { migration } = await worker.execute(await f.sign('intent', old), origin);
+  const args = { migrationId: migration.id }, check = () => worker.execute({ ...args, action: 'check-identity' }, origin);
+  const conflict = { key: 'conflict', label: 'Payroll identity conflict', status: 'blocked', evidence: 'Two different contributors', blocksLink: true };
+  await worker.execute(await f.sign('accept', fresh, args), origin);
+  f.holdings[oldWallet] = []; f.holdings[newWallet] = [{ ...token, balance: '3' }];
+  delete f.links[oldWallet]; f.links[newWallet] = discord;
+  f.setTransferProof(false);
+  assert.ok(!(await check()).migration.identity.forwardedAt);
+  f.setTransferProof(true); f.tick(); f.checks.payroll.items.push(conflict);
+  assert.ok(!(await check()).migration.identity.forwardedAt);
+  f.checks.payroll.items = []; f.tick();
+  f.checks.obligations.items = [{ key: 'escrow', label: 'Live escrow', status: 'blocked', evidence: 'Booked wallet still has an unpaid fee' }];
+  const linked = await check();
+  assert.ok(linked.migration.identity.forwardedAt);
+  assert.deepEqual(worker.profileIdentity(newWallet), { originWallet: oldWallet, currentWallet: newWallet, wallets: [oldWallet, newWallet] });
+  assert.equal(linked.status.awaitingAdmin, false);
+  await assert.rejects(worker.execute(await f.sign('complete', fresh, args), origin), /Not complete/);
+  assert.equal(worker.resolveWallet(oldWallet), oldWallet);
+  f.checks.obligations = { error: 'History not available' }; f.tick();
+  await assert.rejects(worker.execute(await f.sign('complete', fresh, args), origin), /Not complete/);
+  f.checks.obligations = { items: [] }; f.tick();
+  assert.ok((await worker.execute(await f.sign('complete', fresh, args), origin)).migration.completedAt);
+});
+
+test('Base transfer reader counts only requested ERC-1155s sent directly between the proved wallets after acceptance', async () => {
+  const { readMigrationTransfers } = await import('../discord-bot/wallet-migration-transfers.js');
+  const { Interface } = createRequire(new URL('../discord-bot/package.json', import.meta.url))('ethers');
+  const iface = new Interface(['event TransferBatch(address indexed operator,address indexed from,address indexed to,uint256[] ids,uint256[] values)']);
+  const log = (from, to, amounts) => ({ address: token.contract,
+    ...iface.encodeEventLog('TransferBatch', [other.address, from, to, [42, 43], amounts]) });
+  const provider = { getLogs: async ({ fromBlock, toBlock, topics }) => {
+    assert.deepEqual([fromBlock, toBlock], [101, 105]); assert.match(topics[2], new RegExp(oldWallet.slice(2) + '$'));
+    return [log(other.address, newWallet, [40, 1]), log(oldWallet, newWallet, [2, 1])];
+  } };
+  assert.deepEqual(await readMigrationTransfers({ provider, oldWallet, newWallet, fromBlock: 101, blockTag: 105,
+    tokens: [{ ...token, startingOldBalance: '2' }] }), { [nftKey(token)]: '2' });
+});
+
+async function handOff({ rows }) {
+  const steward = Wallet.createRandom();
+  const f = await fixture({ ownerWallet: steward.address });
+  const { migration } = await f.worker.execute(await f.sign('intent', old), origin);
+  const args = { migrationId: migration.id };
+  f.splits.push(...rows.map(([key, id]) => ({ key, kind: 'song', title: id, id, recipients: [{ wallet: oldWallet, shareBps: 2500 }] })));
+  await f.worker.execute(await f.sign('accept', fresh, args), origin);
+  f.holdings[oldWallet] = [];
+  f.holdings[newWallet] = [{ ...token, balance: '3' }];
+  delete f.links[oldWallet];
+  f.links[newWallet] = discord;
+  f.tick();
+  assert.ok((await f.worker.execute({ action: 'check-identity', ...args }, origin)).migration.identity.forwardedAt);
+  const handed = await f.worker.execute(await f.sign('complete', fresh, args), origin);
+  assert.equal(handed.status.awaitingAdmin, true);
+  assert.ok(handed.migration.handedOffAt);
+  assert.equal(handed.migration.completedAt, undefined, 'admin items still hold payout routing on the old wallet');
+  assert.equal(f.worker.resolveWallet(oldWallet), oldWallet);
+  assert.equal(f.worker.awaitingAdmin(), 1);
+  return { f, args, steward };
+}
+
+test('a migrator hands off admin-only items and the worker finishes once the split is updated', async () => {
+  const { f, args, steward } = await handOff({ rows: [['identity:split:song:a', 'a']] });
+  const issuedAt = new Date().toISOString();
+  const queue = signer => signer.signMessage(buildMigrationAdminQueueMessage({ admin: steward.address, origin, issuedAt }));
+  await assert.rejects(f.worker.adminQueue({ issuedAt, signature: await queue(other) }, origin), /configured admin/);
+  const listed = await f.worker.adminQueue({ issuedAt, signature: await queue(steward) }, origin);
+  assert.deepEqual(listed.migrations.map(entry => entry.migration.id), [args.migrationId]);
+  f.splits[0].recipients = [{ wallet: newWallet, shareBps: 2500 }];
+  f.tick();
+  const finished = await f.worker.execute({ action: 'check-identity', ...args }, origin);
+  assert.ok(finished.migration.completedAt);
+  assert.equal(f.worker.resolveWallet(oldWallet), newWallet);
+  assert.equal(f.worker.awaitingAdmin(), 0);
+  assert.equal(f.stored().migrations[args.migrationId].events.at(-1).by, 'worker');
+});
+
+test('an admin keep on the last waiting item puts the hand-off through', async () => {
+  const { f, args, steward } = await handOff({ rows: [['identity:split:song:a', 'a'], ['identity:split:song:b', 'b']] });
+  const keep = itemKey => f.sign('admin-keep', steward, { ...args, itemKey, detail: itemKey });
+  const key = 'identity:split:song:a';
+  await assert.rejects(f.worker.execute(await f.sign('admin-keep', other, { ...args, itemKey: key, detail: key }), origin), /required wallet|signature/i);
+  f.tick();
+  assert.equal((await f.worker.execute(await keep('identity:split:song:a'), origin)).migration.completedAt, undefined);
+  f.tick();
+  const done = await f.worker.execute(await keep('identity:split:song:b'), origin);
+  assert.ok(done.migration.completedAt);
+  assert.equal(f.worker.resolveWallet(oldWallet), newWallet);
+  assert.deepEqual(f.stored().migrations[args.migrationId].events.slice(-2).map(event => event.action), ['admin-keep', 'complete']);
 });
 
 test('removing an old DJuke recipient does not count as verifying the replacement', async () => {
@@ -129,6 +280,9 @@ test('migration dialog resumes a rejected batch after reload and waits for the o
   const second = { ...token, tokenId: '62', balance: '1', name: 'Another song' };
   const third = { contract: oldWallet, tokenId: '77', balance: '1', name: 'Supporter' };
   f.holdings[oldWallet] = [token, second, third];
+  const split = { key: 'identity:split:song:track', kind: 'song', title: 'A song', id: 'track',
+    recipients: [{ wallet: oldWallet, shareBps: 10000 }] };
+  f.splits.push(split);
   const attempts = [];
   let reject = true;
   const index = await readFile(new URL('../index.html', import.meta.url), 'utf8');
@@ -152,13 +306,15 @@ test('migration dialog resumes a rejected batch after reload and waits for the o
   const browser = await chromium.launch({ executablePath: chrome, headless: true, timeout: 15_000 });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.clock.install();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/\/api\/(?:wallet-migration|creator\/.+)/, async route => {
     const request = route.request(), url = new URL(request.url());
     try {
       let result;
-      if (request.method() === 'GET') result = await f.worker.get(Object.fromEntries(url.searchParams));
+      if (url.pathname.endsWith('/creator/profile')) result = { discord: f.links[url.searchParams.get('address')] };
+      else if (request.method() === 'GET') result = await f.worker.get(Object.fromEntries(url.searchParams));
       else if (url.pathname.endsWith('/unlink-discord')) {
         delete f.links[oldWallet]; f.tick(); result = {};
       } else if (url.pathname.endsWith('/link-discord')) {
@@ -227,9 +383,16 @@ test('migration dialog resumes a rejected batch after reload and waits for the o
   await page.reload();
   await open();
   await press('Send 1 NFT · 1 transaction');
-  await press('Switch account');
-  await press('Link my profile');
-  await press('Switch account');
+  const identity = modal.locator('[data-migration-stage]');
+  await modal.locator('.wm-step.is-awaiting-admin[data-step="identity"]').waitFor({ timeout: 5000 });
+  await modal.getByRole('button', { name: 'Unlink old', exact: true }).waitFor({ timeout: 5000 });
+  await modal.locator('.wm-step[data-step="identity"] button').click();
+  await identity.locator('[data-item="identity:forwarding"].is-done').waitFor({ timeout: 5000 });
+  await identity.locator('li .wm-chip.is-needs-admin', { hasText: '✓ Pending admin approval' }).waitFor({ timeout: 5000 });
+  assert.equal(await identity.getByRole('button').count(), 0);
+  assert.equal(await identity.getByRole('link').count(), 0);
+  assert.deepEqual(f.worker.linkedWallets(newWallet), [oldWallet]);
+  await modal.locator('.wm-step[data-step="discord"] button').click();
   await press('Unlink old');
   await press('Switch account');
   await press('Get link code');
@@ -237,6 +400,21 @@ test('migration dialog resumes a rejected batch after reload and waits for the o
   assert.equal(await modal.locator('[data-migration-complete]').count(), 0);
   f.links[newWallet] = discord; f.tick();
   await press('Re-read wallets, chain and Discord');
+  assert.equal(await modal.locator('[data-migration-complete]').count(), 0);
+  await modal.getByRole('button', { name: 'Sign and finish migration', exact: true }).waitFor({ timeout: 5000 });
+  assert.doesNotMatch(await modal.locator('[data-migration-stage]').innerText(), /\bnull\b/);
+  await press('Sign and finish migration');
+  await modal.getByText('You’re all set', { exact: false }).waitFor({ timeout: 5000 });
+  await modal.locator('.wm-chip.is-needs-admin', { hasText: '✓ Pending admin approval' }).first().waitFor({ timeout: 5000 });
+  assert.equal(f.worker.awaitingAdmin(), 1);
+  const handoff = page.evaluate(() => new Promise(resolve => document.addEventListener('wallet-migration-handoff',
+    event => resolve(event.detail), { once: true })));
+  await page.clock.fastForward(4_000);
+  assert.equal((await handoff).wallet, newWallet);
+  await modal.waitFor({ state: 'hidden', timeout: 5000 });
+  split.recipients[0].wallet = newWallet;
+  f.tick();
+  await open();
   await modal.getByText('Wallet checklist complete').waitFor({ timeout: 5000 });
   await modal.locator('.wm-step.is-done').last().waitFor({ timeout: 5000 });
   assert.equal(await modal.locator('.wm-step.is-done').count(), 4);

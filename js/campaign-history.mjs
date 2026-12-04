@@ -22,7 +22,7 @@ function myClaims(state, stats, me) {
 
 /** Every settled payout or delivery for this wallet in one campaign, newest last. */
 export function campaignReceipts(state, stats, wallet) {
-  const me = lower(wallet);
+  const me = lower(stats.recordWallet || wallet);
   const campaign = campaignFor(state, stats);
   const receipts = [];
   const claims = myClaims(state, stats, me);
@@ -57,7 +57,7 @@ export function campaignReceipts(state, stats, wallet) {
 
 /** True while money, a gift, an ENS name, a Supporter token or an imminent claim is still owed to this wallet. */
 export function campaignUnsettled(state, stats, wallet, now = Date.now()) {
-  const me = lower(wallet);
+  const me = lower(stats.recordWallet || wallet);
   const deadline = time(stats.claimDeadline || stats.endsAt);
   if (myClaims(state, stats, me).some(claim => OPEN.includes(claim.status) && (claim.legs?.length
     ? claim.legs.some(leg => lower(leg.recipient) === me && leg.kind !== 'funding-needed' && leg.status !== 'paid')
@@ -118,10 +118,11 @@ export function campaignHistory(state, wallet, now = Date.now()) {
   return (state?.participantProfiles || []).filter(stats => lower(stats.wallet) === me && stats.status !== 'draft' &&
     time(stats.startsAt) <= now).map(stats => {
     const receipts = campaignReceipts(state, stats, me);
-    const self = (stats.referred || []).find(person => person.self && lower(person.wallet) === me);
-    const referred = (stats.referred || []).filter(person => !person.self && !person.radar && lower(person.referrer) === me);
+    const record = stats.recordWallet || me;
+    const self = (stats.referred || []).find(person => person.self && lower(person.wallet) === record);
+    const referred = (stats.referred || []).filter(person => !person.self && !person.radar && lower(person.referrer) === record);
     return {
-      stats, receipts, roles: roles(stats, me), live: inOfferWindow(stats, now),
+      stats, receipts, roles: roles(stats, record), live: inOfferWindow(stats, now),
       unsettled: campaignUnsettled(state, stats, me, now),
       paidUnits: String(stats.paidUnits || 0),
       owedUnits: (units(stats.pendingUnits) + units(stats.approvedUnits)).toString(),

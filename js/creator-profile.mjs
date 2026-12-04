@@ -1,8 +1,8 @@
 import { renderLivePerformances } from './live-performance-profile.mjs?v=20261115-afterparty';
 import { workerEnsProvider } from './ens-client.mjs?v=20261016-ens-worker';
 import { getBaseReadProvider } from './base-chain.mjs?v=20261018-shared-provider';
-import { buildCreatorAuthorizationMessage, creatorImageURL, creatorPresentation, normalizeCreatorProfile, resolveCreatorENS,
-  normalizeMusicianCareState, musicianCareTotals } from './creator-profile-data.mjs?v=20261119-musician-care';
+import { buildCreatorAuthorizationMessage, creatorImageURL, creatorPresentation, discordLinkRevision, normalizeCreatorProfile, resolveCreatorENS,
+  normalizeMusicianCareState, musicianCareTotals } from './creator-profile-data.mjs?v=20261214-discord-revision';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
 import { canEditArtwork } from './artwork-update.mjs?v=20261118-artist-artwork';
 import { approveCreatorSplitProposal, createCreatorSplitProposal, fetchCreatorSplitProposal,
@@ -20,7 +20,8 @@ import { groupWatchlistByArtist } from './djuke-playlists.mjs?v=20261030-ad-cuto
 import { FUND_LABELS, fetchWorkerEarnings, formatAmount, groupLogEarnings, readContractEarnings, scanLogEarnings,
   summarizeEarnings, verifyGroupedEarningsProofs } from './creator-earnings.mjs?v=20261023-djuke-v05';
 import { renderTipLedger } from './tip-ledger-ui.mjs?v=20261123-song-splits';
-import { createProfileInbox, activeReferralInvites, renderReferralInviteCard, renderReferralJourneyCard, activePinnerCampaigns, renderPinnerCampaignCard } from './profile-inbox.mjs?v=20261213-campaign-history';
+import { createProfileInbox, activeReferralInvites, renderReferralInviteCard, renderReferralJourneyCard, activePinnerCampaigns, renderPinnerCampaignCard,
+  renderWalletMigrationCard, sparkle } from './profile-inbox.mjs?v=20261215-admin-handoff';
 import { campaignHistory, renderCampaignHistory } from './campaign-history.mjs?v=20261213-campaign-history';
 import { referralJourney } from './referral-journey.mjs?v=20261202-referral-next-steps';
 import { renderReferredBadge } from './inviter-prompt.mjs?v=20261125-inviter';
@@ -957,6 +958,10 @@ export function initCreatorProfile() {
     const activeSigner = signer();
     const body = { address: captured, origin: window.location.origin, action, profile: normalizeCreatorProfile(nextProfile),
       nonce: crypto.randomUUID(), issuedAt: new Date().toISOString() };
+    if (action === 'unlink-discord') {
+      body.linkRevision = discordLinkRevision(profile?.discord);
+      if (!body.linkRevision) throw new Error('Refresh your profile before unlinking Discord');
+    }
     const signature = await activeSigner.signMessage(buildCreatorAuthorizationMessage(body));
     if (!editable() || captured !== address || activeSigner !== window._wallet?.signer) throw new Error('Wallet changed; sign again');
     const endpoint = action === 'save' ? 'profile' : action;
@@ -966,7 +971,7 @@ export function initCreatorProfile() {
     if (!response.ok) throw new Error(result.error || 'Creator request failed');
     return result;
   };
-  const loadProfileData = async ({ resolveEns = true } = {}) => {
+  const loadProfileData = async ({ resolveEns = true, onRecord } = {}) => {
     const check = revision, careCheck = careRevision;
     const response = await fetch(`${service()}/api/creator/profile?${new URLSearchParams({ address })}`, { signal: AbortSignal.timeout(15000) }).catch(() => null);
     if (check !== revision) return;
@@ -975,6 +980,7 @@ export function initCreatorProfile() {
       if (check !== revision) return;
       profile = careCheck === careRevision ? loaded : { ...loaded, musicianCare: profile.musicianCare };
     }
+    onRecord?.();
     if (editable()) void syncCreatorWatchlist(address).catch(() => {});
     display();
     message(response?.ok ? '' : 'Profile service unavailable; ENS and read-only profile remain available');
@@ -992,6 +998,7 @@ export function initCreatorProfile() {
   const earningsStatus = dialog.querySelector('[data-earnings-status]');
   const earningsList = dialog.querySelector('[data-earnings-list]');
   const livePerformances = document.createElement('section');
+  let linkedHistoryWallets = [];
   livePerformances.className = 'creator-live-performances inbox-live';
   livePerformances.setAttribute('aria-label', 'Live performances');
   const liveHeading = document.createElement('h3');
@@ -1031,6 +1038,51 @@ export function initCreatorProfile() {
         journey: journeys.get(stats.campaignId) }))]);
     inbox.setCards('pinner', pinning.map(stats => renderPinnerCampaignCard(stats)));
   };
+  // ⇍⇒ Hand-off card: pending admin approval until the worker puts the migration through, then a ✅ notice for a week.
+  let migrationCardKey = '', migrationPending = false, migrationArriving = false;
+  const migrationSeenKey = id => `decentbusking:wallet-migration-seen:${id}`;
+  const loadMigrationCard = async (check, { poke = false } = {}) => {
+    const wallet = address;
+    const current = () => check === revision && wallet === address && dialog.open && viewingOwnProfile;
+    if (!viewingOwnProfile || !service()) { migrationPending = false; return; }
+    try {
+      const read = async (url, init) => {
+        const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000), ...init });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+      };
+      let result = await read(`${service()}/api/wallet-migration?${new URLSearchParams({ address: wallet })}`);
+      const pending = result.migration?.handedOffAt && !result.migration.completedAt;
+      if (pending && poke) {
+        result = await read(`${service()}/api/wallet-migration`, { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'check-identity', migrationId: result.migration.id }) });
+      }
+      if (!current()) return;
+      const migration = result.migration;
+      const recent = migration?.completedAt && Date.now() - Date.parse(migration.completedAt) < 7 * 86_400_000;
+      const holds = result.status?.steps?.flatMap(step => step.items || []).filter(item => ['blocked', 'unavailable'].includes(item.status)) || [];
+      const show = (migration?.handedOffAt || migration?.identity?.forwardedAt && holds.length) && (!migration.completedAt || recent);
+      migrationPending = !!(show && !migration.completedAt);
+      const key = show ? JSON.stringify([migration.id, migration.completedAt, result.status?.adminItems, holds.map(item => [item.key, item.status])]) : '';
+      if (key === migrationCardKey) return;
+      const wasPending = migrationCardKey && !JSON.parse(migrationCardKey)[1];
+      migrationCardKey = key;
+      if (!show) { inbox.setCards('migration', []); return; }
+      const card = renderWalletMigrationCard(result);
+      if (migrationArriving) { card.classList.add('is-arriving'); migrationArriving = false; }
+      inbox.setCards('migration', [card]);
+      let seen = '';
+      try { seen = localStorage.getItem(migrationSeenKey(migration.id)) || ''; } catch { seen = ''; }
+      if (migration.completedAt && (wasPending || seen !== 'complete')) {
+        try { localStorage.setItem(migrationSeenKey(migration.id), 'complete'); } catch { /* private mode */ }
+        inbox.reveal(card);
+        sparkle(card);
+        message('✅ Your wallet migration is complete — DecentBusking now uses your new wallet.');
+      } else if (card.classList.contains('is-arriving')) inbox.reveal(card);
+    } catch {
+      if (current()) migrationPending = false;
+    }
+  };
   const paymentBusy = () => !!livePerformances.querySelector('[data-live-claim-busy="true"]');
   const paymentFocused = () => livePerformances.contains(document.activeElement);
   const tipReceipts = document.createElement('section');
@@ -1051,7 +1103,7 @@ export function initCreatorProfile() {
     if (!passive) liveStatus.textContent = 'Checking your performance payment and recording…';
     try {
       let liveReceipt;
-      const activateCurtains = await renderLivePerformances({ container: contents, wallet: target,
+      const activateCurtains = await renderLivePerformances({ container: contents, wallet: target, historyWallets: linkedHistoryWallets,
         serviceUrl: config().ipfsUploadServiceUrl || '', ethers: window.ethers, bookingState,
         onReceipt: entry => { liveReceipt = entry; },
         onRefresh: () => loadLivePayments(check) });
@@ -1112,24 +1164,33 @@ export function initCreatorProfile() {
     earningsStatus.textContent = 'Reading DecentBusking contracts on Base…';
     const publicProvider = getBaseReadProvider({ ethers });
     try {
-      let result;
+      let results;
       try {
-        result = await collectCreatorEarnings({
+        results = await Promise.all([target, ...linkedHistoryWallets].map(async wallet => ({ wallet, result: await collectCreatorEarnings({
           ethers,
-          address: target,
+          address: wallet,
           serviceUrl: config().ipfsUploadServiceUrl || '',
           publicProvider,
           walletProvider: window._wallet?.provider || null,
-        });
+        }) })));
       } catch {
         if (check === revision) earningsStatus.textContent = 'Base RPC unavailable; earnings could not be verified right now.';
         return;
       }
       if (check !== revision) return;
-      const merged = mergeLedgerReceipts(result.viewEntries, result.logs.entries);
-      renderEarnings([...merged.viewEntries, ...result.logs.entries], [merged.note, result.note].filter(Boolean).join(' '));
+      const notes = [], entries = [];
+      for (const { wallet, result } of results) {
+        const merged = mergeLedgerReceipts(result.viewEntries, result.logs.entries);
+        const historical = wallet !== target;
+        const label = historical ? `Previous wallet ${wallet.slice(0, 6)}…${wallet.slice(-4)}` : '';
+        for (const entry of [...merged.viewEntries, ...result.logs.entries]) entries.push(historical
+          ? { ...entry, label: `${entry.label} · ${label}` } : entry);
+        const note = [merged.note, result.note].filter(Boolean).join(' ');
+        if (note) notes.push(label ? `${label}: ${note}` : note);
+      }
+      renderEarnings(entries, notes.join(' '));
       const liveReceipt = await livePaymentLoad;
-      if (check === revision && liveReceipt) renderEarnings([...merged.viewEntries, ...result.logs.entries, liveReceipt], [merged.note, result.note].filter(Boolean).join(' '));
+      if (check === revision && liveReceipt) renderEarnings([...entries, liveReceipt], notes.join(' '));
 
     } finally { publicProvider.destroy(); }
   };
@@ -1144,7 +1205,7 @@ export function initCreatorProfile() {
       const { albums = [] } = await response.json();
       const { albumButton } = await import('./release-album-card.mjs');
       if (check !== revision) return;
-      const own = albums.filter(m => m.wallet === target.toLowerCase());
+      const own = albums.filter(m => [target.toLowerCase(), ...linkedHistoryWallets].includes(m.wallet?.toLowerCase()));
       items.replaceChildren(...own.map(albumButton));
       if (!own.length) items.textContent = 'No published release albums yet.';
     } catch (error) { if (check === revision) items.textContent = `Could not load albums: ${error.message}`; }
@@ -1158,8 +1219,12 @@ export function initCreatorProfile() {
     inboxReferralKey = '';
     inbox.setCards('referrals', []);
     inbox.setCards('pinner', []);
+    inbox.setCards('migration', []);
+    migrationCardKey = '';
+    migrationPending = false;
     void renderReferredBadge(referredBadge, { wallet: target, own: viewingOwnProfile });
     profile = {};
+    linkedHistoryWallets = [];
     ens = null;
     ensError = '';
     ensLoading = true;
@@ -1193,16 +1258,16 @@ export function initCreatorProfile() {
       .catch(error => {
         if (check === revision && dialog.open) message(`Campaign invitations unavailable: ${error.message}`);
       });
-    void loadAlbumShelf();
+    void loadMigrationCard(check, { poke: true });
     livePerformances.hidden = false;
     livePerformances.replaceChildren(liveHeading, liveStatus);
     liveStatus.textContent = 'Checking your performance payment and recording…';
-    livePaymentLoad = loadLivePayments(check);
     renderTipLedger({ container: tipReceipts, config: config(), address: target, ethers: window.ethers,
       isCurrent: () => check === revision && target === address });
     if (!dialog.open) dialog.showModal();
     if (!liveReleaseTimer) liveReleaseTimer = setInterval(() => {
       if (campaignState && dialog.open && viewingOwnProfile && !document.hidden) renderInboxReferrals(campaignState, address);
+      if (migrationPending && dialog.open && !document.hidden) void loadMigrationCard(revision, { poke: true });
       if (!dialog.open || !viewingOwnProfile || document.hidden ||
           paymentFocused() || paymentBusy()) return;
       void loadLivePayments(revision, undefined, true);
@@ -1211,12 +1276,16 @@ export function initCreatorProfile() {
     display();
     message('Loading profile');
     if (check !== revision) return;
-    void loadEarnings(check).catch(() => {
-      if (check !== revision) return;
-      earningsTotal.textContent = '—';
-      earningsStatus.textContent = 'Earnings could not be verified right now.';
-    });
-    await loadProfileData({ resolveEns: true });
+    await loadProfileData({ resolveEns: true, onRecord() {
+      linkedHistoryWallets = [...new Set((profile.linkedWallets || []).filter(w => /^0x[0-9a-f]{40}$/.test(w) && w !== target.toLowerCase()))];
+      void loadAlbumShelf();
+      livePaymentLoad = loadLivePayments(check);
+      void loadEarnings(check).catch(() => {
+        if (check !== revision) return;
+        earningsTotal.textContent = '—';
+        earningsStatus.textContent = 'Earnings could not be verified right now.';
+      });
+    } });
     document.dispatchEvent(new CustomEvent('creator-profile-playlists-refresh', { detail: { address, editable: viewingOwnProfile } }));
     if (detail?.albumId) albumForm.elements.namedItem('albumId').value = detail.albumId;
     if (detail?.nft || detail?.songId) await loadSongSplitEditor(detail.nft || { djukeSongId: detail.songId });
@@ -1816,6 +1885,13 @@ export function initCreatorProfile() {
     await loadAlbum();
   }));
   document.addEventListener('open-creator-profile', event => { run(() => open(event.detail)); });
+  document.addEventListener('wallet-migration-handoff', event => {
+    migrationArriving = true;
+    migrationCardKey = '';
+    const wallet = event.detail?.wallet;
+    if (dialog.open && viewingOwnProfile && address?.toLowerCase() === wallet?.toLowerCase()) void loadMigrationCard(revision);
+    else document.dispatchEvent(new CustomEvent('open-creator-profile'));
+  });
   document.addEventListener('open-discord-link', () => run(async () => {
     await open({});
     if (!editable()) return;

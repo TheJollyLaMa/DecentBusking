@@ -631,6 +631,21 @@ export function createWorkerRequestHandler({
           refresh: requestUrl.searchParams.get('refresh') === '1' }), '*', 'no-store');
         return;
       }
+      if (requestUrl.pathname === '/api/wallet-migration/queue' && request.method === 'GET') {
+        sendJson(response, 200, { awaitingAdmin: walletMigrations ? walletMigrations.awaitingAdmin() : 0 }, '*', 'no-store');
+        return;
+      }
+      if (requestUrl.pathname === '/api/wallet-migration/identity' && request.method === 'GET') {
+        if (!walletMigrations) { sendJson(response, 503, { error: 'Wallet identity journal unavailable' }, '*', 'no-store'); return; }
+        sendJson(response, 200, walletMigrations.profileIdentity(requestUrl.searchParams.get('address')), '*', 'no-store');
+        return;
+      }
+      if (requestUrl.pathname === '/api/wallet-migration/admin-queue' && request.method === 'POST') {
+        if (!corsOrigin) throw new Error('Origin is not allowed');
+        if (!walletMigrations) throw new Error('Wallet migrations are not configured on this worker');
+        sendJson(response, 200, await walletMigrations.adminQueue(await readJson(request), origin), corsOrigin, 'no-store');
+        return;
+      }
       if (requestUrl.pathname === '/api/wallet-migration' && request.method === 'POST') {
         if (!corsOrigin) throw new Error('Origin is not allowed');
         if (!walletMigrations) throw new Error('Wallet migrations are not configured on this worker');

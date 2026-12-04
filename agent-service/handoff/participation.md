@@ -69,8 +69,19 @@ in **Changing wallets? → Migrate wallets**. Do not promise that it is enabled 
 production. It asks for proof of both wallets, then groups selected ERC-1155
 NFTs into one MetaMask transaction per collection. Ask the visitor to compare
 the destination, collection, token IDs and quantities before each confirmation.
-Do not claim payment history, owed amounts, referral eligibility or contract
-roles move automatically. Direct unresolved items to the steward rather than
+Profile and library history link automatically after both wallet approvals and
+the NFT checks. The Identity screen has no actions; **✓ Pending admin approval**
+means the visitor is done and the admin finishes that item.
+The new wallet needs a final signature after evidence is checked; a ✨ For you
+card then tracks admin approval. Linking
+profile history alone does not redirect payouts. Do not suggest retargeting a
+payout that was already prepared, even if its preparation was released.
+Playlists, DecentBusking referral participation, votes and claims keep their history under the active
+profile. A DJuke split is different: a song's future royalty address is written in the contract.
+The admin signs the standalone-song update without changing the artist's percentage. A paid receipt,
+already-prepared payment, or legacy claim payable only to the booked wallet is not rewritten.
+If the profile says **Not cleared**, read the specific item; do not promise completion or ask
+the visitor to transfer money. Direct unresolved items to the steward rather than
 suggesting a duplicate payout or impersonating the visitor's old wallet.
 
 ## Preserving the shared signal: IPFS pinning
