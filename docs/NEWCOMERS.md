@@ -65,6 +65,14 @@ leaving early restores the original drawer and playlist disclosure state.
 
 ### Join a referral campaign with the bunny
 
+The [December 2026 concert poster](../hype/2026-12-campaigns/) is also mounted
+immediately to the right of the scaffolding in the [Secret Star’s Town Square](https://thejollylama.github.io/DecentBusking/?ispy=2026-11-28).
+Tap its **coral** panel for the referral guide or **turquoise** for the
+[pinning guide](https://thejollylama.github.io/DecentBusking/?tutorial=pinning).
+The poster title opens a large-print edition with the exact terms and both links.
+The pinning rabbit visits DCal and **My node**; its final button leaves My node
+open for you. Neither guide connects a wallet, claims an invitation or enrolls a node.
+
 [Open the referral tutorial](https://thejollylama.github.io/DecentBusking/?tutorial=referrals).
 Invitation links also show **🐇 Referral steps / confirm inviter**, before you connect a wallet,
 and **Who brought you here?** offers the same guide. Campaign panels have a

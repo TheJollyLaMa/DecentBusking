@@ -7,15 +7,15 @@ export const HIDDEN_STARS = Object.freeze([
   Object.freeze({
     id: '2026-11-28',
     title: 'I Spy · Decent Town Square · week of Nov 21–28, 2026',
-    src: './hype/2026-11-28/scene.html?embed=1&v=20261130-dmtv-token',
+    src: './hype/2026-11-28/scene.html?embed=1&v=20261204-psyche-bill',
     position: Object.freeze([-70, 46, 105]),
     look: Object.freeze([0, 0, -20]),
     // Where the cluster should appear in the artwork, in artwork coordinates
     // (-1…1, x right, y up): the open sky between the DMTv roof and the moon.
-    artSkyPoint: Object.freeze([0.36, 0.72]),
+    artSkyPoint: Object.freeze([2 * 1088 / 1880 - 1, 0.72]),
     // World width of the page; its height follows the viewport's aspect.
     width: 1.6,
-    artWidth: 1600,
+    artWidth: 1880,
     artHeight: 1000,
   }),
 ]);
@@ -253,6 +253,15 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
       iframe.addEventListener('load', () => {
         sizePage();
         iframe.contentWindow?.addEventListener('keydown', event => { if (event.key === 'Escape') flyOut(); });
+        // Stay in the listening session on an ordinary click. The anchors also
+        // work as normal deep links in the standalone square or a new tab.
+        iframe.contentDocument?.addEventListener('click', event => {
+          const card = event.target.closest?.('[data-campaign-tour]')?.getAttribute('data-campaign-tour');
+          if (!['referrals', 'pinning'].includes(card) || event.defaultPrevented || event.button !== 0 ||
+              event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || state !== 'parked') return;
+          event.preventDefault();
+          flyOut(() => document.dispatchEvent(new CustomEvent('dbusk:tutorial:start', { detail: { card } })));
+        });
       });
       cssObject = new THREE.CSS3DObject(iframe);
       cssScene.add(cssObject);
@@ -296,7 +305,7 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
     });
   }
 
-  function flyOut() {
+  function flyOut(afterExit) {
     if (state !== 'parked' && state !== 'flying-in') return;
     setUrl(false);
     button.hidden = true;
@@ -312,6 +321,7 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
         controls.target.copy(target);
         controls.enabled = true;
       }
+      afterExit?.();
     });
   }
 

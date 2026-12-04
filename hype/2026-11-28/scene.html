@@ -8,7 +8,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#05060c;color:var(--ink);font:14px/1.35 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
 #stage{position:fixed;inset:0;display:grid;place-items:center;perspective:1600px}
-#tilt{width:min(100vw,160vh);aspect-ratio:16/10;transform-style:preserve-3d;transition:transform .25s ease-out;filter:drop-shadow(0 30px 60px #000c)}
+#tilt{width:min(100vw,188vh);aspect-ratio:1880/1000;transform-style:preserve-3d;transition:transform .25s ease-out;filter:drop-shadow(0 30px 60px #000c)}
 svg{width:100%;height:100%;display:block;border-radius:18px}
 svg a{cursor:pointer}
 .critters{pointer-events:none}
@@ -16,6 +16,10 @@ svg a .hit{transition:transform .2s;transform-box:fill-box;transform-origin:cent
 svg a:hover .hit,svg a:focus .hit{transform:scale(1.28)}
 svg a.found .hit{filter:drop-shadow(0 0 6px #ffe9a8)}
 svg a:focus{outline:none}
+#b-psyche .zone{fill:transparent;stroke:transparent;stroke-width:3}
+#b-psyche a:is(:hover,:focus-visible) .zone{fill:#fff2;stroke:#fff4bb}
+#hud a{display:inline-flex;align-items:center;min-height:36px;margin-left:10px;color:#ffe4a6;text-underline-offset:.2em}
+@media(pointer:coarse){#hud a{min-height:44px}}
 .tw{animation:tw 3s ease-in-out infinite}@keyframes tw{50%{opacity:.25}}
 .blink{animation:tw 1.4s steps(2) infinite}
 .sway{animation:sway 5s ease-in-out infinite;transform-box:fill-box;transform-origin:top center}@keyframes sway{50%{transform:rotate(3deg)}}
@@ -39,14 +43,14 @@ html.embed #L-sky>rect,html.embed #stars{display:none}
 html.embed #tilt{filter:none}html.embed svg{border-radius:0}
 html.embed #hud{top:auto;bottom:calc(var(--safe-bottom,0px) + 62px);right:18px}
 /* Embedded in its star the page covers the whole screen: the artwork sits between the site header and the radio player and the plaza runs edge to edge beneath it. */
-html.embed{--band:calc(100vh - var(--safe-top,0px) - var(--safe-bottom,0px));--art-h:min(62.5vw,var(--band))}
+html.embed{--band:calc(100vh - var(--safe-top,0px) - var(--safe-bottom,0px));--art-h:min(calc(100vw / 1.88),var(--band))}
 html.embed #stage{top:var(--safe-top,0px);bottom:var(--safe-bottom,0px)}
-html.embed #tilt{width:min(100vw,calc(var(--band) * 1.6))}
+html.embed #tilt{width:min(100vw,calc(var(--band) * 1.88))}
 html.embed body::before{content:"";position:fixed;left:0;right:0;bottom:0;top:calc(var(--safe-top,0px) + (var(--band) - var(--art-h)) / 2 + var(--art-h) * .6);background:linear-gradient(#2a2433,#14111b)}
-body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;width:1600px}body.static svg{border-radius:0}
+body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;width:1880px}body.static svg{border-radius:0}
 </style></head><body>
-<div id="stage"><div id="tilt"><svg id="scene" viewBox="0 0 1600 1000" role="img" aria-labelledby="t d" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<title id="t">Decent Town Square, somewhere north of South America</title><desc id="d">An illustrated night town square where each issue and pull request from DecentBusking’s week of Nov 21–28, 2026 is a hidden object linked to GitHub.</desc>
+<div id="stage"><div id="tilt"><svg id="scene" viewBox="0 0 1880 1000" role="group" aria-labelledby="t d" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<title id="t">Decent Town Square, somewhere north of South America</title><desc id="d">An illustrated night town square where each issue and pull request from DecentBusking’s week of Nov 21–28, 2026 is a hidden object linked to GitHub. At the far right, Psyche’s concert poster opens two White Rabbit guides: bring a musician or pin the music.</desc>
 <defs>
 <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#090b1f"/><stop offset=".55" stop-color="#1c1840"/><stop offset="1" stop-color="#3d2348"/></linearGradient>
 <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2433"/><stop offset="1" stop-color="#14111b"/></linearGradient>
@@ -64,14 +68,14 @@ body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;wid
 </defs>
 
 <g id="L-sky" data-depth="6">
-<rect width="1600" height="1000" fill="url(#sky)"/>
+<rect width="1880" height="1000" fill="url(#sky)"/>
 <g id="stars" fill="#fff"></g>
 <circle cx="1440" cy="110" r="100" fill="url(#moonglow)"/>
 </g>
 
 <g id="L-far" data-depth="12">
-<path d="M0 600 L0 470 L60 470 L60 430 L120 430 L120 480 L210 480 L210 440 L260 400 L310 440 L310 470 L420 470 L420 420 L470 420 L470 470 L1600 470 L1600 600Z" fill="#14122a" opacity=".85"/>
-<path d="M600 470 L600 410 L700 410 L700 380 L760 380 L760 430 L880 430 L880 400 L1000 400 L1000 450 L1180 450 L1180 420 L1260 420 L1260 460 L1600 460 L1600 600 L600 600Z" fill="#191634" opacity=".9"/>
+<path d="M0 600 L0 470 L60 470 L60 430 L120 430 L120 480 L210 480 L210 440 L260 400 L310 440 L310 470 L420 470 L420 420 L470 420 L470 470 L1880 470 L1880 600Z" fill="#14122a" opacity=".85"/>
+<path d="M600 470 L600 410 L700 410 L700 380 L760 380 L760 430 L880 430 L880 400 L1000 400 L1000 450 L1180 450 L1180 420 L1260 420 L1260 460 L1880 460 L1880 600 L600 600Z" fill="#191634" opacity=".9"/>
 <g id="crit-sky" class="critters" aria-hidden="true"></g>
 </g>
 
@@ -128,10 +132,27 @@ body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;wid
 <rect x="1420" y="226" width="140" height="24" rx="3" fill="#f4c542"/><text x="1490" y="243" text-anchor="middle" font-size="12" font-weight="800" fill="#2a1d05" letter-spacing="2">COMING SOON</text>
 <g class="sway"><line x1="1575" y1="150" x2="1575" y2="226" stroke="#f4c542" stroke-width="2"/><text x="1575" y="168" text-anchor="middle" font-size="22">🏗️</text></g>
 </g>
+<g id="b-psyche" transform="translate(1606 198)">
+<rect x="10" y="350" width="12" height="52" fill="#46334b"/><rect x="232" y="350" width="12" height="52" fill="#46334b"/>
+<rect width="254" height="382" rx="6" fill="#392340" stroke="#ffca78" stroke-width="4"/>
+<a href="../2026-12-campaigns/" target="_blank" rel="noopener" aria-label="Read Psyche’s full-size campaign poster (opens a new tab)">
+  <title>Read the full-size poster, rewards and deadlines</title>
+  <image href="../2026-12-campaigns/keep-the-signal-alive.jpg" x="3" y="5" width="248" height="372"/>
+  <rect x="3" y="5" width="248" height="372" rx="3" class="zone"/>
+</a>
+<a href="../../?tutorial=referrals" target="_top" data-campaign-tour="referrals" aria-label="Follow the White Rabbit: bring a musician">
+  <title>🎺 Bring a musician · Follow the White Rabbit</title>
+  <rect x="3" y="132" width="248" height="94" rx="8" class="zone"/>
+</a>
+<a href="../../?tutorial=pinning" target="_top" data-campaign-tour="pinning" aria-label="Follow the White Rabbit: pin the music">
+  <title>📌 Pin the music · Follow the White Rabbit</title>
+  <rect x="3" y="234" width="248" height="94" rx="8" class="zone"/>
+</a>
+</g>
 </g>
 
 <g id="L-plaza" data-depth="34">
-<path d="M0 600 H1600 V1000 H0Z" fill="url(#ground)"/><path d="M0 600 H1600 V1000 H0Z" fill="url(#cobble)"/>
+<path d="M0 600 H1880 V1000 H0Z" fill="url(#ground)"/><path d="M0 600 H1880 V1000 H0Z" fill="url(#cobble)"/>
 <g stroke="#ffffff0a" stroke-width="2"><line x1="800" y1="600" x2="-200" y2="1000"/><line x1="800" y1="600" x2="300" y2="1000"/><line x1="800" y1="600" x2="800" y2="1000"/><line x1="800" y1="600" x2="1300" y2="1000"/><line x1="800" y1="600" x2="1800" y2="1000"/></g>
 <g id="crit-back" class="critters" aria-hidden="true"></g>
 <!-- lamps -->
@@ -179,7 +200,7 @@ body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;wid
 <g id="checklist"></g>
 </g>
 </svg></div></div>
-<div id="hud">Found <b id="fc">0</b> / <span id="ft">0</span><button id="reset" type="button">reset</button></div>
+<div id="hud">Found <b id="fc">0</b> / <span id="ft">0</span><button id="reset" type="button">reset</button><a href="../2026-12-campaigns/" target="_blank" rel="noopener">🎟 Full-size poster ↗</a></div>
 <div id="tip" role="status"></div>
 <script>
 const NS='http://www.w3.org/2000/svg',R='https://github.com/TheJollyLaMa/DecentBusking/';
@@ -203,7 +224,7 @@ el('title',{},a).textContent=`#${n} ${title}`;const g=el('g',{class:'hit'},a);dr
 const jit=i=>((i*7919)%13-6)/2;
 
 // stars
-const st=document.getElementById('stars');for(let i=0;i<120;i++){el('circle',{cx:(i*137.5)%1600,cy:(i*61.7)%430,r:(i%5?0.9:1.7),class:i%3?'':'tw',style:`animation-delay:${(i%9)/3}s`},st)}
+const st=document.getElementById('stars');for(let i=0;i<140;i++){el('circle',{cx:(i*137.5)%1880,cy:(i*61.7)%430,r:(i%5?0.9:1.7),class:i%3?'':'tw',style:`animation-delay:${(i%9)/3}s`},st)}
 
 // calendar pages in tower windows
 G.cal.items.forEach((it,i)=>{const x=62+(i%2)*88,y=330+Math.floor(i/2)*52+(i==6?0:0);const X=i==6?106:x;link(document.getElementById('b-cal'),it,G.cal,g=>{el('rect',{x:X,y,width:68,height:44,rx:3,fill:'#fbf6ea',transform:`rotate(${jit(i)} ${X+34} ${y+22})`},g);el('rect',{x:X,y,width:68,height:12,rx:3,fill:'#c792ff',transform:`rotate(${jit(i)} ${X+34} ${y+22})`},g);tx(g,X+34,y+36,it[3],{'font-size':17,'font-weight':800,fill:'#2b1f3d',transform:`rotate(${jit(i)} ${X+34} ${y+22})`})})});
@@ -272,7 +293,7 @@ el('circle',{cx:1440,cy:196,r:0},sp);tx(sp,1440,200,'SUPPORTER MOON',{'font-size
 const ens=el('image',{href:'art/ens-sm.png',x:1356,y:58,width:30,height:30,opacity:.85},sp);
 
 // checklist ribbon
-const cl=document.getElementById('checklist');el('rect',{x:0,y:948,width:1600,height:52,fill:'#0b0a12e6'},cl);
+const cl=document.getElementById('checklist');el('rect',{x:0,y:948,width:1880,height:52,fill:'#0b0a12e6'},cl);
 tx(cl,140,980,'CAN YOU SPY…',{'font-size':15,'font-weight':800,'font-family':'Georgia',fill:'#e8b74a','letter-spacing':2});
 const spy=[['🐞',6,'squashed bugs'],['💡',9,'stage lights'],['🪙',8,'tip coins'],['🗄️',16,'vault drawers'],['📅',7,'calendar pages'],['💿',7,'records'],['📌',11,'pinned notes'],['📮',5,'P.O. boxes'],['🧱',14,'new bricks'],['🌕',8,'Supporter tokens'],['📰',1,'Gazette']];
 spy.forEach(([e,n,l],i)=>{const x=282+i*119;tx(cl,x,981,`${e} ${n} ${l}`,{'font-size':12,fill:'#f3ecd8'})});
@@ -284,14 +305,14 @@ const depth=y=>Math.max(.14,Math.min(1.2,(y-586)/290));
 const ease=t=>t*t*(3-2*t);
 // path keys: [x, y, t] across one loop; facing follows the direction of travel
 const cast=[
- {e:'🐇',size:40,gait:'hop',dur:72,lag:0,path:[[-70,938,0],[230,932,.2],[236,930,.26],[520,765,.4],[740,628,.52],[772,610,.56],[772,610,.64],[840,614,.68],[1160,890,.84],[1700,944,1]]},
- {e:'🦙',size:62,gait:'walk',dur:104,lag:.35,path:[[1720,690,0],[1180,694,.24],[980,700,.36],[960,702,.5],[1020,940,.68],[1080,944,.72],[1720,946,1]]},
+ {e:'🐇',size:40,gait:'hop',dur:72,lag:0,path:[[-70,938,0],[230,932,.2],[236,930,.26],[520,765,.4],[740,628,.52],[772,610,.56],[772,610,.64],[840,614,.68],[1160,890,.84],[1980,944,1]]},
+ {e:'🦙',size:62,gait:'walk',dur:104,lag:.35,path:[[2000,690,0],[1180,694,.24],[980,700,.36],[960,702,.5],[1020,940,.68],[1080,944,.72],[2000,946,1]]},
  {e:'🐈‍⬛',size:72,gait:'walk',dur:84,lag:.1,path:[[-50,646,0],[200,648,.34],[204,648,.56],[-50,646,.9],[-50,646,1]]},
- {e:'🚶',size:48,gait:'walk',dur:118,lag:.6,path:[[1700,760,0],[-90,786,1]]},
+ {e:'🚶',size:48,gait:'walk',dur:118,lag:.6,path:[[1980,760,0],[-90,786,1]]},
  {e:'🕺',size:44,gait:'walk',dur:126,lag:.2,path:[[-80,944,0],[420,940,.18],[440,940,.62],[-80,944,.84],[-80,944,1]],dance:[.18,.62]},
  {e:'🐦',size:20,gait:'peck',dur:46,lag:0,path:[[1290,920,0],[1322,914,.3],[1306,924,.55],[1350,918,.8],[1290,920,1]]},
  {e:'🐦',size:18,gait:'peck',dur:52,lag:.5,path:[[1392,926,0],[1366,918,.35],[1414,916,.7],[1392,926,1]]},
- {e:'🕊️',size:26,gait:'fly',dur:80,lag:.3,sky:true,path:[[-80,190,0],[1680,120,.6],[1680,120,1]]},
+ {e:'🕊️',size:26,gait:'fly',dur:80,lag:.3,sky:true,path:[[-80,190,0],[1960,120,.6],[1960,120,1]]},
 ];
 const NS='http://www.w3.org/2000/svg';
 cast.forEach(c=>{c.g=document.createElementNS(NS,'g');c.shadow=document.createElementNS(NS,'ellipse');c.body=document.createElementNS(NS,'g');c.t=document.createElementNS(NS,'text');

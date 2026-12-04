@@ -145,6 +145,38 @@ const REFERRAL_STEPS = [
   },
 ];
 
+const PINNING_STEPS = [
+  {
+    title: 'Give the music another home',
+    prop: '📡', propName: 'antenna',
+    body: 'A pinner keeps an independently reachable copy of the community’s music. If another copy goes offline, listeners can still hear it. This guide opens the real panels without connecting a wallet, signing or changing any pins.',
+    target: null,
+  },
+  {
+    title: 'Find the offer in DCal',
+    prop: '🗓️', propName: 'calendar',
+    body: 'Find Primordial Pins in December 2026 on DCal. Its first three qualifying finishers can each earn 0.012 ETH and a DecentCalendar Supporter #77 after review. Campaign bonuses are separate from regular weekly USDC pinning rewards.',
+    target: '#radio-schedule-dialog [data-event-id="promotion:8ba2a584-c375-4a43-be7c-ab7a68d099a2"]',
+    fallback: '#dbusk-public-calendar',
+    missing: ' Use the calendar arrows if the offer is outside the visible dates.',
+    surface: 'dcal',
+  },
+  {
+    title: 'Set up your own node',
+    prop: '💻', propName: 'computer',
+    body: 'Run IPFS Desktop on the computer that will stay online. In My node, connect your wallet in the header and use Connect Discord if needed. Under Pin the music, choose My node → Pin music to my node, then Join with this node and sign the free message. Joining pins your ownership marker, not the songs. Keep IPFS running for owner approval and independent checks. Already approved? You enter automatically; don’t join again.',
+    target: '#community-pinner-rewards', surface: 'pinner',
+  },
+  {
+    title: 'Keep the songs on air',
+    prop: '📌', propName: 'pin',
+    body: 'Be approved and pinning by the end of Dec 10. You need ten full New York days before noon Dec 21, with 20 or more independent checks and at least 90% passing each day. The days need not be consecutive. Your qualifying claim files for review automatically. Check Profile → For You for progress and payment status.',
+    target: '#pinner-page-mine', surface: 'pinner',
+  },
+];
+
+const CAMPAIGN_TOURS = new Map([['referrals', REFERRAL_STEPS], ['pinning', PINNING_STEPS]]);
+
 const PLAYLIST_HOPS = [
   { title: 'Find your village soundtrack', target: '#djuke-search',
     body: 'Search by song or creator, then choose a song in the Song selector below. Follow the bunny to build a mix of up to 24 songs. This guide never selects songs, connects a wallet, pays, or starts audio for you.' },
@@ -230,7 +262,7 @@ let _journeyBusy = false;
 let _playlistHop = 0;
 let _playlistOnly = false;
 let _splitOnly = false;
-let _referralOnly = false;
+let _campaignGuide = null;
 let _splitHop = 0;
 let _furthestSplitHop = 0;
 let _splitCompleted = false;
@@ -240,7 +272,7 @@ let _illustration = null;
 
 const DRAWERS = ['top-ten-tab', 'devert-tab', 'djuke-tab', 'dnft-archive-toggle'];
 const SURFACES = { chart: 'top-ten-tab', adverts: 'devert-tab', jukebox: 'djuke-tab', playlists: 'djuke-tab', archive: 'dnft-archive-toggle' };
-const _steps = () => _referralOnly ? REFERRAL_STEPS : TUTORIAL_STEPS;
+const _steps = () => CAMPAIGN_TOURS.get(_campaignGuide) || TUTORIAL_STEPS;
 
 function _storage() {
   try {
@@ -278,7 +310,7 @@ function _readProgress() {
 }
 
 function _rememberProgress() {
-  if (_referralOnly) return;
+  if (_campaignGuide) return;
   if (_splitOnly) {
     _furthestSplitHop = Math.max(_furthestSplitHop, _splitHop);
     _splitCompleted ||= _splitHop === SPLIT_HOPS.length - 1;
@@ -953,12 +985,15 @@ function _openSurface(surface) {
     const display = menu.style.display;
     if (window.getComputedStyle(menu).display === 'none') coin.click();
     _surfaceCleanup = () => { menu.style.display = display; };
-  } else if (surface === 'dcal' || surface === 'profile') {
-    const dialog = document.getElementById(surface === 'dcal' ? 'radio-schedule-dialog' : 'creator-profile');
+  } else if (surface === 'dcal' || surface === 'profile' || surface === 'pinner') {
+    const dialog = document.getElementById(surface === 'pinner' ? 'community-pin-dialog' : surface === 'dcal' ? 'radio-schedule-dialog' : 'creator-profile');
     if (!dialog || !_overlay) return;
     const wasOpen = dialog.open;
     const parent = _overlay.parentNode;
-    if (!wasOpen) document.dispatchEvent(new CustomEvent(surface === 'dcal' ? 'open-radio-schedule' : 'open-creator-profile', { detail: {} }));
+    if (!wasOpen) {
+      if (surface === 'pinner') window.dispatchEvent(new CustomEvent('open-community-pinning', { detail: { page: 'mine' } }));
+      else document.dispatchEvent(new CustomEvent(surface === 'dcal' ? 'open-radio-schedule' : 'open-creator-profile', { detail: {} }));
+    }
     // Modal dialogs sit in the top layer; the guide must live inside to stay visible above them.
     dialog.append(_overlay);
     _surfaceCleanup = () => {
@@ -1189,7 +1224,8 @@ function _renderStep() {
   _progressEl.textContent = steps.map((_, i) => i <= _currentStep ? '●' : '○').join(' ');
   _progressEl.setAttribute('aria-label', `Stop ${_currentStep + 1} of ${steps.length}`);
   _backButton.disabled = _playlistOnly ? _playlistHop === 0 : _currentStep === 0;
-  _nextButton.textContent = _playlistOnly && _playlistHop === PLAYLIST_HOPS.length - 1 ? 'Go explore DJuke' : _currentStep === steps.length - 1 ? 'Go explore' : 'Follow →';
+  _nextButton.textContent = _playlistOnly && _playlistHop === PLAYLIST_HOPS.length - 1 ? 'Go explore DJuke' :
+    _currentStep === steps.length - 1 ? (_campaignGuide === 'pinning' ? 'Open My node →' : 'Go explore') : 'Follow →';
   _cancelTargetWait();
   let target = _resolveStepTarget(hop?.target || step.target);
   if (!target && step.fallback) {
@@ -1271,13 +1307,13 @@ function _cancelAutoLaunch() {
 function _autoLaunch() {
   const params = new URLSearchParams(window.location?.search || '');
   if (params.has('promotion') || params.has('pinning') || params.has('ispy') || params.has('inviter')) return;
-  const requested = new URLSearchParams(window.location?.search || '').get('tutorial');
+  const requested = params.get('tutorial');
   if (requested === 'payroll') return;
-  if (requested === 'referrals') {
+  if (CAMPAIGN_TOURS.has(requested)) {
     if (_dismissed || _autoLaunchTimer || _overlay?.hidden === false) return;
     _autoLaunchTimer = setTimeout(() => {
       _autoLaunchTimer = null;
-      startTutorial({ card: 'referrals' });
+      startTutorial({ card: requested });
     }, 0);
     return;
   }
@@ -1381,10 +1417,10 @@ export function startTutorial({ card, resume = false } = {}) {
   if (_savedMint?.visible) mint.classList.add('hidden');
   _playlistOnly = card === 'playlists';
   _splitOnly = card === 'splits';
-  _referralOnly = card === 'referrals';
+  _campaignGuide = CAMPAIGN_TOURS.has(card) ? card : null;
   _splitHop = resume && _splitOnly ? _furthestSplitHop : 0;
   _playlistHop = resume ? _playlistOnly ? _furthestPlaylistHop : _furthest.hop : 0;
-  _currentStep = _playlistOnly ? TUTORIAL_STEPS.findIndex(step => step.id === 'playlists') : resume && !_referralOnly ? _furthest.step : 0;
+  _currentStep = _playlistOnly ? TUTORIAL_STEPS.findIndex(step => step.id === 'playlists') : resume && !_campaignGuide ? _furthest.step : 0;
   _overlay.hidden = false;
   _overlay.setAttribute('aria-hidden', 'false');
   document.body?.classList?.add(TUTORIAL_BODY_CLASS);
@@ -1440,15 +1476,17 @@ export function nextTutorialStep() {
     }
   }
   if (_currentStep >= _steps().length - 1) {
-    if (_referralOnly) _endTutorial();
-    else completeTutorial();
+    if (_campaignGuide) {
+      _endTutorial();
+      if (_campaignGuide === 'pinning') window.dispatchEvent(new CustomEvent('open-community-pinning', { detail: { page: 'mine' } }));
+    } else completeTutorial();
     return;
   }
   _changeStep(_currentStep + 1);
 }
 
 export function completeTutorial() {
-  if (_overlay?.hidden !== false || _playlistOnly || _splitOnly || _referralOnly || _currentStep !== TUTORIAL_STEPS.length - 1) return;
+  if (_overlay?.hidden !== false || _playlistOnly || _splitOnly || _campaignGuide || _currentStep !== TUTORIAL_STEPS.length - 1) return;
   try {
     _storage()?.setItem(TUTORIAL_COMPLETED_KEY, '1');
   } catch (error) {
@@ -1498,7 +1536,7 @@ function _endTutorial() {
   _returnFocus = null;
   _setSeen(true);
   _syncButtonsIn();
-  const card = _referralOnly ? 'referrals' : _playlistOnly ? 'playlists' : _splitOnly ? 'splits' : 'main';
+  const card = _campaignGuide || (_playlistOnly ? 'playlists' : _splitOnly ? 'splits' : 'main');
   document.dispatchEvent?.(new CustomEvent('dbusk:tutorial:ended', { detail: { card } }));
 }
 
@@ -1516,6 +1554,7 @@ export function isTutorialSeen() {
 
 export function shouldAutoLaunchTutorial() {
   const requested = new URLSearchParams(window.location?.search || '').get('tutorial');
+  if (CAMPAIGN_TOURS.has(requested)) return !_dismissed;
   if (requested === 'splits') return !_dismissed && !_splitCompleted;
   return !_dismissed && !_completed && requested !== 'payroll' &&
     !(requested === 'playlists' && _playlistCompleted);
