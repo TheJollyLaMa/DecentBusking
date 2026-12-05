@@ -326,6 +326,61 @@ test('published mixed referral calendar opens Manage and adds a referrer with co
   assert.deepEqual(errors, []);
 });
 
+test('published referral view names every referrer and lists name plus ENS or wallet in a hover/tap popout', async t => {
+  const fixture = await browserFixture(t);
+  if (!fixture) return;
+  const { page, errors } = fixture;
+  const jolly = '0x807061df657a7697c04045da7d16d941861caabc';
+  const vacuum = '0x405bb3cdf23833bb27bad6629b7cd4f01688235f';
+  const bobdub = '0xde21d925ee48ffaed8939ae8b75dd6e82310f8ea';
+  const unknown = '0x1111111111111111111111111111111111111111';
+  await page.route('**/contributor-accounts.json', route => route.fulfill({ json: {
+    contributors: [{ displayName: 'TheJollyLaMa', walletAddress: '0x807061DF657A7697c04045dA7d16D941861cAABc' },
+      { displayName: 'withinthevacuum', walletAddress: '0x405Bb3Cdf23833bb27BAD6629b7cd4f01688235f' }],
+    invitedParticipants: [{ displayName: 'bobdub', walletAddress: '0xde21D925ee48fFAeD8939AE8B75dD6E82310f8Ea' }],
+  } }));
+  await page.route('http://worker.test/api/ens/lookup*', route => route.fulfill({ json: { results: { [jolly]: 'thejollylama.eth' } } }));
+  await page.evaluate(async ([referrers, bobdub]) => {
+    window.DecentConfig = { ipfsUploadServiceUrl: 'http://worker.test' };
+    const { openReferralCampaignEditor } = await import('/js/referral-campaign-editor.mjs');
+    openReferralCampaignEditor({ campaign: {
+      id: 'published-mixed-referral', title: 'Referral Campaign', template: 'musician-referral',
+      status: 'published', settlementVersion: 'mixed-asset-v2', asset: 'mixed', fund: 'dbusk-referrals',
+      startsAt: new Date(Date.now() - 3600000).toISOString(), endsAt: new Date(Date.now() + 14 * 86400000).toISOString(),
+      claimDeadline: new Date(Date.now() + 17 * 86400000).toISOString(),
+      maxAwards: 8, remainingAwards: 8, budgetUnits: '8', requiredVotes: 10,
+      legAmounts: { referrer: '6222000000000000', musician: '3111000000000000', 'dbusk-top10': '1000000', 'dbusk-playback': '1000000' },
+      legAssets: { referrer: 'eth', musician: 'eth', 'dbusk-top10': 'usdc', 'dbusk-playback': 'usdc' },
+      curatedReferrers: referrers, curatedReferrerNames: { [bobdub]: 'Bobdub' },
+      supporterRewards: [{ chainId: 8453, contract: '0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b', tokenId: '77', quantity: 1 }], gifts: [],
+    } });
+  }, [[jolly, vacuum, unknown, bobdub], bobdub]);
+  const dialog = page.getByRole('dialog', { name: 'Referral Campaign', exact: true });
+  const people = dialog.getByRole('button', { name: 'Referrers', exact: true });
+  await dialog.getByText('TheJollyLaMa, withinthevacuum, 0x1111…1111 +1', { exact: true }).waitFor();
+  assert.equal(await people.isEnabled(), true, 'the read-only referrer summary stays interactive');
+  assert.equal(await people.getAttribute('aria-expanded'), 'false');
+  await people.hover();
+  const pop = page.locator(`#${await people.getAttribute('aria-controls')}`);
+  await pop.waitFor();
+  await pop.getByText('thejollylama.eth · 0x8070…aabc', { exact: true }).waitFor();
+  const entries = await pop.locator('.rc-person').evaluateAll(items => items.map(item => ({
+    name: item.querySelector('strong').textContent, id: item.querySelector('a').textContent, href: item.querySelector('a').href })));
+  assert.deepEqual(entries.map(entry => entry.name), ['TheJollyLaMa', 'withinthevacuum', 'No display name', 'Bobdub']);
+  assert.deepEqual(entries.slice(1).map(entry => entry.id), [vacuum, unknown, bobdub]);
+  assert.equal(entries[3].href, `https://basescan.org/address/${bobdub}`);
+  await page.mouse.move(5, 5);
+  assert.equal(await pop.isVisible(), false, 'hover popout closes when the pointer leaves');
+  await people.click();
+  await page.mouse.move(5, 5);
+  assert.equal(await pop.isVisible(), true, 'tapping pins the popout');
+  assert.equal(await people.getAttribute('aria-expanded'), 'true');
+  await page.keyboard.press('Escape');
+  assert.equal(await pop.isVisible(), false);
+  assert.equal(await dialog.isVisible(), true, 'Escape closes only the popout');
+  assert.deepEqual(errors, []);
+});
+
 test('management renames and expands the same campaign with exact funding, NFT deadline extension and a safe retry', async t => {
   const fixture = await browserFixture(t);
   if (!fixture) return;
