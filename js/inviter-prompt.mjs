@@ -2,6 +2,8 @@ import { workerEnsProvider } from './ens-client.mjs?v=20261016-ens-worker';
 import { resolveCreatorENS, creatorImageURL, creatorPresentation } from './creator-profile-data.mjs?v=20261119-musician-care';
 import { isAdminWallet } from './admin-access.mjs';
 import { promotionRecordWallet } from './promotions.mjs';
+import { rosterPeople } from './roster-people.mjs';
+export { rosterPeople };
 
 const lower = value => String(value || '').toLowerCase();
 const isWallet = value => /^0x[0-9a-f]{40}$/i.test(String(value || ''));
@@ -13,15 +15,6 @@ let rosterRequest;
 let stateRequest;
 let stateAt = 0;
 const labels = new Map();
-
-export function rosterPeople(data = {}) {
-  return [...(data.contributors || []), ...(data.invitedParticipants || [])].map(entry => ({
-    wallet: isWallet(entry.walletAddress) ? lower(entry.walletAddress) : '',
-    name: entry.displayName || entry.github || '',
-    referredBy: isWallet(entry.referredBy) ? lower(entry.referredBy) : '',
-    referredByName: entry.referredByName || '',
-  }));
-}
 
 export function loadRoster(fetchImpl = globalThis.fetch) {
   rosterRequest ||= fetchImpl(new URL('../contributor-accounts.json', import.meta.url), { cache: 'no-store' })

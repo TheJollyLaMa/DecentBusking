@@ -84,7 +84,8 @@ export function referralTemplateFrom(campaign) {
     names: { ...(campaign.curatedReferrerNames || {}) },
     ...(() => {
       const config = musicianReferralConfig({ ...campaign, baseBudgetUnits: campaign.baseBudgetUnits || campaign.budgetUnits });
-      return config.valid ? { legAmounts: config.amounts, budgetUnits: config.baseBudgetUnits, requiredVotes: config.requiredVotes } : {};
+      return config.valid ? { legAmounts: config.amounts, budgetUnits: isMixedAssetReferral(campaign) ? campaign.budgetUnits : config.baseBudgetUnits,
+        requiredVotes: config.requiredVotes } : {};
     })(),
     asset: campaign.asset || 'usdc',
     ...(isMixedAssetReferral(campaign) ? { settlementVersion: campaign.settlementVersion, legAssets: { ...campaign.legAssets } } : {}),

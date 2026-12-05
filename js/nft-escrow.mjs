@@ -11,9 +11,11 @@ export const NFT_ESCROW_ABI = Object.freeze([
   'function usedWorkRefs(bytes32) view returns (bool)',
   'function release(bytes32 escrowId,address token,uint256 tokenId,address recipient,uint256 amount,bytes32 workRef)',
   'function reclaim(bytes32 escrowId,address token,uint256 tokenId,uint256 amount)',
+  'function extendClaimDeadline(bytes32 escrowId,uint64 claimDeadline)',
   'event Deposited(bytes32 indexed escrowId,address indexed token,uint256 indexed tokenId,address depositor,uint256 amount,uint64 claimDeadline)',
   'event Released(bytes32 indexed escrowId,address indexed token,uint256 indexed tokenId,address recipient,uint256 amount,bytes32 workRef)',
   'event Reclaimed(bytes32 indexed escrowId,address indexed token,uint256 indexed tokenId,address depositor,uint256 amount)',
+  'event ClaimDeadlineExtended(bytes32 indexed escrowId,uint64 claimDeadline)',
 ]);
 const ERC1155_ABI = ['function balanceOf(address,uint256) view returns (uint256)',
   'function safeTransferFrom(address from,address to,uint256 id,uint256 value,bytes data)'];
@@ -36,7 +38,7 @@ export async function readEscrowLot({ ethers, provider, scope = 'campaign', id, 
 }
 
 // One wallet transaction: the token's safeTransferFrom into the escrow carries (escrowId, claimDeadline).
-export async function depositEscrowLot({ w, scope = 'campaign', id, token, quantity, claimDeadline, onStep = () => {} }) {
+export async function depositEscrowLot({ w, scope = 'campaign', id, token, quantity, claimDeadline, onStep = () => {}, onStage = () => {}, onBroadcast = () => {} }) {
   const amount = BigInt(quantity);
   if (amount < 1n) throw new Error('Escrow at least one copy');
   const deadline = Math.floor(Date.parse(claimDeadline) / 1000);
@@ -49,9 +51,26 @@ export async function depositEscrowLot({ w, scope = 'campaign', id, token, quant
   await nft.safeTransferFrom.staticCall(...args);
   await w.check?.();
   onStep(`🦊 Confirm moving ${amount} × Supporter #${token.tokenId} into escrow`);
+  onStage();
   const tx = await nft.safeTransferFrom(...args);
+  onBroadcast(tx.hash);
   onStep('⏳ Locking in escrow on Base…');
   if ((await tx.wait())?.status !== 1) throw new Error('Escrow deposit did not confirm');
+  return tx.hash;
+}
+
+export async function extendEscrowDeadline({ w, id, claimDeadline, onStep = () => {}, onStage = () => {}, onBroadcast = () => {} }) {
+  const deadline = Math.floor(Date.parse(claimDeadline) / 1000);
+  if (!Number.isSafeInteger(deadline) || deadline * 1000 <= Date.now()) throw new Error('Choose a future NFT claim deadline');
+  const escrow = new w.ethers.Contract(NFT_ESCROW.address, NFT_ESCROW_ABI, w.signer);
+  const args = [nftEscrowId(w.ethers, 'campaign', id), deadline];
+  await escrow.extendClaimDeadline.staticCall(...args);
+  await w.check();
+  onStep('Confirm extending the existing NFT escrow claim deadline');
+  onStage();
+  const tx = await escrow.extendClaimDeadline(...args);
+  onBroadcast(tx.hash);
+  if ((await tx.wait())?.status !== 1) throw new Error('NFT claim deadline extension did not confirm');
   return tx.hash;
 }
 

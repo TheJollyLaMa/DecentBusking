@@ -164,41 +164,45 @@ export function verifySettlementRecoveryReceipt({ receipt, router, token, owner,
   if (!recovered || !transferred) throw new Error('Receipt does not prove the exact selected-fund recovery and USDC transfer; recovery remains locked');
 }
 
-export async function depositSettlementUsdc({ router, token, signer, owner, fundId, amountUnits, onStep = () => {}, onStage = () => {}, onBroadcast = () => {}, checkWallet = async () => {}, confirmations = 1, confirmationTimeout }) {
-  if (typeof amountUnits !== 'bigint' || amountUnits <= 0n) throw new Error('Enter a positive USDC amount');
+export async function depositSettlementUsdc(options) {
+  if (options.token.target.toLowerCase() !== BASE_USDC_ADDRESS.toLowerCase() || Number(await options.token.decimals()) !== 6) {
+    throw new Error('Configured token is not native Base USDC');
+  }
+  const result = await depositSettlementToken({ ...options, symbol: 'USDC' });
+  announcePaymentCelebration({
+    chainId: 8453, txHash: result.txHash, amountText: formatUsdc(options.amountUnits),
+    assetText: 'USDC', summary: 'Fund deposit confirmed', txLabel: 'Deposit confirmed',
+  });
+  return result;
+}
+
+export async function depositSettlementToken({ router, token, signer, owner, fundId, amountUnits, symbol = 'ERC-20',
+  onStep = () => {}, onStage = () => {}, onBroadcast = () => {}, checkWallet = async () => {}, confirmations = 1, confirmationTimeout }) {
+  if (typeof amountUnits !== 'bigint' || amountUnits <= 0n) throw new Error(`Enter a positive ${symbol} amount`);
   if (!/^0x[0-9a-fA-F]{64}$/.test(fundId || '') || /^0x0{64}$/.test(fundId)) throw new Error('Invalid fund ID');
   const address = await signer.getAddress();
   if (!owner || address.toLowerCase() !== owner.toLowerCase()) throw new Error('Connect the configured admin wallet');
-  if (Number((await signer.provider.getNetwork()).chainId) !== 8453) throw new Error('USDC deposits are Base-only');
-  if (token.target.toLowerCase() !== BASE_USDC_ADDRESS.toLowerCase() || Number(await token.decimals()) !== 6) throw new Error('Configured token is not native Base USDC');
+  if (Number((await signer.provider.getNetwork()).chainId) !== 8453) throw new Error(`${symbol} deposits are Base-only`);
   if (await router.paused()) throw new Error('The settlement router is paused');
   if (await signer.provider.getCode(router.target) === '0x') throw new Error('Settlement router is not deployed');
   const fund = await router.funds(fundId);
   if (!(fund.exists ?? fund[2]) || !(fund.active ?? fund[1])) throw new Error('Create and activate the selected fund first');
-  if (!await router.approvedAssets(token.target)) throw new Error('USDC is not approved on the settlement router');
-  if (await token.balanceOf(address) < amountUnits) throw new Error('Wallet has insufficient USDC');
+  if (!await router.approvedAssets(token.target)) throw new Error(`${symbol} is not approved on the settlement router`);
+  if (await token.balanceOf(address) < amountUnits) throw new Error(`Wallet has insufficient ${symbol}`);
   if (await token.allowance(address, router.target) < amountUnits) {
-    onStep('Approve the exact USDC deposit amount in your wallet');
+    onStep(`Approve the exact ${symbol} deposit amount in your wallet`);
     onStage('approval');
     await checkWallet();
     const approval = await token.approve(router.target, amountUnits);
     await onBroadcast({ stage: 'approval', txHash: approval.hash });
-    if ((await approval.wait(confirmations, confirmationTimeout))?.status !== 1) throw new Error('USDC approval did not confirm');
+    if ((await approval.wait(confirmations, confirmationTimeout))?.status !== 1) throw new Error(`${symbol} approval did not confirm`);
   }
   await router.fundToken.staticCall(fundId, token.target, amountUnits);
   await checkWallet();
-  onStep('Confirm the USDC deposit into the selected fund');
+  onStep(`Confirm the ${symbol} deposit into the selected fund`);
   onStage('deposit');
   const transaction = await router.fundToken(fundId, token.target, amountUnits);
   await onBroadcast({ stage: 'deposit', txHash: transaction.hash });
-  if ((await transaction.wait(confirmations, confirmationTimeout))?.status !== 1) throw new Error('USDC deposit did not confirm');
-  announcePaymentCelebration({
-    chainId: 8453,
-    txHash: transaction.hash,
-    amountText: formatUsdc(amountUnits),
-    assetText: 'USDC',
-    summary: 'Fund deposit confirmed',
-    txLabel: 'Deposit confirmed',
-  });
+  if ((await transaction.wait(confirmations, confirmationTimeout))?.status !== 1) throw new Error(`${symbol} deposit did not confirm`);
   return { txHash: transaction.hash };
 }

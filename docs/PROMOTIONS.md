@@ -641,8 +641,10 @@ An owner-approved wallet-only entry in `invitedParticipants` supplies a
 display name, but grants no contributor/payroll role or campaign eligibility
 and does not by itself add an avatar choice.
 Bobdub is such an entry. To allow that wallet to earn for a particular active
-musician campaign, use **Manage → Curate referrer / amend pilot → Record curated
-referrer**, enter its wallet (or ENS) and a public reason, and sign. This is an
+musician campaign, use **Manage → Add referrer → Record curated
+referrer**, choose a known roster name or enter its wallet/ENS, optionally add a
+public display name, enter a public reason, and sign. Duplicate names require
+an explicit wallet/ENS; an unknown ordinary name never guesses a wallet. This is an
 audited `curate-referrer` action, not a budget/date amendment. Existing capacity,
 funding and claim requirements still apply.
 
@@ -654,14 +656,59 @@ of possible winners increases, it asks for confirmation before transferring
 only the missing gift copies, then requests the curation signature. A confirmed
 deposit remains if the later step is cancelled; retrying reads escrow again
 instead of repeating the deposit. Reward amounts, conversion slots and dates
-are unchanged. The mixed campaign's fixed slots cannot be increased through
-the legacy USDC top-up control, which is not shown for it.
+are unchanged by adding a referrer alone.
 
-Reuse: this restores the legacy referral panel's management entry point and
-uses the existing `readEscrowLot`, `depositEscrowLot`, `referralSupporterCount`
-and signed `curate-referrer` flow. No new contract, role or enrollment path is
-introduced. Browser tests cover calendar-to-management navigation, cancelled
-consent, a declined final signature and retry without duplicate NFT transfers.
+**Edit name** renames the existing campaign with an admin signature and public
+before/after history. It does not create a replacement campaign or change its
+identity, rewards, qualification rules or payouts.
+
+**Expand or extend campaign** increases the total conversion slots (up to 100)
+and/or extends end and claim dates on draft, published or paused mixed-asset
+referrals. Per-person rates and the existing Supporter basket stay fixed.
+The review shows the full resulting budget and only the additional ETH, USDC
+and NFT inventory needed after other campaign commitments and confirmed
+payments. Every transfer requires confirmation; the final signed amendment
+records the old/new capacity and dates. Existing earned Supporters and already
+available fund matches remain actionable after expansion. Delivered Supporters
+count toward coverage; they are not deposited or paid again.
+
+If needed, the same flow calls the deployed NFT escrow's `extendClaimDeadline`
+before signing the amendment. A deposit can also extend that deadline. Confirmed
+deposits and deadline extensions persist if a later signature is declined.
+Retry reconciles uncertain broadcasts and rereads coverage; an absolute slot
+target cannot add the same slots twice. Shortening dates, reducing capacity,
+changing reward rates, and reopening closed/archived campaigns are not offered.
+
+**Add to the pot** accepts Base ETH, USDC, router-approved ERC-20s and extra
+copies of the campaign's existing Supporters. Cash/tokens go to the shared,
+admin-recoverable campaign fund; NFTs go to its campaign-specific escrow.
+Depositing alone does not expand capacity or change the reward promises.
+An unrelated ERC-20 is explicitly **reserve inventory only**, not a new
+participant reward or a substitute for required ETH/USDC. New reward rules or
+NFT identities require a separately reviewed campaign, not this top-up flow.
+Unsupported token contracts, unavailable reads and unresolved receipts stop
+before another transfer. Transaction receipts remain visible in the pot section.
+
+The focused management panel uses section separators, single-column dark
+rounded inputs and section-local information buttons. Idle refresh/status,
+generic balance notices and the unrelated draft form are omitted; errors and
+active transaction progress remain visible.
+
+Reuse: the panel adapts Busking's signed curation/amendment, fund contribution
+journals, roster data and NFT escrow helpers from main
+`af0b1b4874af874301206411b9697e6b3bd8f8a1`. The deployed ArtFi
+`RewardNftEscrow.extendClaimDeadline` implementation is from
+`06647022be901a92129da1ef52cdf9a267ba752e` (`contracts/RewardNftEscrow.sol`,
+Apache-2.0); no new contract or role is deployed. The pure roster mapper is
+shared without importing the inviter dialog's startup side effects.
+Other ERC-20 reserve deposits reuse the existing settlement deposit checks
+but do not alter the mixed referral's ETH/USDC-only reward contract.
+Browser tests cover real calendar navigation, mobile field layout, names,
+cancelled consent, declined final signatures, exact funding and retry without
+duplicate transfers. Backend tests cover restoration, funding/NFT coverage
+and preserved earned rewards. The worker advertises
+`campaignManagement: "campaign-management-v1"`; deploy it before enabling the
+new name/expansion controls. Keep the existing radio predeploy drain guard.
 
 One-year `.eth` campaign gifts are supported only by the ENS-enabled
 musician-referral flow described above. Other promotion templates must not
