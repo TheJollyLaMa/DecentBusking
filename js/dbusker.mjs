@@ -1,6 +1,8 @@
 const DISMISSED = 'decentbusking:dbusker:dismissed:v1';
 
 const PATHS = [
+  { title: 'Earn today or this week', label: 'Find an opportunity', note: 'Live funds, campaigns & shows.', icon: 'sun',
+    question: 'Where can I earn a buck today or this week on DecentBusking? Check the live funds, running campaigns and scheduled events, and explain what I need to qualify.' },
   { title: 'Help build or test', label: 'Tinker', note: 'Small fixes. Real impact.', icon: 'tools',
     question: "I'm not a coder. Could testing help with repo dev, and how do I file an issue?" },
   { title: 'Keep a community copy', label: 'Keep the signal', note: 'A little help from IPFS.', icon: 'signal',
@@ -18,6 +20,7 @@ const PATHS = [
 ];
 
 const MARKS = {
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
   tools: '<path d="m8 6 4 4m-6 8 7-7m1-5a5 5 0 0 0 5 6l-7 7-4-4 7-7a5 5 0 0 0 6 5"/><path d="m4 4 3 1 1 3-2 2-3-1-1-3z"/>',
   signal: '<path d="m12 3 8 5v8l-8 5-8-5V8zM4 8l8 5 8-5m-8 5v8"/><path d="m8 6 8 5"/>',
   star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/>',
@@ -29,58 +32,6 @@ const MARKS = {
 
 function mark(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MARKS[name]}</svg>`;
-}
-
-export function createCompanionChime(window, document, onError) {
-  let context = null, enabled = false, disposed = false, playing = false, generation = 0;
-  const voices = new Set();
-  const mediaPlaying = () => [...document.querySelectorAll('audio,video')]
-    .some(media => !media.paused && !media.muted && media.volume > 0);
-  const stop = () => {
-    generation++;
-    for (const oscillator of voices) oscillator.stop();
-    voices.clear();
-  };
-  return {
-    async setEnabled(value) {
-      enabled = value;
-      if (!enabled) { stop(); return; }
-      await this.play();
-    },
-    async play() {
-      if (!enabled || disposed || playing || document.hidden || mediaPlaying()) return;
-      playing = true;
-      const current = generation;
-      try {
-        if (!window.AudioContext) throw new Error('This browser does not support companion sounds.');
-        context ||= new window.AudioContext();
-        await context.resume();
-        if (!enabled || disposed || document.hidden || current !== generation || mediaPlaying()) return;
-        const start = context.currentTime;
-        for (const [index, frequency] of [523.25, 783.99].entries()) {
-          const oscillator = context.createOscillator(), gain = context.createGain();
-          oscillator.type = 'sine';
-          oscillator.frequency.value = frequency;
-          gain.gain.setValueAtTime(0, start);
-          gain.gain.linearRampToValueAtTime(0.018, start + index * 0.075 + 0.012);
-          gain.gain.exponentialRampToValueAtTime(0.0001, start + index * 0.075 + 0.16);
-          oscillator.connect(gain); gain.connect(context.destination);
-          voices.add(oscillator);
-          oscillator.onended = () => { voices.delete(oscillator); oscillator.disconnect(); gain.disconnect(); };
-          oscillator.start(start + index * 0.075);
-          oscillator.stop(start + index * 0.075 + 0.18);
-        }
-      } catch (error) {
-        enabled = false;
-        onError(error);
-      } finally { playing = false; }
-    },
-    stop,
-    dispose() {
-      enabled = false; disposed = true; stop();
-      if (context) context.close().catch(onError);
-    },
-  };
 }
 
 export function validServiceUrl(value) {
@@ -119,24 +70,27 @@ export function initDBusker({ document = globalThis.document, window = globalThi
   host.id = 'dbusker-companion';
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `
-    <link rel="stylesheet" href="${new URL('../css/dbusker.css?v=20261126-pathways', import.meta.url).href}">
+    <link rel="stylesheet" href="${new URL('../css/dbusker.css?v=20261205-opportunities', import.meta.url).href}">
     <div class="greeting" hidden><span>How can I help you, Earthling?</span><button type="button" class="dismiss" aria-label="Dismiss DBusker greeting">Not now</button></div>
     <button type="button" class="launcher" aria-label="Ask DBusker, AI community guide" aria-expanded="false" aria-controls="dbusker-chat">
       <span class="launcher-portrait"><img src="${new URL('../img/D_Busker.jpeg', import.meta.url).href}" alt="" width="58" height="58"></span><span>Ask DBusker</span><span class="signal-dot" aria-hidden="true"></span>
     </button>
     <section id="dbusker-chat" role="dialog" aria-labelledby="dbusker-title" hidden>
-      <header class="cabin-header"><span class="station-mark" aria-hidden="true">${mark('beacon')}</span><h2 id="dbusker-title">DBusker <small>a hobo in know know</small></h2><div class="cabin-controls"><button type="button" class="sound" aria-label="Enable DBusker chimes" aria-pressed="false" title="Optional chimes. Quiet while the radio plays.">Sound off</button><button type="button" class="close" aria-label="Close DBusker chat" title="Close chat">Close</button></div></header>
+      <header class="cabin-header"><span class="station-mark" aria-hidden="true">${mark('beacon')}</span><h2 id="dbusker-title">DBusker <small>a hobo in know know</small></h2><div class="cabin-controls"><button type="button" class="close" aria-label="Close DBusker chat" title="Close chat">Close</button></div></header>
       <div class="cabin-body">
       <div class="welcome">
-        <div class="portrait-port"><span class="orbit orbit-one" aria-hidden="true"></span><span class="orbit orbit-two" aria-hidden="true"></span><img src="${new URL('../img/D_Busker.jpeg', import.meta.url).href}" alt="DBusker, your street-corner companion" width="92" height="92"><span class="portrait-star" aria-hidden="true">+</span></div>
+        <div class="avatar-pathways">
+          <button type="button" class="portrait-port" aria-label="DBusker quick pathways" aria-expanded="false" aria-controls="dbusker-pathways"><span class="orbit orbit-one" aria-hidden="true"></span><span class="orbit orbit-two" aria-hidden="true"></span><img src="${new URL('../img/D_Busker.jpeg', import.meta.url).href}" alt="DBusker, your street-corner companion" width="92" height="92"></button>
+          <div class="starters" id="dbusker-pathways" role="group" aria-label="Quick pathways" hidden>
+            <p class="path-hint">Pick a quick pathway</p>
+            ${PATHS.map((route, index) => `<div class="path-slot" style="--angle:${index * 36}deg"><button type="button" class="path path-${route.icon}" aria-label="${route.label}: ${route.title.replaceAll('&', '&amp;')}" data-label="${route.label}" data-starter="${route.question.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"><span class="path-medallion">${mark(route.icon)}</span></button></div>`).join('')}
+            <div class="path-slot" style="--angle:288deg"><button type="button" class="path rabbit-toggle" aria-label="Follow the white rabbit: explore tutorials" data-label="Follow the white rabbit" data-starter="Show me the white rabbit tutorials and help me choose where to start." aria-expanded="false" aria-controls="dbusker-tutorials"><span class="path-medallion rabbit-icon" aria-hidden="true">🐇</span></button></div>
+            <div class="path-slot issue-path" style="--angle:324deg"><button type="button" class="path report-issue" aria-label="Report a bug on GitHub" data-label="Report a bug on GitHub" data-starter="I found a bug. Help me write my first issue and understand bug catcher credit."><span class="path-medallion bugs" aria-hidden="true"><span>🐞</span><span>🐜</span></span></button><button type="button" class="issue-info-toggle" aria-label="About reporting bugs and contributor onboarding" aria-expanded="false" aria-controls="dbusker-issue-info">i</button></div>
+          </div>
+        </div>
         <div class="welcome-copy"><p class="hello">How can I help you, <br><em>Earthling?</em></p></div>
       </div>
-      <div class="paths"><h3>Pick a quick pathway ...</h3>
-        <div class="starters">
-          ${PATHS.map(route => `<button type="button" class="path path-${route.icon}" aria-label="${route.label}: ${route.title.replaceAll('&', '&amp;')}" title="${route.note}" aria-pressed="false" data-starter="${route.question.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"><span class="path-medallion">${mark(route.icon)}</span><span class="path-label">${route.label}</span><span class="path-note">${route.note}</span></button>`).join('')}
-          <button type="button" class="path rabbit-toggle" aria-expanded="false" aria-controls="dbusker-tutorials"><span class="path-medallion rabbit-icon" aria-hidden="true">🐇</span><span class="path-label">Follow the white rabbit</span><span class="path-note">Explore tutorials</span></button>
-          <div class="issue-path"><button type="button" class="path report-issue"><span class="path-medallion bugs" aria-hidden="true"><span>🐞</span><span>🐜</span></span><span class="path-label">Report a bug on GitHub</span></button><button type="button" class="issue-info-toggle" aria-label="About reporting bugs and contributor onboarding" aria-expanded="false" aria-controls="dbusker-issue-info">i</button></div>
-        </div>
+      <div class="chat-space">
         <div class="rabbit-trails" id="dbusker-tutorials" hidden>
           <p class="tutorial-heading">Tutorials <small>Open a trail in a new tab</small></p>
           <ol class="tutorial-links" aria-label="Rabbit tutorials">
@@ -150,8 +104,8 @@ export function initDBusker({ document = globalThis.document, window = globalThi
           <p>Ask me for wording, then review it in the local report helper. You submit on GitHub; a maintainer approves reward labels.</p>
           <p>Try: “I found a bug. Help me write my first issue and become a contributor.” Tell me what happened, what you expected, and how to repeat it. Check existing issues and remove private information before submitting.</p>
           <p>Anyone can <a href="https://github.com/TheJollyLaMa/DecentBusking/issues/new?template=bug-report.yml" target="_blank" rel="noopener noreferrer">file a first bug report</a>. For contributor rewards, submit a <a href="https://github.com/TheJollyLaMa/DecentBusking/issues/new?template=whitelist-request.yml" target="_blank" rel="noopener noreferrer">Contributor Request</a>; it publicly includes your GitHub handle and payout address. Maintainer approval and other reward conditions apply. This is separate from the DBusker chat invitation.</p>
+          <button type="button" class="open-issue-helper">Open the local report helper</button>
         </div>
-      </div>
       <label class="consent"><input type="checkbox"> I agree to send my questions, recent chat context and requested public-chain evidence to OpenAI.
         For payment questions, this may include my connected wallet address or a public wallet/transaction I ask about, amounts and payment history. Read-only lookups use public Base RPC and the public earnings index.
         Don't share secrets. Chat is kept in server memory for up to 15 minutes; the provider's own retention policy also applies.
@@ -183,6 +137,7 @@ export function initDBusker({ document = globalThis.document, window = globalThi
       <p class="review-status" role="status" aria-live="polite"></p>
       <div class="shared-reviews" aria-label="Your shared exchanges"></div>
       </div>
+      </div>
       <div class="cabin-foot"><div class="budget-meter"><span class="budget-label" role="status">DBusker budget unavailable</span><progress class="budget-progress" max="100" aria-label="DBusker monthly budget remaining"></progress></div>
         <details class="budget-info"><summary aria-label="About the shared DBusker budget">i</summary><p>OpenAI's DBusker project spending is shared by invited wallets. Reporting may lag. Remaining means the configured monthly target minus reported spending, not the prepaid balance or a guaranteed spending cap. The target must be updated if the project limit changes.</p></details>
       </div>
@@ -190,7 +145,28 @@ export function initDBusker({ document = globalThis.document, window = globalThi
   host.hidden = true;
   document.body.append(host);
   const find = selector => root.querySelector(selector);
-  find('.report-issue').addEventListener('click', () => {
+  const avatar = find('.avatar-pathways'), portrait = find('.portrait-port'), pathways = find('.starters');
+  let pathsPinned = false;
+  function setPathsOpen(open) {
+    pathways.hidden = !open;
+    portrait.setAttribute('aria-expanded', String(open));
+    if (!open) pathsPinned = false;
+  }
+  portrait.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') setPathsOpen(true); });
+  portrait.addEventListener('focus', () => setPathsOpen(true));
+  portrait.addEventListener('click', () => { pathsPinned = !pathsPinned; setPathsOpen(pathsPinned); });
+  avatar.addEventListener('pointerleave', () => { if (!pathsPinned && !avatar.contains(root.activeElement)) setPathsOpen(false); });
+  avatar.addEventListener('focusout', () => window.setTimeout(() => {
+    if (!avatar.contains(root.activeElement)) setPathsOpen(false);
+  }, 0));
+  root.addEventListener('pointerdown', event => { if (!avatar.contains(event.target)) setPathsOpen(false); });
+  root.querySelectorAll('.path').forEach(button => {
+    const describe = () => { find('.path-hint').textContent = button.dataset.label; };
+    button.addEventListener('pointerenter', describe);
+    button.addEventListener('focus', describe);
+  });
+  find('.open-issue-helper').addEventListener('click', () => {
+    setPathsOpen(false);
     document.dispatchEvent(new window.CustomEvent('open-issue-helper'));
   });
   for (const [button, content] of [['.rabbit-toggle', '.rabbit-trails'], ['.issue-info-toggle', '.issue-info']]) {
@@ -198,6 +174,12 @@ export function initDBusker({ document = globalThis.document, window = globalThi
       const target = find(content);
       target.hidden = !target.hidden;
       find(button).setAttribute('aria-expanded', String(!target.hidden));
+      setPathsOpen(false);
+      if (!target.hidden) {
+        target.tabIndex = -1;
+        target.focus();
+        target.scrollIntoView({ block: 'nearest' });
+      }
     });
   }
   const launcher = find('.launcher'), panel = find('section'), status = find('.status');
@@ -222,14 +204,6 @@ export function initDBusker({ document = globalThis.document, window = globalThi
   let controller = null, expiryTimer = null, budgetTimer = null, dismissed = false, returnFocus = null;
   let invited = false, invitationAddress = null, invitationGeneration = 0, invitationController = null, accessMode = 'signed';
   let exchangeId = null, reviewPending = false;
-  const sound = find('.sound');
-  const chime = createCompanionChime(window, document, error => {
-    sound.setAttribute('aria-pressed', 'false');
-    sound.setAttribute('aria-label', 'Enable DBusker chimes');
-    sound.textContent = 'Sound off';
-    status.textContent = `Companion sound unavailable: ${error.message}`;
-    console.warn('[dbusker] companion sound unavailable:', error.message);
-  });
   try { dismissed = window.localStorage.getItem(DISMISSED) === '1'; }
   catch (error) { console.warn('[dbusker] greeting preference could not be read:', error.message); }
 
@@ -255,6 +229,7 @@ export function initDBusker({ document = globalThis.document, window = globalThi
     transcript.setAttribute('aria-busy', String(pending));
     panel.classList.toggle('is-thinking', pending);
     panel.classList.toggle('is-connected', Boolean(credential));
+    panel.classList.toggle('has-messages', transcript.children.length > 0);
   }
   function clear(message = accessMode === 'address-only' ? 'Chat cleared.' : 'Chat cleared. Sign in again when ready.') {
     generation++;
@@ -382,7 +357,6 @@ export function initDBusker({ document = globalThis.document, window = globalThi
     launcher.hidden = true;
     launcher.setAttribute('aria-expanded', 'true');
     find('.close').focus();
-    void chime.play();
     if (accessMode === 'address-only' && !credential && !pending) void startSession();
     window.clearInterval(budgetTimer);
     budgetTimer = window.setInterval(() => { if (credential) void refreshBudget(generation); }, 60_000);
@@ -393,7 +367,7 @@ export function initDBusker({ document = globalThis.document, window = globalThi
     launcher.setAttribute('aria-expanded', 'false');
     window.clearInterval(budgetTimer);
     budgetTimer = null;
-    chime.stop();
+    setPathsOpen(false);
     if (returnFocus?.isConnected && returnFocus !== document.body) returnFocus.focus();
     else launcher.focus();
   }
@@ -405,15 +379,20 @@ export function initDBusker({ document = globalThis.document, window = globalThi
     content.textContent = text;
     article.append(label, content);
     for (const source of sources) {
-      const links = [{ url: source.url, label: source.kind === 'chain' ? source.file : `${source.file}:${source.line}` },
-        ...(source.kind === 'chain' ? source.references || [] : [])];
+      const live = ['live-music', 'live-opportunities'].includes(source.kind);
+      const links = [{ url: source.url, label: source.kind === 'chain' || live ? source.file : `${source.file}:${source.line}` },
+        ...(source.kind === 'chain' || live ? source.references || [] : [])];
       for (const item of links) {
         const url = new URL(item.url);
         const code = source.kind !== 'chain' && url.origin === 'https://github.com' &&
           url.pathname.startsWith('/TheJollyLaMa/DecentBusking/blob/');
         const chain = source.kind === 'chain' && url.origin === 'https://basescan.org' &&
           /^\/(?:tx\/0x[0-9a-f]{64}|address\/0x[0-9a-f]{40}|block\/\d+)$/i.test(url.pathname);
-        if ((!code && !chain) || url.username || url.password || url.search ||
+        const publicData = live && url.origin === 'https://decentbusking.onrender.com' &&
+          ['/api/promotions', '/api/funds', '/api/pinners', '/api/radio/schedule', '/api/radio', '/api/nfts'].includes(url.pathname) &&
+          (!url.search || url.pathname === '/api/nfts' && url.search === '?offset=0&limit=25');
+        const liveBlock = source.kind === 'live-opportunities' && url.origin === 'https://basescan.org' && /^\/block\/\d+$/.test(url.pathname);
+        if ((!code && !chain && !publicData && !liveBlock) || url.username || url.password || (url.search && !publicData) ||
             (url.hash && (!code || !/^#L\d+(?:-L\d+)?$/.test(url.hash)))) {
           throw new Error('DBusker returned an unexpected source URL.');
         }
@@ -430,35 +409,21 @@ export function initDBusker({ document = globalThis.document, window = globalThi
   launcher.addEventListener('click', show);
   find('.dismiss').addEventListener('click', dismiss);
   find('.close').addEventListener('click', hide);
-  sound.addEventListener('click', () => {
-    const enabled = sound.getAttribute('aria-pressed') !== 'true';
-    sound.setAttribute('aria-pressed', String(enabled));
-    sound.setAttribute('aria-label', enabled ? 'Disable DBusker chimes' : 'Enable DBusker chimes');
-    sound.textContent = enabled ? 'Sound on' : 'Sound off';
-    void chime.setEnabled(enabled);
-  });
-  document.addEventListener('play', () => chime.stop(), true);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) chime.stop(); });
-  window.addEventListener('pagehide', event => {
+  window.addEventListener('pagehide', () => {
     window.clearInterval(budgetTimer);
     budgetTimer = null;
-    if (event.persisted) chime.stop();
-    else chime.dispose();
   });
   root.querySelectorAll('[data-starter]').forEach(button => button.addEventListener('click', () => {
+    if (pending || reviewPending) return;
     question.value = button.dataset.starter;
-    root.querySelectorAll('[data-starter]').forEach(route => {
-      route.setAttribute('aria-pressed', String(route === button));
-    });
-    void chime.play();
-    status.textContent = credential || accessMode === 'address-only'
-      ? 'Question drafted. Edit it if you like, then choose Ask DBusker.'
-      : 'Question drafted, not sent. Review the data notice and sign in with an invited wallet when ready.';
-    if (!question.disabled) question.focus();
-    else consent.focus();
+    setPathsOpen(false);
+    void submitQuestion();
   }));
   root.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !panel.hidden) { event.stopPropagation(); hide(); }
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    if (!pathways.hidden) { portrait.focus(); setPathsOpen(false); }
+    else if (!panel.hidden) hide();
   });
   consent.addEventListener('change', () => {
     if (!consent.checked) signout.click();
@@ -516,11 +481,14 @@ export function initDBusker({ document = globalThis.document, window = globalThi
       console.warn('[dbusker] server sign-out failed:', error.message);
     });
   });
-  find('form').addEventListener('submit', async event => {
-    event.preventDefault();
+  async function submitQuestion() {
     if (pending || reviewPending || !question.value.trim()) return;
     if (!credential && accessMode === 'address-only') await startSession();
-    if (!credential || (accessMode !== 'address-only' && !consent.checked)) return;
+    if (!credential || (accessMode !== 'address-only' && !consent.checked)) {
+      status.textContent = 'Question not sent. Review the data notice and sign in with an invited wallet, then ask when ready.';
+      if (accessMode !== 'address-only') consent.focus();
+      return;
+    }
     if (Date.now() >= expiresAt) { signout.click(); return; }
     const message = question.value.trim(), attempt = generation;
     pending = true; controls();
@@ -562,7 +530,8 @@ export function initDBusker({ document = globalThis.document, window = globalThi
       if (attempt === generation && accessMode === 'signed') await refreshUsage(attempt);
       if (attempt === generation && credential) void refreshBudget(attempt);
     }
-  });
+  }
+  find('form').addEventListener('submit', event => { event.preventDefault(); void submitQuestion(); });
   const walletChanged = () => {
     if ((wallet && window._wallet?.address?.toLowerCase() !== wallet) || pending ||
         (credential && window._wallet?.chainId !== 8453)) signout.click();
@@ -581,7 +550,7 @@ export function initDBusker({ document = globalThis.document, window = globalThi
     const blocked = !invited || companionBlocked(document);
     if (host.hidden !== blocked) host.hidden = blocked;
     if (blocked && !panel.hidden) {
-      chime.stop();
+      setPathsOpen(false);
       window.clearInterval(budgetTimer);
       budgetTimer = null;
       panel.hidden = true;

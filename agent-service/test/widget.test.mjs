@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { createCompanionChime, initDBusker, validServiceUrl } from '../../js/dbusker.mjs';
+import { initDBusker, validServiceUrl } from '../../js/dbusker.mjs';
 
 test('public pilot configuration contains only the separate service URL and enabled flag', () => {
   const window = {};
@@ -51,7 +51,7 @@ test('report button opens the local helper without submitting, signing in or cop
   const f = await fixture(t);
   const reports = [];
   f.document.addEventListener('open-issue-helper', event => reports.push(event.detail));
-  f.root.querySelector('.report-issue').click();
+  f.root.querySelector('.open-issue-helper').click();
   assert.equal(reports.length, 1);
   assert.equal(reports[0], null);
   assert.equal(f.calls.length, 0);
@@ -238,7 +238,11 @@ test('address-only chat checks the invitation and opens a session without a wall
     });
     if (url.endsWith('/budget')) return Response.json({ spent: 5, monthlyBudget: 50, currency: 'usd',
       month: new Date().toISOString().slice(0, 7), updatedAt: new Date().toISOString() });
-    if (url.endsWith('/chat')) return Response.json({ answer: 'Hello', sources: [] });
+    if (url.endsWith('/chat')) return Response.json({ answer: 'Hello', sources: [{
+      kind: 'live-opportunities', file: 'Current earning opportunities', line: 1,
+      url: 'https://decentbusking.onrender.com/api/promotions',
+      references: [{ label: 'Funding block', url: 'https://basescan.org/block/123' }],
+    }] });
     throw new Error(`Unexpected request: ${url}`);
   };
   document.dispatchEvent(new window.Event('wallet-connected'));
@@ -254,34 +258,45 @@ test('address-only chat checks the invitation and opens a session without a wall
   assert.equal(root.querySelector('.budget-progress').value, 90);
   assert.deepEqual(JSON.parse(calls.find(call => call.url.endsWith('/session')).init.body), { message: 'challenge' });
   assert.equal(calls.some(call => call.url.endsWith('/reviews') || call.url.endsWith('/usage')), false);
+  const earn = root.querySelector('.path-sun');
+  earn.click();
+  earn.click();
+  await new Promise(resolve => window.setTimeout(resolve, 10));
+  const questions = calls.filter(call => call.url.endsWith('/chat'));
+  assert.equal(questions.length, 2, 'One shortcut selection makes exactly one additional chat request');
+  assert.equal(JSON.parse(questions[1].init.body).message, earn.dataset.starter);
+  assert.equal(root.querySelector('textarea').value, '');
+  assert.equal(root.querySelectorAll('.transcript article').length, 4);
+  assert.equal(root.querySelectorAll('a[href="https://basescan.org/block/123"]').length, 2);
+  let reports = 0;
+  document.addEventListener('open-issue-helper', () => reports++);
+  root.querySelector('.report-issue').click();
+  await new Promise(resolve => window.setTimeout(resolve, 10));
+  assert.match(JSON.parse(calls.filter(call => call.url.endsWith('/chat')).at(-1).init.body).message, /bug catcher/);
+  assert.equal(reports, 0, 'The bug shortcut asks DBusker; it does not silently submit a report');
 });
 
-test('community routes draft editable questions without sending, signing, or connecting a wallet', async t => {
+test('shortcuts respect signed-session consent instead of sending or opening a wallet prompt', async t => {
   const f = await fixture(t), { root } = f;
-  assert.equal(root.querySelectorAll('[data-starter]').length, 7);
-  const route = root.querySelector('[data-starter]');
+  const route = root.querySelector('.path-tools');
   route.click();
   assert.match(root.querySelector('textarea').value, /not a coder/);
   assert.match(root.querySelector('.status').textContent, /not sent/);
   assert.equal(root.querySelector('textarea').disabled, true);
-  assert.equal(root.querySelector('.paths').querySelectorAll('[data-starter]').length, 7);
   assert.equal(root.activeElement, root.querySelector('input'));
   assert.equal(root.querySelector('.transcript').children.length, 0);
   assert.equal(f.calls.length, 0);
-  assert.equal(route.getAttribute('aria-pressed'), 'true');
-  assert.equal(root.querySelectorAll('[data-starter][aria-pressed="true"]').length, 1);
 });
 
 test('portrait welcome and illustrated paths preserve readable accessible names', async t => {
   const { root } = await fixture(t);
   assert.doesNotMatch(root.querySelector('.launcher').textContent, /friendly signal/i);
   assert.equal(root.querySelector('.hello').textContent, 'How can I help you, Earthling?');
-  assert.equal(root.querySelector('.paths h3').textContent, 'Pick a quick pathway ...');
   assert.match(root.querySelector('.greeting').textContent, /How can I help you, Earthling\?/);
   assert.match(root.querySelector('.portrait-port img').alt, /DBusker/);
   for (const route of root.querySelectorAll('[data-starter]')) {
-    assert.ok(route.querySelector('svg[aria-hidden="true"]'));
-    assert.ok(route.getAttribute('aria-label').includes(route.querySelector('.path-label').textContent));
+    assert.ok(route.querySelector('[aria-hidden="true"]'));
+    assert.ok(route.getAttribute('aria-label').includes(route.dataset.label));
   }
 });
 
@@ -307,123 +322,26 @@ test('mode selection defaults to Balanced and changes only the compute explanati
   assert.equal(window.localStorage.length, 0);
 });
 
-function audioFixture() {
-  const oscillators = [], errors = [], gains = [];
-  let contexts = 0, resumes = 0, closed = 0;
-  const media = { paused: true, muted: false, volume: 1 };
-  const document = { hidden: false, querySelectorAll: () => [media] };
-  let resume = async () => {};
-  class AudioContext {
-    constructor() { contexts++; this.currentTime = 0; this.destination = {}; }
-    async resume() { resumes++; await resume(); }
-    async close() { closed++; }
-    createOscillator() {
-      const oscillator = { frequency: {}, connect() {}, disconnect() {},
-        start(time) { this.started = time; }, stop(time) { this.stopped = time ?? 'now'; } };
-      oscillators.push(oscillator);
-      return oscillator;
-    }
-    createGain() {
-      return { gain: { setValueAtTime() {}, linearRampToValueAtTime(value) { gains.push(value); }, exponentialRampToValueAtTime() {} },
-        connect() {}, disconnect() {} };
-    }
-  }
-  const chime = createCompanionChime({ AudioContext }, document, error => errors.push(error));
-  return { chime, document, media, oscillators, errors, gains, AudioContext,
-    counts: () => ({ contexts, resumes, closed }), setResume: fn => { resume = fn; } };
-}
-
-test('chimes are off by default, quiet and bounded, and do not fetch or create media elements', async () => {
-  const f = audioFixture();
-  await f.chime.play();
-  assert.equal(f.counts().contexts, 0);
-  await f.chime.setEnabled(true);
-  assert.equal(f.oscillators.length, 2);
-  assert.deepEqual(f.gains, [.018, .018]);
-  assert.ok(f.oscillators.every(voice => voice.stopped < .3));
-  await f.chime.setEnabled(false);
-  assert.ok(f.oscillators.every(voice => voice.stopped === 'now'));
-  await f.chime.play();
-  assert.equal(f.oscillators.length, 2);
-  f.chime.dispose();
-  assert.equal(f.counts().closed, 1);
-  assert.deepEqual(f.errors, []);
-});
-
-test('chimes yield to audible media and hidden pages, including while audio resumes', async () => {
-  const f = audioFixture();
-  f.media.paused = false;
-  await f.chime.setEnabled(true);
-  assert.equal(f.counts().contexts, 0);
-  f.media.paused = true;
-  f.document.hidden = true;
-  await f.chime.play();
-  assert.equal(f.counts().contexts, 0);
-  f.document.hidden = false;
-  f.setResume(async () => { f.media.paused = false; });
-  await f.chime.play();
-  assert.equal(f.oscillators.length, 0);
-  f.chime.dispose();
-});
-
-test('closing or disabling sound cancels a chime awaiting browser audio permission', async () => {
-  const f = audioFixture();
-  let finish;
-  f.setResume(() => new Promise(resolve => { finish = resolve; }));
-  const pending = f.chime.setEnabled(true);
-  f.chime.stop();
-  finish();
-  await pending;
-  assert.equal(f.oscillators.length, 0);
-  f.chime.dispose();
-});
-
-test('sound toggle is session-only and unsupported audio gives an explicit error', async t => {
-  const f = await fixture(t), { root, window } = f;
-  Object.defineProperty(f.document, 'hidden', { value: false });
-  const warnings = [];
-  t.mock.method(console, 'warn', (...args) => warnings.push(args));
-  const sound = root.querySelector('.sound');
-  assert.equal(sound.getAttribute('aria-pressed'), 'false');
-  assert.equal(window.localStorage.length, 0);
-  sound.click();
-  await new Promise(resolve => window.setTimeout(resolve, 0));
-  assert.equal(sound.getAttribute('aria-pressed'), 'false');
-  assert.match(root.querySelector('.status').textContent, /sound unavailable/);
-  assert.equal(warnings.length, 1);
-  assert.equal(f.calls.length, 0);
-  assert.equal(window.localStorage.length, 0);
-});
-
-test('sound integration stops notes for media start, drawer close, and hidden pages', async t => {
-  const f = await fixture(t), audio = audioFixture(), { root, window, document } = f;
-  Object.defineProperty(document, 'hidden', { configurable: true, value: false });
-  window.AudioContext = audio.AudioContext;
-  root.querySelector('.launcher').click();
-  assert.equal(audio.counts().contexts, 0);
-  root.querySelector('.sound').click();
-  await new Promise(resolve => window.setTimeout(resolve, 0));
-  assert.equal(audio.oscillators.length, 2);
-  const radio = document.createElement('audio');
-  document.body.append(radio);
-  radio.dispatchEvent(new window.Event('play'));
-  assert.ok(audio.oscillators.every(voice => voice.stopped === 'now'));
-  root.querySelector('.close').click();
-  root.querySelector('.launcher').click();
-  await new Promise(resolve => window.setTimeout(resolve, 0));
-  assert.equal(audio.oscillators.length, 4);
-  window.dispatchEvent(new window.PageTransitionEvent('pagehide', { persisted: true }));
-  assert.equal(audio.counts().closed, 0);
-  root.querySelector('.close').click();
-  assert.ok(audio.oscillators.every(voice => voice.stopped === 'now'));
-  root.querySelector('.launcher').click();
-  await new Promise(resolve => window.setTimeout(resolve, 0));
-  Object.defineProperty(document, 'hidden', { value: true });
-  document.dispatchEvent(new window.Event('visibilitychange'));
-  assert.ok(audio.oscillators.every(voice => voice.stopped === 'now'));
-  window.dispatchEvent(new window.Event('pagehide'));
-  assert.equal(audio.counts().closed, 1);
-  assert.equal(f.calls.length, 0);
+test('avatar pathways support hover, keyboard Escape and touch without opening the bug helper', async t => {
+  const { root, window, document } = await fixture(t);
+  const portrait = root.querySelector('.portrait-port'), paths = root.querySelector('.starters');
+  let reports = 0;
+  document.addEventListener('open-issue-helper', () => reports++);
+  assert.equal(paths.hidden, true);
+  portrait.dispatchEvent(new window.Event('pointerenter'));
+  assert.equal(paths.hidden, false);
+  root.querySelector('.issue-info-toggle').click();
+  assert.equal(paths.hidden, true);
+  assert.equal(root.querySelector('.issue-info').hidden, false);
+  assert.equal(reports, 0);
+  portrait.focus();
+  assert.equal(paths.hidden, false);
+  portrait.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(paths.hidden, true);
+  portrait.click();
+  assert.equal(paths.hidden, false);
+  portrait.click();
+  assert.equal(paths.hidden, true);
 });
 
 test('wallet switch clears an in-flight sign-in and cannot leak its session into the new account', async t => {
