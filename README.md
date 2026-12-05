@@ -627,7 +627,7 @@ ordinary DeVert breaks continue. Both the site and Discord invite **up OR down**
 
 ## Bring A Track
 
-**New here? Start with one song.** Post audio or MP4 in [#DecentJukebox](https://discord.gg/SCtcBggHPa), or click the guitar case on the site. Discord decides what you can post (10 MB on free accounts, more with Nitro or server boosts); DBusker pins audio/MP4 attachments up to 50 MB. The site accepts files up to 50 MB, or an existing IPFS file CID for larger media. You do not need a Pinata account.
+**New here? Start with one song.** Post audio or MP4 in [#DecentJukebox](https://discord.gg/SCtcBggHPa), or click the guitar case on the site. Discord decides what you can post based on your account and server; DBusker pins audio/MP4 attachments up to 20 MB. The site accepts files up to 50 MB, or an existing IPFS file CID for larger media. You do not need a Pinata account.
 
 After a Discord upload is pinned, the bot replies with a **Request NFT** button. Click it to provide your Base artist wallet and optional artwork; submitting the private form automatically adds the request to the owner mint queue. For the site guitar case, connect your artist wallet, enter the track details, and submit. Neither flow mints automatically; the owner reviews and approves requests.
 

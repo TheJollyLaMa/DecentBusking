@@ -1693,15 +1693,15 @@ test('historical printed totals restore one master floor and never create qualif
   assert.equal(store.getPlaylist()[0].plays, 4);
 });
 
-test('historic MP4 discovery accepts exactly 50 MB, skips larger attachments, and remains wallet-unassigned', async () => {
+test('historic MP4 discovery accepts exactly 20 MB, skips larger attachments, and remains wallet-unassigned', async () => {
   const { backfillFromChannel } = await import(pathToFileURL(path.join(__dirname, '../discord-bot/jukeloop.js')).href);
-  const { DISCORD_UPLOAD_MAX_BYTES, isDiscordAttachmentWithinLimit } = await import(pathToFileURL(path.join(__dirname, '../discord-bot/media.js')).href);
-  assert.equal(DISCORD_UPLOAD_MAX_BYTES, 50 * 1024 * 1024);
-  assert.equal(isDiscordAttachmentWithinLimit({ size: DISCORD_UPLOAD_MAX_BYTES }), true);
-  assert.equal(isDiscordAttachmentWithinLimit({ size: DISCORD_UPLOAD_MAX_BYTES + 1 }), false);
+  const { isDiscordAttachmentWithinLimit } = await import(pathToFileURL(path.join(__dirname, '../discord-bot/media.js')).href);
+  const maxBytes = 20 * 1024 * 1024;
+  assert.equal(isDiscordAttachmentWithinLimit({ size: maxBytes }), true);
+  assert.equal(isDiscordAttachmentWithinLimit({ size: maxBytes + 1 }), false);
   const attachments = new Map([
-    ['small', { id: 'small', name: 'Performance.MP4', size: DISCORD_UPLOAD_MAX_BYTES }],
-    ['large', { id: 'large', name: 'TooLarge.mp4', size: DISCORD_UPLOAD_MAX_BYTES + 1 }],
+    ['small', { id: 'small', name: 'Performance.MP4', size: maxBytes }],
+    ['large', { id: 'large', name: 'TooLarge.mp4', size: maxBytes + 1 }],
   ]);
   const message = { id: '123', author: { bot: false, id: 'artist', username: 'Artist' }, attachments };
   const batch = new Map([['123', message]]);
