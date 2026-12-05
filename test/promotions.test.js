@@ -192,6 +192,79 @@ const mixedReferralInput = (shared, extra = {}) => input({
   ...extra,
 });
 
+test('campaign names and referrer display names persist without changing campaign promises or granting a role', async () => {
+  const f = await fixture();
+  const c = await f.create(mixedReferralInput(f.shared, { supporterRewards: [] }));
+  await assert.rejects(f.exec({ action: 'rename-campaign', campaignId: c.id, title: 'Mine' }, alice), /Only the configured admin/);
+  for (const title of ['', 'x'.repeat(101)]) {
+    await assert.rejects(f.exec({ action: 'rename-campaign', campaignId: c.id, title }), /Campaign name/);
+  }
+  const before = structuredClone(f.stored().campaigns[0]);
+  await f.exec({ action: 'rename-campaign', campaignId: c.id, title: 'More voices on the radio' });
+  const renamed = f.stored().campaigns[0];
+  assert.equal(renamed.title, 'More voices on the radio');
+  assert.deepEqual(renamed.nameHistory.map(h => [h.before, h.after]), [[before.title, renamed.title]]);
+  for (const key of ['id', 'version', 'budgetUnits', 'maxAwards', 'terms', 'legAmounts', 'supporterRewards']) {
+    assert.deepEqual(renamed[key], before[key]);
+  }
+  await f.exec({ action: 'curate-referrer', campaignId: c.id, referrer: dave.address, name: 'Bobdub', reason: 'New invited referrer' });
+  assert.equal(f.stored().campaigns[0].curatedReferrerNames[dave.address.toLowerCase()], 'Bobdub');
+  assert.equal(f.stored().campaigns[0].curationHistory[0].name, 'Bobdub');
+  const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
+  assert.doesNotThrow(() => validatePromotionCheckpoint(f.stored()));
+});
+
+test('mixed campaign expansion funds extra slots, preserves earned gifts and settlement work, and restores its history', async () => {
+  const musician = Wallet.createRandom();
+  let stock = 1n, deadline = Date.parse('2026-11-13T18:00:00Z') / 1000;
+  const balances = { eth: 3750000000000000n, usdc: 10000000n };
+  const f = await fixture({
+    readFunding: async (_fund, asset) => balances[asset],
+    readEscrowHeld: async () => stock,
+    readEscrowInfo: async () => ({ depositor: owner.address, claimDeadline: deadline, tokenKind: 1 }),
+    readPlaylist: () => [{ trackId: 'expanding-track', title: 'Campaign song', mintStatus: 'minted',
+      tokenId: '1', mintRecipient: musician.address }],
+  });
+  const c = await f.create(mixedReferralInput(f.shared, { maxAwards: 1, budgetUnits: '1', requiredVotes: 1 }));
+  await f.publish(c);
+  await f.join(c, alice);
+  await f.join(c, musician, alice.address);
+  await f.exec({ action: 'vote', campaignId: c.id, subjectWallet: musician.address, playId: 'growth-vote',
+    voterId: 'growth-browser-0000000', vote: 1 }, musician);
+  const claim = (await f.exec({ action: 'claim', campaignId: c.id, musicianWallet: musician.address,
+    evidence: 'Mint and distinct campaign vote' }, alice)).claims[0];
+  await f.exec({ action: 'review', claimId: claim.id, decision: 'approved', reason: 'Reviewed musician' });
+  await f.exec({ action: 'prepare-fund-match-source', claimId: claim.id, legId: 'dbusk-top10' });
+  const claimsBefore = structuredClone(f.stored().claims);
+  const expansion = { action: 'amend', campaignId: c.id, maxAwards: 3, endsAt: '2026-11-20T18:00:00Z',
+    claimDeadline: '2026-11-27T18:00:00Z', reason: 'Welcome more musicians; same rewards' };
+  await assert.rejects(f.exec(expansion, bob), /Only the configured admin/);
+  await assert.rejects(f.exec({ ...expansion, maxAwards: 101 }), /cannot exceed 100/);
+  await assert.rejects(f.exec(expansion), /Fund balance/);
+  balances.eth *= 3n; balances.usdc *= 3n;
+  await assert.rejects(f.exec(expansion), /Escrow 3 copies/);
+  stock = 3n;
+  await assert.rejects(f.exec(expansion), /Escrow 3 copies/, 'a date extension requires matching NFT coverage through the new deadline');
+  deadline = Date.parse(expansion.claimDeadline) / 1000;
+  const expanded = (await f.exec(expansion)).campaigns[0];
+  assert.equal(expanded.maxAwards, 3);
+  assert.equal(expanded.budgetUnits, '3');
+  assert.equal(expanded.baseBudgetUnits, '1');
+  assert.equal(expanded.remainingAwards, 2);
+  assert.deepEqual(expanded.legAmounts, c.legAmounts);
+  assert.deepEqual(expanded.supporterToken.eligibleWallets, [alice.address.toLowerCase()]);
+  assert.deepEqual(f.stored().claims, claimsBefore, 'existing cash obligations and work references are unchanged');
+  assert.equal(f.shared.supporterRewardQueue([expanded]).length, 1, 'an already-earned gift remains owed before the new slots fill');
+  assert.equal(f.shared.referralFundMatchQueue([expanded], f.stored().claims, epoch).length, 2, 'already-available fund matches remain actionable');
+  assert.match(expanded.terms, /^3 successful newcomers/);
+  await assert.rejects(f.exec(expansion), /does not change/, 'repeating an absolute target cannot add more slots');
+  await assert.rejects(f.exec({ ...expansion, maxAwards: 2 }), /must not decrease/);
+  const { validatePromotionCheckpoint, createPromotions } = await import('../discord-bot/promotions.js');
+  assert.doesNotThrow(() => validatePromotionCheckpoint(f.stored()));
+  const restored = createPromotions({ ...f.cfg, restore: async () => f.stored() });
+  assert.equal((await restored.publicState()).campaigns[0].maxAwards, 3);
+});
+
 test('eight mixed conversions reserve ETH and USDC separately and unlock escrowed baskets only after the final approval', async () => {
   const musicians = Array.from({ length: 8 }, () => Wallet.createRandom());
   let stock = 0n;

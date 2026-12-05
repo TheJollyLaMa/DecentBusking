@@ -165,7 +165,7 @@ export function verifyContributionReceipt({ receipt, operation, ethers }) {
   throw new Error('Receipt does not prove the recorded contribution stage, fund, sender and exact amount');
 }
 
-async function depositContributionEth({ signer, router, fundId, amountUnits, onStage, onBroadcast, onStep }) {
+async function depositContributionEth({ signer, router, fundId, amountUnits, onStage, onBroadcast, onStep, checkWallet = async () => {} }) {
   if (Number((await signer.provider.getNetwork()).chainId) !== 8453) throw new Error('ETH contributions are Base-only');
   if (!same(router.target, SETTLEMENT_ROUTER_ADDRESS) || await signer.provider.getCode(router.target) === '0x') throw new Error('Settlement router is not deployed');
   if (await router.paused()) throw new Error('The settlement router is paused');
@@ -174,6 +174,7 @@ async function depositContributionEth({ signer, router, fundId, amountUnits, onS
   if (!await router.approvedAssets(CAMPAIGN_ASSETS.eth.address)) throw new Error('ETH is not approved on the router');
   await router.fundNative.staticCall(fundId, { value: amountUnits });
   onStep('Confirm the ETH contribution. Keep additional Base ETH for network gas.');
+  await checkWallet();
   onStage('deposit');
   const tx = await router.fundNative(fundId, { value: amountUnits });
   onBroadcast({ stage: 'deposit', txHash: tx.hash });
@@ -184,7 +185,7 @@ async function depositContributionEth({ signer, router, fundId, amountUnits, onS
 export function createContributionController({ storage, ethers, deposit = depositSettlementUsdc, depositEth = depositContributionEth }) {
   let busy = false;
   let planBusy = false;
-  async function contribute({ signer, router, token, slug, amount, asset = 'usdc', onStep = () => {}, planLeg = false, onConfirmed = () => {} }) {
+  async function contribute({ signer, router, token, slug, amount, asset = 'usdc', onStep = () => {}, planLeg = false, onConfirmed = () => {}, checkWallet = async () => {} }) {
     if (busy || planBusy && !planLeg) throw new Error('A contribution is already in progress');
     busy = true;
     try {
@@ -194,7 +195,8 @@ export function createContributionController({ storage, ethers, deposit = deposi
       if (storage.getItem(key)) throw new Error('An earlier contribution is unresolved. Check its receipt before sending again');
       const amountUnits = contributionUnits(amount, asset);
       let operation;
-      const result = await (asset === 'eth' ? depositEth : deposit)({ signer, router, token, owner: address, fundId: ethers.id(slug), amountUnits, onStep,
+      await checkWallet();
+      const result = await (asset === 'eth' ? depositEth : deposit)({ signer, router, token, owner: address, fundId: ethers.id(slug), amountUnits, onStep, checkWallet,
         onStage: stage => {
           operation = { address, slug, asset, amountUnits: amountUnits.toString(), stage, txHash: null };
           storage.setItem(key, JSON.stringify(operation));

@@ -12,7 +12,8 @@ import { isAdminWallet } from './admin-access.mjs';
 import { escapeLive as escape } from './live-bookings.mjs';
 import { routerPayout as sharedRouterPayout } from './promotion-payout.mjs';
 import { workerEnsProvider } from './ens-client.mjs?v=20261016-ens-worker';
-import { isMixedAssetReferral, referralLegAsset, campaignMoneyText, promotionRecordWallet, referralSupporterCount } from './promotions.mjs';
+import { isMixedAssetReferral, referralLegAsset, campaignMoneyText, promotionRecordWallet, referralSupporterOutstanding,
+  expandedReferralCampaign, supporterRewardKey } from './promotions.mjs';
 import { nftEscrowReady, readEscrowLot, depositEscrowLot } from './nft-escrow.mjs';
 
 const service = () => {
@@ -126,6 +127,9 @@ export function promotionInputToUtc(value) {
 }
 const field = (name, label, type = 'text', value = '') =>
   `<label>${label}<input name="${name}" type="${type}" value="${escape(value)}" required></label>`;
+const sectionInfo = (label, text) => `<button type="button" class="promotion-section-info" data-promo-info
+  aria-label="${escape(label)}" aria-expanded="false">ⓘ</button><p class="promotion-help" hidden>${escape(text)}</p>`;
+const campaignManagement = () => import('./campaign-management.mjs?v=20261205-management-growth');
 const termsNotice = 'All promotion records are public, including drafts, wallet/referrer links, submitted evidence, activity, review notes and payment receipts. Records are stored on public IPFS; do not submit secrets or personal information about others. Public copies may persist permanently. Rewards require evidence and admin approval. Promotionals is earmarked, not escrowed. Wallets/browsers are not proof of unique humans. Song activity means a signed vote in the stated window, not a positive vote or verified listening time. Pinning campaigns use independent node checks instead.';
 function campaignCard(c) {
   return `<h3>${escape(c.title)}</h3><p><strong>${campaignMoneyText(c, 'rewardUnits', reward)}</strong> per approved award · ${escape(c.status)} · ${c.remainingAwards} awards available</p>
@@ -338,6 +342,7 @@ export function openPromotionCalendarEditor({ startsAt, endsAt, campaignId, temp
   const dialog = document.createElement('dialog');
   promotionEditorDialog = dialog;
   dialog.className = compact ? 'referral-blob promotion-blob' : 'promotion-calendar-editor-dialog promotion-dialog';
+  if (compact && campaignId) dialog.classList.add('promotion-management');
   dialog.setAttribute('aria-label', campaignId ? 'Promotion details' : 'Promotions workspace');
   const close = document.createElement('button');
   close.type = 'button';
@@ -457,6 +462,8 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
   let editId = '';
   let editingCampaign = null;
   let activeCampaignId = calendarOptions.campaignId || '';
+  const focused = Boolean(calendarOptions.compact && calendarOptions.campaignId);
+  let people;
   root.innerHTML = `${calendarOptions.calendarMode ? '' : '<summary>Invites &amp; Promotions</summary>'}
     <p>${termsNotice}</p>
     <p>Funding sources: 📌 Pin Reward Campaigns → <strong>${PINNER_CAMPAIGN_FUND}</strong> (ETH or USDC) · 🤝 Referral Campaigns → <strong>${REFERRALS_FUND}</strong> · other one-off offers → <strong>${PROMOTIONS_FUND}</strong>. Create and deposit in ⚸ Fund Allocations; nothing is moved here automatically.</p>
@@ -517,6 +524,19 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
   const status = root.querySelector('[data-promo-status]');
   const form = root.querySelector('form');
   const input = name => form.elements.namedItem(name);
+  async function managementWallet() {
+    const w = await wallet(), version = generation, check = w.check;
+    w.check = async () => {
+      await check();
+      if (!root.isConnected || version !== generation) throw new Error('Campaign panel or wallet changed; reopen and review before continuing');
+    };
+    return w;
+  }
+  if (focused) {
+    root.querySelector('[data-promo-unlock]').hidden = true;
+    root.querySelector('[data-promo-funding]').hidden = true;
+    form.closest('details').hidden = true;
+  }
   if (calendarOptions.customOnly) {
     input('template').parentElement.hidden = true;
     root.querySelector('[data-promo-campaigns]').hidden = true;
@@ -873,11 +893,18 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
       : eligibleCampaigns;
     const heading = root.closest('dialog')?.querySelector('[data-promo-heading]');
     if (heading && activeCampaignId && campaigns[0]) heading.textContent = campaigns[0].title;
+    if (focused) form.closest('details').hidden = campaigns[0]?.status !== 'draft';
     root.querySelector('[data-promo-campaigns]').innerHTML = campaigns.map(c => `<article class="promotion-card" data-campaign="${c.id}">
       ${calendarOptions.compact ? `<details><summary>📋 ${escape(c.status)} · ${c.remainingAwards ?? 0} awards open · ${campaignMoneyText(c, 'budgetUnits', money)} budget</summary>` : ''}
       ${campaignCard(c)}<p>Budget: ${campaignMoneyText(c, 'budgetUnits', money)} · remaining: ${campaignMoneyText(c, 'remainingUnits', money)} · committed: ${campaignMoneyText(c, 'committedUnits', money)}</p>
       <p>Approved: ${campaignMoneyText(c, 'approvedUnits', money)} · payment pending: ${campaignMoneyText(c, 'paymentPendingUnits', money)} · paid: ${campaignMoneyText(c, 'paidUnits', money)} · ${c.applications} claims (${c.awaitingReview} awaiting review)</p>
       ${calendarOptions.compact ? '</details>' : ''}
+      ${focused ? `<hr><section class="promotion-section" aria-label="Campaign name">
+        <button type="button" data-promo-rename-toggle aria-expanded="false">✏ Edit name</button>
+        <div data-promo-rename-fields hidden>
+          <label>Campaign name<input data-promo-name maxlength="100" value="${escape(c.title)}"></label>
+          <button type="button" data-promo-rename>Save name</button>
+        </div></section><hr>` : ''}
       ${calendarOptions.compact && c.template === 'sponsor-match' ? '<p>Draft only · fund-to-fund delivery is not available.</p>' : ''}
       <button type="button" data-promo-edit>${c.status === 'draft' ? 'Edit draft' : 'Duplicate as draft'}</button>
       <button type="button" data-promo-share>Copy offer link</button>
@@ -886,18 +913,37 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
         .map(s => `<button type="button" data-promo-state="${s}">${{ published: 'Publish offer', paused: 'Pause offer', closed: 'Close offer', archived: c.status === 'draft' ? '🗑 Discard draft' : 'Archive' }[s]}</button>`).join('')}
       ${c.announcement?.status === 'sent' ? `<p>Discord poster sent: <a href="${escape(c.announcement.messageUrl)}" target="_blank" rel="noopener">view message</a></p>` : ''}
       ${c.announcement?.status === 'pending' ? '<p>Discord delivery is uncertain; do not send again.</p><button type="button" data-promo-reconcile-discord>Reconcile Discord delivery</button>' : ''}
-      ${c.template === 'musician-referral' ? `<details ${calendarOptions.campaignId ? 'open' : ''}><summary>Curate referrer / amend pilot</summary>
-        <label>Curated referrer wallet or ENS<input data-promo-curated-ref maxlength="255"></label>
+      ${c.template === 'musician-referral' ? `<hr><section class="promotion-section" aria-label="Add referrer">
+        <h4>Add referrer</h4>
+        ${sectionInfo('About adding referrers', 'Adding a referrer checks Supporter escrow first. Any missing copies require your confirmation and a wallet transfer before the curation signature. Existing reward amounts and conversion slots stay fixed. Names are public display labels, not wallet authority.')}
+        <label>Referrer name, wallet or ENS<input data-promo-curated-ref list="promotion-people-${escape(c.id)}" maxlength="255" placeholder="Bobdub, name.eth or 0x…"></label>
+        <datalist id="promotion-people-${escape(c.id)}" data-promo-people></datalist>
+        <label>Display name (optional)<input data-promo-curated-name maxlength="40" placeholder="A regular name"></label>
         <label>Reason<input data-promo-curated-reason maxlength="2000"></label>
         <button type="button" data-promo-curate>Record curated referrer</button>
-        ${isMixedAssetReferral(c)
-          ? '<p>Adding a referrer checks Supporter escrow first. Any missing copies require your confirmation and a wallet transfer before the curation signature. Existing reward amounts and conversion slots stay fixed.</p>'
+      </section><hr><section class="promotion-section" aria-label="Expand or extend campaign">
+        <h4>Expand or extend campaign</h4>
+        ${sectionInfo('About campaign expansion', 'Increase the total number of conversion slots at the published per-person rates. The review shows required ETH, USDC and existing Supporter gifts before wallet approval. Existing earned gifts and settlement obligations remain owed. New converting referrers earn the existing completion gift when the enlarged campaign fills. No new gift rules or automatic token swaps.')}
+        ${isMixedAssetReferral(c) ? `<label>Total conversion slots<input data-promo-slots type="number" min="${c.maxAwards}" max="100" step="1" value="${c.maxAwards}"></label>`
           : '<label>Top-up (USDC, optional)<input data-promo-topup type="number" min="0.000001" step="0.000001"></label>'}
-        ${field('amendedEnd', 'Extend end (New York, optional)', 'datetime-local')}
-        ${field('amendedClaim', 'Extend claim date (New York, optional)', 'datetime-local')}
-        <label>Immutable amendment reason<input data-promo-amend-reason maxlength="2000"></label>
-        <button type="button" data-promo-amend>Record explicit amendment</button>
-      </details>` : ''}
+        <label>Extend end (New York, optional)<input name="amendedEnd" type="datetime-local"></label>
+        <label>Extend claim date (New York, optional)<input name="amendedClaim" type="datetime-local"></label>
+        <label>Reason for expansion or extension<input data-promo-amend-reason maxlength="2000"></label>
+        <button type="button" data-promo-amend>${isMixedAssetReferral(c) ? 'Review funding & expand' : 'Record explicit amendment'}</button>
+      </section>
+      ${isMixedAssetReferral(c) ? `<hr><section class="promotion-section" aria-label="Add to the pot">
+        <h4>Add to the pot</h4>
+        ${sectionInfo('About campaign gifts and funding', 'ETH, USDC and approved Base ERC-20 deposits go to this campaign’s shared, admin-recoverable fund. Only the currencies already promised count toward its rewards; another ERC-20 is reserve inventory, not a new participant reward. Supporter copies go to this campaign’s NFT escrow under the existing gift rule. Depositing alone does not add conversion slots; use Expand above. Every transfer requires wallet approval.')}
+        <label>Gift or funding asset<select data-promo-pot-asset>
+          <option value="eth">ETH</option><option value="usdc">USDC</option><option value="erc20">Other approved ERC-20 (reserve only)</option>
+          ${(promotionSupporterRewards(c) || []).map(token => `<option value="${escape(supporterRewardKey(token))}">Supporter #${escape(token.tokenId)}${token.name ? ` · ${escape(token.name)}` : ''}</option>`).join('')}
+        </select></label>
+        <label data-promo-token-field hidden>Base ERC-20 contract<input data-promo-pot-token placeholder="0x…"></label>
+        <label>Amount / copies<input data-promo-pot-amount inputmode="decimal" placeholder="Amount to add"></label>
+        <button type="button" data-promo-add-pot>Review & add to pot</button>
+        <p data-promo-pot-receipt></p>
+      </section>` : ''}` : ''}
+      <hr>
       ${c.status === 'published' && !c.announcement ? `<details ${state.announcementPreview?.campaignId === c.id ? 'open' : ''}><summary>Prepare a Discord poster</summary>
         <p>One poster, one brief supporting sentence and the offer link. No mentions. Preview and confirm before sending.</p>
         <label>HTTPS poster image URL<input data-promo-poster type="url" maxlength="2048"></label>
@@ -920,6 +966,8 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
       <label>Reason for correction<input data-promo-correct-reason maxlength="2000"></label>
       <button type="button" data-promo-correct>Record attribution correction</button>
     </article>`).join('') || '<p>No registrations.</p>';
+    if (people) root.querySelectorAll('[data-promo-people]').forEach(list =>
+      list.replaceChildren(...people.map(person => new Option(person.name, person.name))));
   }
   async function command(c) {
     browseId++;
@@ -933,13 +981,14 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
     busy = true;
     const version = generation;
     status.textContent = 'Working…';
+    status.dataset.tone = '';
     try {
       if (!isAdminWallet()) throw new Error('Connect the admin wallet');
       const message = await fn();
       if (version === generation) status.textContent = typeof message === 'string' ? message
         : calendarOptions.customOnly ? 'Ready to create a custom draft.' : 'Updated; review the delivery and payment status below.';
     } catch (error) {
-      if (version === generation) status.textContent = error.message;
+      if (version === generation) { status.textContent = error.message; status.dataset.tone = 'error'; }
     } finally { busy = false; }
   }
   async function openNewReferral() {
@@ -964,6 +1013,18 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
     if (event.target.matches('[data-promo-poster], [data-promo-sentence]') && state?.announcementPreview) {
       delete state.announcementPreview;
       root.querySelector('[data-promo-discord-preview]')?.remove();
+    }
+  });
+  root.addEventListener('focusin', event => {
+    if (!event.target.matches('[data-promo-curated-ref]') || people) return;
+    void campaignManagement().then(module => module.loadCampaignPeople()).then(result => {
+      people = result;
+      root.querySelectorAll('[data-promo-people]').forEach(list => list.replaceChildren(...people.map(person => new Option(person.name, person.name))));
+    }).catch(error => { status.textContent = error.message; status.dataset.tone = 'error'; });
+  });
+  root.addEventListener('change', event => {
+    if (event.target.matches('[data-promo-pot-asset]')) {
+      event.target.closest('[data-campaign]').querySelector('[data-promo-token-field]').hidden = event.target.value !== 'erc20';
     }
   });
   input('asset').addEventListener('change', templateFields);
@@ -1053,6 +1114,19 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
   root.addEventListener('click', event => {
     const target = event.target.closest('button');
     if (!target || target.type === 'submit') return;
+    if (target.matches('[data-promo-info]')) {
+      const help = target.nextElementSibling;
+      help.hidden = !help.hidden;
+      target.setAttribute('aria-expanded', String(!help.hidden));
+      return;
+    }
+    if (target.matches('[data-promo-rename-toggle]')) {
+      const fields = target.nextElementSibling;
+      fields.hidden = !fields.hidden;
+      target.setAttribute('aria-expanded', String(!fields.hidden));
+      if (!fields.hidden) fields.querySelector('input').focus();
+      return;
+    }
     if (target.matches('[data-open-campaign-payouts]')) return openCampaignPayouts(target);
     if (target.matches('[data-promo-unlock]')) {
       const version = generation;
@@ -1069,10 +1143,27 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
       if (target.matches('[data-promo-new]')) return reset();
       const campaign = state?.campaigns.find(c => c.id === target.closest('[data-campaign]')?.dataset.campaign);
       if (campaign) {
+        if (target.matches('[data-promo-rename]')) {
+          if (state.features?.campaignManagement !== 'campaign-management-v1') throw new Error('Campaign management backend update is required');
+          const title = target.closest('[data-campaign]').querySelector('[data-promo-name]').value.trim();
+          if (!title || title.length > 100) throw new Error('Enter a campaign name of 1–100 characters');
+          await command({ action: 'rename-campaign', campaignId: campaign.id, title });
+          return 'Campaign name updated. Rewards and campaign identity are unchanged.';
+        }
         if (target.matches('[data-promo-curate]')) {
           const card = target.closest('[data-campaign]');
-          const w = await wallet();
-          const referrer = (await resolvedWallet(card.querySelector('[data-promo-curated-ref]').value, w.provider)).toLowerCase();
+          const w = await managementWallet();
+          const entered = card.querySelector('[data-promo-curated-ref]').value.trim();
+          let name = card.querySelector('[data-promo-curated-name]').value.trim();
+          let referrer;
+          if (/^0x[0-9a-f]{40}$/i.test(entered) || entered.includes('.')) referrer = (await resolvedWallet(entered, w.provider)).toLowerCase();
+          else {
+            const module = await campaignManagement();
+            const person = module.campaignPerson(entered, people || await module.loadCampaignPeople(), state);
+            referrer = person.wallet; name ||= person.name;
+          }
+          if (name.length > 40) throw new Error('Display names are 40 characters max');
+          if (name && state.features?.campaignManagement !== 'campaign-management-v1') throw new Error('Named referrers require the campaign management backend update');
           const reason = card.querySelector('[data-promo-curated-reason]').value.trim();
           if (!reason) throw new Error('Enter a public reason for adding this referrer');
           if (/^0x0{40}$/i.test(referrer)) throw new Error('Enter a nonzero referrer wallet');
@@ -1088,8 +1179,8 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
               const rewards = promotionSupporterRewards(current);
               if (!rewards) throw new Error('Campaign Supporter terms are unavailable');
               if (rewards.length && !nftEscrowReady(state.features)) throw new Error('Campaign NFT escrow is unavailable');
-              const needed = BigInt(referralSupporterCount({ ...current, curatedReferrers: [...current.curatedReferrers, referrer] }));
               const lots = await Promise.all(rewards.map(async token => {
+                const needed = BigInt(referralSupporterOutstanding({ ...current, curatedReferrers: [...current.curatedReferrers, referrer] }, token));
                 const lot = await readEscrowLot({ ethers: w.ethers, provider: w.provider, id: current.id, token });
                 if (!lot.accepted || lot.depositor.toLowerCase() !== w.address.toLowerCase() ||
                     lot.claimDeadline < Date.parse(current.claimDeadline)) {
@@ -1112,7 +1203,7 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
             }
             state = await request();
             await w.check();
-            await command({ action: 'curate-referrer', campaignId: current.id, referrer, reason });
+            await command({ action: 'curate-referrer', campaignId: current.id, referrer, ...(name ? { name } : {}), reason });
             return 'Referrer added. Existing reward amounts, conversion slots and dates are unchanged.';
           } catch (error) {
             if (deposited) throw new Error(`Supporter escrow deposit confirmed, but the referrer addition was not confirmed: ${error.message}. Retry to recheck escrow without depositing the same copies again.`);
@@ -1124,11 +1215,68 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
           const topup = card.querySelector('[data-promo-topup]')?.value;
           const ending = card.querySelector('[name="amendedEnd"]').value;
           const deadline = card.querySelector('[name="amendedClaim"]').value;
+          if (isMixedAssetReferral(campaign)) {
+            const maxAwards = Number(card.querySelector('[data-promo-slots]').value);
+            const reason = card.querySelector('[data-promo-amend-reason]').value.trim();
+            if (!reason) throw new Error('Enter a public reason for expanding or extending this campaign');
+            state = await request();
+            const current = state.campaigns.find(item => item.id === campaign.id);
+            if (!current) throw new Error('Campaign is unavailable');
+            const proposed = expandedReferralCampaign(current, { maxAwards,
+              endsAt: ending ? promotionInputToUtc(ending) : current.endsAt,
+              claimDeadline: deadline ? promotionInputToUtc(deadline) : current.claimDeadline });
+            if (proposed.maxAwards === current.maxAwards && Date.parse(proposed.endsAt) === Date.parse(current.endsAt) &&
+                Date.parse(proposed.claimDeadline) === Date.parse(current.claimDeadline)) return 'Campaign already has these slots and dates. Nothing was transferred or changed.';
+            if (Date.parse(proposed.endsAt) <= Date.now()) throw new Error('Extend the campaign end into the future before adding slots');
+            const w = await managementWallet(), module = await campaignManagement();
+            const plan = await module.readCampaignExpansion({ w, state, campaign: current, proposed });
+            if (!confirm(module.campaignExpansionSummary(current, proposed, plan))) return 'Expansion cancelled; no transactions or amendment requested.';
+            try {
+              await module.fundCampaignExpansion({ w, state, campaign: current, proposed, approvedPlan: plan,
+                onStep: message => { status.textContent = message; } });
+              await command({ action: 'amend', campaignId: current.id, maxAwards: proposed.maxAwards,
+                endsAt: proposed.endsAt, claimDeadline: proposed.claimDeadline, reason });
+              return 'Campaign expanded. Existing reward rates, earned gifts and payment records are preserved.';
+            } catch (error) {
+              throw new Error(`Expansion not confirmed: ${error.message}. Any confirmed funding or NFT deadline extension remains. Retry rechecks coverage before requesting more.`);
+            }
+          }
           return command({ action: 'amend', campaignId: campaign.id,
             budgetIncreaseUnits: topup ? promotionUnits(topup) : '0',
             endsAt: ending ? promotionInputToUtc(ending) : campaign.endsAt,
             claimDeadline: deadline ? promotionInputToUtc(deadline) : campaign.claimDeadline,
             reason: card.querySelector('[data-promo-amend-reason]').value });
+        }
+        if (target.matches('[data-promo-add-pot]')) {
+          const card = target.closest('[data-campaign]');
+          const selected = card.querySelector('[data-promo-pot-asset]').value;
+          const amount = card.querySelector('[data-promo-pot-amount]').value.trim();
+          const tokenAddress = card.querySelector('[data-promo-pot-token]').value.trim();
+          const w = await managementWallet(), module = await campaignManagement();
+          const fresh = await request();
+          const current = fresh.campaigns.find(item => item.id === campaign.id);
+          if (!current || !['draft', 'published', 'paused'].includes(current.status) || Date.now() >= Date.parse(current.claimDeadline)) {
+            throw new Error('This campaign is not accepting additional gifts');
+          }
+          const nft = (promotionSupporterRewards(current) || []).find(token => supporterRewardKey(token) === selected);
+          const asset = selected === 'erc20' ? await module.readCampaignToken(w, tokenAddress) : CAMPAIGN_ASSETS[selected];
+          if (nft && !/^[1-9]\d{0,3}$/.test(amount)) throw new Error('Enter a whole number of Supporter copies');
+          if (!nft && (!asset || !amount)) throw new Error('Choose an asset and enter an amount');
+          if (!confirm(`Add ${amount} ${nft ? `copies of Supporter #${nft.tokenId} (${nft.contract})` : `${asset.symbol} (${asset.address})`}?\n` +
+              (nft ? `Destination: "${current.title}" NFT escrow through ${date(current.claimDeadline)}.` :
+                `Destination: ${current.fund}, the shared admin-recoverable fund. This deposit does not change campaign rewards or slots.${selected === 'erc20' ? ' This token is reserve inventory only; it is not added to participant rewards.' : ''}`))) {
+            return 'Gift deposit cancelled; no transfer requested.';
+          }
+          const onStep = message => { status.textContent = message; };
+          const result = nft ? { txHash: await module.addCampaignSupporters({ w, campaign: current, token: nft, quantity: amount, onStep }) }
+            : selected === 'erc20' ? await module.depositCampaignToken({ w, campaign: current, asset, amount, onStep })
+            : await module.depositCampaignMoney({ w, campaign: current, asset: selected, amount, onStep });
+          const receipt = document.createElement('a');
+          receipt.href = `https://basescan.org/tx/${result.txHash}`; receipt.target = '_blank'; receipt.rel = 'noopener';
+          receipt.textContent = result.stage === 'approval' ? 'Token approval receipt · deposit still needed' : 'Confirmed deposit receipt';
+          card.querySelector('[data-promo-pot-receipt]').replaceChildren(receipt);
+          if (result.stage !== 'approval') card.querySelector('[data-promo-pot-amount]').value = '';
+          return result.stage === 'approval' ? 'Approval checked. Review and add again to deposit.' : 'Gift funding confirmed. Existing rewards and slots are unchanged.';
         }
         if (target.matches('[data-promo-preview-discord]')) {
           const card = target.closest('[data-campaign]');
@@ -1172,6 +1320,13 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
     root.querySelector('[data-promo-members]').replaceChildren();
     root.querySelector('[data-promo-funding]').textContent = '';
     status.textContent = 'Connect the admin wallet, then unlock promotions.';
+    if (focused) {
+      const version = generation, read = ++browseId;
+      request().then(result => {
+        if (version !== generation || read !== browseId || !root.isConnected) return;
+        state = result; render(); status.textContent = '';
+      }).catch(error => { if (version === generation) status.textContent = error.message; });
+    }
   };
   for (const name of ['wallet-connected', 'wallet-disconnected']) document.addEventListener(name, clear);
   reset();
@@ -1184,7 +1339,7 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
     const opened = calendarOptions.campaignId && state.campaigns.find(c => c.id === calendarOptions.campaignId);
     if (opened?.status === 'draft') editCampaign(opened);
     status.textContent = opened?.status === 'draft' ? 'Editing this draft · Save updates it in place.'
-      : calendarOptions.compact ? 'Ready · changes require a signature.' : 'Campaigns loaded. Only protected changes require an admin signature.';
+      : focused ? '' : calendarOptions.compact ? 'Ready · changes require a signature.' : 'Campaigns loaded. Only protected changes require an admin signature.';
   }).catch(error => { if (version === generation && read === browseId) status.textContent = error.message; });
   return () => {
     generation++;

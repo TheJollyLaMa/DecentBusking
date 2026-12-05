@@ -10,6 +10,7 @@ import { PROMOTIONS_FUND, REFERRALS_FUND, referralCampaignTitle, PROMOTIONS_USDC
   campaignSupporterRewards, supporterRewardKey, REFERRAL_SETTLEMENT_VERSION, referralFundMatchUnits, referralFundMatchQueue, referralSettlementTerms,
   REFERRAL_SETTLEMENT_VERSIONS, REFERRAL_MIXED_SETTLEMENT_VERSION, isMixedAssetReferral, referralLegAssets,
   referralLegAsset, referralAssetRewards, campaignAssetBudgets, referralSupporterRewards, referralSupporterCount,
+  referralSupporterOutstanding, expandedReferralCampaign,
   isPromotionsFund, promotionAnnouncementDraft, promotionAuthorization, promotionWorkReference, promotionLink, pinnerPanelLink,
   PINNER_PROMOTION_DRAFT, PINNER_CAMPAIGN_VERSION, pinnerPromotionAmounts, pinnerCampaignAmounts, pinnerCampaignTerms, pinnerExtraRewards,
   campaignExtraRewards, rewardAsset, ensNameGiftConfig,
@@ -371,6 +372,13 @@ export function validatePromotionCheckpoint(value) {
           !validWallet(curation.reviewer) || !validDate(curation.at) ||
           !c.curatedReferrers.includes(curation.wallet)) fail();
       text(curation.reason, 'Checkpoint curation reason');
+      if (curation.name !== undefined) text(curation.name, 'Checkpoint referrer name', 40);
+    }
+    if (c.nameHistory !== undefined && !Array.isArray(c.nameHistory)) fail();
+    for (const change of c.nameHistory || []) {
+      if (!validId(change.id) || !validWallet(change.reviewer) || !validDate(change.at)) fail();
+      text(change.before, 'Previous campaign name', 100);
+      text(change.after, 'Campaign name', 100);
     }
     let amendmentBudget = BigInt(referralConfig?.baseBudgetUnits || MUSICIAN_REFERRAL_PILOT.budgetUnits), amendmentEnd = null;
     for (const amendment of c.amendments || []) {
@@ -384,6 +392,12 @@ export function validatePromotionCheckpoint(value) {
           BigInt(amendment.after.budgetUnits || 0) !== amendmentBudget + BigInt(amendment.budgetIncreaseUnits) ||
           amendmentEnd && Date.parse(amendment.before.endsAt) !== Date.parse(amendmentEnd)) fail();
       text(amendment.reason, 'Checkpoint amendment reason');
+      for (const [key, valid] of [['earnedSupporters', validWallet], ['settlementClaimIds', validId]]) {
+        if (amendment[key] !== undefined && (!isMixedAssetReferral(c) || !Array.isArray(amendment[key]) ||
+            new Set(amendment[key]).size !== amendment[key].length || amendment[key].some(item => !valid(item)))) fail();
+      }
+      if (amendment.earnedSupporters?.some(wallet => !c.curatedReferrers.includes(wallet)) ||
+          amendment.settlementClaimIds?.some(claimId => !value.claims.some(claim => claim.id === claimId && claim.campaignId === c.id))) fail();
       amendmentBudget += BigInt(amendment.budgetIncreaseUnits);
       amendmentEnd = amendment.after.endsAt;
     }
@@ -664,6 +678,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
   };
   const escrowAddress = nftEscrow?.address ? lower(nftEscrow.address) : '';
   const features = () => ({ referralSettlement: REFERRAL_SETTLEMENT_VERSION,
+    campaignManagement: 'campaign-management-v1',
     referralSettlementVersions: REFERRAL_SETTLEMENT_VERSIONS, pinnerCampaign: PINNER_CAMPAIGN_VERSION,
     pinnerCampaignAssets: ['eth', 'usdc'], pinnerExtraRewards: ['eth', 'usdc', 'ommm'],
     campaignExtraRewards: ['eth', 'usdc', 'ommm'], campaignSupporterRewards: true,
@@ -710,8 +725,8 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     const kind = info.tokenKind ?? await escrow.tokenKind(reward.contract);
     if (Number(kind) !== 1 || lower(info.depositor) !== owner ||
         Number(info.claimDeadline) * 1000 < Date.parse(campaign.claimDeadline) ||
-        held < BigInt(referralSupporterCount(campaign))) {
-      throw new Error(`Escrow ${referralSupporterCount(campaign)} copies of Supporter #${reward.tokenId} from the admin through the claim deadline before activation`);
+        held < BigInt(referralSupporterOutstanding(campaign, reward))) {
+      throw new Error(`Escrow ${referralSupporterOutstanding(campaign, reward)} copies of Supporter #${reward.tokenId} from the admin through the claim deadline before activation`);
     }
   }
   const router = new Contract(routerAddress, PROMOTIONS_ROUTER_ABI, provider);
@@ -804,8 +819,10 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     if (isMixedAssetReferral(campaign)) {
       if (!campaignSupporterBasket(campaign)?.length) return [];
       const completed = next.claims.filter(c => c.campaignId === campaign.id && held(c));
-      return completed.length === campaign.maxAwards
-        ? [...new Set(completed.map(c => c.wallet).filter(wallet => campaign.curatedReferrers.includes(wallet)))] : [];
+      const earned = (campaign.amendments || []).flatMap(amendment => amendment.earnedSupporters || []);
+      if (completed.length === campaign.maxAwards) earned.push(...completed.map(c => c.wallet)
+        .filter(wallet => campaign.curatedReferrers.includes(wallet)));
+      return [...new Set(earned)];
     }
     if (campaign.template === 'pinner') return campaignSupporterBasket(campaign)?.length
       ? next.claims.filter(c => c.campaignId === campaign.id && held(c)).map(c => c.wallet) : [];
@@ -1718,7 +1735,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
         if (campaign && (campaign.application || undefined) !== body.application) {
           throw new Error('Campaign belongs to a different application; use its own signed flow');
         }
-        const adminActions = ['save', 'run', 'amend', 'curate-referrer', 'correct-inviter', 'status', 'review', 'correct-attribution', 'prepare-payment', 'release-payment-preparation',
+        const adminActions = ['save', 'run', 'amend', 'rename-campaign', 'curate-referrer', 'correct-inviter', 'status', 'review', 'correct-attribution', 'prepare-payment', 'release-payment-preparation',
           'reconcile', 'reconcile-funding-leg', 'preview-discord', 'send-discord', 'reconcile-discord',
           'award-gifts', 'prepare-gift', 'reconcile-gift', 'release-gift-preparation',
           'approve-ens-name', 'reject-ens-name', 'prepare-ens-commit', 'record-ens-commit', 'reset-ens-commit', 'record-ens-registration',
@@ -1869,6 +1886,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
               settlementVersion: input.settlementVersion || campaign?.settlementVersion,
               legAssets: input.legAssets || campaign?.legAssets,
               legAmounts: input.legAmounts === undefined ? campaign?.legAmounts : input.legAmounts,
+              budgetUnits: units(input.budgetUnits),
               baseBudgetUnits: campaign?.amendments?.length ? musicianReferralConfig(campaign).baseBudgetUnits : units(input.budgetUnits),
               requiredVotes: input.requiredVotes === undefined ? campaign?.requiredVotes : input.requiredVotes });
             if (!config.valid) {
@@ -1959,6 +1977,14 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             await assertPublishable(next, saved);
             saved.status = 'published';
           }
+        } else if (command.action === 'rename-campaign') {
+          if (!campaign || campaign.status === 'archived') throw new Error('This campaign cannot be renamed');
+          const title = text(command.title, 'Campaign name', 100);
+          if (title === campaign.title) throw new Error('Campaign name is unchanged');
+          campaign.nameHistory ||= [];
+          campaign.nameHistory.push({ id: randomUUID(), at, reviewer: owner, before: campaign.title, after: title });
+          campaign.title = title;
+          campaign.updatedAt = at;
         } else if (command.action === 'curate-referrer') {
           if (!campaign || !isMusicianReferralCampaign(campaign) || !['draft', 'published', 'paused'].includes(campaign.status) ||
               now() > Date.parse(campaign.endsAt)) throw new Error('Curated referrers can only be changed in an active or draft pilot');
@@ -1966,23 +1992,33 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           campaign.curatedReferrers ||= [];
           if (campaign.curatedReferrers.includes(referrer)) throw new Error('Referrer is already curated');
           campaign.curatedReferrers.push(referrer);
+          const name = command.name === undefined || command.name === '' ? '' : text(command.name, 'Referrer name', 40);
+          if (name) {
+            campaign.curatedReferrerNames ||= {};
+            campaign.curatedReferrerNames[referrer] = name;
+          }
           if (isMixedAssetReferral(campaign) && campaign.status !== 'draft') {
             for (const reward of campaignSupporterBasket(campaign)) await requireReferralEscrow(campaign, reward);
           }
           campaign.curationHistory ||= [];
           campaign.curationHistory.push({ id: randomUUID(), wallet: referrer, at, reviewer: owner,
-            reason: text(command.reason, 'Curator reason') });
+            ...(name ? { name } : {}), reason: text(command.reason, 'Curator reason') });
+          campaign.updatedAt = at;
         } else if (command.action === 'amend') {
           if (!campaign || !isMusicianReferralCampaign(campaign) || campaign.status === 'archived') throw new Error('Pilot amendment is unavailable');
-          if (next.claims.some(c => c.campaignId === campaign.id && c.legs?.some(leg => leg.match &&
+          const mixed = isMixedAssetReferral(campaign);
+          if (!mixed && next.claims.some(c => c.campaignId === campaign.id && c.legs?.some(leg => leg.match &&
               ['paid', 'payment-pending'].includes(leg.match.source.status)))) throw new Error('Do not amend a campaign after fund matching starts');
-          const budgetIncreaseUnits = command.budgetIncreaseUnits === undefined || command.budgetIncreaseUnits === '0'
+          let budgetIncreaseUnits = command.budgetIncreaseUnits === undefined || command.budgetIncreaseUnits === '0'
             ? '0' : units(command.budgetIncreaseUnits);
-          if (isMixedAssetReferral(campaign) && budgetIncreaseUnits !== '0') {
-            throw new Error('Mixed referral conversion slots are fixed; create a new campaign to add slots');
-          }
           const endsAt = timestamp(command.endsAt || campaign.endsAt, 'Amended end');
           const claimDeadline = timestamp(command.claimDeadline || campaign.claimDeadline, 'Amended claim deadline');
+          const expanded = mixed ? expandedReferralCampaign(campaign, { maxAwards: command.maxAwards, endsAt, claimDeadline }) : null;
+          if (mixed) {
+            if (budgetIncreaseUnits !== '0') throw new Error('Use the total conversion slots, not a money top-up, to expand mixed referrals');
+            if (Date.parse(expanded.endsAt) <= now()) throw new Error('Extend the campaign end into the future before adding slots');
+            budgetIncreaseUnits = String(expanded.maxAwards - campaign.maxAwards);
+          }
           if (budgetIncreaseUnits === '0' && endsAt === campaign.endsAt && claimDeadline === campaign.claimDeadline) throw new Error('Amendment does not change the budget or dates');
           if (Date.parse(endsAt) < Date.parse(campaign.endsAt) || Date.parse(claimDeadline) < Date.parse(campaign.claimDeadline) ||
               Date.parse(campaign.startsAt) >= Date.parse(endsAt) || Date.parse(endsAt) > Date.parse(claimDeadline)) {
@@ -1990,7 +2026,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           }
           const nextBudget = BigInt(campaign.budgetUnits) + BigInt(budgetIncreaseUnits);
           if (['published', 'paused', 'closed'].includes(campaign.status)) {
-            const amended = { ...campaign, budgetUnits: nextBudget.toString(), endsAt, claimDeadline };
+            const amended = { ...(expanded || campaign), budgetUnits: nextBudget.toString(), endsAt, claimDeadline };
             const amendedState = { ...next, campaigns: next.campaigns.map(c => c.id === campaign.id ? amended : c) };
             await assertFundCoverage(amendedState, amended);
             if (isMixedAssetReferral(campaign)) {
@@ -2001,11 +2037,17 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             budgetIncreaseUnits, before: { budgetUnits: campaign.budgetUnits, endsAt: campaign.endsAt,
               claimDeadline: campaign.claimDeadline, status: campaign.status },
             after: { budgetUnits: nextBudget.toString(), endsAt, claimDeadline, status: campaign.status } };
+          if (mixed) {
+            amendment.earnedSupporters = supporterEarners(next, campaign);
+            amendment.settlementClaimIds = [...new Set(referralFundMatchQueue([campaign], next.claims, now()).map(item => item.claimId))];
+            campaign.maxAwards = expanded.maxAwards;
+          }
           campaign.amendments ||= [];
           campaign.amendments.push(amendment);
           campaign.budgetUnits = nextBudget.toString();
           campaign.endsAt = endsAt;
           campaign.claimDeadline = claimDeadline;
+          if (mixed) campaign.terms = referralSettlementTerms(campaign);
           campaign.updatedAt = at;
         } else if (command.action === 'status') {
           if (!campaign || !statuses.has(command.status)) throw new Error('Invalid campaign status');

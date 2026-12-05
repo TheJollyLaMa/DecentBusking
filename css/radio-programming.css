@@ -257,6 +257,21 @@
 }
 .promotion-blob .promotion-card a { color: #a8d4ff; }
 .promotion-blob [data-promo-funding] { margin: 8px; color: #a8d4ff; font-size: .78rem; overflow-wrap: anywhere; }
+.promotion-management { width: min(460px, 94vw); max-height: 88dvh; }
+.promotion-management .promotion-card { border: 0; background: transparent; padding: 4px; overflow-wrap: normal; }
+.promotion-management hr { border: 0; border-top: 1px solid var(--rc-line); margin: 16px 0; }
+.promotion-management .promotion-section { position: relative; min-width: 0; }
+.promotion-management h4 { margin: 0 40px 12px 0; font-size: .9rem; }
+.promotion-management label { display: grid; gap: 6px; min-width: 0; margin: 12px 0; font-size: .8rem; color: var(--rc-soft); overflow-wrap: normal; }
+.promotion-management input:not([type=checkbox]), .promotion-management select, .promotion-management textarea {
+  display: block; box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; padding: 10px 12px;
+  border: 1px solid #a4b6d14d; border-radius: 13px; background: #101b2c; color: var(--rc-ink); color-scheme: dark; font: inherit;
+}
+.promotion-management .promotion-card .promotion-section-info { position: absolute; right: 0; top: -6px; margin: 0; padding: 4px 9px; }
+.promotion-management .promotion-help { padding: 10px 12px; border-radius: 12px; background: #d5a8ff12; }
+.promotion-management .promotion-card > details p { overflow-wrap: anywhere; }
+.promotion-management .promotion-card .promotion-help, .promotion-management [role=status] { overflow-wrap: break-word; }
+.promotion-management .promotion-blob-review { border: 0; background: transparent; border-top: 1px solid var(--rc-line); border-radius: 0; padding: 14px 4px; }
 .rc-match-notice { width: 100%; margin: 0; font-size: .76rem; line-height: 1.4; color: var(--rc-soft); }
 .referral-match-row { border-radius: 18px; }
 .referral-match-row a { color: #c8b5f4; text-decoration: none; }

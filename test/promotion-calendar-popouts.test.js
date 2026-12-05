@@ -178,6 +178,9 @@ test('published mixed referral calendar opens Manage and adds a referrer with co
   const fixture = await browserFixture(t);
   if (!fixture) return;
   const { page, errors } = fixture;
+  await page.route('**/contributor-accounts.json', route => route.fulfill({ json: {
+    invitedParticipants: [{ displayName: 'Bobdub', walletAddress: '0xde21D925ee48fFAeD8939AE8B75dD6E82310f8Ea' }],
+  } }));
   const ethersPath = join(require.resolve('../discord-bot/node_modules/ethers'), '../..', 'dist/ethers.umd.min.js');
   await page.addScriptTag({ content: await readFile(ethersPath, 'utf8') });
   await page.evaluate(async () => {
@@ -199,7 +202,7 @@ test('published mixed referral calendar opens Manage and adds a referrer with co
     };
     window.originalCampaign = structuredClone(campaign);
     window.mockState = { revision: 1, campaigns: [campaign], members: [], claims: [],
-      features: { nftEscrow: 'reward-nft-escrow-v1', referralSettlementVersions: ['mixed-asset-v2'] } };
+      features: { nftEscrow: 'reward-nft-escrow-v1', referralSettlementVersions: ['mixed-asset-v2'], campaignManagement: 'campaign-management-v1' } };
     window.commands = []; window.deposits = []; window.confirmations = []; window.signatures = 0;
     window.held = 3n; window.allowDeposit = false; window.failCuration = true;
     window.confirm = message => { window.confirmations.push(message); return window.allowDeposit; };
@@ -235,6 +238,7 @@ test('published mixed referral calendar opens Manage and adds a referrer with co
         if (window.held < 4n) throw new Error('Curation before full NFT coverage');
         window.commands.push(command);
         window.mockState.campaigns[0].curatedReferrers.push(command.referrer);
+        if (command.name) window.mockState.campaigns[0].curatedReferrerNames = { [command.referrer]: command.name };
         window.mockState.revision++;
       }
       return Response.json(structuredClone(window.mockState));
@@ -254,10 +258,26 @@ test('published mixed referral calendar opens Manage and adds a referrer with co
   await curate.waitFor();
   assert.deepEqual(await page.evaluate(() => [window.commands.length, window.deposits.length, window.signatures]), [0, 0, 0]);
   assert.equal(await dialog.locator('[data-promo-topup]').count(), 0, 'fixed mixed slots do not offer the legacy USDC top-up');
+  assert.equal(await dialog.locator('[data-promo-unlock]').isVisible(), false);
+  assert.equal(await dialog.locator('[data-promo-funding]').isVisible(), false);
+  assert.equal(await dialog.getByText('Create or edit a draft', { exact: true }).isVisible(), false);
+  assert.equal(await dialog.locator('[data-promo-status]').textContent(), '');
+  assert.ok(await dialog.locator('hr').count() >= 5);
+  const info = dialog.getByRole('button', { name: 'About adding referrers', exact: true });
+  assert.equal(await info.getAttribute('aria-expanded'), 'false');
+  await info.click();
+  assert.equal(await info.getAttribute('aria-expanded'), 'true');
+  assert.equal(await dialog.getByText(/Adding a referrer checks Supporter escrow first/).isVisible(), true);
+  await info.click();
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await dialog.evaluate(el => el.scrollWidth - el.clientWidth) <= 2, 'management fits a phone');
-  await dialog.getByRole('textbox', { name: 'Curated referrer wallet or ENS', exact: true })
-    .fill('0xde21D925ee48fFAeD8939AE8B75dD6E82310f8Ea');
+  const fields = await dialog.locator('[aria-label="Add referrer"] input').evaluateAll(inputs => inputs.map(input => {
+    const style = getComputedStyle(input), rect = input.getBoundingClientRect();
+    return { background: style.backgroundColor, radius: parseFloat(style.borderRadius), top: rect.top, bottom: rect.bottom };
+  }));
+  assert.ok(fields.every(field => field.background !== 'rgb(255, 255, 255)' && field.radius >= 12));
+  assert.ok(fields.every((field, i) => !i || field.top > fields[i - 1].bottom), 'one input per line');
+  await dialog.getByRole('combobox', { name: 'Referrer name, wallet or ENS', exact: true }).fill('Bobdub');
   await dialog.getByRole('textbox', { name: 'Reason', exact: true }).fill('Invite Bobdub to help grow the campaign');
   await page.evaluate(() => { window._wallet.address = '0x3333333333333333333333333333333333333333'; });
   await curate.click();
@@ -294,13 +314,129 @@ test('published mixed referral calendar opens Manage and adds a referrer with co
   assert.equal(result.confirmations, 2, 'retry with sufficient coverage needs no additional transfer consent');
   assert.deepEqual(result.commands.map(c => c.action), ['curate-referrer']);
   assert.equal(result.commands[0].referrer, '0xde21d925ee48ffaed8939ae8b75dd6e82310f8ea');
+  assert.equal(result.commands[0].name, 'Bobdub');
   assert.deepEqual(result.campaign, { ...result.original,
+    curatedReferrerNames: { [result.commands[0].referrer]: 'Bobdub' },
     curatedReferrers: [...result.original.curatedReferrers, result.commands[0].referrer] });
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await page.locator('.radio-calendar-campaign-bar[data-campaign-id="published-mixed-referral"]').click();
   await page.getByRole('button', { name: 'Add referrers, extend dates or manage announcements', exact: true }).click();
   await curate.waitFor();
   assert.equal(await page.evaluate(() => window.commands.length), 1, 'reopening on a phone is read-only');
+  assert.deepEqual(errors, []);
+});
+
+test('management renames and expands the same campaign with exact funding, NFT deadline extension and a safe retry', async t => {
+  const fixture = await browserFixture(t);
+  if (!fixture) return;
+  const { page, errors } = fixture;
+  const ethersPath = join(require.resolve('../discord-bot/node_modules/ethers'), '../..', 'dist/ethers.umd.min.js');
+  await page.addScriptTag({ content: await readFile(ethersPath, 'utf8') });
+  await page.evaluate(async () => {
+    const real = window.ethers, owner = '0x807061df657a7697c04045da7d16d941861caabc';
+    const { CAMPAIGN_ASSETS, PROMOTIONS_ROUTER_ABI } = await import('/js/promotions.mjs');
+    const { SETTLEMENT_ROUTER_ADDRESS: routerAddress } = await import('/js/fund-contribution.mjs');
+    const nft = { chainId: 8453, contract: '0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b', tokenId: '77', quantity: 1 };
+    const campaign = { id: 'growing-campaign', template: 'musician-referral', title: 'Referral Campaign', status: 'published',
+      settlementVersion: 'mixed-asset-v2', asset: 'mixed', fund: 'dbusk-referrals', rewardUnits: '1', budgetUnits: '8',
+      maxAwards: 8, remainingAwards: 8, requiredVotes: 10, curatedReferrers: [owner], supporterRewards: [nft],
+      legAssets: { referrer: 'eth', musician: 'eth', 'dbusk-top10': 'usdc', 'dbusk-playback': 'usdc' },
+      legAmounts: { referrer: '6222000000000000', musician: '3111000000000000', 'dbusk-top10': '1000000', 'dbusk-playback': '1000000' },
+      startsAt: new Date(Date.now() - 3600000).toISOString(), endsAt: new Date(Date.now() + 86400000).toISOString(),
+      claimDeadline: new Date(Math.floor(Date.now() / 1000) * 1000 + 4 * 86400000).toISOString(),
+      terms: 'Fixed reward rates', criteria: 'Mint and vote', gifts: [],
+      assetTotals: { eth: { paidUnits: '0' }, usdc: { paidUnits: '0' } } };
+    window.growthState = { revision: 1, campaigns: [campaign], members: [], claims: [],
+      features: { campaignManagement: 'campaign-management-v1', nftEscrow: 'reward-nft-escrow-v1' } };
+    window.DecentConfig = { ipfsUploadServiceUrl: 'http://worker.test' };
+    window.growthCommands = []; window.growthTransfers = []; window.growthConfirmations = [];
+    window.allowGrowth = false; window.declineAmendment = true;
+    const balances = { eth: 74664000000000000n, usdc: 16000000n }, receipts = new Map();
+    let deadline = Date.parse(campaign.claimDeadline) / 1000, allowance = 0n;
+    const events = new real.Interface([...PROMOTIONS_ROUTER_ABI,
+      'event FundFunded(bytes32 indexed fundId,address indexed asset,address indexed funder,uint256 amount)',
+      'event Transfer(address indexed from,address indexed to,uint256 value)',
+      'event Approval(address indexed owner,address indexed spender,uint256 value)']);
+    const transaction = (kind, amount, logs = []) => {
+      const hash = '0x' + String(window.growthTransfers.length + 1).padStart(64, '0');
+      window.growthTransfers.push({ kind, amount: String(amount) });
+      const receipt = { status: 1, logs };
+      receipts.set(hash, receipt);
+      return { hash, wait: async () => receipt };
+    };
+    const log = (address, name, args) => ({ address, ...events.encodeEventLog(name, args) });
+    const deposit = (asset, amount) => {
+      balances[asset] += amount;
+      return transaction(asset, amount, [log(routerAddress, 'FundFunded',
+        [real.id(campaign.fund), CAMPAIGN_ASSETS[asset].address, owner, amount]),
+        ...(asset === 'usdc' ? [log(CAMPAIGN_ASSETS.usdc.address, 'Transfer', [owner, routerAddress, amount])] : [])]);
+    };
+    const native = async (_fund, { value }) => deposit('eth', value); native.staticCall = async () => {};
+    const token = async (_fund, _asset, amount) => deposit('usdc', amount); token.staticCall = async () => {};
+    const extend = async (_id, next) => { deadline = next; return transaction('deadline', next); }; extend.staticCall = async () => {};
+    const provider = { getNetwork: async () => ({ chainId: 8453 }), getCode: async () => '0x1234',
+      getTransactionReceipt: async hash => receipts.get(hash) };
+    window._wallet = { address: owner, signer: { provider, getAddress: async () => owner, signMessage: async message => {
+      if (window.declineAmendment && message.includes('"amend"')) throw new Error('Amendment signature declined');
+      return 'fake-signature';
+    } } };
+    window.ethers = { ...real, Contract: function (address) { return {
+      target: address, paused: async () => false, funds: async () => ({ exists: true, active: true }),
+      approvedAssets: async () => true,
+      fundBalances: async (_fund, asset) => balances[asset === CAMPAIGN_ASSETS.eth.address ? 'eth' : 'usdc'],
+      held: async () => 1n, escrows: async () => ({ depositor: owner, claimDeadline: deadline }), tokenKind: async () => 1,
+      decimals: async () => 6, balanceOf: async () => 1000000000n, allowance: async () => allowance,
+      approve: async (_spender, amount) => {
+        allowance = amount;
+        return transaction('approval', amount, [log(CAMPAIGN_ASSETS.usdc.address, 'Approval', [owner, routerAddress, amount])]);
+      }, fundNative: native, fundToken: token, extendClaimDeadline: extend,
+    }; } };
+    window.confirm = message => { window.growthConfirmations.push(message); return window.allowGrowth; };
+    const fetchOriginal = window.fetch;
+    window.fetch = async (url, options) => {
+      if (!String(url).includes('worker.test/api/promotions')) return fetchOriginal(url, options);
+      if (options?.method === 'POST') {
+        const { command } = JSON.parse(options.body); window.growthCommands.push(command);
+        if (command.action === 'rename-campaign') campaign.title = command.title;
+        else if (command.action === 'amend') {
+          Object.assign(campaign, { maxAwards: command.maxAwards, budgetUnits: String(command.maxAwards),
+            endsAt: command.endsAt, claimDeadline: command.claimDeadline });
+        } else throw new Error('Unexpected management command');
+        window.growthState.revision++;
+      }
+      return Response.json(structuredClone(window.growthState));
+    };
+    const { openPromotionCalendarEditor } = await import('/js/promotions-ui.mjs');
+    openPromotionCalendarEditor({ campaignId: campaign.id, compact: true });
+  });
+  const dialog = page.getByRole('dialog', { name: 'Promotion details', exact: true });
+  await dialog.getByRole('button', { name: 'Edit name', exact: false }).click();
+  await dialog.getByRole('textbox', { name: 'Campaign name', exact: true }).fill('More voices');
+  await dialog.getByRole('button', { name: 'Save name', exact: true }).click();
+  await dialog.getByRole('heading', { name: 'More voices', exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.growthCommands.map(c => c.action)), ['rename-campaign']);
+  await dialog.getByRole('spinbutton', { name: 'Total conversion slots', exact: true }).fill('10');
+  const { utcToNewYorkInput } = await import('../js/radio-calendar.mjs');
+  await dialog.locator('[name="amendedClaim"]').fill(utcToNewYorkInput(new Date(Date.now() + 7 * 86400000).toISOString()));
+  await dialog.getByRole('textbox', { name: 'Reason for expansion or extension', exact: true }).fill('Welcome two more musicians');
+  const expand = dialog.getByRole('button', { name: 'Review funding & expand', exact: true });
+  await expand.click();
+  await dialog.getByText('Expansion cancelled; no transactions or amendment requested.', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.growthTransfers.length), 0);
+  await page.evaluate(() => { window.allowGrowth = true; });
+  await expand.click();
+  await dialog.getByText(/Expansion not confirmed: Amendment signature declined/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.growthTransfers.map(tx => [tx.kind, tx.amount])),
+    [['eth', '18666000000000000'], ['approval', '4000000'], ['usdc', '4000000'],
+      ['deadline', await page.evaluate(() => window.growthTransfers.at(-1).amount)]]);
+  await page.evaluate(() => { window.declineAmendment = false; });
+  await expand.click();
+  await dialog.getByText('Campaign expanded. Existing reward rates, earned gifts and payment records are preserved.', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.growthTransfers.length), 4, 'retry does not repeat deposits or the deadline transaction');
+  assert.deepEqual(await page.evaluate(() => window.growthCommands.map(c => c.action)), ['rename-campaign', 'amend']);
+  assert.equal(await dialog.getByRole('spinbutton', { name: 'Total conversion slots', exact: true }).inputValue(), '10');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await dialog.evaluate(el => el.scrollWidth - el.clientWidth) <= 2);
   assert.deepEqual(errors, []);
 });
 

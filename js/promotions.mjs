@@ -148,6 +148,24 @@ export function referralSupporterRewards(campaign) {
     ? [] : campaignSupporterRewards(campaign.supporterRewards);
 }
 export const referralSupporterCount = campaign => Math.min(campaign.maxAwards, campaign.curatedReferrers?.length || 0);
+export function referralSupporterOutstanding(campaign, token) {
+  const delivered = (campaign.supporterToken?.deliveries || []).filter(delivery =>
+    delivery.status === 'delivered' && (delivery.tokenKey || supporterRewardKey()) === supporterRewardKey(token)).length;
+  return Math.max(0, referralSupporterCount(campaign) - delivered);
+}
+export function expandedReferralCampaign(campaign, { maxAwards = campaign.maxAwards,
+  endsAt = campaign.endsAt, claimDeadline = campaign.claimDeadline } = {}) {
+  if (!isMixedAssetReferral(campaign)) throw new Error('Slot expansion requires a mixed ETH/USDC referral campaign');
+  if (!['draft', 'published', 'paused'].includes(campaign.status)) throw new Error('Only draft, published or paused campaigns can be expanded');
+  if (!Number.isSafeInteger(maxAwards) || maxAwards < campaign.maxAwards || maxAwards > 100) {
+    throw new Error('Total conversion slots must not decrease and cannot exceed 100');
+  }
+  if (!Number.isFinite(Date.parse(endsAt)) || !Number.isFinite(Date.parse(claimDeadline)) ||
+      Date.parse(endsAt) < Date.parse(campaign.endsAt) || Date.parse(claimDeadline) < Date.parse(campaign.claimDeadline) ||
+      Date.parse(endsAt) > Date.parse(claimDeadline)) throw new Error('Only extend dates, with claims closing on or after the campaign end');
+  return { ...campaign, maxAwards, budgetUnits: String(maxAwards),
+    endsAt: new Date(endsAt).toISOString(), claimDeadline: new Date(claimDeadline).toISOString() };
+}
 export function referralFundMatchUnits(ethUnits, quote) {
   if (!quote || typeof quote.ethUsdMicros !== 'string' || !/^[1-9]\d{0,13}$/.test(quote.ethUsdMicros) ||
       typeof quote.quotedAt !== 'string' || !Number.isFinite(Date.parse(quote.quotedAt))) {
@@ -163,8 +181,9 @@ export function referralFundMatchQueue(campaigns = [], claims = [], now = Date.n
       const qualified = claims.filter(claim => claim.campaignId === campaign.id &&
         ['approved', 'payment-pending', 'paid'].includes(claim.status));
       const finished = campaign.status === 'closed' || now >= Date.parse(campaign.endsAt) || qualified.length >= campaign.maxAwards;
-      return !finished ? [] : qualified.flatMap(claim => (claim.legs || [])
-        .filter(leg => leg.kind === 'funding-needed' && leg.match)
+      return qualified.flatMap(claim => (claim.legs || [])
+        .filter(leg => leg.kind === 'funding-needed' && leg.match &&
+          (finished || (campaign.amendments || []).some(a => a.settlementClaimIds?.includes(claim.id))))
         .map(leg => ({ campaignId: campaign.id, title: campaign.title, claimId: claim.id, legId: leg.id,
           newcomer: claim.subjectWallet, fund: leg.fund, amountUnits: leg.amountUnits,
           sourceAsset: referralLegAsset(campaign, leg.id).id,
@@ -358,14 +377,16 @@ export function musicianReferralConfig(campaign = {}) {
     const amounts = campaign.legAmounts;
     const assets = referralLegAssets(campaign.legAssets);
     const baseBudgetUnits = String(campaign.baseBudgetUnits ?? campaign.budgetUnits ?? '');
+    const budgetUnits = String(campaign.budgetUnits ?? baseBudgetUnits);
     const requiredVotes = campaign.requiredVotes ?? 10;
     const validAmounts = amounts && !Array.isArray(amounts) && Object.keys(amounts).length === 4 &&
       MUSICIAN_REFERRAL_PILOT.rewardLegs.every(leg => typeof amounts[leg.id] === 'string' && UNIT.test(amounts[leg.id]));
     const valid = Boolean(assets && validAmounts && BigInt(amounts.referrer) > 0n &&
       /^[1-9]\d{0,2}$/.test(baseBudgetUnits) && Number(baseBudgetUnits) <= 100 &&
+      /^[1-9]\d{0,2}$/.test(budgetUnits) && Number(budgetUnits) >= Number(baseBudgetUnits) && Number(budgetUnits) <= 100 &&
       Number.isSafeInteger(requiredVotes) && requiredVotes >= 1 && requiredVotes <= 100);
     return { valid, amounts: validAmounts ? { ...amounts } : {}, baseBudgetUnits, requiredVotes,
-      rewardUnits: '1', maxConversions: valid ? Number(baseBudgetUnits) : 0 };
+      rewardUnits: '1', maxConversions: valid ? Number(budgetUnits) : 0 };
   }
   const amounts = campaign.legAmounts ||
     Object.fromEntries(MUSICIAN_REFERRAL_PILOT.rewardLegs.map(leg => [leg.id, leg.amountUnits]));

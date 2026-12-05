@@ -6,6 +6,108 @@ const owner = '0x807061DF657A7697c04045dA7d16D941861cAABc';
 const routerAddress = '0x' + 'ab'.repeat(20);
 const txHash = '0x' + 'ab'.repeat(32);
 
+test('campaign regular-name lookup includes invited people, rejects ambiguity and follows existing profile links', async () => {
+  const { loadCampaignPeople, campaignPerson } = await import('../js/campaign-management.mjs');
+  const wallet = '0x' + '12'.repeat(20), moved = '0x' + '34'.repeat(20);
+  const people = await loadCampaignPeople(async () => ({ ok: true, json: async () => ({
+    invitedParticipants: [{ displayName: 'Bobdub', walletAddress: wallet }],
+  }) }));
+  assert.deepEqual(campaignPerson(' bobdub ', people, {}), { wallet, name: 'Bobdub' });
+  assert.deepEqual(campaignPerson('Bobdub', [...people, { wallet: moved, name: 'Bobdub' }],
+    { profileLinks: { [moved]: { recordWallet: wallet } } }), { wallet, name: 'Bobdub' });
+  assert.throws(() => campaignPerson('Bobdub', [...people, { wallet: moved, name: 'Bobdub' }], {}), /More than one person/);
+  assert.throws(() => campaignPerson('Unknown', people, {}), /Name not found/);
+  await assert.rejects(loadCampaignPeople(async () => ({ ok: false })), /unavailable/);
+});
+
+test('campaign funding consent shows exact wei and micro-USDC shortages rather than rounded display amounts', async () => {
+  const { campaignExpansionSummary } = await import('../js/campaign-management.mjs');
+  const campaign = { title: 'Referral', fund: 'dbusk-referrals', maxAwards: 8, budgetUnits: '8',
+    settlementVersion: 'mixed-asset-v2',
+    legAmounts: { referrer: '1', musician: '0', 'dbusk-top10': '1', 'dbusk-playback': '0' },
+    legAssets: { referrer: 'eth', musician: 'eth', 'dbusk-top10': 'usdc', 'dbusk-playback': 'usdc' } };
+  const summary = campaignExpansionSummary(campaign, campaign, {
+    assets: [{ asset: { id: 'eth' }, shortfall: 1n }, { asset: { id: 'usdc' }, shortfall: 1n }], lots: [],
+  });
+  assert.match(summary, /Deposit needed: 0\.000000000000000001 ETH \+ 0\.000001 USDC/);
+});
+
+test('other campaign ERC-20 deposits require approval and exact receipts and recover without another transfer', async () => {
+  const ethers = require('../discord-bot/node_modules/ethers');
+  const { readCampaignToken, depositCampaignToken } = await import('../js/campaign-management.mjs');
+  const { SETTLEMENT_ROUTER_ADDRESS } = await import('../js/fund-contribution.mjs');
+  const address = '0x' + '78'.repeat(20), fund = 'dbusk-referrals';
+  const entries = new Map(), storage = { getItem: key => entries.get(key) || null,
+    setItem: (key, value) => entries.set(key, value), removeItem: key => entries.delete(key) };
+  let approved = false, sends = 0, receipt = null, allowance = 0n;
+  const iface = new ethers.Interface([
+    'event FundFunded(bytes32 indexed fundId,address indexed asset,address indexed funder,uint256 amount)',
+    'event Transfer(address indexed from,address indexed to,uint256 value)',
+  ]);
+  const transfer = async () => {
+    sends++;
+    return { hash: txHash, wait: async () => { throw new Error('Receipt lookup interrupted'); } };
+  };
+  transfer.staticCall = async () => {};
+  const provider = { getNetwork: async () => ({ chainId: 8453 }), getCode: async () => '0x1234', getTransactionReceipt: async () => receipt };
+  const w = { address: owner, check: async () => {}, provider, signer: { provider, getAddress: async () => owner },
+    ethers: { ...ethers, Contract: function (target) { return {
+      target, symbol: async () => 'GIFT', decimals: async () => 18, approvedAssets: async () => approved,
+      paused: async () => false, funds: async () => ({ exists: true, active: true }),
+      balanceOf: async () => 10n ** 20n, allowance: async () => allowance,
+      approve: async (_router, amount) => { allowance = amount; return { hash: '0x' + 'cd'.repeat(32), wait: async () => ({ status: 1 }) }; },
+      fundToken: transfer,
+    }; } } };
+  await assert.rejects(readCampaignToken(w, address), /not approved/);
+  assert.equal(sends, 0);
+  approved = true;
+  const asset = await readCampaignToken(w, address);
+  const options = { w, campaign: { fund }, asset, amount: '0.25', storage };
+  await assert.rejects(depositCampaignToken(options), /Receipt lookup interrupted/);
+  assert.equal(allowance, 250000000000000000n);
+  await assert.rejects(depositCampaignToken(options), /pending/);
+  receipt = { status: 1, logs: [] };
+  await assert.rejects(depositCampaignToken(options), /does not prove/);
+  receipt.logs = [
+    { address: SETTLEMENT_ROUTER_ADDRESS, ...iface.encodeEventLog('FundFunded',
+      [id(fund), address, owner, allowance]) },
+    { address, ...iface.encodeEventLog('Transfer', [owner, SETTLEMENT_ROUTER_ADDRESS, allowance]) },
+  ];
+  assert.equal((await depositCampaignToken(options)).stage, 'deposit');
+  assert.equal(sends, 1);
+  assert.equal(entries.size, 0);
+});
+
+test('campaign NFT top-ups do not lock on preflight failure or repeat a confirmed interrupted deposit', async () => {
+  const ethers = require('../discord-bot/node_modules/ethers');
+  const { addCampaignSupporters } = await import('../js/campaign-management.mjs');
+  const { NFT_ESCROW, NFT_ESCROW_ABI } = await import('../js/nft-escrow.mjs');
+  const token = { chainId: 8453, contract: '0x' + '78'.repeat(20), tokenId: '77', quantity: 1 };
+  const campaign = { id: 'nft-growth', settlementVersion: 'mixed-asset-v2', supporterRewards: [token],
+    claimDeadline: new Date(Math.floor(Date.now() / 1000) * 1000 + 86400000).toISOString() };
+  const entries = new Map(), storage = { getItem: key => entries.get(key) || null,
+    setItem: (key, value) => entries.set(key, value), removeItem: key => entries.delete(key) };
+  let balance = 0n, sends = 0, receipt = null;
+  const transfer = async () => { sends++; return { hash: txHash, wait: async () => { throw new Error('Interrupted'); } }; };
+  transfer.staticCall = async () => {};
+  const provider = { getTransactionReceipt: async () => receipt };
+  const w = { address: owner, signer: { provider }, provider, check: async () => {}, ethers: { ...ethers,
+    Contract: function () { return { balanceOf: async () => balance, safeTransferFrom: transfer }; } } };
+  const options = { w, campaign, token, quantity: '1', storage };
+  await assert.rejects(addCampaignSupporters(options), /Admin wallet holds/);
+  assert.equal(entries.size, 0);
+  balance = 1n;
+  await assert.rejects(addCampaignSupporters(options), /Interrupted/);
+  await assert.rejects(addCampaignSupporters(options), /pending/);
+  receipt = { status: 1, logs: [] };
+  await assert.rejects(addCampaignSupporters(options), /does not prove/);
+  receipt.logs = [{ address: NFT_ESCROW.address, ...new ethers.Interface(NFT_ESCROW_ABI).encodeEventLog('Deposited',
+    [id(`decentbusking:campaign:${campaign.id}`), token.contract, token.tokenId, owner, 1, Date.parse(campaign.claimDeadline) / 1000]) }];
+  assert.equal(await addCampaignSupporters(options), txHash);
+  assert.equal(sends, 1);
+  assert.equal(entries.size, 0);
+});
+
 test('campaign ENS entry resolves through the shared worker instead of a Base wallet provider', async t => {
   const { resolvePromotionWallet } = await import('../js/promotions-ui.mjs');
   const { _resetEnsClientCache } = await import('../js/ens-client.mjs?v=20261016-ens-worker');
