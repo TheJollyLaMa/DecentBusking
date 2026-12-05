@@ -182,7 +182,7 @@ The NFT's royalty setting describes a royalty request to compatible marketplaces
 ### Discord Route
 
 1. [Join Discord](https://discord.gg/SCtcBggHPa) and open **#DecentJukebox**.
-2. Post one supported audio or MP4 attachment. DBusker pins files up to 50 MB; Discord's own upload allowance depends on your account and the server's boosts.
+2. Post one supported audio or MP4 attachment. DBusker pins files up to 20 MB; Discord's own upload allowance depends on your account and the server's boosts.
 3. Read the bot reply and click **Request NFT** when offered. Enter your Base artist wallet and optional artwork as prompted.
 4. Wait for owner review and the mint confirmation reply. Discord upload/playback and an NFT request are distinct steps; ask the admins before posting if you do not want your song played on radio.
 
