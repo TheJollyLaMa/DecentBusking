@@ -648,6 +648,14 @@ an explicit wallet/ENS; an unknown ordinary name never guesses a wallet. This is
 audited `curate-referrer` action, not a budget/date amendment. Existing capacity,
 funding and claim requirements still apply.
 
+The published campaign's **Referrers** row shows names for its first three
+invitees. Hover or click/tap that row to see every curated referrer, one name
+above its verified ENS name or full wallet, linked to BaseScan. Clicking keeps
+the popout open; Escape closes only the popout. The list scrolls into view above
+the phone footer and updates when roster names finish loading. A failed name
+lookup reports an error while retaining wallet identities; reopening retries.
+This reuses the existing roster mapper and ENS client, not a separate invite list.
+
 In **Admin DCal**, click the existing campaign bar first. Both legacy and
 ETH/USDC referral panels have **Manage** beside **Payouts**; this opens that
 campaign's controls, not a duplicate draft. For a published ETH/USDC campaign,

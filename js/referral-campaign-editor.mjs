@@ -69,10 +69,13 @@ export function loadReferralContributors(fetchImpl = globalThis.fetch) {
 // Display names for contributors and invited participants, keyed by lowercase wallet; contributors win duplicates.
 export function loadReferralRosterNames(fetchImpl = globalThis.fetch) {
   rosterNamesRequest ||= fetchImpl(new URL('../contributor-accounts.json', import.meta.url), { cache: 'no-store' })
-    .then(response => response.ok ? response.json() : {})
+    .then(response => {
+      if (!response.ok) throw new Error(`Roster request failed (${response.status})`);
+      return response.json();
+    })
     .then(data => Object.fromEntries(rosterPeople(data).filter(person => person.wallet && person.name).reverse()
       .map(person => [person.wallet, person.name])))
-    .catch(() => { rosterNamesRequest = null; return {}; });
+    .catch(error => { rosterNamesRequest = null; throw error; });
   return rosterNamesRequest;
 }
 
@@ -259,6 +262,9 @@ function referrerPopout(wrap, people) {
   head.setAttribute('aria-expanded', 'false');
   head.setAttribute('aria-controls', pop.id);
   let pinned = false;
+  const keepVisible = () => {
+    if (!pop.hidden && pop.isConnected) pop.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
   const render = () => {
     const list = people();
     pop.replaceChildren(...(list.length ? list.map(({ wallet, name }) => {
@@ -268,7 +274,9 @@ function referrerPopout(wrap, people) {
       id.target = '_blank';
       id.rel = 'noopener';
       item.append(el('strong', '', name || 'No display name'), id);
-      void lookupEnsName(wallet).then(ens => { if (ens) id.textContent = `${ens} · ${short(wallet)}`; }).catch(() => {});
+      void lookupEnsName(wallet).then(ens => {
+        if (ens) { id.textContent = `${ens} · ${short(wallet)}`; keepVisible(); }
+      }).catch(error => console.warn('[referral] ENS lookup unavailable; showing wallet', error));
       return item;
     }) : [el('span', 'rc-person', 'No referrers invited yet')]));
   };
@@ -276,6 +284,7 @@ function referrerPopout(wrap, people) {
     if (open && pop.hidden) render();
     pop.hidden = !open;
     head.setAttribute('aria-expanded', String(open));
+    keepVisible();
   };
   wrap.addEventListener('mouseenter', () => show(true));
   wrap.addEventListener('mouseleave', () => { if (!pinned) show(false); });
@@ -288,7 +297,11 @@ function referrerPopout(wrap, people) {
     show(false);
     head.focus();
   });
+  pop.addEventListener('animationend', keepVisible);
   wrap.append(pop);
+  return () => {
+    if (!pop.hidden && pop.isConnected) { render(); keepVisible(); }
+  };
 }
 
 export function openReferralCampaignEditor({ startsAt, template = null, campaign = null, anchor = null, onRan = () => {} } = {}) {
@@ -1035,13 +1048,15 @@ export function openReferralCampaignEditor({ startsAt, template = null, campaign
   check();
   if (!viewing) void refreshFund();
   if (currentAsset().id === 'eth' && !rate) void loadEthUsd().then(value => { rate = value; fixQuote(); if (dialog.isConnected) changed(); });
-  if (viewing) referrerPopout(peopleRow.wrap, () => [...values.referrers].map(wallet => ({ wallet, name: knownName(wallet) })));
+  const refreshReferrers = viewing ? referrerPopout(peopleRow.wrap,
+    () => [...values.referrers].map(wallet => ({ wallet, name: knownName(wallet) }))) : null;
   void Promise.all([loadReferralContributors(), loadReferralRosterNames()]).then(([list, names]) => {
     contributors.splice(0, contributors.length, ...list);
     Object.assign(rosterNames, names);
     renderPeople();
     peopleRow.refresh();
-  });
+    refreshReferrers?.();
+  }).catch(error => say(`Participant names unavailable: ${error.message}. Wallets remain visible; reopen to retry.`, 'error'));
   return dialog;
 }
 
@@ -1505,13 +1520,15 @@ function openMixedReferralEditor({ startsAt, template, campaign, anchor, onRan }
     dialog.style.left = `${Math.min(Math.max(12, anchor.x - width / 2), innerWidth - width - 12)}px`;
     dialog.style.top = `${Math.min(Math.max(12, anchor.y - 40), innerHeight - height - 12)}px`;
   }
-  if (viewing) referrerPopout(peopleRow, () => [...values.referrers].map(wallet => ({ wallet, name: knownName(wallet) })));
+  const refreshReferrers = viewing ? referrerPopout(peopleRow,
+    () => [...values.referrers].map(wallet => ({ wallet, name: knownName(wallet) }))) : null;
   void Promise.all([viewing ? [] : loadReferralContributors(), loadReferralRosterNames()]).then(([list, names]) => {
     contributors.splice(0, contributors.length, ...list);
     Object.assign(rosterNames, names);
     if (viewing) refreshers.forEach(refresh => refresh());
     else { renderPeople(); changed(); }
-  });
+    refreshReferrers?.();
+  }).catch(error => say(`Participant names unavailable: ${error.message}. Wallets remain visible; reopen to retry.`, 'error'));
   if (!viewing) void (async () => {
     try {
       const w = await promotionWallet();
