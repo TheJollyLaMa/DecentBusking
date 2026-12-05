@@ -16,6 +16,8 @@ import { SUPPORTER_REWARD, REFERRAL_MIXED_SETTLEMENT_VERSION, isMixedAssetReferr
   campaignAssetBudgets, formatAssetTotals, referralSupporterRewards, referralSupporterCount } from './promotions.mjs';
 import { loadSupporterInventory } from './supporter-inventory.mjs';
 import { nftEscrowReady, readEscrowLot, depositEscrowLot } from './nft-escrow.mjs';
+import { rosterPeople } from './roster-people.mjs';
+import { lookupEnsName } from './ens-client.mjs?v=20261016-ens-worker';
 
 export const REFERRAL_ROUTER_ADDRESS = '0x8ecca903e2a6Daa8CCbB933700e4F2C58C44A4B5';
 const ROUTER_ABI = [
@@ -51,7 +53,9 @@ export function dollarsToUnits(value) {
 const when = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const short = value => `${value.slice(0, 6)}…${value.slice(-4)}`;
 let contributorsRequest;
+let rosterNamesRequest;
 let openDialog = null;
+let referrerPopouts = 0;
 
 export function loadReferralContributors(fetchImpl = globalThis.fetch) {
   contributorsRequest ||= fetchImpl(new URL('../contributor-accounts.json', import.meta.url), { cache: 'no-store' })
@@ -60,6 +64,16 @@ export function loadReferralContributors(fetchImpl = globalThis.fetch) {
       .map(c => ({ wallet: c.walletAddress.toLowerCase(), name: c.displayName || c.github || short(c.walletAddress) })))
     .catch(() => { contributorsRequest = null; return []; });
   return contributorsRequest;
+}
+
+// Display names for contributors and invited participants, keyed by lowercase wallet; contributors win duplicates.
+export function loadReferralRosterNames(fetchImpl = globalThis.fetch) {
+  rosterNamesRequest ||= fetchImpl(new URL('../contributor-accounts.json', import.meta.url), { cache: 'no-store' })
+    .then(response => response.ok ? response.json() : {})
+    .then(data => Object.fromEntries(rosterPeople(data).filter(person => person.wallet && person.name).reverse()
+      .map(person => [person.wallet, person.name])))
+    .catch(() => { rosterNamesRequest = null; return {}; });
+  return rosterNamesRequest;
 }
 
 export function referralFundAvailability({ balanceUnits, campaigns = [], budgetUnits = BUDGET, asset = 'usdc' }) {
@@ -233,6 +247,50 @@ function pill(text, label, onClick) {
   return button;
 }
 
+// Read-only referrer summary: hover or tap shows every referrer as a name line plus an ENS-or-wallet BaseScan link.
+function referrerPopout(wrap, people) {
+  const head = wrap.querySelector('.rc-summary');
+  const pop = el('div', 'rc-people-pop');
+  pop.id = `rc-people-pop-${++referrerPopouts}`;
+  pop.hidden = true;
+  wrap.classList.add('has-people-pop');
+  head.disabled = false;
+  head.removeAttribute('title');
+  head.setAttribute('aria-expanded', 'false');
+  head.setAttribute('aria-controls', pop.id);
+  let pinned = false;
+  const render = () => {
+    const list = people();
+    pop.replaceChildren(...(list.length ? list.map(({ wallet, name }) => {
+      const item = el('div', 'rc-person');
+      const id = el('a', '', wallet);
+      id.href = `https://basescan.org/address/${wallet}`;
+      id.target = '_blank';
+      id.rel = 'noopener';
+      item.append(el('strong', '', name || 'No display name'), id);
+      void lookupEnsName(wallet).then(ens => { if (ens) id.textContent = `${ens} · ${short(wallet)}`; }).catch(() => {});
+      return item;
+    }) : [el('span', 'rc-person', 'No referrers invited yet')]));
+  };
+  const show = open => {
+    if (open && pop.hidden) render();
+    pop.hidden = !open;
+    head.setAttribute('aria-expanded', String(open));
+  };
+  wrap.addEventListener('mouseenter', () => show(true));
+  wrap.addEventListener('mouseleave', () => { if (!pinned) show(false); });
+  head.addEventListener('click', () => { pinned = !pinned || pop.hidden; show(pinned); });
+  wrap.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || pop.hidden) return;
+    event.preventDefault();
+    event.stopPropagation();
+    pinned = false;
+    show(false);
+    head.focus();
+  });
+  wrap.append(pop);
+}
+
 export function openReferralCampaignEditor({ startsAt, template = null, campaign = null, anchor = null, onRan = () => {} } = {}) {
   if (!campaign || isMixedAssetReferral(campaign)) return openMixedReferralEditor({ startsAt, template, campaign, anchor, onRan });
   if (openDialog?.open) openDialog.close();
@@ -267,7 +325,9 @@ export function openReferralCampaignEditor({ startsAt, template = null, campaign
   const both = units => usd(units) ? `${money(units)} (${usd(units)})` : money(units);
   const giftReserve = () => campaignGiftReserveUnits({ gifts: campaignGifts(values.gifts) || [], curatedReferrers: [...values.referrers] });
   const required = () => BigInt(values.budgetUnits) + giftReserve();
-  const nameOf = wallet => values.names[wallet] || contributors.find(c => c.wallet === wallet)?.name || short(wallet);
+  const rosterNames = {};
+  const knownName = wallet => values.names[wallet] || rosterNames[wallet] || contributors.find(c => c.wallet === wallet)?.name || '';
+  const nameOf = wallet => knownName(wallet) || short(wallet);
   const giftChip = gift => `${CAMPAIGN_GIFT_ICONS[gift.trigger]} ${gift.amountUnits !== '0' ? money(gift.amountUnits) : ''}${gift.supporter ? '🎖' : ''}${gift.ensName ? '🪪' : ''}`.trim();
   const config = () => musicianReferralConfig({ legAmounts: values.legAmounts, baseBudgetUnits: values.budgetUnits, requiredVotes: values.requiredVotes });
   let fund = null;
@@ -356,7 +416,7 @@ export function openReferralCampaignEditor({ startsAt, template = null, campaign
   const contributors = [];
   const referrerText = () => {
     if (!values.referrers.size) return 'Add referrers';
-    const names = [...values.referrers].map(wallet => values.names[wallet] || contributors.find(c => c.wallet === wallet)?.name || short(wallet));
+    const names = [...values.referrers].map(nameOf);
     return names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3}` : names.join(', ');
   };
   let renderPeople = () => {};
@@ -387,7 +447,7 @@ export function openReferralCampaignEditor({ startsAt, template = null, campaign
       } catch (error) { say(error.message, 'error'); }
     });
     renderPeople = () => {
-      const everyone = [...contributors, ...[...values.referrers].filter(w => !contributors.some(c => c.wallet === w)).map(wallet => ({ wallet, name: values.names[wallet] || short(wallet) }))];
+      const everyone = [...contributors, ...[...values.referrers].filter(w => !contributors.some(c => c.wallet === w)).map(wallet => ({ wallet, name: nameOf(wallet) }))];
       const all = el('label', 'rc-check rc-all');
       const allBox = el('input');
       allBox.type = 'checkbox';
@@ -975,8 +1035,10 @@ export function openReferralCampaignEditor({ startsAt, template = null, campaign
   check();
   if (!viewing) void refreshFund();
   if (currentAsset().id === 'eth' && !rate) void loadEthUsd().then(value => { rate = value; fixQuote(); if (dialog.isConnected) changed(); });
-  void loadReferralContributors().then(list => {
+  if (viewing) referrerPopout(peopleRow.wrap, () => [...values.referrers].map(wallet => ({ wallet, name: knownName(wallet) })));
+  void Promise.all([loadReferralContributors(), loadReferralRosterNames()]).then(([list, names]) => {
     contributors.splice(0, contributors.length, ...list);
+    Object.assign(rosterNames, names);
     renderPeople();
     peopleRow.refresh();
   });
@@ -1079,7 +1141,9 @@ function openMixedReferralEditor({ startsAt, template, campaign, anchor, onRan }
     picker.classList.add('rc-picker');
     body.append(picker, input, pill('✓', 'Done', done));
   });
-  const nameOf = wallet => values.names[wallet] || contributors.find(c => c.wallet === wallet)?.name || short(wallet);
+  const rosterNames = {};
+  const knownName = wallet => values.names[wallet] || rosterNames[wallet] || contributors.find(c => c.wallet === wallet)?.name || '';
+  const nameOf = wallet => knownName(wallet) || short(wallet);
   const referrerText = () => {
     if (!values.referrers.size) return 'Add referrers';
     const names = [...values.referrers].map(nameOf);
@@ -1112,7 +1176,7 @@ function openMixedReferralEditor({ startsAt, template, campaign, anchor, onRan }
     });
     renderPeople = () => {
       const everyone = [...contributors, ...[...values.referrers].filter(w => !contributors.some(c => c.wallet === w))
-        .map(wallet => ({ wallet, name: values.names[wallet] || short(wallet) }))];
+        .map(wallet => ({ wallet, name: nameOf(wallet) }))];
       const all = el('label', 'rc-check rc-all');
       const allBox = el('input');
       allBox.type = 'checkbox';
@@ -1441,9 +1505,12 @@ function openMixedReferralEditor({ startsAt, template, campaign, anchor, onRan }
     dialog.style.left = `${Math.min(Math.max(12, anchor.x - width / 2), innerWidth - width - 12)}px`;
     dialog.style.top = `${Math.min(Math.max(12, anchor.y - 40), innerHeight - height - 12)}px`;
   }
-  if (!viewing) void loadReferralContributors().then(list => {
+  if (viewing) referrerPopout(peopleRow, () => [...values.referrers].map(wallet => ({ wallet, name: knownName(wallet) })));
+  void Promise.all([viewing ? [] : loadReferralContributors(), loadReferralRosterNames()]).then(([list, names]) => {
     contributors.splice(0, contributors.length, ...list);
-    renderPeople(); changed();
+    Object.assign(rosterNames, names);
+    if (viewing) refreshers.forEach(refresh => refresh());
+    else { renderPeople(); changed(); }
   });
   if (!viewing) void (async () => {
     try {
