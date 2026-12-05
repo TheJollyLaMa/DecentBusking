@@ -334,11 +334,16 @@ test('published referral view names every referrer and lists name plus ENS or wa
   const vacuum = '0x405bb3cdf23833bb27bad6629b7cd4f01688235f';
   const bobdub = '0xde21d925ee48ffaed8939ae8b75dd6e82310f8ea';
   const unknown = '0x1111111111111111111111111111111111111111';
-  await page.route('**/contributor-accounts.json', route => route.fulfill({ json: {
+  let releaseNames;
+  const namesReady = new Promise(resolve => { releaseNames = resolve; });
+  await page.route('**/contributor-accounts.json', async route => {
+    await namesReady;
+    return route.fulfill({ json: {
     contributors: [{ displayName: 'TheJollyLaMa', walletAddress: '0x807061DF657A7697c04045dA7d16D941861cAABc' },
       { displayName: 'withinthevacuum', walletAddress: '0x405Bb3Cdf23833bb27BAD6629b7cd4f01688235f' }],
     invitedParticipants: [{ displayName: 'bobdub', walletAddress: '0xde21D925ee48fFAeD8939AE8B75dD6E82310f8Ea' }],
-  } }));
+    } });
+  });
   await page.route('http://worker.test/api/ens/lookup*', route => route.fulfill({ json: { results: { [jolly]: 'thejollylama.eth' } } }));
   await page.evaluate(async ([referrers, bobdub]) => {
     window.DecentConfig = { ipfsUploadServiceUrl: 'http://worker.test' };
@@ -357,11 +362,17 @@ test('published referral view names every referrer and lists name plus ENS or wa
   }, [[jolly, vacuum, unknown, bobdub], bobdub]);
   const dialog = page.getByRole('dialog', { name: 'Referral Campaign', exact: true });
   const people = dialog.getByRole('button', { name: 'Referrers', exact: true });
+  await people.click();
+  const pop = page.locator(`#${await people.getAttribute('aria-controls')}`);
+  await pop.waitFor();
+  releaseNames();
   await dialog.getByText('TheJollyLaMa, withinthevacuum, 0x1111…1111 +1', { exact: true }).waitFor();
+  await pop.getByText('TheJollyLaMa', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.mouse.move(5, 5);
   assert.equal(await people.isEnabled(), true, 'the read-only referrer summary stays interactive');
   assert.equal(await people.getAttribute('aria-expanded'), 'false');
   await people.hover();
-  const pop = page.locator(`#${await people.getAttribute('aria-controls')}`);
   await pop.waitFor();
   await pop.getByText('thejollylama.eth · 0x8070…aabc', { exact: true }).waitFor();
   const entries = await pop.locator('.rc-person').evaluateAll(items => items.map(item => ({
@@ -378,6 +389,17 @@ test('published referral view names every referrer and lists name plus ENS or wa
   await page.keyboard.press('Escape');
   assert.equal(await pop.isVisible(), false);
   assert.equal(await dialog.isVisible(), true, 'Escape closes only the popout');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await people.click();
+  await pop.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+  const visible = await pop.evaluate(el => {
+    const bounds = el.getBoundingClientRect();
+    const clip = el.closest('.rc-rows').getBoundingClientRect();
+    const last = el.lastElementChild.getBoundingClientRect();
+    return bounds.left >= clip.left && bounds.right <= clip.right &&
+      bounds.top >= clip.top && bounds.bottom <= clip.bottom + 1 && last.bottom <= bounds.bottom;
+  });
+  assert.equal(visible, true, 'the final wallet and popout border fit above the phone footer');
   assert.deepEqual(errors, []);
 });
 

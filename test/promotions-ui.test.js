@@ -6,6 +6,15 @@ const owner = '0x807061DF657A7697c04045dA7d16D941861cAABc';
 const routerAddress = '0x' + 'ab'.repeat(20);
 const txHash = '0x' + 'ab'.repeat(32);
 
+test('referrer names report roster failure and allow a subsequent retry', async () => {
+  const { loadReferralRosterNames } = await import('../js/referral-campaign-editor.mjs');
+  await assert.rejects(loadReferralRosterNames(async () => ({ ok: false, status: 503 })), /Roster request failed \(503\)/);
+  const names = await loadReferralRosterNames(async () => ({ ok: true, json: async () => ({
+    invitedParticipants: [{ displayName: 'Bobdub', walletAddress: owner }],
+  }) }));
+  assert.equal(names[owner.toLowerCase()], 'Bobdub');
+});
+
 test('campaign regular-name lookup includes invited people, rejects ambiguity and follows existing profile links', async () => {
   const { loadCampaignPeople, campaignPerson } = await import('../js/campaign-management.mjs');
   const wallet = '0x' + '12'.repeat(20), moved = '0x' + '34'.repeat(20);
