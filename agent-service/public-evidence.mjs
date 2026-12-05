@@ -1,7 +1,7 @@
-export async function getPublicJson(url, fetchImpl, signal) {
+export async function getPublicJson(url, fetchImpl, signal, { timeoutMs = 8000 } = {}) {
   const response = await fetchImpl(url, {
     cache: 'no-store', redirect: 'error',
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new Error(`Public service returned HTTP ${response.status}`);
   const reader = response.body.getReader();
