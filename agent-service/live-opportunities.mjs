@@ -208,7 +208,10 @@ export async function fetchLiveOpportunities({ fetchImpl = fetch, readBalances =
     pinning: data => pinningEvidence(data, now, publicWallet),
   };
   const parts = await Promise.all(Object.entries(ENDPOINTS).map(async ([key, endpoint]) => {
-    try { return [key, await handlers[key](await getPublicJson(SERVICE + endpoint, fetchImpl, signal))]; }
+    try {
+      return [key, await handlers[key](await getPublicJson(SERVICE + endpoint, fetchImpl, signal,
+        { timeoutMs: key === 'funds' ? 20_000 : 8000 }))];
+    }
     catch (error) {
       if (signal?.aborted) throw signal.reason;
       return [key, unavailable(`${key} could not be verified; do not infer zero, no events or eligibility`)];

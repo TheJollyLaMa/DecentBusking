@@ -131,3 +131,19 @@ test('Sunday night UTC Monday still belongs to the New York week; relevant follo
   assert.equal(opportunityIntent('How do I change my avatar?', true), false);
   assert.equal(opportunityIntent('What was my last payment?'), false);
 });
+
+test('a healthy fund index taking more than eight seconds is still read within the bounded chat deadline', async () => {
+  const data = fixture();
+  const source = await read(data, { fetchImpl: async (url, { signal }) => {
+    if (new URL(url).pathname === '/api/funds') {
+      await new Promise((resolve, reject) => {
+        const finish = () => { signal.removeEventListener('abort', abort); resolve(); };
+        const timer = setTimeout(finish, 8250);
+        const abort = () => { clearTimeout(timer); reject(signal.reason); };
+        signal.addEventListener('abort', abort, { once: true });
+      });
+    }
+    return Response.json(data[new URL(url).pathname]);
+  } });
+  assert.equal(JSON.parse(source.text).funds.funds[0].available, '16.74 USDC');
+});

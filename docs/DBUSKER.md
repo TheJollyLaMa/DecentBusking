@@ -386,6 +386,8 @@ not send automatic weekly announcements or expose administrative actions.
 
 Ordinary USDC funds use the ledger's available balance and observation time;
 balances older than ten minutes or marked erroneous are unavailable, not zero.
+The larger fund-ledger response has a bounded 20-second read deadline; other
+public reads retain eight seconds, within the overall 45-second chat deadline.
 Campaign funds are checked separately on Base at one current block. Mixed
 referral awards are split into ETH/USDC legs, never treated as eight ETH.
 Coverage includes published, paused and closed budgets minus payments already
