@@ -1265,7 +1265,12 @@ function openMixedReferralEditor({ startsAt, template, campaign, anchor, onRan }
     rows.append(stats);
     const payouts = pill('💸 Payouts', 'Review and pay claims in Payroll → Campaign payouts', () => openCampaignPayouts(payouts));
     payouts.dataset.manageClaims = campaign.id;
-    footer.append(payouts);
+    const manage = pill('⚙ Manage', 'Add referrers, extend dates or manage announcements', () => {
+      dialog.close();
+      openPromotionCalendarEditor({ startsAt: campaign.startsAt, endsAt: campaign.endsAt,
+        campaignId: campaign.id, template: campaign.template, compact: true });
+    });
+    footer.append(payouts, manage);
   } else {
     rows.append(allocation);
     footer.append(run);

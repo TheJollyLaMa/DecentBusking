@@ -12,7 +12,8 @@ import { isAdminWallet } from './admin-access.mjs';
 import { escapeLive as escape } from './live-bookings.mjs';
 import { routerPayout as sharedRouterPayout } from './promotion-payout.mjs';
 import { workerEnsProvider } from './ens-client.mjs?v=20261016-ens-worker';
-import { isMixedAssetReferral, referralLegAsset, campaignMoneyText, promotionRecordWallet } from './promotions.mjs';
+import { isMixedAssetReferral, referralLegAsset, campaignMoneyText, promotionRecordWallet, referralSupporterCount } from './promotions.mjs';
+import { nftEscrowReady, readEscrowLot, depositEscrowLot } from './nft-escrow.mjs';
 
 const service = () => {
   const value = window.DecentConfig?.ipfsUploadServiceUrl;
@@ -889,7 +890,9 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
         <label>Curated referrer wallet or ENS<input data-promo-curated-ref maxlength="255"></label>
         <label>Reason<input data-promo-curated-reason maxlength="2000"></label>
         <button type="button" data-promo-curate>Record curated referrer</button>
-        <label>Top-up (USDC, optional)<input data-promo-topup type="number" min="0.000001" step="0.000001"></label>
+        ${isMixedAssetReferral(c)
+          ? '<p>Adding a referrer checks Supporter escrow first. Any missing copies require your confirmation and a wallet transfer before the curation signature. Existing reward amounts and conversion slots stay fixed.</p>'
+          : '<label>Top-up (USDC, optional)<input data-promo-topup type="number" min="0.000001" step="0.000001"></label>'}
         ${field('amendedEnd', 'Extend end (New York, optional)', 'datetime-local')}
         ${field('amendedClaim', 'Extend claim date (New York, optional)', 'datetime-local')}
         <label>Immutable amendment reason<input data-promo-amend-reason maxlength="2000"></label>
@@ -1069,13 +1072,56 @@ export function mountAdminPromotions(root, calendarOptions = {}) {
         if (target.matches('[data-promo-curate]')) {
           const card = target.closest('[data-campaign]');
           const w = await wallet();
-          return command({ action: 'curate-referrer', campaignId: campaign.id,
-            referrer: await resolvedWallet(card.querySelector('[data-promo-curated-ref]').value, w.provider),
-            reason: card.querySelector('[data-promo-curated-reason]').value });
+          const referrer = (await resolvedWallet(card.querySelector('[data-promo-curated-ref]').value, w.provider)).toLowerCase();
+          const reason = card.querySelector('[data-promo-curated-reason]').value.trim();
+          if (!reason) throw new Error('Enter a public reason for adding this referrer');
+          if (/^0x0{40}$/i.test(referrer)) throw new Error('Enter a nonzero referrer wallet');
+          state = await request();
+          const current = state.campaigns.find(c => c.id === campaign.id);
+          if (!current || !['draft', 'published', 'paused'].includes(current.status) || Date.now() > Date.parse(current.endsAt)) {
+            throw new Error('Referrers can only be added before the campaign ends, while draft, published or paused');
+          }
+          if (current.curatedReferrers?.includes(referrer)) throw new Error('Referrer is already curated');
+          let deposited = 0;
+          try {
+            if (isMixedAssetReferral(current) && current.status !== 'draft') {
+              const rewards = promotionSupporterRewards(current);
+              if (!rewards) throw new Error('Campaign Supporter terms are unavailable');
+              if (rewards.length && !nftEscrowReady(state.features)) throw new Error('Campaign NFT escrow is unavailable');
+              const needed = BigInt(referralSupporterCount({ ...current, curatedReferrers: [...current.curatedReferrers, referrer] }));
+              const lots = await Promise.all(rewards.map(async token => {
+                const lot = await readEscrowLot({ ethers: w.ethers, provider: w.provider, id: current.id, token });
+                if (!lot.accepted || lot.depositor.toLowerCase() !== w.address.toLowerCase() ||
+                    lot.claimDeadline < Date.parse(current.claimDeadline)) {
+                  throw new Error(`Supporter #${token.tokenId} escrow owner, token or deadline does not match the campaign`);
+                }
+                return { token, quantity: needed > lot.held ? needed - lot.held : 0n };
+              }));
+              const missing = lots.filter(lot => lot.quantity > 0n);
+              if (missing.length) {
+                const copies = missing.map(({ token, quantity }) => `${quantity} × Supporter #${token.tokenId} (${token.contract})`).join('\n');
+                if (!confirm(`Add ${referrer} to "${current.title}"?\nFirst transfer these missing gifts into its Base escrow:\n${copies}\nClaim deadline: ${date(current.claimDeadline)}.\nThen sign the referrer addition. No ETH/USDC budget, slots or dates change.\nConfirmed deposits remain if a later step is cancelled. Retrying checks escrow and transfers only any remaining shortfall.`)) {
+                  throw new Error('Referrer addition cancelled; no NFT transfer or curation was requested');
+                }
+                for (const { token, quantity } of missing) {
+                  await depositEscrowLot({ w, id: current.id, token, quantity, claimDeadline: current.claimDeadline,
+                    onStep: message => { if (root.isConnected) status.textContent = message; } });
+                  deposited++;
+                }
+              }
+            }
+            state = await request();
+            await w.check();
+            await command({ action: 'curate-referrer', campaignId: current.id, referrer, reason });
+            return 'Referrer added. Existing reward amounts, conversion slots and dates are unchanged.';
+          } catch (error) {
+            if (deposited) throw new Error(`Supporter escrow deposit confirmed, but the referrer addition was not confirmed: ${error.message}. Retry to recheck escrow without depositing the same copies again.`);
+            throw error;
+          }
         }
         if (target.matches('[data-promo-amend]')) {
           const card = target.closest('[data-campaign]');
-          const topup = card.querySelector('[data-promo-topup]').value;
+          const topup = card.querySelector('[data-promo-topup]')?.value;
           const ending = card.querySelector('[name="amendedEnd"]').value;
           const deadline = card.querySelector('[name="amendedClaim"]').value;
           return command({ action: 'amend', campaignId: campaign.id,

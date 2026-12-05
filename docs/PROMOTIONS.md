@@ -646,6 +646,23 @@ referrer**, enter its wallet (or ENS) and a public reason, and sign. This is an
 audited `curate-referrer` action, not a budget/date amendment. Existing capacity,
 funding and claim requirements still apply.
 
+In **Admin DCal**, click the existing campaign bar first. Both legacy and
+ETH/USDC referral panels have **Manage** beside **Payouts**; this opens that
+campaign's controls, not a duplicate draft. For a published ETH/USDC campaign,
+adding a referrer rechecks its current Supporter escrow. If the maximum number
+of possible winners increases, it asks for confirmation before transferring
+only the missing gift copies, then requests the curation signature. A confirmed
+deposit remains if the later step is cancelled; retrying reads escrow again
+instead of repeating the deposit. Reward amounts, conversion slots and dates
+are unchanged. The mixed campaign's fixed slots cannot be increased through
+the legacy USDC top-up control, which is not shown for it.
+
+Reuse: this restores the legacy referral panel's management entry point and
+uses the existing `readEscrowLot`, `depositEscrowLot`, `referralSupporterCount`
+and signed `curate-referrer` flow. No new contract, role or enrollment path is
+introduced. Browser tests cover calendar-to-management navigation, cancelled
+consent, a declined final signature and retry without duplicate NFT transfers.
+
 One-year `.eth` campaign gifts are supported only by the ENS-enabled
 musician-referral flow described above. Other promotion templates must not
 advertise or accept them. A subname under a controlled community name is
