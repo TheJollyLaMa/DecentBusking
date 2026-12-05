@@ -174,6 +174,136 @@ test('mixed referral editor offers one completion basket and resumes partial esc
   assert.deepEqual(errors, []);
 });
 
+test('published mixed referral calendar opens Manage and adds a referrer with consent and retry-safe escrow', async t => {
+  const fixture = await browserFixture(t);
+  if (!fixture) return;
+  const { page, errors } = fixture;
+  const ethersPath = join(require.resolve('../discord-bot/node_modules/ethers'), '../..', 'dist/ethers.umd.min.js');
+  await page.addScriptTag({ content: await readFile(ethersPath, 'utf8') });
+  await page.evaluate(async () => {
+    const owner = '0x807061df657a7697c04045da7d16d941861caabc';
+    const real = window.ethers;
+    const campaign = {
+      id: 'published-mixed-referral', title: 'Referral Campaign', template: 'musician-referral',
+      status: 'published', settlementVersion: 'mixed-asset-v2', asset: 'mixed', fund: 'dbusk-referrals',
+      startsAt: new Date(Date.now() - 3600000).toISOString(),
+      endsAt: new Date(Date.now() + 14 * 86400000).toISOString(),
+      claimDeadline: new Date(Date.now() + 17 * 86400000).toISOString(),
+      maxAwards: 8, remainingAwards: 8, budgetUnits: '8', rewardUnits: '1', requiredVotes: 10,
+      legAmounts: { referrer: '6222000000000000', musician: '3111000000000000', 'dbusk-top10': '1000000', 'dbusk-playback': '1000000' },
+      legAssets: { referrer: 'eth', musician: 'eth', 'dbusk-top10': 'usdc', 'dbusk-playback': 'usdc' },
+      curatedReferrers: [owner, '0x1111111111111111111111111111111111111111', '0x2222222222222222222222222222222222222222'],
+      supporterRewards: [{ chainId: 8453, contract: '0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b', tokenId: '77', quantity: 1 }],
+      gifts: [], criteria: 'Minted music and ten campaign votes', terms: 'Published terms remain fixed',
+      assetTotals: { eth: { paidUnits: '0' }, usdc: { paidUnits: '0' } },
+    };
+    window.originalCampaign = structuredClone(campaign);
+    window.mockState = { revision: 1, campaigns: [campaign], members: [], claims: [],
+      features: { nftEscrow: 'reward-nft-escrow-v1', referralSettlementVersions: ['mixed-asset-v2'] } };
+    window.commands = []; window.deposits = []; window.confirmations = []; window.signatures = 0;
+    window.held = 3n; window.allowDeposit = false; window.failCuration = true;
+    window.confirm = message => { window.confirmations.push(message); return window.allowDeposit; };
+    window.DecentConfig = { ipfsUploadServiceUrl: 'http://worker.test' };
+    const provider = { getNetwork: async () => ({ chainId: 8453 }) };
+    window._wallet = { address: owner, signer: { provider, signMessage: async () => {
+      window.signatures++;
+      if (window.failCuration) throw new Error('Curation signature declined');
+      return 'fake-signature';
+    } } };
+    const transfer = async (from, to, tokenId, quantity, data) => {
+      window.deposits.push({ from, to, tokenId: String(tokenId), quantity: String(quantity),
+        escrowId: real.AbiCoder.defaultAbiCoder().decode(['bytes32', 'uint64'], data)[0] });
+      window.held += quantity;
+      return { hash: '0x' + '11'.repeat(32), wait: async () => ({ status: 1 }) };
+    };
+    transfer.staticCall = async () => {};
+    window.ethers = { ...real, Contract: function () { return {
+      held: async () => {
+        if (window.failEscrowRead) throw new Error('Escrow read unavailable');
+        return window.held;
+      },
+      escrows: async () => ({ depositor: owner, claimDeadline: Math.ceil(Date.parse(campaign.claimDeadline) / 1000) }),
+      tokenKind: async () => 1, balanceOf: async () => 5n, safeTransferFrom: transfer,
+    }; } };
+    const originalFetch = window.fetch;
+    window.fetch = async (url, options) => {
+      if (String(url).includes('api.coinbase.com')) return Response.json({ data: { amount: '4000' } });
+      if (!String(url).includes('worker.test/api/promotions')) return originalFetch(url, options);
+      if (options?.method === 'POST') {
+        const { command } = JSON.parse(options.body);
+        if (command.action !== 'curate-referrer' || command.campaignId !== campaign.id) throw new Error('Wrong campaign action');
+        if (window.held < 4n) throw new Error('Curation before full NFT coverage');
+        window.commands.push(command);
+        window.mockState.campaigns[0].curatedReferrers.push(command.referrer);
+        window.mockState.revision++;
+      }
+      return Response.json(structuredClone(window.mockState));
+    };
+    const { mountRadioProgrammingCalendar } = await import('/js/radio-programming-calendar.mjs');
+    window.calendar = mountRadioProgrammingCalendar(document.querySelector('#calendar'), {
+      getSchedule: () => ({ ready: true, events: [], weeklySchedule: {}, promotionEvents: [{
+        id: campaign.id, title: campaign.title, status: campaign.status, campaign,
+        startUtc: campaign.startsAt, endUtc: campaign.endsAt, remainingAwards: 8,
+      }] }),
+    });
+  });
+  await page.locator('.radio-calendar-campaign-bar[data-campaign-id="published-mixed-referral"]').click();
+  await page.getByRole('button', { name: 'Add referrers, extend dates or manage announcements', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Promotion details', exact: true });
+  const curate = dialog.getByRole('button', { name: 'Record curated referrer', exact: true });
+  await curate.waitFor();
+  assert.deepEqual(await page.evaluate(() => [window.commands.length, window.deposits.length, window.signatures]), [0, 0, 0]);
+  assert.equal(await dialog.locator('[data-promo-topup]').count(), 0, 'fixed mixed slots do not offer the legacy USDC top-up');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await dialog.evaluate(el => el.scrollWidth - el.clientWidth) <= 2, 'management fits a phone');
+  await dialog.getByRole('textbox', { name: 'Curated referrer wallet or ENS', exact: true })
+    .fill('0xde21D925ee48fFAeD8939AE8B75dD6E82310f8Ea');
+  await dialog.getByRole('textbox', { name: 'Reason', exact: true }).fill('Invite Bobdub to help grow the campaign');
+  await page.evaluate(() => { window._wallet.address = '0x3333333333333333333333333333333333333333'; });
+  await curate.click();
+  await dialog.getByText('Connect the admin wallet', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => [window.confirmations.length, window.deposits.length, window.signatures]), [0, 0, 0]);
+  await page.evaluate(() => {
+    window._wallet.address = '0x807061df657a7697c04045da7d16d941861caabc';
+    window.failEscrowRead = true;
+  });
+  await curate.click();
+  await dialog.getByText('Escrow read unavailable', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => [window.confirmations.length, window.deposits.length, window.signatures]), [0, 0, 0]);
+  await page.evaluate(() => { window.failEscrowRead = false; });
+  await curate.click();
+  await dialog.getByText('Referrer addition cancelled; no NFT transfer or curation was requested', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => [window.commands.length, window.deposits.length, window.signatures]), [0, 0, 0]);
+  assert.match(await page.evaluate(() => window.confirmations[0]), /1 × Supporter #77/);
+  await page.evaluate(() => { window.allowDeposit = true; });
+  await curate.click();
+  await dialog.getByText(/Supporter escrow deposit confirmed, but the referrer addition was not confirmed/).waitFor();
+  assert.deepEqual(await page.evaluate(() => [window.commands.length, window.deposits.length, window.signatures]), [0, 1, 1]);
+  await page.evaluate(() => { window.failCuration = false; });
+  await curate.click();
+  await dialog.getByText('Referrer added. Existing reward amounts, conversion slots and dates are unchanged.', { exact: true }).waitFor();
+  const result = await page.evaluate(() => ({
+    commands: window.commands, deposits: window.deposits, confirmations: window.confirmations.length,
+    campaign: window.mockState.campaigns[0], original: window.originalCampaign,
+    escrowId: window.ethers.id('decentbusking:campaign:published-mixed-referral'),
+  }));
+  assert.equal(result.deposits.length, 1, 'retry does not transfer another copy');
+  assert.equal(result.deposits[0].quantity, '1');
+  assert.equal(result.deposits[0].tokenId, '77');
+  assert.equal(result.deposits[0].escrowId, result.escrowId);
+  assert.equal(result.confirmations, 2, 'retry with sufficient coverage needs no additional transfer consent');
+  assert.deepEqual(result.commands.map(c => c.action), ['curate-referrer']);
+  assert.equal(result.commands[0].referrer, '0xde21d925ee48ffaed8939ae8b75dd6e82310f8ea');
+  assert.deepEqual(result.campaign, { ...result.original,
+    curatedReferrers: [...result.original.curatedReferrers, result.commands[0].referrer] });
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.locator('.radio-calendar-campaign-bar[data-campaign-id="published-mixed-referral"]').click();
+  await page.getByRole('button', { name: 'Add referrers, extend dates or manage announcements', exact: true }).click();
+  await curate.waitFor();
+  assert.equal(await page.evaluate(() => window.commands.length), 1, 'reopening on a phone is read-only');
+  assert.deepEqual(errors, []);
+});
+
 test('calendar campaign popouts preserve preset terms and use the public unsigned snapshot', async t => {
   const fixture = await browserFixture(t);
   if (!fixture) return;
