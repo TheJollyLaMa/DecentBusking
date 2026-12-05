@@ -378,7 +378,7 @@ test('music questions use live public evidence; ordinary questions do not', asyn
   assert.equal(musicReads, 1);
 });
 
-test('earning questions and follow-ups use fresh opportunities, not the personal payment-history reader', async t => {
+test('Supporter and earning questions and follow-ups use fresh opportunities, not the personal payment-history reader', async t => {
   const reads = [];
   let chainReads = 0;
   const f = await fixture(t, { settings: { chainEnabled: true },
@@ -389,18 +389,19 @@ test('earning questions and follow-ups use fresh opportunities, not the personal
         line: 1, url: 'https://decentbusking.onrender.com/api/promotions', text: '{"observedAt":"fresh"}' };
     } });
   const session = await f.login();
-  for (const message of ['Where can I earn some money this week?', 'Which one should I join?']) {
+  for (const message of ['How can I get a Supporter dNFT on DecentBusking?',
+    'Where can I earn some money this week?', 'Which one should I join?']) {
     const response = await f.request('/chat', { message, consent: true }, session.token);
     assert.equal(response.status, 200);
     assert.equal(f.calls.at(-1).sources[0].kind, 'live-opportunities');
     assert.match(f.calls.at(-1).instructions, /Upcoming campaigns are preparation opportunities/);
   }
-  assert.equal(reads.length, 2);
+  assert.equal(reads.length, 3);
   assert.equal(reads[0].wallet, f.wallet.address.toLowerCase());
   assert.equal(reads[0].verified, true);
   assert.equal(chainReads, 0);
   await f.request('/chat', { message: 'How do I change my avatar?', consent: true }, session.token);
-  assert.equal(reads.length, 2);
+  assert.equal(reads.length, 3);
   assert.doesNotMatch(f.calls.at(-1).instructions, /Upcoming campaigns are preparation opportunities/);
 });
 

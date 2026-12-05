@@ -23,7 +23,7 @@ const fresh = (value, now) => Number.isFinite(Date.parse(value)) && now - Date.p
 const unavailable = reason => ({ status: 'unavailable', reason });
 
 export function opportunityIntent(message, previous = false) {
-  return /\b(earn|earning opportunities|make (?:some )?(?:money|a buck)|funds?|funded|scarce|campaigns?|referrals?|pinning rewards?|schedule|scheduled (?:events?|shows?|performances?)|opportunities)\b/i.test(message) ||
+  return /\b(earn|earning opportunities|make (?:some )?(?:money|a buck)|funds?|funded|scarce|campaigns?|referrals?|pinning rewards?|supporters?|schedule|scheduled (?:events?|shows?|performances?)|opportunities)\b/i.test(message) ||
     previous && message.length <= 160 && /\b(today|tomorrow|week|which|that|those|more|next|qualify|eligible|join|start)\b/i.test(message);
 }
 

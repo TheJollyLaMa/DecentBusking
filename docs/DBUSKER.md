@@ -380,7 +380,9 @@ fills the space between the welcome separator and budget footer.
 
 [The opportunity reader](../agent-service/live-opportunities.mjs) fetches the
 existing public fund ledger, promotions, weekly pinners and radio schedule on
-each relevant question and short follow-up. It resolves this week and today
+each relevant question and short follow-up. Plain Supporter questions also
+read current campaigns, so earning a Supporter dNFT is not reduced to the
+purchase route in the static guide. It resolves this week and today
 in `America/New_York`, including dated overrides and cancellations. It does
 not send automatic weekly announcements or expose administrative actions.
 

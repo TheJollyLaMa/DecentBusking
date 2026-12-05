@@ -127,6 +127,8 @@ test('Sunday night UTC Monday still belongs to the New York week; relevant follo
   assert.deepEqual(e.schedule.events.map(event => event.title), ['Final Listen']);
   assert.equal(e.schedule.events[0].today, true);
   assert.equal(opportunityIntent('Where can I earn a buck today?'), true);
+  assert.equal(opportunityIntent('How can I get a Supporter dNFT on DecentBusking?'), true);
+  assert.equal(opportunityIntent('Can I get a supporter token without buying one?'), true);
   assert.equal(opportunityIntent('Which one should I join?', true), true);
   assert.equal(opportunityIntent('How do I change my avatar?', true), false);
   assert.equal(opportunityIntent('What was my last payment?'), false);
