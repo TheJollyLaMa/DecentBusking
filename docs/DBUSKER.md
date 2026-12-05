@@ -71,6 +71,8 @@ Edit these files together before the first live conversation:
   guidance, added only for matching questions and short follow-ups.
 - [Public chain evidence](../agent-service/handoff/chain.md): money-trail
   interpretation, supported coverage and no identity/trust inferences.
+- [Current opportunities](../agent-service/handoff/opportunities.md): live fund,
+  campaign and New York schedule interpretation, loaded only for relevant questions.
 
 Review process:
 
@@ -96,7 +98,7 @@ Review process:
    accessibility checks, data-policy review and a real operating-budget review.
    There is no auto-publish or automatic learning from visitor messages.
 
-Changing **any** of the ten handoff files invalidates approval. A running
+Changing **any** of the eleven handoff files invalidates approval. A running
 service detects edits and refuses new answers; restart with the newly approved
 pack. Approval is an operator workflow, not a cryptographic defense against a
 server administrator who can edit both the pack and its approval.
@@ -355,22 +357,59 @@ explicitly approve it and restart. Counters never activate a recommendation.
 Each new fingerprint begins a separate report cohort; older aggregate rows
 remain private and do not reset or refill the lifetime call budget.
 
-## Companion look and sound
+## Companion quick pathways
 
 The drawer borrows DJuke's platinum finish and cyan/mint palette, with an
-inside avatar, the welcome "How can I help you, Earthling?", and seven
-illustrated community paths. Paths only draft questions; they do not send,
-sign, connect a wallet, or promise rewards. Public guides and bunny routes
-remain available in the expandable field notes.
+inside avatar and the welcome "How can I help you, Earthling?". Hover or focus
+the avatar to reveal a brighter circle of illustrated shortcuts; tap it to
+toggle on touchscreens. Hovering enlarges an icon and names its path in the
+center. Escape closes the circle before closing the drawer. Reduced motion
+keeps the controls without the zoom or animation.
 
-Companion chimes are **off by default** and can be enabled with the drawer's
-Sound button for the current page session only. Short, quiet synthesized notes
-respond to opening the drawer or selecting a path; no speech, loops, remote
-sound files, or model-reply autoplay. Chimes are skipped while an audible
-audio/video element is playing, stopped when media starts or the page becomes
-hidden, and cancelled when the drawer closes or a blocking overlay appears.
-They do not change the radio's source, playback, volume or wallet flow.
-Motion respects the system's reduced-motion preference.
+Choosing a shortcut submits its question once through the normal chat path;
+it does not just fill the composer. The earning shortcut asks about today and
+this week. Signed mode still requires consent and sign-in first; a blocked
+question remains editable and is explicitly marked not sent. The bug bubble's
+overlaid information button opens guidance without asking or filing anything.
+The local report helper is available inside that guidance. Rabbit selection
+asks DBusker and reveals the existing tutorial links; it does not start a tour.
+The sound button/chimes and avatar plus are removed. The borderless chat area
+fills the space between the welcome separator and budget footer.
+
+## Live earning guidance
+
+[The opportunity reader](../agent-service/live-opportunities.mjs) fetches the
+existing public fund ledger, promotions, weekly pinners and radio schedule on
+each relevant question and short follow-up. It resolves this week and today
+in `America/New_York`, including dated overrides and cancellations. It does
+not send automatic weekly announcements or expose administrative actions.
+
+Ordinary USDC funds use the ledger's available balance and observation time;
+balances older than ten minutes or marked erroneous are unavailable, not zero.
+Campaign funds are checked separately on Base at one current block. Mixed
+referral awards are split into ETH/USDC legs, never treated as eight ETH.
+Coverage includes published, paused and closed budgets minus payments already
+made, plus monetary gift/bonus obligations. Archived/draft campaigns and
+DecentCanopy offers are not Busking opportunities. A covered budget is still
+recoverable earmarked money, not guaranteed payment; NFT inventory and payout
+authority are not established by this read.
+
+Signed sessions may receive their own public invitation, enrollment, claim and
+weekly pinning fields. Historical campaign keys reuse verified profile links.
+Address-only sessions get conditional paths, not asserted personal eligibility.
+Peer IDs, node diagnostics, other participants and full ledger histories are
+not sent as opportunity evidence. Partial failures remain visible; if every
+category is unavailable the service makes no model call. The existing consent,
+allowance and private retention rules remain unchanged.
+
+Reuse: Canopy's inventory led back to Busking's own fund ledger. This adapts
+`campaignAssetBudgets`, `campaignExtraRewards`, `promotionRecordWallet` and
+`pinnerCampaignWindow` from [promotions](../js/promotions.mjs), plus
+`radioCalendarOccurrences` and the existing New York payroll-period helpers.
+No new index, cross-repository runtime dependency or payroll/payment path is
+introduced. Focused service/evidence/widget tests cover mixed assets, unpaid
+commitments, unavailable data, window boundaries and actual shortcut sends;
+desktop and touch browser checks verify the layout separately.
 
 ## Public money-trail pilot (not enabled by default)
 
@@ -615,14 +654,11 @@ the server rechecks the private allowlist for chat. Do not publish invited
 addresses in frontend configuration. Infrastructure access logging must not
 capture request bodies, signatures or credentials.
 
-The "Follow the white rabbit" disclosure contains only existing tutorial links.
-It reuses the site's newcomer, payroll, playlist and collaborator teaching
-routes; the buddy art is browser-rendered, with no external media or audio.
-Letters arrive in a green code-like stream, the bunny dives into a hole, and
-the opened list gets a finite hopping tour followed by a carrot break.
-Decorations are hidden from assistive technology; the disclosure and links stay
-native keyboard controls. Reduced motion removes travel and keeps choices
-readable. Opening this disclosure neither signs nor starts a tutorial or audio.
+The "Follow the white rabbit" shortcut reuses the site's newcomer, payroll,
+playlist and collaborator teaching routes. It asks DBusker and reveals the
+links, without signing or starting a tutorial or audio. Decorations are hidden
+from assistive technology; shortcuts, information buttons and links remain
+keyboard-accessible.
 
 ### Sharing the closed pilot without changing the radio
 

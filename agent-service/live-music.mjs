@@ -1,16 +1,8 @@
 import { createHash } from 'node:crypto';
+import { getPublicJson as getJson } from './public-evidence.mjs';
 
 const service = 'https://decentbusking.onrender.com';
 const clean = value => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 180) : '';
-
-async function getJson(url, fetchImpl, signal) {
-  const response = await fetchImpl(url, {
-    cache: 'no-store',
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw new Error(`Public music endpoint returned HTTP ${response.status}`);
-  return response.json();
-}
 
 export async function fetchLiveMusicEvidence({ fetchImpl = fetch, signal, now = new Date() } = {}) {
   const catalogUrl = `${service}/api/nfts?offset=0&limit=25`;

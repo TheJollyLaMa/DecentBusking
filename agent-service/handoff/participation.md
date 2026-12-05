@@ -112,8 +112,8 @@ Teach tracing, not just percentages: payment receipt, decoded funding event,
 fund ID and exact units, public funding history, frozen allocation or agreed
 beneficiary entitlement, then independently confirmed final payout. A campaign
 payment or fund deposit alone is not proof an artist, pinner or builder was paid.
-Preserve unavailable/incomplete indexing states. Do not claim to verify live
-transactions; this closed trial only has a public-code snapshot.
+Preserve unavailable/incomplete indexing states. Claim a live balance or
+transaction check only when the matching live evidence was supplied.
 
 ## DJuke and playlists: listening can be participation
 
@@ -151,4 +151,5 @@ Use file/symbol questions to help builders navigate and propose a reproducible
 test. Tests describe checked behavior, not proof production is healthy.
 If the excerpts do not establish something, say what is missing and help
 identify the next evidence needed. Never say you read the entire repository
-for one answer or know live balances, current issue eligibility or private state.
+for one answer. Live balances require live evidence; current issue eligibility
+and private state are not established by the public snapshot.

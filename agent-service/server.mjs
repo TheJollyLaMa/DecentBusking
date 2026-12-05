@@ -17,6 +17,7 @@ import { chainIntent, createChainReader } from './chain.mjs';
 import { createAccounting, validUsage } from './accounting.mjs';
 import { createBilling } from './billing.mjs';
 import { fetchLiveMusicEvidence } from './live-music.mjs';
+import { fetchLiveOpportunities, opportunityIntent } from './live-opportunities.mjs';
 import { fetchProfileIdentity, identityEndpoint, invitationGrant } from './invitation-access.mjs';
 
 const SESSION_MS = 15 * 60 * 1000;
@@ -50,7 +51,7 @@ export function loadSettings(env = process.env) {
 }
 
 export function createAgentServer(settings, { modelCall = askModel, chainRead = createChainReader(), now = Date.now, logger = console,
-  billingFetch = fetch, musicRead = fetchLiveMusicEvidence, profileIdentity, identityFetch = fetch } = {}) {
+  billingFetch = fetch, musicRead = fetchLiveMusicEvidence, opportunitiesRead = fetchLiveOpportunities, profileIdentity, identityFetch = fetch } = {}) {
   const pack = readHandoff();
   const retrieve = createRetriever(pack.sources, pack.topics);
   const db = new DatabaseSync(settings.stateFile);
@@ -273,7 +274,9 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
         session.exchange = null;
         if (active.has(key)) throw problem(409, 'Wait for your current answer.');
         if (active.size >= 3) throw problem(429, 'DBusker is busy. Please try shortly.');
-        const intent = settings.chainEnabled ? chainIntent(message, session.wallet, session.chainIntent) : null;
+        const needsOpportunities = opportunityIntent(message, session.opportunities);
+        const intent = settings.chainEnabled && (!needsOpportunities || /0x[0-9a-f]{40,64}\b/i.test(message))
+          ? chainIntent(message, session.wallet, session.chainIntent) : null;
         if (!intent) session.chainIntent = null;
         if (intent?.clarification) metrics.question('clarified');
         if (intent?.clarification) return send(200, { answer: intent.clarification, abstained: true, sources: [],
@@ -282,11 +285,11 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
         const sources = retrieve(message, session.messages);
         const needsMusic = matchTopics(message, session.messages, pack.topics)
           .some(({ topic }) => topic.id === 'music-catalog');
-        const instructions = [questionInstructions(pack, message, session.messages), ...(intent ? [pack.chain] : []),
+        const instructions = [questionInstructions(pack, message, session.messages, { opportunities: needsOpportunities }), ...(intent ? [pack.chain] : []),
           ...(!session.verified ? ['Private review and unanswered-question capture are disabled in this session. Do not claim that a question or answer was saved or shared with the steward.'] : [])].join('\n\n');
         const messages = [...session.messages, { role: 'user', content: message.trim() }].slice(-7);
         let route = selectRoute(pack.routing, mode, message, session.task);
-        if (!sources.length && !intent) {
+        if (!sources.length && !intent && !needsOpportunities) {
           const answer = session.verified
             ? "I don't know that one yet. I've noted the question for the steward. Meanwhile, try the public newcomer guide or ask the community."
             : "I don't know that one yet. Try the public newcomer guide or ask the community.";
@@ -317,6 +320,12 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
             }
             controller.signal.throwIfAborted();
           }
+          if (needsOpportunities) {
+            sources.unshift(await opportunitiesRead({ now: now(), signal: controller.signal,
+              wallet: session.wallet, verified: session.verified }));
+            session.opportunities = true;
+            controller.signal.throwIfAborted();
+          } else session.opportunities = false;
           let chainSource;
           if (intent) {
             const evidence = await chainRead(intent, { signal: controller.signal });
@@ -335,6 +344,9 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
             ready();
             await authorized(request);
             context = fitContext({ instructions, sources, messages, draft });
+            if (needsOpportunities && !context.sources.some(source => source.kind === 'live-opportunities')) {
+              throw problem(413, 'Ask about earning opportunities separately from the transaction; the live evidence will not fit together.');
+            }
             if (session.calls >= 20) throw problem(429, 'This session has reached its pilot provider-call limit.');
             if (!accounting.reserve(session.wallet, settings.maxCalls)) throw problem(429, 'The pilot usage budget is exhausted. Please contact the steward.');
             session.calls++;

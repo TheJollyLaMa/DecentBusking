@@ -33,6 +33,10 @@ async function fixture(t, options = {}) {
     profileIdentity: options.profileIdentity, identityFetch: options.identityFetch,
     ...(options.billingFetch ? { billingFetch: options.billingFetch } : {}),
     ...(options.musicRead ? { musicRead: options.musicRead } : {}),
+    opportunitiesRead: options.opportunitiesRead || (async () => ({
+      id: 'live-opportunities-test', kind: 'live-opportunities', file: 'Live earning opportunities',
+      line: 1, url: 'https://decentbusking.onrender.com/api/promotions', text: '{"status":"available"}',
+    })),
     now: () => time, logger: { error: message => logs.push(message) } });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -372,6 +376,43 @@ test('music questions use live public evidence; ordinary questions do not', asyn
   const ordinary = await f.request('/chat', { message: 'How do payroll funds work?', consent: true }, other.token);
   assert.equal(ordinary.status, 200);
   assert.equal(musicReads, 1);
+});
+
+test('earning questions and follow-ups use fresh opportunities, not the personal payment-history reader', async t => {
+  const reads = [];
+  let chainReads = 0;
+  const f = await fixture(t, { settings: { chainEnabled: true },
+    chainRead: async () => { chainReads++; throw new Error('Not a payment-history question'); },
+    opportunitiesRead: async options => {
+      reads.push(options);
+      return { id: 'opportunities', kind: 'live-opportunities', file: 'Current earning opportunities',
+        line: 1, url: 'https://decentbusking.onrender.com/api/promotions', text: '{"observedAt":"fresh"}' };
+    } });
+  const session = await f.login();
+  for (const message of ['Where can I earn some money this week?', 'Which one should I join?']) {
+    const response = await f.request('/chat', { message, consent: true }, session.token);
+    assert.equal(response.status, 200);
+    assert.equal(f.calls.at(-1).sources[0].kind, 'live-opportunities');
+    assert.match(f.calls.at(-1).instructions, /Upcoming campaigns are preparation opportunities/);
+  }
+  assert.equal(reads.length, 2);
+  assert.equal(reads[0].wallet, f.wallet.address.toLowerCase());
+  assert.equal(reads[0].verified, true);
+  assert.equal(chainReads, 0);
+  await f.request('/chat', { message: 'How do I change my avatar?', consent: true }, session.token);
+  assert.equal(reads.length, 2);
+  assert.doesNotMatch(f.calls.at(-1).instructions, /Upcoming campaigns are preparation opportunities/);
+});
+
+test('unavailable live earning evidence makes no model call or fabricated current recommendation', async t => {
+  const f = await fixture(t, { opportunitiesRead: async () => {
+    throw Object.assign(new Error('Live earning opportunities are temporarily unavailable'), { status: 503 });
+  } });
+  const session = await f.login();
+  const response = await f.request('/chat', { message: 'Where can I earn today?', consent: true }, session.token);
+  assert.equal(response.status, 503);
+  assert.match(response.body.error, /temporarily unavailable/);
+  assert.equal(f.calls.length, 0);
 });
 
 test('music questions fail closed when live services are unavailable', async t => {
