@@ -4340,6 +4340,34 @@ decent-foot {
   border-radius: 4px;
   animation: none;
 }
+/* Browsers block autoplay, so Tune in is the only way in: make it impossible to miss. */
+#radio-footer .now-playing-actions:has(#now-playing-play-btn:not(.hidden)) { overflow: visible; }
+#radio-footer #now-playing-play-btn:not(.hidden) {
+  position: relative;
+  z-index: 2;
+  min-height: 34px;
+  padding: 4px 14px;
+  border-radius: 17px;
+  font-size: .82rem;
+  font-weight: 700;
+  animation: tune-in-hop 2.6s ease-in-out infinite, pulse-glow 1.3s ease-in-out infinite;
+}
+#radio-footer #now-playing-play-btn:not(.hidden):is(:hover, :focus-visible) {
+  animation: pulse-glow 1.3s ease-in-out infinite;
+  transform: scale(1.08);
+}
+@keyframes tune-in-hop {
+  0%, 50%, 100% { transform: translateY(0) rotate(0) scale(1); }
+  58% { transform: translateY(-10px) rotate(-6deg) scale(1.1); }
+  65% { transform: translateY(0) rotate(5deg) scale(1.04); }
+  71% { transform: translateY(-5px) rotate(-4deg) scale(1.02); }
+  77% { transform: translateY(0) rotate(3deg); }
+  83% { transform: translateY(0) rotate(-2deg); }
+  89% { transform: translateY(0) rotate(1deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #radio-footer #now-playing-play-btn:not(.hidden) { animation: pulse-glow 1.8s ease-in-out infinite; }
+}
 #radio-footer #now-playing-watchlist-btn {
   white-space: nowrap;
   width: 36px;
