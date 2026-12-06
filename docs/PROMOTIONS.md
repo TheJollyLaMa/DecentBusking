@@ -4,6 +4,90 @@ The admin panel supports small, capped, owner-reviewed promotional pilots.
 Deploying the code does not create, publish, announce, fund, approve, or pay
 any offer. An actual funded pilot requires separate steward authorization.
 
+## Canopy supporter referral: prospective split offer
+
+**Deployment gate:** require `/api/promotions` to return
+`features.supporterReferralSplit === "canopy-supporter-referral-v2"` before using the
+new flow. `features.supporterReferral` still means **v1 only**. Deploy the matching worker
+before enabling the Canopy UI; an older worker cannot restore a checkpoint containing v2.
+No migration, automatic campaign, deposit, mint, or payment is part of this change.
+
+Sign in the existing `application: "decentcanopy"` domain. Save a new draft, then publish
+it with the existing signed `status` command. Vendor
+[`js/canopy-referral-split.mjs`](../js/canopy-referral-split.mjs) unchanged: it exports
+`CANOPY_REFERRAL_SPLIT` (the version string), `supporterReferralSplitConfig(c)` (normalized
+wire fields), `CANOPY_REFERRAL_GIFT` and `supporterReferralSplitTerms(c)` (exact terms).
+Keep the existing title, criteria, terms and explicitly zoned dates. The split fields are:
+
+| Field | Meaning |
+|---|---|
+| `template`, `fund`, `qualificationVersion`, `asset` | `supporter-referral`, `dcanopy-referral`, `canopy-supporter-referral-v2`, `eth` |
+| `maxAwards` | Integer 1–10,000. A submitted conversion occupies a slot pending review. |
+| `rewardUnits`, `budgetUnits` | **Referrer only**: positive fixed wei as decimal strings; budget = rate × slots. |
+| `creatorRewardUnits`, `creatorBudgetUnits` | **Invited creator only**: separate positive fixed wei; budget = creator rate × slots. |
+| `extraRewards`, `supporterRewards` | `[]` and exactly `[{chainId:8453,contract:"0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b",tokenId:"79",quantity:1}]`. The invited creator earns the edition. |
+| `referrerGift` | Optional `true`: each referrer also earns one #79 **once per offer**, however many referrals they bring. Inventory is reserved at 2 × `maxAwards`. The terms text states it. |
+| `curatedReferrers` | Optional list of up to 50 distinct lowercase wallets. Empty: use registered referrers. Populated: only these candidates may refer; they can share the published invite **before** joining, but must accept the terms before either party submits the claim. |
+
+**Eligibility and evidence.** The invitee signs an attributed `join` before Canopy onboarding.
+Attribution must match any recorded inviter at join and cannot be reassigned later. Prior Busking
+membership or payment is not a disqualification. Do not reuse a Canopy referral, wallet's
+attributed registration in another supporter-referral offer, or a previously claimed referral
+mint. A steward still reviews the identities; distinct wallets are not proof of distinct people.
+Either joined party can submit `claim` with `campaignId`, `subjectWallet` and `mintTxHash`.
+Approval still needs `confirmParticipantReview: true`. There is no listing or purchase requirement.
+
+At join the worker requires absence from the public Canopy creator index/publication records,
+and records the reviewed Base sidecar's **zero lifetime approved projects** and the collection's
+next sequential ID at a confirmed block. This count is *not* a count of mints. At claim,
+approval and each payment/transfer preparation it verifies the canonical join block and counters,
+the signed public profile and project, the original publication→mint order, the creator's
+two-confirmation Base registration/mint receipt, current project approval, and sidecar ownership
+of **every intervening token ID** up to the claimed series. It uses the existing worker provider
+(bounded Multicall3 reads); no extra public RPC fallback. The first nonempty project publication
+must have exactly one project; verified later revisions must retain that first key. The worker
+will not guess through an old approval, missing history, a changed first project, or a missing
+read. It checks at most 16 signed profile revisions / recent creator-index changes and 512
+intervening token IDs. Newer publication schemas unsupported by the signed-record verifier fail
+closed. If proof is unavailable, do not promise an award or retry by substituting another mint.
+
+**Reservations and settlement.** Publication, expansion and v2 approval check both ETH
+budgets together against the fund's other earmarks, subtracting only separately proven
+payments. Check free admin #79 inventory for *all* undelivered slots across non-escrow-only
+campaigns, including earned, undelivered gifts on archived older campaigns. Do not count a sale
+listing or an unverified escrow as free inventory. This is earmarking, not custody.
+
+| Obligation | Existing journal and exact work reference |
+|---|---|
+| Referrer ETH | `claim.wallet`, `claim.amountUnits`; `prepare-payment` / `reconcile` on `claimId`. Reference `decentcanopy:promotions:v1:8453:<campaignId>:<referrer>:<subjectWallet>`. |
+| Creator ETH | `campaign.bonusAwards[] = {kind:"campaign-bonus", id:"eth-"+claim.id, claimId, asset:"eth", wallet:claim.subjectWallet, amountUnits:campaign.creatorRewardUnits, status:"approved"}`. `prepare-gift` / `reconcile-gift` with `campaignId`, `giftId` and `wallet`. Reference `decentcanopy:promotions:v1:8453:<campaignId>:<subjectWallet>:eth-<claimId>`. |
+| Creator #79 | `supporterToken.eligibleWallets` contains the subject, not the referrer. `prepare-supporter` / `reconcile-supporter` with `campaignId`, `wallet` and `tokenKey:"0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b:79"`. |
+
+Reconcile each prepared obligation independently by `txHash`; the primary claim being `paid`
+does **not** mean the creator was paid or the edition delivered. Existing primary totals
+remain referrer-only; `creatorCommittedUnits` and `creatorPaidUnits` report the creator side.
+All three journals survive restart, lock unresolved attempts, verify exact confirmed receipts
+and support the existing audited no-broadcast release. A revert can release only its own
+prepared attempt, once. Reconciliation does not depend on the creator index still being online.
+Archive requires every non-rejected claim, both payments and every owed edition to be settled.
+
+**Optional management:** independently require `features.canopyReferralExpansion ===
+"canopy-referral-expansion-v1"`. On a **published or paused** v1 or v2 referral, sign
+`{action:"expand-canopy-referral", revision, campaignId, addSlots, endsAt?, claimDeadline?}`.
+`addSlots` is a nonnegative integer delta; dates may only extend, and a no-op is rejected.
+Budgets (including any v1 extra assets) grow at the existing rates. Status, enrollment,
+version, recipients, rates, gifts, curation, and earned or pending awards do not change.
+`referralExpansions[]` retains the prior terms text, before/after capacity and deadlines, reviewer
+and time. Use a successor for changed terms, not this action. A v1 expansion never adds creator ETH.
+
+Reuse: adapted Busking `7aa7780` (`createPromotions`, its bonus/Supporter journals,
+`promotionWorkReference`, and `first-project.js` signed-index and canonical receipt verifiers).
+DecentMarket `a617442`, `CreatorSupporterMinter_v0.1.sol` and
+`deployments/creator-supporter-base.json` define the immutable creator mapping and reviewed
+deployment. The musician four-leg settlement and its amendment format do **not** represent
+these recipients. Network-free worker/receipt regressions are in `test/promotions.test.js`
+and `test/canopy-campaigns.test.js`.
+
 ### Wallet migration
 
 Busking membership, inviter, vote and award records keep their historical wallet and work reference. After a verified profile link, sign with the **current** wallet. Independent records on a proposed destination require steward review; they are not merged. The worker's synchronous `profileIdentity(wallet)` option supplies `{originWallet,currentWallet,wallets}` for participation only. It does not grant admin permissions or select a payee.
@@ -830,8 +914,9 @@ stops registrations and activity but preserves registered participants' claims
 until the deadline. Resolve claims before archiving; archived offers release
 unused service-side budget. The dashboard distinguishes applications awaiting
 review, approved reservations, pending payments, paid totals and remaining
-capacity. Links use `?promotion=<campaign-id>`; closing the offer panel does
-not lose the link.
+capacity. Links use `?promotion=<campaign-id>`, which opens DCal on that
+campaign's detail (copy link, Profile → For you). The old promotions dialog is
+retired and no longer mounted.
 
 The journal limits are 1,000 campaigns, 10,000 participants, 10,000 claims,
 30,000 weekly activity records and 20 promotional fund slugs. Signed mutations

@@ -376,7 +376,7 @@ test('entry points expose the admin section and public offer while suppressing a
   const tutorial = fs.readFileSync(root + '/js/tutorial.js', 'utf8');
   assert.match(html, /id="admin-programming-calendar"/);
   assert.match(admin, /mountRadioProgrammingCalendar/);
-  assert.match(admin, /mountPublicPromotion\(\)/);
+  assert.doesNotMatch(admin, /mountPublicPromotion/, "?promotion links open DCal, never the retired dialog");
   assert.match(leftAnkh, /⚸ 🗓️ Admin DCal ⨘ 🜐/);
   assert.match(leftAnkh, /new CustomEvent\('open-radio-programming'\)/);
   assert.match(admin, /document\.addEventListener\('open-radio-programming'/);

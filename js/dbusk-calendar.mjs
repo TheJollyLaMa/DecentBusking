@@ -40,7 +40,8 @@ export function calendarPortal(event, wallet, { pathname = '/' } = {}) {
   if (event.audience === 'personal' && event.owner !== walletKey(wallet)) return null;
   const portal = event.portal;
   if (!portal) return null;
-  if (portal.kind === 'campaign') return { kind: 'link', href: `${pathname}?promotion=${encodeURIComponent(portal.id)}` };
+  // ?promotion=<id> reopens DCal on this campaign; the retired promotions dialog is never linked.
+  if (portal.kind === 'campaign') return { kind: 'campaign', id: portal.id, href: `${pathname}?promotion=${encodeURIComponent(portal.id)}` };
   if (portal.kind === 'pinning') return { kind: 'pinning', page: 'network' };
   if (['profile', 'stage'].includes(portal.kind)) return { kind: portal.kind, address: event.owner, bookingId: portal.bookingId, roomUrl: portal.roomUrl };
   if (portal.kind === 'advert') return { kind: 'advert', campaignId: portal.id, address: event.owner };
@@ -323,7 +324,18 @@ export function mountDBuskCalendar(root, { dialog, status, serviceUrl, fetchImpl
     actions.setAttribute('aria-label', 'Event actions and proof');
     for (const proof of event.proofs || []) actions.append(link('↗ Base receipt', proof.url));
     const portal = calendarPortal(event, currentWallet(), { pathname: location.pathname });
-    if (portal?.kind === 'link') actions.append(link(event.audience === 'personal' ? '✦ Open campaign · progress / claim' : '✦ Open campaign · join', portal.href));
+    if (portal?.kind === 'campaign') {
+      const share = button('🔗 Copy campaign link', async () => {
+        try { await navigator.clipboard.writeText(new URL(portal.href, location.href).href); share.textContent = '✓ Link copied'; }
+        catch { share.textContent = '⚠ Copy unavailable'; }
+      });
+      actions.append(share);
+      if (currentWallet()) actions.append(button(event.audience === 'personal' ? '◈ Your progress · Profile → For you' : '◈ Join / track in Profile → For you', () => {
+        detail.close();
+        dialog?.close();
+        document.dispatchEvent(new CustomEvent('open-creator-profile', { detail: { address: currentWallet() } }));
+      }));
+    }
     if (portal?.kind === 'pinning') {
       actions.append(button('🛰 Open the IPFS pinning map', () => {
         if (!permitted(event)) return;
@@ -463,7 +475,14 @@ export function mountDBuskCalendar(root, { dialog, status, serviceUrl, fetchImpl
       ? 'Checking calendar…' : failed ? '⚠ Some calendar data is unavailable or partial · details in ⓘ. Previously loaded entries may be stale.'
         : events.length ? '' : 'No recorded events match these dates and overlays.';
     status.hidden = !status.textContent;
-    if (selected) {
+    const focused = focusCampaign && events.find(event => event.portal?.kind === 'campaign' && event.portal.id === focusCampaign && permitted(event));
+    if (focused) {
+      focusCampaign = '';
+      const day = localDate(Date.parse(focused.startUtc), timeZone);
+      if (!range.dates.includes(day)) { anchor = selectedDay = day; render(); return; }
+      selected = focused; selectedGroup = null; renderDetail();
+      if (!detail.open) detail.showModal();
+    } else if (selected) {
       selected = [...events, ...displayedGroups].find(event => event.id === selected.id);
       if (selectedGroup) selectedGroup = displayedGroups.find(event => event.id === selectedGroup.id);
       renderDetail();
@@ -488,7 +507,10 @@ export function mountDBuskCalendar(root, { dialog, status, serviceUrl, fetchImpl
       clock.dateTime = new Date(now()).toISOString();
     }
   };
-  const open = () => {
+  let focusCampaign = '';
+  const open = request => {
+    const campaignId = request?.campaignId ?? request?.detail?.campaignId;
+    if (typeof campaignId === 'string' && campaignId) { focusCampaign = campaignId; scrollToEvents = true; }
     if (!dialog.open) dialog.showModal();
     if (!document.hidden && !timer) timer = setInterval(() => refresh(), 5 * 60 * 1000);
     updateClock();
