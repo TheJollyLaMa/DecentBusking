@@ -73,24 +73,85 @@ export async function publicJson(url, fetchImpl) {
   return JSON.parse(text);
 }
 
-// Reads the creator index at one pinned GitHub revision so evidence cannot change mid-check.
-export async function publicCanopyCreators(fetchImpl = fetch) {
+export async function publicCanopyRevision(fetchImpl) {
   const head = await publicJson(`https://api.github.com/repos/${REPOSITORY}/commits/main`, fetchImpl);
   if (!/^[0-9a-f]{40}$/.test(head.sha || '')) throw new Error('Public Canopy source revision unavailable');
-  const source = `https://raw.githubusercontent.com/${REPOSITORY}/${head.sha}/data/decent-creators.json`;
-  return { sha: head.sha, index: await publicJson(source, fetchImpl) };
+  return head.sha;
+}
+// Reads the creator index at one pinned GitHub revision so evidence cannot change mid-check.
+export async function publicCanopyCreators(fetchImpl = fetch) {
+  const sha = await publicCanopyRevision(fetchImpl);
+  return { sha, index: await creatorIndexAt(sha, fetchImpl) };
+}
+
+const indexPath = 'data/decent-creators.json';
+const creatorIndexAt = (sha, fetchImpl) => publicJson(`https://raw.githubusercontent.com/${REPOSITORY}/${sha}/${indexPath}`, fetchImpl);
+
+// The latest array order alone cannot prove a first project. Walk the published
+// signed previous-CID chain at one repository revision, never a browser draft or
+// an arbitrary IPFS gateway. A busy/truncated history is unavailable, not new.
+export async function firstPublishedCanopyProject({ sha, index, wallet, joinedAt, fetchImpl }) {
+  let current = signedPublicCreator(index, wallet);
+  const latest = current, history = [current], limit = 16;
+  if (current.record.revision > limit) throw new Error('First-project publication history exceeds verification limit');
+  if (current.record.revision > 1) {
+    const changes = await publicJson(`https://api.github.com/repos/${REPOSITORY}/commits?sha=${sha}&path=${indexPath}&per_page=${limit}`, fetchImpl);
+    if (!Array.isArray(changes) || changes.length > limit) throw new Error('First-project publication history is unavailable');
+    for (const row of changes) {
+      if (!/^[0-9a-f]{40}$/.test(row?.sha || '')) throw new Error('Unknown Canopy publication revision');
+      if (row.sha === sha) continue;
+      const prior = signedPublicCreator(await creatorIndexAt(row.sha, fetchImpl), wallet);
+      if (prior.entry.cid === current.entry.cid && prior.entry.message === current.entry.message) continue;
+      if (prior.record.revision + 1 !== current.record.revision || prior.entry.cid !== current.record.previousCid) {
+        throw new Error('Broken first-project publication history');
+      }
+      history.unshift(prior);
+      current = prior;
+      if (current.record.revision === 1) break;
+    }
+  }
+  if (current.record.revision !== 1 || current.record.previousCid !== null) throw new Error('Cannot establish the original published profile');
+  // The publication receipts do not contain signed projects; use them only as
+  // contrary evidence (e.g. a reset/resumed index with a second revision one).
+  if (!Array.isArray(index.publications) || index.publications.some(p => equal(p?.wallet, wallet) &&
+      p.status === 'published' && !history.some(({ entry, record }) => p.cid === entry.cid && p.revision === record.revision))) {
+    throw new Error('Conflicting or unavailable Canopy account publication history');
+  }
+  let first, lastPublished = Date.parse(joinedAt);
+  for (const { entry, record } of history) {
+    const signed = Date.parse(record.updatedAt), published = Date.parse(entry.publishedAt);
+    if (!(signed > Date.parse(joinedAt) && published > lastPublished && signed <= published)) {
+      throw new Error('Profile and first project must be newly signed and published after the attributed join');
+    }
+    lastPublished = published;
+    if (!first && record.projects.length) {
+      if (record.projects.length !== 1) throw new Error('Ambiguous first project in the original project publication');
+      first = { key: record.projects[0].key, publishedAt: entry.publishedAt, cid: entry.cid, revision: record.revision };
+    }
+    if (first && record.projects[0]?.key !== first.key) throw new Error('Original first project was removed or reordered');
+  }
+  if (!first) throw new Error('A signed, published first project is required');
+  return { projectKey: first.key, projectId: `decent-project:${wallet.toLowerCase()}:${first.key}`,
+    sourceRevision: sha, profileCid: latest.entry.cid, profileRevision: latest.record.revision,
+    firstProfileCid: current.entry.cid, firstProfilePublishedAt: current.entry.publishedAt,
+    firstProjectCid: first.cid, firstProjectRevision: first.revision, firstProjectPublishedAt: first.publishedAt };
 }
 
 const minterEvents = new Interface(MINTER_ABI);
 const collectionEvents = new Interface(COLLECTION_ABI);
 // Proves one canonical sidecar mint by `wallet` inside [max(joinedAt, startsAt), endsAt); projectHash is optional.
 export async function verifyCreatorMintReceipt({ provider, collectionAddress, minterAddress, wallet, projectHash,
-  mintTxHash, joinedAt, startsAt, endsAt }) {
+  mintTxHash, joinedAt, startsAt, endsAt, strict = false }) {
   const receipt = await provider.getTransactionReceipt(mintTxHash);
   const block = await provider.getBlockNumber();
   if (!receipt || Number(receipt.status) !== 1 || block - receipt.blockNumber + 1 < 2 ||
       !equal(receipt.to, minterAddress)) throw new Error('Mint needs two successful Base confirmations on the configured creator minter');
   const mintBlock = await provider.getBlock(receipt.blockNumber);
+  if (strict && (!equal(receipt.hash, mintTxHash) || !equal(receipt.from, wallet) ||
+      !Number.isSafeInteger(receipt.blockNumber) || receipt.blockNumber < 1 || !Number.isSafeInteger(block) ||
+      !transactionHash.test(receipt.blockHash || '') || !Number.isSafeInteger(mintBlock?.timestamp))) {
+    throw new Error('Missing canonical creator mint receipt identity');
+  }
   if (!Number.isFinite(Date.parse(joinedAt)) || mintBlock?.hash !== receipt.blockHash ||
       mintBlock.timestamp * 1000 < Math.max(Date.parse(joinedAt), Date.parse(startsAt)) ||
       mintBlock.timestamp * 1000 >= Date.parse(endsAt)) throw new Error('Mint must be canonical and occur after joining, inside this campaign');
@@ -98,6 +159,8 @@ export async function verifyCreatorMintReceipt({ provider, collectionAddress, mi
     .map(log => minterEvents.parseLog(log)).filter(Boolean);
   const collectionLogs = receipt.logs.filter(log => equal(log.address, collectionAddress))
     .map(log => collectionEvents.parseLog(log)).filter(Boolean);
+  if (strict && (minterLogs.filter(e => e.name === 'CreatorProjectLinked').length !== 1 ||
+      collectionLogs.filter(e => e.name === 'TokenRegistered').length !== 1)) throw new Error('Ambiguous project registration in mint receipt');
   const linked = minterLogs.find(event => event.name === 'CreatorProjectLinked' &&
     equal(event.args.creator, wallet) && (projectHash === undefined || event.args.projectHash === projectHash));
   const tokenId = linked?.args.tokenId;

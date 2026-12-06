@@ -153,7 +153,10 @@ export function initRadioScheduleBoard() {
   });
   const calendar = mountDBuskCalendar(root, { dialog, status, serviceUrl: service,
     tipRouters: { tips: window.DecentConfig?.tipRouterAddress, sharedTips: window.DecentConfig?.tipSplitRouterAddress } });
-  if (new URLSearchParams(window.location.search).get('schedule') === '1') calendar.open();
+  const params = new URLSearchParams(window.location.search);
+  // Campaign links (?promotion=<id>) open DCal on that campaign instead of the retired promotions dialog.
+  if (params.get('promotion')) calendar.open({ campaignId: params.get('promotion') });
+  else if (params.get('schedule') === '1') calendar.open();
   return calendar;
 }
 

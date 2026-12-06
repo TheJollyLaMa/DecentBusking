@@ -21,7 +21,6 @@ import { renderAdminRadioAnnouncements, requestRadioAnnouncement } from './admin
 import { removeDevertCampaign } from './devert-campaigns.mjs';
 import { renderWallet } from './wallet-label.mjs';
 import { renderCreatorSplitPie } from './creator-split-pie.mjs?v=20261123-split-admin-pies';
-import { mountPublicPromotion } from './promotions-ui.mjs?v=20261126-pinner-dashboard';
 
 const ROLE_GRANT_ABI = [
   'function DEFAULT_ADMIN_ROLE() view returns (bytes32)',
@@ -87,7 +86,6 @@ document.addEventListener('DOMContentLoaded', () => {
   _radioWeeklyForm = document.getElementById('admin-radio-weekly-form');
 
   if (!_modal) return; // guard: panel HTML not present
-  mountPublicPromotion();
 
   _grantBtn?.addEventListener('click', _grantRole);
   _closeBtn?.addEventListener('click', _closeModal);

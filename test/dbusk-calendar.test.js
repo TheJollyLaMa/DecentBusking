@@ -184,6 +184,7 @@ test('portals preserve campaign IDs and never open another wallet’s personal d
     { kind: 'profile', address: A, bookingId: 'invite', roomUrl: undefined });
   assert.equal(calendarPortal({ audience: 'public', portal: { kind: 'campaign', id: 'a & b' } }, '', { pathname: '/Busking/' }).href,
     '/Busking/?promotion=a%20%26%20b');
+  assert.equal(calendarPortal({ audience: 'public', portal: { kind: 'campaign', id: 'c' } }, '').kind, 'campaign', 'never the retired dialog link');
   assert.deepEqual(calendarPortal({ audience: 'public', portal: { kind: 'pinning', id: 'pin' } }, ''), { kind: 'pinning', page: 'network' });
 });
 
