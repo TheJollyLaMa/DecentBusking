@@ -125,6 +125,7 @@ export function initSpace() {
   _buildControls();
   _hiddenStar = createHiddenStar({ THREE, scene: _scene, camera: _camera, controls: _controls, renderer: _renderer,
     star: hiddenStarFromSearch(window.location?.search) || HIDDEN_STARS[0] });
+  document.addEventListener('fund-contribution-home', returnToSpaceHome);
   if (hiddenStarFromSearch(window.location?.search)) setTimeout(() => _hiddenStar.flyIn(), 1400);
   if (_pendingNowPlaying) _applyNowPlaying(_pendingNowPlaying);
   _addTimelineLine();
@@ -140,6 +141,18 @@ export function initSpace() {
   window.addEventListener('blur', () => { _keysDown = {}; });
   window.addEventListener('popstate', () => { void _focusSharedNFTFromLocation(); });
   void _focusSharedNFTFromLocation();
+}
+
+function returnToSpaceHome() {
+  const reloadArchive = _timelineOffsetDays !== 0;
+  _timelineOffsetDays = 0;
+  _shipMode = false;
+  _keysDown = {};
+  _activeId = null;
+  _updateVisibility();
+  _updateNavUI();
+  if (reloadArchive) void _loadNFTs(true);
+  _hiddenStar.flyHome(new THREE.Vector3(0, 8, _homeCameraDistance()), new THREE.Vector3());
 }
 
 // Called by mint.js after a new busk is minted — places it at the front.
@@ -1936,7 +1949,7 @@ function _animate() {
 // keyboard input.  Moving both together preserves the orbit reference point
 // so the user can still orbit with the mouse after flying.
 function _processFlyKeys() {
-  if (document.querySelector('dialog[open]')) return;
+  if (document.querySelector('dialog[open]') || _hiddenStar?.state === 'flying-out') return;
   const forward = new THREE.Vector3();
   _camera.getWorldDirection(forward);
 

@@ -313,13 +313,14 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
     });
   }
 
-  function flyOut(afterExit) {
-    if (state !== 'parked' && state !== 'flying-in') return;
+  function flyOut(afterExit, destination) {
+    if (!destination && state !== 'parked' && state !== 'flying-in') return;
     setUrl(false);
     button.hidden = true;
-    const target = homeView?.target || new THREE.Vector3();
-    const position = homeView?.position || new THREE.Vector3(0, 8, 28);
-    const view = new THREE.Object3D();
+    const target = destination?.target || homeView?.target || new THREE.Vector3();
+    const position = destination?.position || homeView?.position || new THREE.Vector3(0, 8, 28);
+    if (destination) homeView = { position: position.clone(), target: target.clone() };
+    const view = camera.clone();
     view.position.copy(position);
     view.lookAt(target);
     state = 'flying-out';
@@ -405,5 +406,7 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
     if (state === 'parked' && parkedPose) camera.position.copy(parkedPose.position);
   }
 
-  return { update, resize, flyIn, flyOut, get state() { return state; } };
+  return { update, resize, flyIn, flyOut,
+    flyHome: (position, target) => flyOut(null, { position, target }),
+    get state() { return state; } };
 }

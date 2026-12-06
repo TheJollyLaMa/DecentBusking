@@ -168,6 +168,17 @@ test('pending deposits require exact fund, token, sender, amount and token-trans
   }
 });
 
+test('a low-level USDC confirmation cannot celebrate before the controller verifies its exact receipt', async () => {
+  const value = await fixture();
+  const { resetPaymentCelebrationState, announcePaymentCelebration } = await import('../js/payment-celebration.mjs');
+  resetPaymentCelebrationState();
+  value.setReceipt({ status: 1, logs: [] });
+  await assert.rejects(value.controller.contribute(value.options), /Receipt does not prove/);
+  assert.equal(announcePaymentCelebration({ chainId: 8453, txHash: value.hash }).accepted, true,
+    'the rejected receipt must not already have been announced');
+  resetPaymentCelebrationState();
+});
+
 test('receipt recovery distinguishes approval from deposit and unlocks only the recorded successful stage or revert', async () => {
   const value = await fixture();
   const operation = { address: value.address, slug: value.slug, amountUnits: '5000000', stage: 'deposit', txHash: value.hash };

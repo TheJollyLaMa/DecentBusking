@@ -93,6 +93,9 @@ test('Hype pins the real chart, updates live ranks independently, and restores d
   let delayedFunds = null;
   let requestsHang = false;
   global.fetch = async url => {
+    if (url.includes('/api/funds') || url.includes('/api/payroll/weekly')) {
+      assert.equal(new URL(url).searchParams.get('view'), 'summary', 'prizes must not wait for full transaction histories');
+    }
     if (requestsHang) return new Promise(() => {});
     if (url.includes('/api/funds') && delayedFunds) await delayedFunds;
     return { ok: !url.includes('/api/funds') || fundsAvailable, json: async () => url.includes('/history')

@@ -420,7 +420,8 @@ async function initializeFundHeader() {
     const { note } = dialogElements();
     if (note) note.textContent = `Unable to refresh fund details: ${error.message}. Try again shortly.`;
   };
-  const refresh = () => {
+  const refresh = ({ afterCurrent = false } = {}) => {
+    if (pending && afterCurrent) return pending.catch(reportError).then(() => refresh());
     if (pending) return pending;
     pending = (async () => {
       state = await loadFundState({ view: activeFund ? 'recent' : 'summary', includePending: Boolean(activeFund) });
@@ -563,7 +564,7 @@ async function initializeFundHeader() {
   setInterval(() => { if (!document.hidden) refresh().catch(reportError); }, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh().catch(reportError); });
   document.addEventListener('fund-contribution-confirmed', () => {
-    refresh().catch(error => {
+    refresh({ afterCurrent: true }).catch(error => {
       console.warn('[fund-panel]', error);
       const { note } = dialogElements();
       if (note) note.textContent = `Contribution confirmed, but fund refresh failed: ${error.message}`;

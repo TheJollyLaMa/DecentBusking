@@ -46,6 +46,7 @@ test('audio stays connected to speakers across repeated audio/video advert hando
       getElementById: id => ({ 'audio-player': audio, 'radio-video-player': video, 'radio-video-stage': stage })[id],
     },
   });
+
   vm.runInContext(spaceSource, scope);
   const out = new Uint8Array(128);
   for (const hidden of [true, false, true, false, true]) {
@@ -57,6 +58,29 @@ test('audio stays connected to speakers across repeated audio/video advert hando
     for (const source of sources.values()) assert.ok(source.connections.has(context.destination));
   }
   assert.equal(sources.size, 2);
+});
+
+test('returning home from an old timeline reloads the current archive without snapping the camera', () => {
+  const flights = [], loads = [];
+  const context = vm.createContext({
+    THREE: makeThreeStubs(), flights, loads,
+    document: { addEventListener() {} },
+  });
+  vm.runInContext(`${spaceSource}
+    _timelineOffsetDays = 90;
+    _keysDown = {w: true};
+    _shipMode = true;
+    _updateVisibility = _updateNavUI = () => {};
+    _homeCameraDistance = () => 28;
+    _loadNFTs = reset => loads.push(reset);
+    _hiddenStar = { flyHome: (position, target) => flights.push({position, target}) };
+    returnToSpaceHome();`, context);
+  assert.equal(vm.runInContext('_timelineOffsetDays', context), 0);
+  assert.equal(vm.runInContext('_shipMode', context), false);
+  assert.equal(vm.runInContext('Object.keys(_keysDown).length', context), 0);
+  assert.deepEqual(loads, [true]);
+  assert.deepEqual([flights[0].position.x, flights[0].position.y, flights[0].position.z], [0, 8, 28]);
+  assert.deepEqual([flights[0].target.x, flights[0].target.y, flights[0].target.z], [0, 0, 0]);
 });
 
 test('archive search keeps its debounced catalog query; the subheader search no longer reloads the scene', () => {
