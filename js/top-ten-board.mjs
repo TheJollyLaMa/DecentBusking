@@ -494,8 +494,10 @@ export function initTopTenBoard() {
         applyRadioState(body);
         if (lastReport) render(lastReport, body.nowPlaying || null, lastWeekly);
       });
-    const weeklyTask = requestJson(`${service}/api/payroll/weekly`, 'Prize data request').catch(() => null);
-    const fundsTask = requestJson(`${service}/api/funds`, 'Fund data request').catch(() => null);
+    const weeklyTask = requestJson(`${service}/api/payroll/weekly?view=summary`, 'Prize data request')
+      .catch(error => { console.warn('[top-ten] Prize data unavailable:', error.message); return null; });
+    const fundsTask = requestJson(`${service}/api/funds?view=summary`, 'Fund data request')
+      .catch(error => { console.warn('[top-ten] Fund data unavailable:', error.message); return null; });
     const [historyResult, radioResult] = await Promise.allSettled([historyTask, radioTask]);
     if (request !== generation || !isOpen()) return;
     if (historyResult.status === 'rejected') showRefreshError(historyResult.reason.message);

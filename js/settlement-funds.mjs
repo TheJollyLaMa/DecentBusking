@@ -169,7 +169,7 @@ export async function depositSettlementUsdc(options) {
     throw new Error('Configured token is not native Base USDC');
   }
   const result = await depositSettlementToken({ ...options, symbol: 'USDC' });
-  announcePaymentCelebration({
+  if (options.celebrate !== false) announcePaymentCelebration({
     chainId: 8453, txHash: result.txHash, amountText: formatUsdc(options.amountUnits),
     assetText: 'USDC', summary: 'Fund deposit confirmed', txLabel: 'Deposit confirmed',
   });

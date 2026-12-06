@@ -6,6 +6,8 @@ import { REFERRALS_FUND, PINNER_CAMPAIGN_FUND, CAMPAIGN_ASSETS } from './promoti
 import { renderFundBalanceChart } from './fund-visual.mjs?v=20261124-fund-bunny';
 import { discoverAdditionalFunds } from './fund-discovery.mjs?v=20261124-admin-funds';
 import { initFundGuide } from './fund-guide.mjs?v=20261124-fund-bunny-keys';
+import { announcePaymentCelebration } from './payment-celebration.mjs';
+import { createContributionFeedback } from './fund-contribution-feedback.mjs';
 
 const DEFAULT_FUNDS = { radioFunds: { playback: 'dbusk-playback', topTen: 'dbusk-top10' },
   fundSlug: 'dbusk-repo-dev', pinnerFundSlug: 'dbusk-pinners',
@@ -185,7 +187,7 @@ async function depositContributionEth({ signer, router, fundId, amountUnits, onS
 export function createContributionController({ storage, ethers, deposit = depositSettlementUsdc, depositEth = depositContributionEth }) {
   let busy = false;
   let planBusy = false;
-  async function contribute({ signer, router, token, slug, amount, asset = 'usdc', onStep = () => {}, planLeg = false, onConfirmed = () => {}, checkWallet = async () => {} }) {
+  async function contribute({ signer, router, token, slug, amount, asset = 'usdc', onStep = () => {}, planLeg = false, onConfirmed = () => {}, checkWallet = async () => {}, celebrate = true }) {
     if (busy || planBusy && !planLeg) throw new Error('A contribution is already in progress');
     busy = true;
     try {
@@ -196,7 +198,7 @@ export function createContributionController({ storage, ethers, deposit = deposi
       const amountUnits = contributionUnits(amount, asset);
       let operation;
       await checkWallet();
-      const result = await (asset === 'eth' ? depositEth : deposit)({ signer, router, token, owner: address, fundId: ethers.id(slug), amountUnits, onStep, checkWallet,
+      const result = await (asset === 'eth' ? depositEth : deposit)({ signer, router, token, owner: address, fundId: ethers.id(slug), amountUnits, onStep, checkWallet, celebrate: false,
         onStage: stage => {
           operation = { address, slug, asset, amountUnits: amountUnits.toString(), stage, txHash: null };
           storage.setItem(key, JSON.stringify(operation));
@@ -204,15 +206,23 @@ export function createContributionController({ storage, ethers, deposit = deposi
         onBroadcast: record => {
           operation = { ...operation, ...record };
           storage.setItem(key, JSON.stringify(operation));
+          onStep(`${record.stage === 'approval' ? 'Approval' : 'Contribution'} submitted. Waiting for Base confirmation…`);
         },
       }).catch(error => {
         if (operation && !operation.txHash && (error.code === 4001 || error.code === 'ACTION_REJECTED')) storage.removeItem(key);
         throw error;
       });
+      onStep('Verifying the receipt, destination fund and exact amount on Base…');
       const receipt = await signer.provider.getTransactionReceipt(result.txHash);
-      verifyContributionReceipt({ receipt, operation, ethers });
+      if (verifyContributionReceipt({ receipt, operation, ethers }) !== 'deposit') {
+        throw new Error('An approval is not a confirmed contribution');
+      }
       onConfirmed(result.txHash);
       storage.removeItem(key);
+      if (celebrate) announcePaymentCelebration({
+        chainId: 8453, txHash: result.txHash, amountText: contributionAmount(amountUnits, asset),
+        assetText: contributionAsset(asset).symbol, summary: `${slug} contribution verified`, txLabel: 'Deposit verified',
+      });
       return result;
     } finally { busy = false; }
   }
@@ -307,6 +317,7 @@ export function createContributionController({ storage, ethers, deposit = deposi
           const tx = await token.approve(SETTLEMENT_ROUTER_ADDRESS, total);
           operation.txHash = tx.hash;
           storage.setItem(approvalKey, JSON.stringify(operation));
+          onStep('USDC approval submitted. Waiting for Base confirmation; no donation has been sent by this approval.');
           verifyContributionReceipt({ receipt: await tx.wait(), operation, ethers });
           storage.removeItem(approvalKey);
         } catch (error) {
@@ -318,7 +329,7 @@ export function createContributionController({ storage, ethers, deposit = deposi
         const asset = leg.asset || 'usdc';
         onStep(`Next: ${contributionAmount(leg.amountUnits, asset)} ${contributionAsset(asset).symbol} to ${leg.slug}.`);
         const result = await contribute({ signer, router, token, slug: leg.slug,
-          asset, amount: contributionAmount(leg.amountUnits, asset), onStep, planLeg: true, onConfirmed: txHash => {
+          asset, amount: contributionAmount(leg.amountUnits, asset), onStep, planLeg: true, celebrate: false, onConfirmed: txHash => {
             Object.assign(leg, { status: 'confirmed', txHash });
             storage.setItem(key, JSON.stringify(journal));
           } });
@@ -362,7 +373,9 @@ export function initFundContributions({ loadFunds = loadContributionFunds } = {}
   if (!form || form.dataset.ready) return;
   form.dataset.ready = '1';
   const status = document.getElementById('fund-contribution-status');
-  const setStatus = text => { status.textContent = text; };
+  const contributionDialog = document.getElementById('fund-contribution-dialog');
+  const feedback = createContributionFeedback(contributionDialog);
+  const setStatus = text => { status.textContent = text; feedback.update(text); };
   const slugInput = document.getElementById('fund-contribution-slug');
   const amountInput = document.getElementById('fund-contribution-amount');
   const nativeInput = document.getElementById('fund-contribution-eth');
@@ -472,7 +485,6 @@ export function initFundContributions({ loadFunds = loadContributionFunds } = {}
   form.addEventListener('input', updatePreview);
   for (const event of ['input', 'change']) form.addEventListener(event, invalidateReview);
   updatePreview();
-  const contributionDialog = document.getElementById('fund-contribution-dialog');
   let guideAsset;
   initFundGuide({ dialog: contributionDialog, getFunds: () => funds,
     onStart: () => {
@@ -593,9 +605,24 @@ export function initFundContributions({ loadFunds = loadContributionFunds } = {}
     if (!window._wallet?.address) setStatus('Connect your wallet to see any unfinished contributions saved in this browser.');
   });
   const showProgress = legs => {
+    feedback.progress(legs);
     if (progress) progress.innerHTML = legs.map(leg => `<li>${escapeHtml(funds.find(fund => fund.slug === leg.slug)?.label || leg.slug)} · ${escapeHtml(contributionAmount(leg.amountUnits, leg.asset || 'usdc'))} ${contributionAsset(leg.asset || 'usdc').symbol} · ${leg.status === 'confirmed'
       ? `<a href="https://basescan.org/tx/${escapeHtml(leg.txHash)}" target="_blank" rel="noopener">Confirmed ↗</a>` : 'Not sent'}</li>`).join('');
     if (legs.some(leg => leg.status === 'confirmed')) document.dispatchEvent(new CustomEvent('fund-contribution-confirmed'));
+  };
+  const returnHome = legs => {
+    try {
+      feedback.complete(legs.map(leg => ({ ...leg,
+        label: funds.find(fund => fund.slug === leg.slug)?.label || leg.slug,
+        amountText: contributionAmount(leg.amountUnits, leg.asset || 'usdc'),
+        assetText: contributionAsset(leg.asset || 'usdc').symbol,
+      })));
+    } catch (error) {
+      console.error('[fund-contribution] Payment verified but celebration failed:', error);
+      setStatus('Your contribution is verified. The return animation could not finish; your receipts are still available.');
+      if (!contributionDialog.open) contributionDialog.showModal();
+      showReceipt();
+    }
   };
   const wallet = async () => {
     if (!window.ethereum) throw new Error('Install or open an Ethereum wallet such as MetaMask to contribute');
@@ -605,10 +632,11 @@ export function initFundContributions({ loadFunds = loadContributionFunds } = {}
     await ensureBaseNetwork(provider);
     return provider.getSigner();
   };
-  const run = async action => {
+  const run = async (action, payment = false) => {
     if (working) return;
     working = true;
     contributionDialog.querySelectorAll('input, select, button').forEach(control => { control.disabled = true; });
+    if (payment) feedback.begin();
     try {
       if (!window.ethers) throw new Error('Wallet library is not ready. Refresh and try again');
       controller ||= createContributionController({ storage: window.localStorage, ethers: window.ethers });
@@ -616,7 +644,9 @@ export function initFundContributions({ loadFunds = loadContributionFunds } = {}
     } catch (error) {
       console.warn('[fund-contribution]', error);
       setStatus(`${error.shortMessage || error.message}. Check any unresolved receipt before retrying.`);
+      showReceipt();
     } finally {
+      feedback.end();
       working = false;
       contributionDialog.querySelectorAll('input, select, button').forEach(control => { control.disabled = false; });
       updateAvailability();
@@ -655,34 +685,43 @@ export function initFundContributions({ loadFunds = loadContributionFunds } = {}
       const signer = await wallet();
       const router = new window.ethers.Contract(SETTLEMENT_ROUTER_ADDRESS, ROUTER_ABI, signer);
       const token = new window.ethers.Contract(BASE_USDC_ADDRESS, TOKEN_ABI, signer);
-      await controller.contributeSplit({ signer, router, token, plan, onStep: setStatus, onProgress: showProgress });
+      const legs = await controller.contributeSplit({ signer, router, token, plan, onStep: setStatus, onProgress: showProgress });
       setStatus('All contributions confirmed. Thank you!');
       document.dispatchEvent(new CustomEvent('fund-contribution-confirmed'));
-  }));
+      returnHome(legs);
+  }, true));
   document.getElementById('fund-contribution-resume')?.addEventListener('click', () => run(async () => {
     const signer = await wallet();
     const router = new window.ethers.Contract(SETTLEMENT_ROUTER_ADDRESS, ROUTER_ABI, signer);
     const token = new window.ethers.Contract(BASE_USDC_ADDRESS, TOKEN_ABI, signer);
-    await controller.contributeSplit({ signer, router, token, resume: true, onStep: setStatus, onProgress: showProgress });
+    const legs = await controller.contributeSplit({ signer, router, token, resume: true, onStep: setStatus, onProgress: showProgress });
     setStatus('All saved split contributions confirmed. Thank you!');
     document.dispatchEvent(new CustomEvent('fund-contribution-confirmed'));
-  }));
+    returnHome(legs);
+  }, true));
   document.getElementById('fund-contribution-stop')?.addEventListener('click', () => run(async () => {
     const legs = await controller.abandonSplit({ signer: await wallet() });
     showProgress(legs);
     setStatus('Remaining split stopped. Confirmed contributions stay sent; their proofs are listed below.');
+    const confirmed = legs.filter(leg => leg.status === 'confirmed');
+    if (confirmed.length) returnHome(confirmed);
   }));
   for (const asset of ['usdc', 'eth']) document.getElementById(asset === 'eth' ? 'fund-contribution-check-eth' : 'fund-contribution-check').addEventListener('click', () => run(async () => {
     setStatus('Checking the recorded transaction on Base...');
     const signer = await wallet();
     const operations = controller.recovery(await signer.getAddress()).operations.filter(operation => operation.asset === asset);
     if (!operations.length) throw new Error('No unresolved receipts for this currency');
+    const confirmed = [];
     for (const operation of operations) {
       const result = await controller.check({ signer, slug: operation.slug, asset });
       setStatus(result.stage === 'deposit' ? 'Contribution confirmed on Base. Thank you!'
         : result.stage === 'approval' ? 'USDC approval confirmed; no contribution was sent by that approval.'
         : 'Recorded transaction reverted. No contribution was confirmed by that transaction.');
-      if (result.stage === 'deposit') document.dispatchEvent(new CustomEvent('fund-contribution-confirmed'));
+      if (result.stage === 'deposit') {
+        confirmed.push({ ...operation, status: 'confirmed', txHash: result.txHash });
+        document.dispatchEvent(new CustomEvent('fund-contribution-confirmed'));
+      }
     }
-  }));
+    if (confirmed.length && !controller.recovery(await signer.getAddress()).split) returnHome(confirmed);
+  }, true));
 }

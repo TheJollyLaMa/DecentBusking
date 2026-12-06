@@ -194,6 +194,28 @@
 #fund-contribution-receipt button:disabled { opacity: .5; cursor: wait; }
 #fund-receipts-close { float: right; }
 #fund-contribution-confirm { background: #91ddd3 !important; color: #102229 !important; font-weight: 700; }
+.fund-payment-wait { position: fixed; inset: 0; z-index: 1100; display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; padding: 28px; text-align: center; color: #e8fff9; background: radial-gradient(ellipse at center, #27374deb, #050713f5 70%); backdrop-filter: blur(12px); }
+.fund-payment-wait h2 { color: #ffe3a9; font: 700 clamp(1.3rem,4vw,2rem)/1.2 system-ui; }
+.fund-payment-wait p, .fund-payment-wait small { max-width: 38ch; line-height: 1.6; }
+.fund-payment-step { min-height: 3.2em; }
+.fund-payment-count { color: #e7c56d; font-variant-numeric: tabular-nums; }
+.fund-payment-wait small { color: #b8cbd8; }
+.fund-payment-portal { position: relative; display: grid; place-items: center; width: 160px; height: 160px; margin: 12px; }
+.fund-payment-portal i { position: absolute; inset: 0; border: 1px solid #91ddd344; border-top: 3px solid #91ddd3; border-bottom: 3px solid #e7c56d; border-radius: 50%; box-shadow: 0 0 32px #91ddd333; animation: fund-portal-orbit 2.6s linear infinite; }
+.fund-payment-portal i:nth-child(2) { inset: 18px; animation-direction: reverse; animation-duration: 3.8s; border-color: #d5a8ff66; border-left-color: #ffe3a9; }
+.fund-payment-portal span { font-size: 4rem; color: #ffe3a9; text-shadow: 0 0 28px #e7c56d; }
+.fund-payment-portal b { position: absolute; top: 0; color: #91ddd3; animation: fund-portal-orbit 4s linear infinite; transform-origin: 50% 80px; }
+@keyframes fund-portal-orbit { to { transform: rotate(360deg); } }
+.fund-arrival { position: fixed; inset: 0; z-index: 10003; pointer-events: none; }
+.fund-arrival-destinations { position: absolute; top: var(--fund-arrival-top); left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; width: min(720px, calc(100vw - 24px)); max-height: 38dvh; overflow-y: auto; padding: 8px; box-sizing: border-box; pointer-events: auto; }
+.fund-arrival-destination { display: grid; gap: 7px; max-width: 250px; padding: 12px 16px; border: 1px solid #91ddd3aa; border-radius: 18px; background: #102537eb; box-shadow: 0 0 26px #91ddd333; color: #ffe3a9; font: 650 .86rem/1.4 system-ui; overflow-wrap: anywhere; }
+.fund-arrival-destination a { color: #b6ffdb; text-decoration: none; padding: 4px 8px; border-radius: 8px; background: #91ddd314; }
+.fund-arrival-destination a:hover, .fund-arrival-destination a:focus-visible { color: #fff0bd; background: #e7c56d30; outline: 1px solid #e7c56d; }
+.fund-arrival-lit { box-shadow: 0 0 18px #91ddd3bb, 0 0 40px #e7c56d66 !important; }
+#payment-celebration-root[data-source="fund-us"] .payment-celebration-shell { position: fixed; bottom: var(--fund-return-bottom, 130px); left: 12px; width: min(400px, calc(100vw - 24px)); min-height: 0; max-height: var(--fund-return-height, 50dvh); overflow-y: auto; pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .fund-payment-portal * { animation: none !important; }
+}
 @media (min-width: 760px) {
   #fund-contribution-dialog[open].fund-receipt-open { display: grid; grid-template-columns: minmax(0,1fr) minmax(270px,.7fr); gap: 22px; }
   #fund-contribution-dialog.fund-receipt-open > #fund-contribution-close { position: absolute; right: 12px; top: 10px; }

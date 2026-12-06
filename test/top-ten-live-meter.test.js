@@ -1,5 +1,20 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+test('the radio, Top10 meter and Hype use one imported audio graph', () => {
+  const root = path.join(__dirname, '..');
+  const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const map = JSON.parse(index.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
+  const consumers = ['main.js', 'top-ten-board.mjs', 'top-ten-live-meter.mjs'];
+  const urls = consumers.map(file => {
+    const source = fs.readFileSync(path.join(root, 'js', file), 'utf8');
+    const specifier = source.match(/['"](\.\/space\.js[^'"]*)['"]/)[1].replace('./', './js/');
+    return map[specifier] || specifier;
+  });
+  assert.equal(new Set(urls).size, 1, 'distinct URLs create separate MediaElementSource graphs and silence the meter');
+});
 
 test('live row meter switches real frequency/time data, follows replacement rows and stops when hidden', async t => {
   const keys = ['document', 'window', 'MutationObserver', 'requestAnimationFrame', 'cancelAnimationFrame'];

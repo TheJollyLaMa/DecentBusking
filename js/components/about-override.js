@@ -123,6 +123,12 @@ class DecentBuskingAboutModal extends HTMLElement {
 
   connectedCallback() {
     this.render();
+    this._onFundReturn = () => this.close();
+    document.addEventListener('fund-contribution-home', this._onFundReturn);
+  }
+
+  disconnectedCallback() {
+    document.removeEventListener('fund-contribution-home', this._onFundReturn);
   }
 
   open() {
