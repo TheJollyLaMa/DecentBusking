@@ -311,20 +311,29 @@ test('paid long-form settles a clean capped slot but retains incomplete or short
   const api = await import('../discord-bot/djuke.js');
   const request = { requestId: 'long', chainRequestId: '0', songId: id('song'), revision: '0',
     trackId: 'song', playable: true, longFormCheckout: `0x${'3'.repeat(40)}` };
-  const fulfilled = [];
+  const fulfilled = [], refunded = [], settled = [];
   const journal = memoryJournal(api);
   const runtime = api.createDjukeRuntime({ readState: async () => ({ requests: [request] }), journal,
-    fulfill: async value => fulfilled.push(value), getTrack: trackId => ({ trackId }), log: { warn() {} } });
+    fulfill: async value => fulfilled.push(value), getTrack: trackId => ({ trackId }), log: { warn() {} },
+    onLongFormUndeliverable: record => refunded.push(record.chainRequestId), onLongFormSettled: value => settled.push(value.chainRequestId),
+    longFormRefundAfterFailures: 3 });
   let next = await runtime.nextPaid();
   await runtime.complete(next.record, { playId: 'broken', audibleMs: 1200000, expectedMs: 1200000, finished: false });
   assert.equal(fulfilled.length, 0);
   next = await runtime.nextPaid();
   await runtime.complete(next.record, { playId: 'too-short', audibleMs: 100000, expectedMs: 1200000, finished: true });
   assert.equal(fulfilled.length, 0);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(refunded, []);
+  next = await runtime.nextPaid();
+  await runtime.fail(next.record, new Error('audio source unavailable'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(refunded, ['0'], 'third failed delivery refunds the escrowed $3');
   next = await runtime.nextPaid();
   await runtime.complete(next.record, { playId: 'capped', audibleMs: 1200000, expectedMs: 1200000, finished: true });
-  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(fulfilled[0].playId, 'capped');
+  assert.deepEqual(settled, ['0'], 'fulfillment triggers the escrow release');
 });
 
 test('runtime does not wait for the optional DeVert boost hook before returning a paid request', async () => {

@@ -122,8 +122,8 @@ import { createDevertRemovals } from './devert-removals.js';
 import { createContentReview, contentReviewCodec } from './content-review.js';
 import { contentCid, radioContentAllowed } from '../js/content-review.mjs';
 import { recordingDurationReason } from '../js/radio-duration.mjs';
-import { LONG_FORM_CHECKOUT_ABI, LONG_FORM_FEE_UNITS } from '../js/djuke-longform.mjs';
-import { createLongFormQuotes } from './djuke-longform.js';
+import { LONG_FORM_CHECKOUT_ABI, LONG_FORM_FEE_UNITS, LONG_FORM_REFUND_AFTER_FAILURES } from '../js/djuke-longform.mjs';
+import { createLongFormQuotes, createLongFormEscrowSettler } from './djuke-longform.js';
 import { ensureCheckpointGroups } from './checkpoint-groups.js';
 import { createMintTransactionVerifier, createArtworkUpdateTransactionVerifier, createWorkerRequestHandler } from './ipfs-worker.js';
 import { buildMintEmbed, buildMintRequestComponents } from './embed.js';
@@ -1764,6 +1764,14 @@ async function main() {
   }
   if (readDjukeState && process.env.DJUKE_FULFILLER_PRIVATE_KEY && checkpointMirror && config.pinataJwt) {
     const fulfiller = workerSigning.wallet(process.env.DJUKE_FULFILLER_PRIVATE_KEY, getRpcRouter().provider('critical', 'djuke-fulfiller'));
+    const longFormEscrow = longFormCheckout ? createLongFormEscrowSettler({
+      checkout: longFormCheckout.connect(fulfiller), djuke: new Contract(djukeAddress, DJUKE_ABI, fulfiller.provider) }) : null;
+    if (longFormEscrow) {
+      const sweepLongFormEscrow = () => longFormEscrow.sweep()
+        .catch(error => console.warn('[djuke] Long-form escrow sweep deferred:', error.shortMessage || error.message));
+      sweepLongFormEscrow();
+      setInterval(sweepLongFormEscrow, 300_000).unref();
+    }
     const journalStore = createPinataStateStore({ ...config.checkpointStorage, pinataJwt: config.pinataJwt, uploadUrl: config.pinataApiUrl,
       filesApiUrl: config.pinataFilesApiUrl, gateway: config.ipfsGateway, name: 'decentbusking-djuke-journal.json',
       requireLocalMirror: playlistBatchWorkerEnabled,
@@ -1809,6 +1817,9 @@ async function main() {
       },
       getTrack: trackId => getPlaylist().find(track => track.trackId === trackId) || null,
       canPlayRequest: request => !request.moderationBlocked && !request.durationBlocked,
+      ...(longFormEscrow ? { onLongFormSettled: () => longFormEscrow.sweep(),
+        onLongFormUndeliverable: record => longFormEscrow.refundUndeliverable(record.chainRequestId),
+        longFormRefundAfterFailures: LONG_FORM_REFUND_AFTER_FAILURES } : {}),
     });
     if (playlistBatchWorkerEnabled) {
       await verifyDjukePlaylistWorker({ provider: fulfiller.provider, workerAddress: fulfiller.address, version: process.env.DJUKE_CONTRACT_VERSION,

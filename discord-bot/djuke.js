@@ -402,7 +402,8 @@ export function createDjukeQueueReader({ rpcUrl, contractAddress, getPlaylist, p
 }
 
 export function createDjukeRuntime({ readState, readPlaybackState = readState, journal, fulfill, getTrack, onVerifiedRequests, selectRequest, refundPlaylistBatch,
-  preserveMissingRequest = () => false, canPlayRequest = () => true,
+  preserveMissingRequest = () => false, canPlayRequest = () => true, onLongFormSettled = () => {},
+  onLongFormUndeliverable = () => {}, longFormRefundAfterFailures = 3,
   minAudibleMs = 30000, timeoutMs = 10000, playbackStateCacheMs = 0, log = console }) {
   let initialized = null;
   let settling = null;
@@ -410,6 +411,15 @@ export function createDjukeRuntime({ readState, readPlaybackState = readState, j
   let pendingClaim = null;
   let restored = false;
   let pendingPlaylistCount = 0;
+  const longFormFailures = new Map();
+  const noteLongFormFailure = record => {
+    if (!record.longFormCheckout) return;
+    const failures = (longFormFailures.get(record.requestId) || 0) + 1;
+    longFormFailures.set(record.requestId, failures);
+    if (failures < longFormRefundAfterFailures) return;
+    Promise.resolve().then(() => onLongFormUndeliverable(record))
+      .catch(error => log.warn(`[djuke] Long-form ${record.requestId} surcharge refund deferred: ${error.shortMessage || error.message}`));
+  };
   let playlistModerationBlocked = false;
   const pendingUpdates = new Map();
   // Clean audible completions whose durable checkpoint is still in flight. They unlock the next lane's
@@ -471,6 +481,11 @@ export function createDjukeRuntime({ readState, readPlaybackState = readState, j
         await fulfill({ playlistLaneId: request.playlistLaneId, chainRequestId: request.chainRequestId, songId: record.songId, revision: record.revision, playId: record.playId });
         await journal.confirmFulfilled(record.requestId);
         log.info?.(`[djuke] Settlement confirmed ${record.requestId}; settlementAndCheckpointMs=${Date.now() - started}`);
+        if (request.longFormCheckout) {
+          longFormFailures.delete(record.requestId);
+          Promise.resolve().then(() => onLongFormSettled(request))
+            .catch(error => log.warn(`[djuke] Long-form ${record.requestId} surcharge release deferred: ${error.message}`));
+        }
       } catch (error) {
         if (/Paid recording changed/.test(error.shortMessage || error.message)) await journal.resetPlayed(record.requestId);
         else { log.warn(`[djuke] Fulfillment pending for ${record.requestId}: ${error.shortMessage || error.message}`); return; }
@@ -585,6 +600,7 @@ export function createDjukeRuntime({ readState, readPlaybackState = readState, j
           radioCompletionDiagnostics(play.audibleMs, play.expectedMs).short === true)) {
         await retainUpdate(record, () => journal.fail(record.requestId,
           `Long-form slot did not finish audibly (${play?.media?.reason || 'audio_evidence_missing'})`));
+        noteLongFormFailure(record);
         return;
       }
       if (record.playlistBatchId !== undefined && (!play || play.finished !== true || play.audibleMs < minAudibleMs)) {
@@ -609,6 +625,7 @@ export function createDjukeRuntime({ readState, readPlaybackState = readState, j
     },
     async fail(record, error) {
       await retainUpdate(record, () => journal.fail(record.requestId, error?.message || String(error)));
+      noteLongFormFailure(record);
       if (record.playlistBatchId && refundPlaylistBatch) await refundSuffix(record);
     },
     release(record, error) {
