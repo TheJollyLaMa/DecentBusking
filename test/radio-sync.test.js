@@ -18,7 +18,7 @@ test('cached radio importers resolve to one cache-busted live-audio controller',
     assert.ok(references.length, file);
     for (const [, reference] of references) {
       const url = new URL(reference, `https://radio.example/js/${file}`).href;
-      assert.equal(imports.get(url) || url, 'https://radio.example/js/radio-sync.js?v=20261203-quiet-votes');
+      assert.equal(imports.get(url) || url, 'https://radio.example/js/radio-sync.js?v=20261207-personal-payment');
     }
   }
 });
@@ -422,6 +422,47 @@ test('between-track messages use the song ticker and clear the bottom activity',
   vm.runInContext(`_setTrack('Now playing', 'Artist');`, context);
   assert.equal(title.textContent, 'Now playing');
   assert.equal(artist.textContent, 'Artist');
+});
+
+test('returning from a preview cancels a pending media load even when the radio is unavailable', () => {
+  const media = { paused: false, src: 'unpaid-preview', pause() { this.paused = true; },
+    removeAttribute(name) { if (name === 'src') this.src = ''; }, querySelectorAll: () => [], load() {} };
+  const context = vm.createContext({ console, performance, media, clearTimeout, setTimeout });
+  vm.runInContext(`${radioSyncSource()}
+    _audio = media; _audioPlayer = media; _mode = 'archive'; _archiveSession = { id: 'preview' };
+    _switchToken = 7; _radio = null;
+    _syncRadio = () => {}; _renderVoting = () => {}; _broadcastNowPlayingStopped = () => {};
+    returnToRadio();
+    globalThis.result = { token: _switchToken, mode: _mode, session: _archiveSession };
+  `, context);
+  assert.equal(media.paused, true);
+  assert.equal(media.src, '', 'a manual Play cannot restart the unpaid archive source while radio is unavailable');
+  assert.equal(context.result.token, 8);
+  assert.equal(context.result.mode, 'radio');
+  assert.equal(context.result.session, null);
+});
+
+test('now-playing uses the standard four-icon wallet fallback, then ENS without overwriting a newer artist', async () => {
+  const { renderWalletAddress } = await import('../js/fund-display.mjs');
+  const artist = { textContent: '', innerHTML: '' };
+  const address = `0x${'1'.repeat(40)}`;
+  const resolvers = [];
+  const context = vm.createContext({ console, performance, artist, renderWalletAddress,
+    resolveName: () => new Promise(resolve => resolvers.push(resolve)) });
+  vm.runInContext(`${radioSyncSource()}
+    _artistEl = artist; _resolveSponsorName = resolveName;
+    _setTrack('Personal song', '${address}');
+  `, context);
+  assert.equal((artist.innerHTML.match(/Ens_Eth_Breathe.png/g) || []).length, 4);
+  assert.ok(artist.innerHTML.includes('0x1111') && artist.innerHTML.includes('1111'));
+  assert.ok(!artist.innerHTML.includes(address));
+  resolvers.shift()('artist.eth');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(artist.textContent, 'artist.eth');
+  vm.runInContext(`_setTrack('Old song', '${address}'); _setTrack('New song', 'New artist');`, context);
+  resolvers.shift()('old-artist.eth');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(artist.textContent, 'New artist');
 });
 
 test('radio does not describe an offline, stalled or protected stream as an ordinary song changeover', () => {

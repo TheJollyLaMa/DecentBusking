@@ -124,7 +124,8 @@ test('archive retries transient RPC errors instead of silently dropping a track'
 test('NFT details open an accessible dialog with artwork and escaped metadata without another audio player', async () => {
   const source = fs.readFileSync(path.join(__dirname, '../js/nft-card.js'), 'utf8')
     .replace(/^(?:import .*|export \{.*\} from .*);$/gm, '').replace(/export /g, '');
-  const { buildNftShareUrl } = await import(loaderUrl);
+  const { buildNftShareUrl, nftArtistLabel } = await import(loaderUrl);
+  const { renderWalletAddress } = await import('../js/fund-display.mjs');
   const { canEditCatalogRecording } = await import('../js/live-recording-edit.mjs');
   const classes = new Set(['hidden']);
   const events = [];
@@ -198,7 +199,7 @@ test('NFT details open an accessible dialog with artwork and escaped metadata wi
     window: { DecentConfig: { chainName: 'Base Mainnet', contractAddress: '0xcontract' },
       location: { href: 'https://busking.example/app/?foo=bar' } },
     URL,
-    buildNftShareUrl,
+    buildNftShareUrl, nftArtistLabel, renderWalletAddress,
     canEditCatalogRecording,
     CustomEvent: class CustomEvent {
       constructor(type, init = {}) { this.type = type; this.detail = init.detail; this.cancelable = Boolean(init.cancelable); this.defaultPrevented = false; }
@@ -229,6 +230,11 @@ test('NFT details open an accessible dialog with artwork and escaped metadata wi
   assert.match(content.innerHTML, new RegExp(`data-credit-wallet="${creditWallet}"`));
   assert.match(content.innerHTML, /Share/);
   assert.equal(events.includes('dbusk-listen'), false);
+  await listenBtn.listeners.click({ currentTarget: listenBtn });
+  assert.match(listenStatus.textContent, /payments are unavailable/);
+  assert.equal(listenBtn.disabled, false);
+  assert.equal(events.at(-1), 'dbusk-preview-close');
+  assert.equal(panel.open, true, 'a missing payment handler cannot start playback or dismiss the card');
   await shareBtn.listeners.click();
   assert.equal(shareCalls[0].title, '<script>bad</script>');
   assert.equal(shareCalls[0].text, '<script>bad</script> by 0xartist');
@@ -259,6 +265,7 @@ test('NFT details open an accessible dialog with artwork and escaped metadata wi
   context.renderNFTCard(ownerSong);
   assert.match(content.innerHTML, /Add collaborator \/ split payments/);
   assert.match(content.innerHTML, /Exact owner song/);
+  assert.equal((content.innerHTML.match(/Ens_Eth_Breathe.png/g) || []).length, 4);
   assert.doesNotMatch(content.innerHTML, /Not registered as a DJuke song/);
   let selected;
   listeners.set('open-creator-profile', [event => { selected = event.detail; }]);

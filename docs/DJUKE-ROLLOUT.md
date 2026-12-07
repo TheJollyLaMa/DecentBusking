@@ -864,6 +864,22 @@ Incomplete metadata or unavailable content must block automatic import.
 
 ## DJuke contract and policy gates
 
+NFT-card Personal Listen is separate from radio admission. A 30-second preview
+stays bounded even when the payment service is unavailable. Listen stops the
+preview and any pending media load before catalog reads or wallet prompts, and
+starts full local playback only after a successful Base purchase receipt.
+Cancellation, missing handlers and unavailable/unregistered songs do not unlock
+free playback. No artist-owner exception applies. The page and playlist-cart
+imports must resolve to one cache-versioned personal-payment controller, not
+independent instances with duplicate payment handlers.
+
+Radio-excluded recordings may use their catalog-provided `djukeSongId` for
+Personal Listen only after the enabled on-chain song's audio CID matches the
+card. The contract quotes the price (normally 0.25 USDC; existing album pricing
+still applies). This does not submit a public radio request. Artist metadata
+or matching DJuke catalog names are preferred; raw wallet labels use the shared four-icon format and
+resolve to ENS when available.
+
 Published JollyJukeBox mappings distinguish Polygon v1.2 from Optimism
 v1.2.4-v1.2.6. The v1.2.5 and v1.2.6 ABIs accept multiple album owners;
 they do not expose retroactive artist editing or weighted share parameters.

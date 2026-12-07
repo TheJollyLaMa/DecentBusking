@@ -3,7 +3,8 @@
 // Rendered when a user clicks on a floating NFT mesh in the space field.
 
 import { fetchNFTMetaById } from './space.js?v=20261030-ad-cutoff';
-import { buildNftShareUrl } from './nft-loader.js?v=20261012-paging';
+import { buildNftShareUrl, nftArtistLabel } from './nft-loader.js?v=20261012-paging';
+import { renderWalletAddress } from './fund-display.mjs?v=20261024-djuke-labels';
 import { returnToRadio } from './radio-sync.js?v=20261030-ad-cutoff';
 import { applyCreatorWatchlistButton, creatorWatchlistEntrySnapshot, isCreatorWatchlisted, toggleCreatorWatchlist } from './watchlist.mjs?v=20261030-ad-cutoff';
 import { canEditArtwork } from './artwork-update.mjs?v=20261118-artist-artwork';
@@ -166,23 +167,29 @@ export function renderNFTCard(nft) {
       return;
     }
     _cardStatus('▶ Starting preview…');
-    document.dispatchEvent?.(new CustomEvent('dbusk-listen', { cancelable: true, detail: { nft } }));
+    if (document.dispatchEvent(new CustomEvent('dbusk-listen', { cancelable: true, detail: { nft, status: listenStatus } }))) {
+      listenStatus('Preview is unavailable. Refresh and try again.');
+    }
   });
   content.querySelector('.nft-listen-btn')?.addEventListener('click', async (event) => {
     const button = event.currentTarget;
     const isVideo = nft.videoUrl || nft.mediaType === 'video/mp4';
     const purchase = new CustomEvent('dbusk-buy-listen', { cancelable: true, detail: { nft, status: listenStatus } });
-    if (!document.dispatchEvent(purchase)) {
-      button.disabled = true;
+    button.disabled = true;
+    try {
+      if (document.dispatchEvent(purchase) || !purchase.detail.result) {
+        document.dispatchEvent(new CustomEvent('dbusk-preview-close', { detail: { nft } }));
+        listenStatus('Personal Listen payments are unavailable. Refresh and try again; no full playback was started.');
+        return;
+      }
+      _renderPreviewButton(content, false);
       const result = await purchase.detail.result;
+      if (result === 'purchased' && isVideo) panel.close();
+    } catch (error) {
+      listenStatus(error.shortMessage || error.message);
+    } finally {
       button.disabled = false;
-      if (result !== 'failed' && isVideo) panel.close();
-      return;
     }
-    const { setNowPlaying } = await import('./stage.js?v=20261030-ad-cutoff');
-    setNowPlaying({ nft, title: nft.name || nft.title, artist: nft.artist || nft.creator,
-      audioUrl: nft.videoUrl || nft.audioUrl || nft.animation_url, mediaType: nft.mediaType || (nft.videoUrl ? 'video/mp4' : '') });
-    if (isVideo) panel.close();
   });
 
   content.querySelector('.nft-mute-btn')?.addEventListener('click', async (event) => {
@@ -382,7 +389,7 @@ function _buildCardHTML(nft) {
       <dt>Network</dt><dd>${_esc(cfg.chainName || 'Base Mainnet')}</dd>
       ${nft.mintedSupply != null ? `<dt>Minted Editions</dt><dd>${_esc(String(nft.mintedSupply))}</dd>` : ''}
       <dt>Contract</dt><dd>${_esc(contractAddress || '')}</dd>
-      ${shortCreator ? `<dt>Artist</dt><dd>${_esc(nft.artist || nft.creator)}</dd>` : ''}
+      ${shortCreator ? `<dt>Artist</dt><dd>${renderWalletAddress(nftArtistLabel(nft))}</dd>` : ''}
       ${shortOwner   ? `<dt>Owner</dt><dd>${_esc(shortOwner)}</dd>`   : ''}
       <dt>Minted</dt><dd>${_esc(mintedDate)} ${ageLabel ? `<em style="color:var(--text-dim)">(${_esc(ageLabel)})</em>` : ''}</dd>
       ${royaltyRow}

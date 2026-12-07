@@ -1,9 +1,8 @@
 // On-demand personal listens: 30-second preview, then 0.25 USDC per song via DJuke.
-// Fails open to free playback whenever payments are not live, matching today's behavior.
 import { playArchiveTrack, archiveSessionId, archiveMedia, returnToRadio } from './radio-sync.js?v=20261030-ad-cutoff';
-import { setNowPlaying } from './stage.js?v=20261030-ad-cutoff';
+import { nftArtistLabel } from './nft-loader.js?v=20261012-paging';
 import { supportsDjukeAlbumsAndGas } from './djuke-version.mjs';
-import { approvalNotice, ensureBaseNetwork, retryMissingRevertData, waitForAllowance } from './base-chain.mjs?v=20261023-usdc-only';
+import { approvalNotice, ensureBaseNetwork, getBaseReadProvider, retryMissingRevertData, waitForAllowance } from './base-chain.mjs?v=20261023-usdc-only';
 import { announcePaymentCelebration } from './payment-celebration.mjs';
 import { formatUsdcUnits } from './usdc-format.mjs?v=20261017-mercury-release';
 import { createPersonalPlayRecovery, verifyPersonalPlaySession } from './personal-play-recovery.mjs?v=20261023-personal-recovery';
@@ -98,7 +97,7 @@ export function createListenPlaylist(storage = globalThis.localStorage, key = 'd
   };
 }
 
-export function createListenController({ getLive, play, freePlay, getSession, getMedia, onPreviewEnded,
+export function createListenController({ play, getSession, getMedia, onPreviewEnded,
   previewSeconds = PREVIEW_SECONDS, pollMs = 500, newSessionId = () => crypto.randomUUID() }) {
   let watch = null;
   let previewSession = null;
@@ -114,16 +113,9 @@ export function createListenController({ getLive, play, freePlay, getSession, ge
     purchasedGeneration++;
     stopWatch();
   }
-  function playFree(song) {
-    stopPurchased();
-    previewSession = null;
-    freePlay(song);
-  }
   async function playSong(song) {
-    const live = await getLive().catch(() => null);
-    const songId = live?.songIdForCid(audioCid(song.audioUrl));
-    if (!songId) { playFree(song); return 'free'; }
     const sessionId = newSessionId();
+    let ended = false;
     stopPurchased();
     previewSession = sessionId;
     play({ ...song, sessionId });
@@ -131,9 +123,11 @@ export function createListenController({ getLive, play, freePlay, getSession, ge
       if (getSession() !== sessionId) { stopWatch(); return; }
       const media = getMedia();
       if (media && media.currentTime >= previewSeconds) {
-        stopWatch();
         media.pause();
-        onPreviewEnded({ song: { ...song, songId }, resume: () => { if (getSession() === sessionId) media.play().catch(() => {}); } });
+        if (!ended) {
+          ended = true;
+          onPreviewEnded({ song });
+        }
       }
     }, pollMs);
     return 'preview';
@@ -188,15 +182,17 @@ export function createListenController({ getLive, play, freePlay, getSession, ge
   /** Cancels the current preview; returns true when a preview was still the active archive session. */
   function endPreview() {
     const active = previewSession !== null && getSession() === previewSession;
+    if (active) getMedia()?.pause();
     if (previewSession !== null) stopWatch();
     previewSession = null;
     return active;
   }
-  return { playSong, playPurchased, playFree, endPreview, checkpoint: () => checkpoint(), stop: stopPurchased };
+  return { playSong, playPurchased, endPreview, checkpoint: () => checkpoint(),
+    stop() { endPreview(); stopPurchased(); } };
 }
 
 function nftSong(nft) {
-  return { title: nft.name || nft.title || `Track #${nft.tokenId}`, artist: nft.artist || nft.creator || '',
+  return { title: nft.name || nft.title || `Track #${nft.tokenId}`, artist: nftArtistLabel(nft),
     audioUrl: nft.videoUrl || nft.audioUrl || nft.animation_url || '', mediaType: nft.mediaType || (nft.videoUrl ? 'video/mp4' : ''),
     nft };
 }
@@ -227,17 +223,40 @@ export function initListens() {
   async function getLive() {
     if (cached && Date.now() - cached.at < 60000) return cached.live;
     const address = (window.DecentConfig?.djukeContractAddress || '').toLowerCase();
-    let live = null;
-    if (service && address) {
-      const response = await fetch(`${service}/api/djuke`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
-      const snapshot = response.ok ? await response.json() : null;
-      if (snapshot?.paymentsEnabled && String(snapshot.contractAddress || '').toLowerCase() === address && Array.isArray(snapshot.tracks)) {
-        const byCid = new Map(snapshot.tracks.filter(track => track.ipfsCid).map(track => [track.ipfsCid, track.songId]));
-        live = { songIdForCid: cid => byCid.get(cid) || '' };
+    if (!service || !address) throw new Error('Personal Listen payments are not configured. Preview is still available.');
+    const response = await fetch(`${service}/api/djuke`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error('Personal Listen catalog is unavailable. Please retry; no payment was started.');
+    const snapshot = await response.json();
+    if (!snapshot?.paymentsEnabled || String(snapshot.contractAddress || '').toLowerCase() !== address || !Array.isArray(snapshot.tracks)) {
+      throw new Error('Personal Listen payments are unavailable. Preview is still available.');
+    }
+    const byCid = new Map(snapshot.tracks.filter(track => track.ipfsCid).map(track => [track.ipfsCid, track]));
+    cached = { at: Date.now(), live: byCid };
+    return byCid;
+  }
+  async function resolvePaidSong(song) {
+    const live = await getLive();
+    const cid = audioCid(song.audioUrl);
+    const track = live.get(cid);
+    const catalogId = track?.songId;
+    const songId = catalogId || song.nft?.djukeSongId;
+    if (!/^0x[0-9a-fA-F]{64}$/.test(songId || '')) {
+      throw new Error('This recording is not registered for Personal Listen. Preview is still available.');
+    }
+    // The radio catalog omits long-form recordings; verify their personal-listen identity on-chain.
+    if (!catalogId) {
+      const registry = new ethers.Contract(cfg.djukeContractAddress,
+        ['function getSong(bytes32) view returns((string audioURI,bool enabled,address[] recipients,uint16[] sharesBps))'],
+        getBaseReadProvider({ ethers }));
+      const registered = await registry.getSong(songId);
+      if (!cid || !registered.enabled || audioCid(registered.audioURI) !== cid) {
+        throw new Error('The registered song does not match this recording. No payment was started.');
       }
     }
-    cached = { at: Date.now(), live };
-    return live;
+    const needsName = song.artist === 'Unknown artist' || /^0x[0-9a-f]{40}$/i.test(song.artist);
+    const catalogName = [track?.artist, track?.uploader].find(name =>
+      typeof name === 'string' && name.trim() && !/^0x[0-9a-f]{40}$/i.test(name.trim()));
+    return { ...song, songId, artist: needsName && catalogName ? catalogName.trim() : song.artist };
   }
   const contracts = () => {
     const signer = window._wallet?.signer;
@@ -249,16 +268,14 @@ export function initListens() {
   const ensureWallet = async () => { if (!window._wallet?.signer) await window._wallet?.connect?.(); return contracts(); };
 
   const controller = createListenController({
-    getLive,
     play: song => playArchiveTrack({ title: song.title, artist: song.artist, audioUrl: httpUrl(song.audioUrl),
       mediaType: song.mediaType, nft: song.nft || null, sessionId: song.sessionId, onEnded: song.onEnded }),
-    freePlay: song => setNowPlaying(song),
     getSession: archiveSessionId,
     getMedia: archiveMedia,
-    onPreviewEnded: ({ song, resume }) => {
+    onPreviewEnded: ({ song }) => {
       // An open NFT card handles the end of its own preview with its Play button.
       if (!document.dispatchEvent(new CustomEvent('dbusk-preview-ended', { cancelable: true, detail: { song } }))) return;
-      pendingGate = { song, resume };
+      pendingGate = { song };
       gateText.textContent = supportsDjukeAlbumsAndGas(cfg.djukeContractVersion)
         ? `Personal listen for ${song.title}. The current creator price will be quoted before payment.`
         : `That was your 30-second preview of \u201c${song.title}\u201d. Keep listening for ${formatUsdc(LISTEN_PRICE_UNITS)} USDC \u2014 90% goes to the artist.`;
@@ -416,26 +433,20 @@ export function initListens() {
       status('Playlists are no longer shown in the DJuke panel.');
       return;
     }
-    const live = await getLive().catch(() => null);
-    const songId = song.songId || live?.songIdForCid(audioCid(song.audioUrl));
-    if (!songId) { status('Personal playlists open when DJuke payments are live.'); return; }
     try {
-      status(playlist.add({ ...song, songId }) ? 'Added to your listen cart. Named saves support up to 24 songs; listen carts support 50.' : 'Already in your listen cart.');
+      const paidSong = await resolvePaidSong(song);
+      status(playlist.add(paidSong) ? 'Added to your listen cart. Named saves support up to 24 songs; listen carts support 50.' : 'Already in your listen cart.');
       renderPlaylist();
     } catch (error) { status(error.message); }
   }
 
   document.getElementById('listen-gate-pay').addEventListener('click', async () => {
     if (!pendingGate || busy) return;
-    busy = true;
     try {
-      await purchaseListens({ ...(await ensureWallet()), songIds: [pendingGate.song.songId], onStep: text => { gateStatus.textContent = text; } });
-      gate.close();
-      pendingGate.resume();
-      pendingGate = null;
+      await buyFullListen(pendingGate.song, text => { gateStatus.textContent = text; });
     } catch (error) {
       gateStatus.textContent = error.shortMessage || error.reason || error.message;
-    } finally { busy = false; }
+    }
   });
   document.getElementById('listen-gate-add').addEventListener('click', () => {
     if (pendingGate) addToPlaylist(pendingGate.song, text => { gateStatus.textContent = text; });
@@ -456,25 +467,25 @@ export function initListens() {
   });
   document.addEventListener('dbusk-listen', event => {
     event.preventDefault();
+    const status = event.detail.status || (text => console.warn('[listens]', text));
+    if (busy) { status('A payment is in progress. Finish or cancel it before starting another preview.'); return; }
     const song = nftSong(event.detail.nft);
     controller.playSong(song).then(mode => {
       document.dispatchEvent(new CustomEvent('dbusk-listen-started', { detail: { mode, song } }));
-    });
+    }).catch(error => status(error.message));
   });
   // Single-view Play: pay for one full listen up front, then play from the start without a preview gate.
   async function buyFullListen(song, status) {
     if (busy) throw new Error('A payment is already in progress');
-    const live = await getLive().catch(() => null);
-    const songId = live?.songIdForCid(audioCid(song.audioUrl));
-    if (!songId) { controller.playFree(song); status('Playing the full track.'); return 'free'; }
-    // Cancel the active archive preview before opening the wallet so the user is not
-    // left with a half-complete 30-second preview while waiting for a transaction.
-    controller.endPreview();
     busy = true;
-    renderPlaylist();
     try {
+      // Returning also invalidates an in-flight media load before any catalog or wallet await.
+      if (controller.endPreview()) returnToRadio();
+      renderPlaylist();
+      status('Checking Personal Listen availability\u2026');
+      const paidSong = await resolvePaidSong(song);
       status('Opening your wallet\u2026');
-      await purchaseRecoverableListens([{ ...song, songId }], status);
+      await purchaseRecoverableListens([paidSong], status);
       if (gate.open) gate.close();
       pendingGate = null;
       status('Enjoy the full track!');
@@ -492,7 +503,6 @@ export function initListens() {
   document.addEventListener('dbusk-preview-close', () => {
     if (controller.endPreview()) returnToRadio();
   });
-  getLive().catch(() => {});
   document.addEventListener('dbusk-playlist-add', event => {
     event.preventDefault();
     addToPlaylist(nftSong(event.detail.nft), event.detail.status || (() => {}));

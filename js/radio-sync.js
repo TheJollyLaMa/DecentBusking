@@ -13,6 +13,7 @@ import { createLiveAudioListener, createLiveAudioFaultSlate } from './live-audio
 import { createLivePublisherPresence } from './live-publisher-presence.mjs?v=20261114-monitor-mix';
 import { createPublicBroadcastListener, getAudibleBroadcast } from './public-broadcast-client.mjs?v=20261125-song-tail';
 import { createPublicRadioVideo } from './public-radio-video.mjs';
+import { renderWalletAddress } from './fund-display.mjs?v=20261024-djuke-labels';
 
 const POLL_MS = 8_000;
 const FADE_IN_MS = 600;
@@ -46,6 +47,7 @@ let _publicRadioVideo, _publicRadioVideoActive = false;
 let _videoHidden = false;
 const _sponsorEnsCache = new Map();
 const _sponsorEnsPending = new Map();
+let _artistGeneration = 0;
 
 function _notifyRadioSourceMode() {
   if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('radio-source-mode-change', { detail: _mode }));
@@ -93,7 +95,9 @@ export function formatRadioSponsor(sponsor, ensName = '') {
 
 async function _resolveSponsorName(wallet) {
   const key = String(wallet || '').toLowerCase();
-  if (!/^0x[0-9a-f]{40}$/.test(key) || _sponsorEnsCache.has(key) || _sponsorEnsPending.has(key)) return null;
+  if (!/^0x[0-9a-f]{40}$/.test(key)) return null;
+  if (_sponsorEnsCache.has(key)) return _sponsorEnsCache.get(key);
+  if (_sponsorEnsPending.has(key)) return _sponsorEnsPending.get(key);
   const provider = workerEnsProvider;
   const task = (async () => {
     try {
@@ -762,6 +766,10 @@ export function playArchiveTrack({ title, artist, audioUrl, mediaType, nft = nul
 
 export function returnToRadio() {
   if (_mode !== 'archive') return;
+  _stopAudio();
+  _audio.removeAttribute('src');
+  _audio.querySelectorAll('source').forEach(source => source.remove());
+  _audio.load();
   _archiveSession = null;
   _radioBtn?.classList.add('hidden');
   _mode = 'radio';
@@ -1725,8 +1733,17 @@ function _setLabel(text) {
 }
 
 function _setTrack(title, artist) {
+  const generation = ++_artistGeneration;
   if (_titleEl) _titleEl.textContent = title || '—';
-  if (_artistEl) _artistEl.textContent = artist || '';
+  if (!_artistEl) return;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(artist || '')) {
+    _artistEl.textContent = artist || '';
+    return;
+  }
+  _artistEl.innerHTML = renderWalletAddress(artist);
+  void _resolveSponsorName(artist).then(name => {
+    if (name && generation === _artistGeneration) _artistEl.textContent = name;
+  });
 }
 
 function _setActivity(text) {
