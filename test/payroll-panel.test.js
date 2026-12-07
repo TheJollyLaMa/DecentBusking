@@ -256,9 +256,9 @@ test('Left Ankh keeps tally and owner-only admin/payroll without a redundant rep
   menu.children[3].listeners.get('click')({ stopPropagation() {} });
   assert.deepEqual(dispatched, ['open-dbusker-admin']);
   events.get('payroll-queue-status')({ detail: { count: 3 } });
-  assert.equal(menu.children[2].children[0].textContent, ' - 3 unpaid');
+  assert.equal(menu.children[2].children[0].textContent, '3');
   events.get('payroll-queue-status')({ detail: { error: 'offline' } });
-  assert.equal(menu.children[2].children[0].textContent, ' - unavailable');
+  assert.equal(menu.children[2].children[0].textContent, '!');
   wallet.address = `0x${'1'.repeat(40)}`;
   events.get('wallet-connected')();
   assert.equal(menu.children[1].hidden, true);

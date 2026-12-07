@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { openIssueHelper } from '../../js/issue-helper.mjs';
-import { initPayrollNotice } from '../../js/payroll-notice.mjs';
+import { initPayrollNotice, weeklyPayrollFunds } from '../../js/payroll-notice.mjs';
 
 test('public helper gates exact copy/GitHub preview, invalidates edits and discards separate reports', async () => {
   const dom = new JSDOM('<button id="entry">Report</button>', { url: 'https://example.invalid' });
@@ -70,6 +70,7 @@ test('owner badge polls only while eligible, distinguishes failure, and ignores 
       if (chainUnavailable) throw new Error('Base verification offline');
       return { verified: true, pending: [{}, {}] };
     },
+    readWeeklyStatus: async () => [],
   });
   assert.equal(calls, 0);
   owner = true;
@@ -88,14 +89,79 @@ test('owner badge polls only while eligible, distinguishes failure, and ignores 
   document.dispatchEvent(new dom.window.Event('wallet-connected'));
   resolve({ ok: false, status: 503 });
   await new Promise(done => setImmediate(done));
-  assert.equal(notices.at(-1).count, null);
+  assert.equal(notices.at(-1).count, 0);
   assert.match(notices.at(-1).error, /unavailable/);
   chainUnavailable = true;
   document.dispatchEvent(new dom.window.Event('visibilitychange'));
   resolve({ ok: true, json: async () => ({ pending: [] }) });
   await new Promise(done => setImmediate(done));
-  assert.equal(notices.at(-1).count, null);
+  assert.equal(notices.at(-1).count, 0);
   assert.match(notices.at(-1).error, /unavailable/);
   stop();
   dom.window.close();
+});
+
+test('weekly reminder uses unpaid commitments, not live estimates, and rejects unavailable or mismatched state', () => {
+  const config = { routerAddress: '0x' + '1'.repeat(40), radioFunds: { playback: 'dbusk-playback', topTen: 'dbusk-top10' } };
+  const state = { ready: true, chainId: 8453, routerAddress: config.routerAddress, timeZone: 'America/New_York',
+    funds: { playback: { slug: 'dbusk-playback', reservedUnits: '704595', budgetUnits: '35481' },
+      top10: { slug: 'dbusk-top10', reservedUnits: '13890625', budgetUnits: '109375' } } };
+  assert.deepEqual(weeklyPayrollFunds(state, config), ['Playback', 'Top10']);
+  state.funds.playback.reservedUnits = '0';
+  assert.deepEqual(weeklyPayrollFunds(state, config), ['Top10']);
+  state.funds.top10.reservedUnits = '0';
+  assert.deepEqual(weeklyPayrollFunds(state, config), [], 'current-week budget is not payable payroll');
+  for (const changes of [{ ready: false }, { chainId: 1 }, { routerAddress: '0x' + '2'.repeat(40) }, { lastError: 'RPC offline' }, { funds: {} }]) {
+    assert.throws(() => weeklyPayrollFunds({ ...state, ...changes }, config), /unavailable|mismatched/);
+  }
+});
+
+test('weekly work appears while repo checks wait, survives repo failure, and clears after settlement refresh', async () => {
+  const dom = new JSDOM('', { pretendToBeVisual: true });
+  const { document } = dom.window;
+  const notices = [];
+  let rejectRepo, weekly = ['Playback', 'Top10'], repoFails = true;
+  document.addEventListener('payroll-queue-status', e => notices.push(e.detail));
+  const stop = initPayrollNotice({ document, window: dom.window, isAdmin: () => true,
+    fetchQueue: () => repoFails ? new Promise((_, reject) => { rejectRepo = reject; }) : Promise.resolve({ ok: true, json: async () => ({}) }),
+    readStatus: async () => ({ verified: true, pending: [] }),
+    readWeeklyStatus: async () => weekly,
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(notices.at(-1).count, 2, 'weekly reminder must not wait for repository RPC');
+  rejectRepo(new Error('repository unavailable'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(notices.at(-1).count, 2);
+  assert.match(notices.at(-1).error, /Repository unavailable/);
+  weekly = [];
+  repoFails = false;
+  document.dispatchEvent(new dom.window.Event('payroll-updated'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(notices.at(-1).count, 0);
+  assert.equal(notices.at(-1).error, '');
+  stop();
+  dom.window.close();
+});
+
+test('a wallet reconnect during an in-flight request queues a fresh read and suppresses the old response', async () => {
+  const dom = new JSDOM('', { pretendToBeVisual: true });
+  const { document } = dom.window;
+  let owner = true, calls = 0, release;
+  const notices = [];
+  document.addEventListener('payroll-queue-status', e => notices.push(e.detail));
+  const stop = initPayrollNotice({ document, window: dom.window, isAdmin: () => owner,
+    fetchQueue: async () => ({ ok: true, json: async () => ({}) }),
+    readStatus: async () => ({ verified: true, pending: [] }),
+    readWeeklyStatus: () => ++calls === 1 ? new Promise(resolve => { release = resolve; }) : Promise.resolve(['Top10']),
+  });
+  owner = false;
+  document.dispatchEvent(new dom.window.Event('wallet-disconnected'));
+  owner = true;
+  document.dispatchEvent(new dom.window.Event('wallet-connected'));
+  release(['Playback', 'Top10']);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
+  assert.equal(notices.at(-1).count, 1);
+  assert.equal(notices.some(n => n.count === 2), false);
+  stop(); dom.window.close();
 });
