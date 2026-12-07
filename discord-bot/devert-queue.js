@@ -49,14 +49,14 @@ export function paidAdvertTrack(request, resolveCampaignMedia = () => null) {
 }
 
 export function createDevertQueueReader({ provider, contractAddress, contract, paymentsEnabled = false,
-  getApprovedCampaignIds = () => [], getPlaybackStatus = () => ({ ready: true, reason: null }), cacheMs = 0, version = 1 }) {
+  getApprovedCampaignIds = () => [], getRefundRequestIds = () => [],
+  getPlaybackStatus = () => ({ ready: true, reason: null }), cacheMs = 0, version = 1 }) {
   if (!isAddress(contractAddress) || /^0x0{40}$/i.test(contractAddress)) throw new Error('Invalid paid advert queue address');
   const abi = devertQueueAbi(version);
   const queue = contract || new Contract(contractAddress, abi, provider);
-  let task;
-  let cached;
-  let cachedAt = 0;
-  const read = async () => {
+  const tasks = new Map();
+  const snapshots = new Map();
+  const read = async includeRecentRefunds => {
     if (Number((await provider.getNetwork()).chainId) !== 8453) throw new Error('Paid advert queue is Base-only');
     const blockNumber = await provider.getBlockNumber() - 1;
     const before = await provider.getBlock(blockNumber);
@@ -74,9 +74,20 @@ export function createDevertQueueReader({ provider, contractAddress, contract, p
       throw new Error('Invalid paid advert queue snapshot');
     }
     const requests = [], recentRefunds = [];
+    const refundIds = includeRecentRefunds
+      ? Array.from({ length: Math.min(128, head) }, (_, i) => Math.max(0, head - 128) + i)
+      : [...new Set(getRefundRequestIds())]
+        .filter(value => typeof value === 'string' && /^\d+$/.test(value))
+        .map(Number)
+        .filter(n => Number.isSafeInteger(n) && n >= Math.max(0, head - 128) && n < head)
+        .slice(-128);
+    const requestIds = [...new Set([
+      ...Array.from({ length: next - head }, (_, i) => head + i),
+      ...refundIds,
+    ])].sort((a, b) => a - b);
     const rows = [];
-    for (let start = Math.max(0, head - 128); start < next; start += 8) {
-      const ids = Array.from({ length: Math.min(8, next - start) }, (_, i) => start + i);
+    for (let start = 0; start < requestIds.length; start += 8) {
+      const ids = requestIds.slice(start, start + 8);
       rows.push(...await Promise.all(ids.map(async n => ({ n, raw: await queue.getRequest(n, options) }))));
     }
     const removed = new Map();
@@ -126,11 +137,20 @@ export function createDevertQueueReader({ provider, contractAddress, contract, p
       pendingCount, priceUnits: price.toString(), immediatePriceUnits: version === 2 ? (BigInt(price) * 2n).toString() : null,
       paused, paymentsEnabled: version === 2 && paymentsEnabled && !paused && next - head < 128 };
   };
-  return async () => {
+  return async ({ includeRecentRefunds = true } = {}) => {
     let state;
-    if (cached && Date.now() - cachedAt < cacheMs) state = structuredClone(cached);
+    const key = includeRecentRefunds ? 'history' : 'active';
+    const cached = snapshots.get(key);
+    if (cached && Date.now() - cached.cachedAt < cacheMs) state = structuredClone(cached.state);
     else {
-      task ||= read().then(state => { cached = state; cachedAt = Date.now(); return state; }).finally(() => { task = null; });
+      let task = tasks.get(key);
+      if (!task) {
+        task = read(includeRecentRefunds).then(state => {
+          snapshots.set(key, { state, cachedAt: Date.now() });
+          return state;
+        }).finally(() => { tasks.delete(key); });
+        tasks.set(key, task);
+      }
       state = await task;
     }
     const playback = getPlaybackStatus();
@@ -197,6 +217,7 @@ export function createDevertQueueRuntime({ readState, store, contract, isCampaig
     fail: runtime.fail,
     release: runtime.release,
     hasPendingSelection: runtime.hasPendingSelection,
+    getJournalState: runtime.getJournalState,
     prepareForDeployment: runtime.prepareForDeployment,
     async prepareCampaignRemoval(campaignId) {
       const id = String(campaignId);

@@ -243,7 +243,7 @@ test('paid advert snapshot verifies Base confirmation, count, price and immutabl
     approvedCampaigns: async (_, options) => { tags.push(options.blockTag); return true; },
     getRequest: async (_, options) => { tags.push(options.blockTag); return raw; } };
   const read = createDevertQueueReader({ provider, contract, contractAddress: queueAddress, paymentsEnabled: true, version: 2,
-    getApprovedCampaignIds: () => ['9'] });
+    getApprovedCampaignIds: () => ['9'], getRefundRequestIds: () => ['0'] });
   const state = await read();
   assert.equal(state.blockNumber, 19);
   assert.equal(state.requests[0].audioURI, 'ipfs://approved-ad');
@@ -275,6 +275,30 @@ test('paid advert snapshot verifies Base confirmation, count, price and immutabl
   assert.equal(offline.requests.length, 1, 'pending funds remain visible during an outage');
   ready = true;
   assert.equal((await cached()).paymentsEnabled, true, 'availability is checked even for cached chain data');
+});
+
+test('paid advert reader fetches pending requests and journaled refunds without scanning unrelated history', async () => {
+  const { createDevertQueueReader } = await import('../discord-bot/devert-queue.js');
+  const { DEVERT_QUEUE_USDC } = await import('../js/devert-queue.mjs');
+  const fetched = [];
+  const provider = { getNetwork: async () => ({ chainId: 8453n }), getBlockNumber: async () => 500,
+    getBlock: async () => ({ hash: 'stable' }) };
+  const contract = {
+    headRequestId: async () => 500n, nextRequestId: async () => 502n, pendingCount: async () => 2n,
+    quote: async () => 1000000n, paused: async () => false, paymentToken: async () => DEVERT_QUEUE_USDC,
+    removedCampaigns: async id => id === '9',
+    getRequest: async (id, options) => {
+      fetched.push(Number(id));
+      return { campaignId: BigInt(id) === 400n ? 9n : 8n, payer: buyer, amount: 1000000n, status: 0n,
+        title: 'Approved advert', audioURI: 'ipfs://approved-ad', advertiser };
+    },
+  };
+  const read = createDevertQueueReader({ provider, contract, contractAddress: queueAddress, version: 1,
+    getRefundRequestIds: () => ['400', 'invalid', '999999999999999999999999'] });
+  const state = await read({ includeRecentRefunds: false });
+  assert.deepEqual(fetched, [400, 500, 501]);
+  assert.deepEqual(state.requests.map(request => request.chainRequestId), ['500', '501']);
+  assert.deepEqual(state.recentRefunds.map(request => request.chainRequestId), ['400']);
 });
 
 test('paid advert checkout reserves exact Base USDC, simulates before send and requires a request receipt', async () => {
@@ -511,7 +535,11 @@ test('played paid requests remain checkpointed when removal has made them refund
   let saved;
   let settlements = 0;
   const runtime = createDevertQueueRuntime({
-    readState: async () => ({ paused: false, requests: [], recentRefunds: [refundable] }),
+    readState: async () => {
+      const active = runtime.getJournalState().filter(record => record.state === 'played');
+      assert.deepEqual(active.map(record => record.chainRequestId), [refundable.chainRequestId]);
+      return { paused: false, requests: [], recentRefunds: [refundable] };
+    },
     store: {
       restore: async () => ({ schemaVersion: 1, records: [{
         ...refundable, state: 'played', playId: 'already-played', attempts: 1,

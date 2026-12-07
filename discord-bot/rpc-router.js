@@ -91,8 +91,8 @@ export function classifyRpcError(error) {
   const message = `${error?.message || ''} ${typeof error?.data === 'string' ? error.data : ''}`;
   if (RANGE_TEXT.test(message)) return 'range';
   if (EXHAUSTED_TEXT.test(message)) return 'exhausted';
-  if (UNSUPPORTED_TEXT.test(message)) return 'unsupported';
   if (RATE_LIMIT_CODES.has(Number(error?.code)) || RATE_LIMIT_TEXT.test(message)) return 'limit';
+  if (UNSUPPORTED_TEXT.test(message)) return 'unsupported';
   return 'final';
 }
 

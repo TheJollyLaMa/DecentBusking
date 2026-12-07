@@ -1840,6 +1840,10 @@ async function main() {
     const canFulfill = !!(readDevertState && devertSchedulerPrivateKey && checkpointMirror && config.pinataJwt && devertRemovals);
     readDevertQueue = createDevertQueueReader({ provider, contractAddress: paidAdAddress, version: paidAdVersion,
       paymentsEnabled: canFulfill && process.env.DEVERT_QUEUE_PAYMENTS_ENABLED === 'true',
+      getRefundRequestIds: () => (paidAdRuntime?.getJournalState() || [])
+        .filter(record => ['playing', 'played'].includes(record.state) &&
+          record.requestId?.startsWith(`8453:${paidAdAddress.toLowerCase()}:`))
+        .map(record => record.chainRequestId),
       getPlaybackStatus: () => {
         if (!canFulfill) return { ready: false, reason: 'Paid advert worker is not configured' };
         if (!checkpointMirror.status().available) return { ready: false, reason: 'Local checkpoint mirror is offline' };
@@ -1880,7 +1884,8 @@ async function main() {
         tags: { app: 'decentbusking', kind: paidAdVersion === 1 ? 'devert-paid-journal'
           : `devert-paid-${paidAdAddress.toLowerCase()}`, schema: '1' },
         serialize: value => value, deserialize: value => value, beforeUpload: (bytes, options) => checkpointMirror.mirror(bytes, options) });
-      const paidAdRuntimeBase = createDevertQueueRuntime({ readState: readConfirmedQueue, store, contract: queueContract,
+      const paidAdRuntimeBase = createDevertQueueRuntime({
+        readState: () => readConfirmedQueue({ includeRecentRefunds: false }), store, contract: queueContract,
         isCampaignRemoved: campaignId => campaignContentBlocked(campaignId) || devertRemovals.isRemoved(campaignId),
         resolveCampaignMedia: (campaign, cid) => resolveDevertCampaignMedia(campaign, cid, {
           playlist: getPlaybackPlaylist(), nfts: (_nftCatalog || []).map(nft => _contentReview ? _contentReview.apply(nft) : nft),
