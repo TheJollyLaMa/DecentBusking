@@ -57,7 +57,7 @@ import {
 
 import http from 'http'; 
 import fs from 'node:fs';
-import { Contract, Interface, Wallet, id } from 'ethers';
+import { Contract, Interface, Wallet, id, isAddress } from 'ethers';
 import * as ethers from 'ethers';
 import { createPaymentLedger, verifyRepositoryPayment } from './payment-ledger.js';
 import { createTipLedger } from './tip-ledger.js';
@@ -122,6 +122,8 @@ import { createDevertRemovals } from './devert-removals.js';
 import { createContentReview, contentReviewCodec } from './content-review.js';
 import { contentCid, radioContentAllowed } from '../js/content-review.mjs';
 import { recordingDurationReason } from '../js/radio-duration.mjs';
+import { LONG_FORM_CHECKOUT_ABI, LONG_FORM_FEE_UNITS } from '../js/djuke-longform.mjs';
+import { createLongFormQuotes } from './djuke-longform.js';
 import { ensureCheckpointGroups } from './checkpoint-groups.js';
 import { createMintTransactionVerifier, createArtworkUpdateTransactionVerifier, createWorkerRequestHandler } from './ipfs-worker.js';
 import { buildMintEmbed, buildMintRequestComponents } from './embed.js';
@@ -1629,6 +1631,18 @@ async function main() {
     requireReviewedSongs([input.songId]);
     return readDjukeGasQuote(input);
   } : null;
+  const longFormAddress = process.env.DJUKE_LONG_FORM_CHECKOUT_ADDRESS;
+  if (longFormAddress && (!isAddress(longFormAddress) || !sponsoredDjuke || !quoteSigner)) {
+    throw new Error('Long-form checkout requires a valid Base address and sponsored DJuke v0.5');
+  }
+  const longFormCheckout = longFormAddress ? new Contract(longFormAddress, LONG_FORM_CHECKOUT_ABI,
+    quoteSigner.provider) : null;
+  const getDjukeLongFormQuote = longFormCheckout ? createLongFormQuotes({
+    checkout: longFormCheckout,
+    djuke: new Contract(djukeAddress, [...DJUKE_ABI, ...DJUKE_GAS_ABI, 'function fundRouter() view returns(address)'], quoteSigner),
+    signer: quoteSigner, readGasQuote: readDjukeGasQuote,
+    getTrack: songId => getPlaybackPlaylist().find(track => id(track.trackId).toLowerCase() === songId.toLowerCase() && radioContentAllowed(track)),
+  }) : null;
   const playlistContractEnabled = process.env.DJUKE_PLAYLIST_BATCH_ENABLED === 'true' &&
     ['0.4', '0.5'].includes(process.env.DJUKE_CONTRACT_VERSION) &&
     process.env.DJUKE_PLAYLIST_BATCH_VERSION === process.env.DJUKE_CONTRACT_VERSION &&
@@ -1670,6 +1684,7 @@ async function main() {
     return readDjukePlaylistGasQuote(input);
   } : null;
   const readDjukeQueueState = djukeAddress ? createDjukeQueueReader({
+    longFormCheckout,
     provider: getRpcRouter().provider('read', 'djuke-reader'), contractAddress: djukeAddress,
     playlistLaneEnabled: playlistBatchWorkerEnabled,
     getPlaylistBatches: () => {
@@ -1707,18 +1722,24 @@ async function main() {
     },
   }) : undefined;
   const readDjukeState = readDjukeQueueState ? Object.assign(async () => {
+    if (getDjukeLongFormQuote) await getDjukeLongFormQuote.checkConfiguration();
     const snapshot = await readDjukeQueueState();
     const tracks = new Map(getPlaybackPlaylist().map(track => [id(track.trackId).toLowerCase(), track]));
     return { ...snapshot,
+      ...(longFormCheckout ? { longFormCheckoutAddress: longFormAddress, longFormFeeUnits: String(LONG_FORM_FEE_UNITS) } : {}),
       tracks: snapshot.tracks.filter(entry => {
         const track = tracks.get(entry.songId.toLowerCase());
-        return track && radioContentAllowed(track) && !recordingDurationReason(track);
-      }),
+        return track && radioContentAllowed(track) && !recordingDurationReason(track, {
+          longForm: !!longFormCheckout && track.durationSeconds > 600,
+        });
+      }).map(entry => ({ ...entry, longForm: tracks.get(entry.songId.toLowerCase()).durationSeconds > 600 })),
       requests: snapshot.requests.map(request => {
       const track = tracks.get(request.songId.toLowerCase());
       const blocked = track && !radioContentAllowed(track);
-      return blocked ? { ...request, trackId: track.trackId, title: track.title,
-        playable: false, moderationBlocked: true, moderationReason: 'Blocked by content review; owner review required' } : request;
+      if (blocked) return { ...request, trackId: track.trackId, title: track.title,
+        playable: false, moderationBlocked: true, moderationReason: 'Blocked by content review; owner review required' };
+      const durationReason = track && recordingDurationReason(track, { longForm: !!request.longFormCheckout && track.durationSeconds > 600 });
+      return durationReason ? { ...request, playable: false, durationBlocked: true, durationReason } : request;
     }) };
   }, { invalidate: (...args) => readDjukeQueueState.invalidate(...args) }) : undefined;
   const syncDevertDjukeBoosts = () => {
@@ -1787,7 +1808,7 @@ async function main() {
           djukeState: state, inFlightRequests: _devertBoostsInFlight });
       },
       getTrack: trackId => getPlaylist().find(track => track.trackId === trackId) || null,
-      canPlayRequest: request => !request.moderationBlocked,
+      canPlayRequest: request => !request.moderationBlocked && !request.durationBlocked,
     });
     if (playlistBatchWorkerEnabled) {
       await verifyDjukePlaylistWorker({ provider: fulfiller.provider, workerAddress: fulfiller.address, version: process.env.DJUKE_CONTRACT_VERSION,
@@ -2503,6 +2524,7 @@ async function main() {
     getCanopyPinnerManifest,
     canopyPinnerNetwork,
     getDjukeGasQuote,
+    getDjukeLongFormQuote,
     onReviewedAlbumImport: async () => {
       if (!playlistReady) throw new Error('Playlist is restoring; retry shortly');
       if (!queueReviewedAlbumImport) throw new Error('Reviewed album import is not configured');

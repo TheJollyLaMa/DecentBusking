@@ -14,6 +14,7 @@ import { createLivePublisherPresence } from './live-publisher-presence.mjs?v=202
 import { createPublicBroadcastListener, getAudibleBroadcast } from './public-broadcast-client.mjs?v=20261125-song-tail';
 import { createPublicRadioVideo } from './public-radio-video.mjs';
 import { renderWalletAddress } from './fund-display.mjs?v=20261024-djuke-labels';
+import { LONG_FORM_SLOT_SECONDS, LONG_FORM_FADE_SECONDS } from './djuke-longform.mjs';
 
 const POLL_MS = 8_000;
 const FADE_IN_MS = 600;
@@ -206,6 +207,7 @@ let _preload = null;
 let _activeBlobUrl = null;
 const _transitionLog = [];
 let _radioAd = null;
+let _longFormFade = 1;
 let _endedRadioAdPlayId = null;
 let _adTransition = null;
 let _adExitTransition = null;
@@ -215,7 +217,7 @@ function _applyRadioVolume() {
   _adTransition?.setVolume(_mode === 'radio' && !_radioMuted ? _radioVolume : 0);
   if (!_audio) return;
   _audio.muted = _mode === 'archive' ? _archiveMuted : _radioMuted;
-  _audio.volume = _fadeLevel * (_mode === 'archive' ? 1 : _radioVolume);
+  _audio.volume = _fadeLevel * (_mode === 'archive' ? 1 : _radioVolume * _longFormFade);
 }
 
 function _broadcastNowPlaying(detail) {
@@ -1104,6 +1106,7 @@ function _syncRadio(message) {
       videoUrl: _radio.videoUrl || (_mediaTypeForTrack(_radio) === 'video/mp4' ? _gatewayUrl(_radio.ipfsCid) : ''),
       ipfsCid: _radio.ipfsCid || null,
       isDevert: _radio.isDevert === true,
+      longFormSlot: _radio.longFormSlot === true,
       nft: null,
     },
   });
@@ -1223,6 +1226,7 @@ function _onEnded(event) {
 function _clearRadioAd() {
   clearTimeout(_radioAd?.timer);
   _radioAd = null;
+  _longFormFade = 1;
 }
 
 function _playAdTransition() {
@@ -1233,7 +1237,13 @@ function _playAdTransition() {
 
 function _checkRadioAdLimit() {
   if (!_radioAd || _mode !== 'radio') return;
-  if (_audio.currentTime >= DEVERT_MAX_AD_SECONDS ||
+  const maxSeconds = _radioAd.maxSeconds || DEVERT_MAX_AD_SECONDS;
+  if (_radioAd.longForm) {
+    const remaining = Math.min(maxSeconds - _audio.currentTime, (_radioAd.deadline - performance.now()) / 1000);
+    _longFormFade = Math.max(0, Math.min(1, remaining / LONG_FORM_FADE_SECONDS));
+    _applyRadioVolume();
+  }
+  if (_audio.currentTime >= maxSeconds ||
       performance.now() >= _radioAd.deadline) {
     _onEnded();
     if (_radio && _radio.playId !== _loadedPlayId) _syncRadio();
@@ -1254,9 +1264,11 @@ function _scheduleRadioAdLimit() {
 function _armRadioAd(nowPlaying, offset) {
   _clearRadioAd();
   if (_publicBroadcastActive) return;
-  if (_mode !== 'radio' || !nowPlaying?.isDevert) return;
-  const remainingMs = Math.max(0, DEVERT_MAX_AD_SECONDS - Math.max(offset, _audio.currentTime || 0)) * 1000;
-  _radioAd = { playId: nowPlaying.playId, deadline: performance.now() + remainingMs, timer: null };
+  if (_mode !== 'radio' || !nowPlaying?.isDevert && !nowPlaying?.longFormSlot) return;
+  const maxSeconds = nowPlaying.longFormSlot ? LONG_FORM_SLOT_SECONDS : DEVERT_MAX_AD_SECONDS;
+  const remainingMs = Math.max(0, maxSeconds - Math.max(offset, _audio.currentTime || 0)) * 1000;
+  _radioAd = { playId: nowPlaying.playId, maxSeconds, longForm: !!nowPlaying.longFormSlot,
+    deadline: performance.now() + remainingMs, timer: null };
   _scheduleRadioAdLimit();
   _checkRadioAdLimit();
 }

@@ -48,6 +48,25 @@ function service(url) {
   return Promise.resolve({ ok: true, json: async () => body });
 }
 
+test('long-form selectors show the full $3.25 total and keep the radio surcharge outside playlist drafts', async () => {
+  const { mount } = await import('../js/djuke-widget.mjs');
+  const { element } = environment();
+  const controller = mount(element, { config, fetch: async url => url.includes('playlist-readiness') ? service(url)
+    : ({ ok: true, json: async () => ({ ...snapshot, tracks: [{ ...snapshot.tracks[0], longForm: true }] }) }) });
+  await tick();
+  const section = element.shadowRoot.children[1];
+  const select = section.querySelector('[data-song]');
+  assert.match(select.children[1].textContent, /long-form, \$3 extra; 20 min max/);
+  select.value = 'song';
+  select.dispatchEvent(new Event('change'));
+  assert.match(section.querySelector('[data-price]').textContent, /3.25 USDC/);
+  assert.match(section.querySelector('[data-price]').textContent, /\$1.50 Top10 \+ \$1.50 Playback/);
+  section.querySelector('[data-add]').dispatchEvent(new Event('click'));
+  await tick();
+  assert.equal(section.querySelector('[data-draft]').children.length, 0);
+  controller.destroy();
+});
+
 test('actual mount reuses Head snapshots, renders paid controls and tears down idempotently', async () => {
   const { mount } = await import('../js/djuke-widget.mjs');
   const { element } = environment();

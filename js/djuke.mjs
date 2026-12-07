@@ -8,6 +8,7 @@ import { USDC_BROWSER_ABI } from './usdc-abi.mjs';
 import { lookupEnsName } from './ens-client.mjs?v=20261016-ens-worker';
 import { renderWalletAddress } from './fund-display.mjs?v=20261024-djuke-labels';
 import { playlistBatchProgress } from './djuke-playlist-progress.mjs?v=20261030-ad-cutoff';
+import { LONG_FORM_CHECKOUT_ABI, LONG_FORM_FEE_UNITS, djukeSongLabel } from './djuke-longform.mjs';
 export { USDC_BROWSER_ABI };
 
 export function playlistReceiptSummary(batch) {
@@ -163,6 +164,7 @@ export function initDjuke() {
     const signer = window._wallet?.signer;
     if (!signer || typeof ethers === 'undefined') throw new Error('Connect your wallet first');
     return { signer, djuke: new ethers.Contract(contractAddress(), DJUKE_BROWSER_ABI, signer),
+      longFormCheckout: live?.longFormCheckoutAddress ? new ethers.Contract(live.longFormCheckoutAddress, LONG_FORM_CHECKOUT_ABI, signer) : null,
       usdc: new ethers.Contract(BASE_USDC_ADDRESS, USDC_BROWSER_ABI, signer),
       verifyEligibility: songId => verifyRadioSongEligibility({ service: window.DecentConfig?.ipfsUploadServiceUrl, songId }) };
   };
@@ -176,6 +178,9 @@ export function initDjuke() {
   let gasQuoteKey = '';
   const currentGasKey = () => `${window._wallet?.address?.toLowerCase() || ''}|${selectedSongId()}|${live?.priceUnits || ''}`;
   const refreshGasQuote = async ({ force = false } = {}) => {
+    const songId = selectedSongId();
+    if (live) price.textContent = formatDjukeUsdc(BigInt(live.priceUnits) +
+      (live.tracks.find(track => track.songId === songId)?.longForm ? LONG_FORM_FEE_UNITS : 0n));
     const key = currentGasKey();
     // Reuse a matching quote (or one already loading) so queue polls and typing don't hammer the worker RPC.
     if (force !== true && key === gasQuoteKey && (!gasQuote || gasQuote.deadline - 30 > Date.now() / 1000)) {
@@ -187,12 +192,12 @@ export function initDjuke() {
     const check = ++gasGeneration;
     if (gasStatus) gasStatus.textContent = '';
     syncPayButton();
-    const songId = selectedSongId();
     if (!supportsDjukeAlbumsAndGas(window.DecentConfig?.djukeContractVersion) || !songId || !window._wallet?.address) return;
     if (gasStatus) gasStatus.textContent = window.DecentConfig?.djukeContractVersion === '0.5'
       ? 'Verifying payment availability' : 'Estimating worker gas';
     try {
-      const response = await fetch(`${window.DecentConfig.ipfsUploadServiceUrl}/api/djuke/gas-quote?${new URLSearchParams({ listener: window._wallet.address, songId })}`, { signal: AbortSignal.timeout(15000) });
+      const longForm = live.tracks.find(track => track.songId === songId)?.longForm;
+      const response = await fetch(`${window.DecentConfig.ipfsUploadServiceUrl}/api/djuke/${longForm ? 'long-form-quote' : 'gas-quote'}?${new URLSearchParams({ listener: window._wallet.address, songId })}`, { signal: AbortSignal.timeout(15000) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Gas quote unavailable');
       if (check !== gasGeneration) return;
@@ -227,6 +232,8 @@ export function initDjuke() {
     const rows = [
       ['Artist / collaborators', `${formatDjukeUsdc(artistUnits)} USDC`],
       ['Platform funds', `${formatDjukeUsdc(fundUnits)} USDC (8% pinning, 2% dev fund)`],
+      ...(gasQuote.checkoutAddress ? [['Long-form Top10', '1.50 USDC'], ['Long-form Playback', '1.50 USDC'],
+        ['Total', `${formatDjukeUsdc(priceUnits + LONG_FORM_FEE_UNITS)} USDC · 20 minutes maximum; 15-second fade before the limit`]] : []),
       ...(BigInt(gasQuote.contributionWei) > 0n
         ? [['Worker execution', `~${formatDjukeEth(BigInt(gasQuote.contributionWei))} ETH contribution`]] : []),
     ];
@@ -250,7 +257,7 @@ export function initDjuke() {
     const options = previousTrack && !tracks.some(track => track.trackId === previousTrack.trackId)
       ? [...tracks, previousTrack] : tracks;
     const placeholderText = tracks.length ? 'Select one song' : 'No matching songs';
-    const optionData = options.map(track => [track.trackId, track.artist ? `${track.title} - ${track.artist}` : track.title]);
+    const optionData = options.map(track => [track.trackId, djukeSongLabel(track)]);
     const key = JSON.stringify([placeholderText, optionData]);
     if (key !== songOptionsKey) {
       const scrollTop = select.scrollTop;
@@ -509,7 +516,19 @@ export function initDjuke() {
   function replaceRequest(request) {
     const songId = selectedSongId();
     if (!songId) { paymentStatus.textContent = 'Select a replacement song first'; return; }
-    runPayment(() => replaceDjukeRequest({ ...contracts(), chainRequestId: request.chainRequestId, songId }),
+    runPayment(async () => {
+      let replacementQuote = null;
+      if (request.longFormCheckout) {
+        const response = await fetch(`${window.DecentConfig.ipfsUploadServiceUrl}/api/djuke/long-form-quote?${new URLSearchParams({
+          listener: window._wallet.address, songId, requestId: request.chainRequestId,
+        })}`, { signal: AbortSignal.timeout(15000) });
+        replacementQuote = await response.json();
+        if (!response.ok) throw new Error(replacementQuote.error || 'Replacement authorization unavailable');
+      } else if (live.tracks.find(track => track.songId === songId)?.longForm) {
+        throw new Error('An ordinary request cannot be replaced with a long-form song. Purchase a separate long-form slot.');
+      }
+      return replaceDjukeRequest({ ...contracts(), replacementQuote, chainRequestId: request.chainRequestId, songId });
+    },
       'Replacement confirmed. Your place in line and payment are unchanged.');
   }
   pay.addEventListener('click', () => {

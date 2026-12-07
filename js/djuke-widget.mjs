@@ -6,6 +6,7 @@ import { USDC_BROWSER_ABI } from './usdc-abi.mjs';
 import { formatUsdcUnits } from './usdc-format.mjs';
 import { playlistBatchProgress } from './djuke-playlist-progress.mjs';
 import { verifyRadioSongEligibility } from './content-review.mjs';
+import { LONG_FORM_CHECKOUT_ABI, LONG_FORM_FEE_UNITS, djukeSongLabel } from './djuke-longform.mjs';
 
 const mounts = new WeakMap();
 const ADDRESS = /^0x[0-9a-f]{40}$/i;
@@ -144,6 +145,9 @@ export function mount(element, options = {}) {
     ADDRESS.test(config.djukePlaylistBatchAddress || '') && paidReady();
   function gate() {
     if (destroyed) return;
+    if (snapshot) $('price').textContent = `Queue Song: ${formatUsdcUnits(BigInt(snapshot.priceUnits) +
+      (selected()?.longForm ? LONG_FORM_FEE_UNITS : 0n))} USDC · ${selected()?.longForm
+        ? '$3 extra included: $1.50 Top10 + $1.50 Playback; 20 min maximum, final 15 seconds fade · ' : ''}normal Base gas extra`;
     $('pay').disabled = busy || !paidReady() || !selected();
     $('add').disabled = busy || !selected() || draft.length >= 24;
     $('save').disabled = busy || !draft.length;
@@ -179,7 +183,7 @@ export function mount(element, options = {}) {
     $('song').replaceChildren(node('option', choices.length ? 'Select one song' : 'No matching songs'));
     $('song').firstChild.value = '';
     for (const track of choices) {
-      const option = node('option', `${track.title} — ${track.artist || track.uploader || 'Unknown artist'}`);
+      const option = node('option', djukeSongLabel(track));
       option.value = track.trackId;
       $('song').append(option);
     }
@@ -290,8 +294,14 @@ export function mount(element, options = {}) {
           row.append(button('Replace with selected song', async () => {
             const current = await signer();
             if (!selected()) throw new Error('Choose a replacement song');
-            await replaceDjukeSong({ signer: current, signal: lifetime.signal, djuke: new library.Contract(config.djukeContractAddress, DJUKE_BROWSER_ABI, current),
-              chainRequestId: item.chainRequestId, songId: selected().songId, verifyEligibility });
+            if (!item.longFormCheckout && selected().longForm) throw new Error('Purchase a separate long-form slot; an ordinary request cannot acquire the surcharge by replacement.');
+            const replacementQuote = item.longFormCheckout ? await request(`/api/djuke/long-form-quote?${new URLSearchParams({
+              listener: wallet.address, songId: selected().songId, requestId: item.chainRequestId,
+            })}`) : null;
+            await replaceDjukeSong({ signer: current, signal: lifetime.signal, ethers: library,
+              djuke: new library.Contract(config.djukeContractAddress, DJUKE_BROWSER_ABI, current),
+              longFormCheckout: item.longFormCheckout ? new library.Contract(item.longFormCheckout, LONG_FORM_CHECKOUT_ABI, current) : null,
+              replacementQuote, chainRequestId: item.chainRequestId, songId: selected().songId, verifyEligibility });
             report('Replacement confirmed; your place and payment are unchanged.'); await refresh();
           }));
         }
@@ -349,15 +359,19 @@ export function mount(element, options = {}) {
   on($('refresh'), 'click', refresh);
   on($('search'), 'input', renderSongs);
   on($('song'), 'change', gate);
-  on($('add'), 'click', () => run(() => { if (selected() && draft.length < 24) { draft.push({ ...selected() }); renderDraft(); } }));
+  on($('add'), 'click', () => run(() => {
+    if (selected()?.longForm) throw new Error('Long-form radio slots must be purchased individually; they cannot be added to playlists.');
+    if (selected() && draft.length < 24) { draft.push({ ...selected() }); renderDraft(); }
+  }));
   on($('pay'), 'click', () => run(async () => {
     if (!paidReady() || !selected()) throw new Error('Refresh and select an available song');
     const current = await signer();
     const songId = selected().songId;
-    const quote = await request(`/api/djuke/gas-quote?${new URLSearchParams({ listener: wallet.address, songId })}`);
+    const quote = await request(`/api/djuke/${selected().longForm ? 'long-form-quote' : 'gas-quote'}?${new URLSearchParams({ listener: wallet.address, songId })}`);
     if (BigInt(quote.contributionWei) !== 0n || BigInt(quote.fulfillmentCostWei) !== 0n) throw new Error('DJuke v0.5 requires USDC-only checkout');
     const result = await purchaseDjukeSong({ signer: current, ethers: library, songId, signal: lifetime.signal, ensureChain: requireBase,
       djuke: new library.Contract(config.djukeContractAddress, DJUKE_BROWSER_ABI, current),
+      longFormCheckout: snapshot.longFormCheckoutAddress ? new library.Contract(snapshot.longFormCheckoutAddress, LONG_FORM_CHECKOUT_ABI, current) : null,
       usdc: new library.Contract(BASE_USDC_ADDRESS, USDC_BROWSER_ABI, current),
       maxPriceUnits: BigInt(snapshot.priceUnits), gasQuote: quote, onStep: report, verifyEligibility });
     report(`Purchase ${result.txHash} confirmed; queued, not yet delivered.`); await refresh();

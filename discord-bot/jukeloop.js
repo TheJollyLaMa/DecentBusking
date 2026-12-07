@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { getAddress } from 'ethers';
 import { MessageFlags } from 'discord.js';
 import { DEVERT_MAX_AD_SECONDS, DEVERT_SONGS_PER_MAIN_AD } from '../js/devert-scheduler.mjs';
+import { LONG_FORM_SLOT_SECONDS, LONG_FORM_FADE_SECONDS } from '../js/djuke-longform.mjs';
 import { applyLiveAudioShow } from '../js/live-audio.mjs';
 import {
   joinVoiceChannel,
@@ -175,6 +176,7 @@ function validateMainRadioAdState(value) {
     preparedDevertAd: value.preparedDevertAd ? normalizeMainRadioAd(value.preparedDevertAd) : null,
     pendingDevertAds: value.pendingDevertAds.map(normalizeMainRadioAd),
     breakAwaitingUnlock: value.breakAwaitingUnlock === true,
+    longFormBreakDue: value.longFormBreakDue === true,
     unbookedLiveOccurrenceId: typeof value.unbookedLiveOccurrenceId === 'string' ? value.unbookedLiveOccurrenceId : null,
     failedDevertCampaigns: value.failedDevertCampaigns.map(entry => {
       if (!entry || !/^\d+$/.test(String(entry.campaignId)) ||
@@ -292,6 +294,7 @@ export function buildRadioState({ nowPlaying, upNext = null, playlist, now = Dat
             ...(videoUrl ? { videoUrl } : {}),
             ipfsCid: nowPlaying.ipfsCid || null,
             isDevert: nowPlaying.isDevert === true,
+            ...(nowPlaying.longFormSlot ? { longFormSlot: true } : {}),
             ...(nowPlaying.isDevert ? { adVotes } : {}),
             ...(nowPlaying.playlistShow ? { playlistShow: { ...nowPlaying.playlistShow } } : {}),
             ...(nowPlaying.hype ? { hype: { ...nowPlaying.hype } } : {}),
@@ -316,6 +319,7 @@ export function buildRadioState({ nowPlaying, upNext = null, playlist, now = Dat
             ...(videoUrl ? { videoUrl } : {}),
             ipfsCid: upNext.ipfsCid || null,
             isDevert: upNext.isDevert === true,
+            ...(upNext.longFormSlot ? { longFormSlot: true } : {}),
             ...(upNext.djukePlaylist ? { djukePlaylist: { ...upNext.djukePlaylist } } : {}),
             ...(Number.isFinite(upNext.startsAt)
               ? { startsAt: upNext.startsAt, startsInMs: Math.max(0, upNext.startsAt - now) }
@@ -682,7 +686,7 @@ export function createJukeLoopSession(guildId, opts) {
  * @param {string} url
  * @returns {{ stream: import('stream').Readable, ffmpegProcess: import('child_process').ChildProcess }}
  */
-export function createFFmpegStream(url, { ad = false, loop = false } = {}) {
+export function createFFmpegStream(url, { ad = false, loop = false, longFormSlot = false } = {}) {
   const args = [
     '-nostdin', '-hide_banner', '-loglevel', 'warning', '-xerror',
     ...(/^https?:\/\//.test(url) ? [
@@ -692,11 +696,12 @@ export function createFFmpegStream(url, { ad = false, loop = false } = {}) {
     ] : []),
     ...(loop ? ['-stream_loop', '-1'] : []),
     '-i',                   url,
-    ...(ad ? ['-t', String(DEVERT_MAX_AD_SECONDS)] : []),
+    ...(ad || longFormSlot ? ['-t', String(ad ? DEVERT_MAX_AD_SECONDS : LONG_FORM_SLOT_SECONDS)] : []),
     '-analyzeduration',     '0',
     '-vn',
     // Ease each song in from silence so tracks never pop in at full volume.
-    '-af', `afade=t=in:st=0:d=${FADE_IN_SECONDS}:curve=qsin`,
+    '-af', `afade=t=in:st=0:d=${FADE_IN_SECONDS}:curve=qsin${longFormSlot
+      ? `,afade=t=out:st=${LONG_FORM_SLOT_SECONDS - LONG_FORM_FADE_SECONDS}:d=${LONG_FORM_FADE_SECONDS}:curve=qsin` : ''}`,
     '-f',  's16le',
     '-ar', '48000',
     '-ac', '2',
@@ -886,6 +891,7 @@ export class JukeLoopSession {
     this._mainRadioAdStateLoadTask = null;
     this._mainRadioAdStateSaveTask = Promise.resolve();
     this._musicSinceAd = 0;
+    this._longFormBreakDue = false;
     this._musicPlayCount = 0;
     this._currentDevertAd = null;
     this._adCutoffTimer = null;
@@ -1012,7 +1018,8 @@ export class JukeLoopSession {
           this._musicPlayCount++;
           this._persistMainRadioAdState();
         } else if (!this._currentDevertAd && this._completedPlay.audibleMs >= 30_000) {
-          this._musicSinceAd++;
+          this._musicSinceAd = this._currentPaid?.longFormCheckout ? DEVERT_SONGS_PER_MAIN_AD : this._musicSinceAd + 1;
+          if (this._currentPaid?.longFormCheckout) this._longFormBreakDue = true;
           this._musicPlayCount++;
           this._persistMainRadioAdState();
         }
@@ -1373,14 +1380,15 @@ export class JukeLoopSession {
     this._queueIndex = 0;
   }
 
-  _durationAdmissionReason(track, { longForm = false } = {}) {
+  _durationAdmissionReason(track, { longForm = false, paidLongForm = false } = {}) {
     const current = getPlaylist().find(entry => entry.trackId === track?.trackId) || track;
     if (recordingMediaIdentity(current) !== recordingMediaIdentity(track)) return 'Recording media changed after preparation';
-    const reason = recordingDurationReason(current, { longForm });
+    const reason = recordingDurationReason(current, { longForm: longForm || paidLongForm && current.durationSeconds > 600 });
     if (reason) return reason;
-    if (longForm) {
+    if (longForm || paidLongForm) {
       const start = nextProtectedLiveStart({ schedule: this.schedule, livePerformanceEvents: this.livePerformanceEvents });
-      if (start !== null && Date.now() + verifiedRecordingDuration(current) * 1000 + CHANGEOVER_GAP_MS > start) {
+      const duration = Math.min(verifiedRecordingDuration(current), paidLongForm ? LONG_FORM_SLOT_SECONDS : Infinity);
+      if (start !== null && Date.now() + duration * 1000 + CHANGEOVER_GAP_MS > start) {
         return 'Full recording will not fit before the next protected live event';
       }
     }
@@ -1533,15 +1541,20 @@ export class JukeLoopSession {
       if (!hypeSelection.track) return this._skipHype(hypeSelection, 'Recording is no longer eligible or available.', options);
     }
 
-    const musicSinceAd = cancellationAds ? DEVERT_SONGS_PER_MAIN_AD : initializedLiveFallback ? 0 : Number.isFinite(projectedMusicSinceAd) ? projectedMusicSinceAd : this._musicSinceAd;
+    const musicSinceAd = cancellationAds || this._longFormBreakDue || options.afterLongForm ? DEVERT_SONGS_PER_MAIN_AD : initializedLiveFallback ? 0 : Number.isFinite(projectedMusicSinceAd) ? projectedMusicSinceAd : this._musicSinceAd;
     const normalSlotDue = allowAds && (musicSinceAd >= DEVERT_SONGS_PER_MAIN_AD ||
       (!!(this._preparedDevertAd || this._pendingDevertAds.length) && !this._breakAwaitingUnlock));
     // Only immediate adverts and DJuke songs buy an extra break between ordinary slots.
     let paid = isHype || activeShow.type === 'playlist_show' ? null : forcedPaid;
+    const longFormBreak = allowAds && (this._longFormBreakDue || options.afterLongForm);
+    if (longFormBreak && paid && paid.record.kind !== 'devert') {
+      await this.djuke.release(paid.record, new Error('Commercial break follows the long-form slot'));
+      paid = null;
+    }
     if (!paid && !fallbackBreak && this.djuke && ((!this._deploymentDraining() && !(this._broadcastRequestedUntil > Date.now())) || playlistOwnsRadio) &&
         activeShow.type !== 'playlist_show' && activeShow.type !== 'weekly_top10' && Date.now() >= this._djukeCooldownUntil) {
       paid = await this.djuke.nextPaid({ allowBump: normalSlotDue,
-        ...(cancellationAds ? { includeSongs: false } : {}),
+        ...(cancellationAds || longFormBreak ? { includeSongs: false } : {}),
         ...(normalSlotDue ? { includeVideos: false } : {}) });
       if (paid && !this._paidStartAllowed(paid.record)) {
         await this.djuke.release(paid.record, new Error('Deployment drain holds new paid starts'));
@@ -1616,7 +1629,7 @@ export class JukeLoopSession {
     while (this._queueIndex < this._queue.length &&
         options.attemptedRotation.has(this._queue[this._queueIndex].trackId)) this._queueIndex++;
 
-    if (!isHype && activeShow.type === 'normal_rotation' && !paid && !devertAd &&
+    if (!longFormBreak && !isHype && activeShow.type === 'normal_rotation' && !paid && !devertAd &&
         (!this._deploymentDraining() || playlistOwnsRadio) && this.djuke?.hasPendingPlaylist?.()) {
       return null;
     }
@@ -1646,8 +1659,9 @@ export class JukeLoopSession {
       ? this._queueIndex : null;
     const longForm = !!playlistSelection &&
       radioPlaylistDefinition(playlistSelection.playlistId, playlistSelection.playlistDefinition).selector === 'long-form';
+    const paidLongForm = !!paid?.record.longFormCheckout;
     const durationReason = !devertAd && paid?.record.kind !== 'devert'
-      ? this._durationAdmissionReason(track, { longForm }) : null;
+      ? this._durationAdmissionReason(track, { longForm, paidLongForm }) : null;
     if (durationReason) {
       console.warn('[radio-duration] Playback deferred:', track?.trackId, durationReason);
       if (paid) {
@@ -1752,7 +1766,7 @@ export class JukeLoopSession {
     }
 
     try {
-      const source = await this._createStream(url, { ad: !!devertAd,
+      const source = await this._createStream(url, { ad: !!devertAd, longFormSlot: paidLongForm,
         playlist: paid?.record.playlistBatchId !== undefined });
       const { ffmpegProcess } = source;
       const completion = monitorAudioCompletion(source.stream, ffmpegProcess);
@@ -1766,6 +1780,7 @@ export class JukeLoopSession {
       const resource = createAudioResource(stream, { inputType: StreamType.Raw });
       return { track, paid, devertAd, queueIndex, url, resource, ffmpegProcess, completion, liveReplay: !!liveReplay, hype: hypeSelection, playlistShow: playlistSelection,
         priorityMint: priorityMint?.trackId || null, longForm,
+        longFormBreakUnavailable: longFormBreak && !paid && !devertAd && !selectionDeferred && activeShow.type === 'normal_rotation',
         playlistShowContext: activeShow.type === 'playlist_show'
           ? { title: activeShow.label, instanceId: activeShow.instanceId, fallback: !playlistSelection && !devertAd } : null };
     } catch (err) {
@@ -1931,8 +1946,8 @@ export class JukeLoopSession {
     // If the playing song is music, it should count toward the advert cadence when it ends.
     const projectedMusicSinceAd = this._currentDevertAd
       ? this._currentDevertAd.paidRequest && this._currentPaid?.tier !== 0 ? this._musicSinceAd : 0
-      : this._musicSinceAd + 1;
-    const task = this._prepareNextPlayback(null, { projectedMusicSinceAd })
+      : this._currentPaid?.longFormCheckout ? DEVERT_SONGS_PER_MAIN_AD : this._musicSinceAd + 1;
+    const task = this._prepareNextPlayback(null, { projectedMusicSinceAd, afterLongForm: !!this._currentPaid?.longFormCheckout })
       .then(prepared => {
         if (this._destroyed || epoch !== this._preparationEpoch) {
           this._disposePrepared(prepared, this._destroyed ? 'Radio stopped' : 'Scheduled radio mode changed');
@@ -2010,7 +2025,9 @@ export class JukeLoopSession {
     if (!prepared.devertAd && prepared.paid?.record.kind !== 'devert') {
       const designated = show.type === 'playlist_show' && prepared.playlistShow?.instanceId === show.instanceId &&
         radioPlaylistDefinition(show.playlistId, show.playlistDefinition).selector === 'long-form';
-      const reason = this._durationAdmissionReason(prepared.track, { longForm: !!prepared.longForm && designated });
+      const reason = this._durationAdmissionReason(prepared.track, {
+        longForm: !!prepared.longForm && designated, paidLongForm: !!prepared.paid?.record.longFormCheckout,
+      });
       if (reason || prepared.longForm && !designated) {
         console.warn('[radio-duration] Prepared playback rejected:', reason || 'Long-form programming changed');
         this._disposePrepared(prepared, reason || 'Long-form programming changed');
@@ -2050,6 +2067,14 @@ export class JukeLoopSession {
     this._currentPaid = prepared.paid?.record || null;
     if (this._currentPaid) this._playlistRetryReason = '';
     this._currentDevertAd = prepared.devertAd;
+    if (this._longFormBreakDue && (prepared.devertAd || prepared.longFormBreakUnavailable)) {
+      if (!prepared.devertAd) {
+        console.warn('[djuke] No commercial is available after the long-form slot; returning to radio.');
+        this._sendPlaybackNotice('The long-form slot has ended. No commercial is currently available; returning to radio.');
+      }
+      this._longFormBreakDue = false;
+      this._persistMainRadioAdState();
+    }
     if (prepared.devertAd && !prepared.devertAd.paidRequest) this._breakAwaitingUnlock = false;
     this._currentTrack = prepared.track;
     if (prepared.priorityMint) this._playedMintIds.add(prepared.priorityMint);
@@ -2067,7 +2092,9 @@ export class JukeLoopSession {
     this._nowPlaying = {
       playId,
       trackId: prepared.track.trackId,
-      expectedMs: expectedRecordingMs(prepared.track),
+      expectedMs: prepared.paid?.record.longFormCheckout
+        ? Math.min(expectedRecordingMs(prepared.track), LONG_FORM_SLOT_SECONDS * 1000) : expectedRecordingMs(prepared.track),
+      ...(prepared.paid?.record.longFormCheckout ? { longFormSlot: true } : {}),
       title: prepared.track.title,
       uploader: prepared.track.uploader,
       filename: prepared.track.filename || null,
@@ -2628,6 +2655,7 @@ export class JukeLoopSession {
     this._preparedDevertAd = state.preparedDevertAd;
     this._pendingDevertAds = Array.isArray(state.pendingDevertAds) ? state.pendingDevertAds : [];
     this._breakAwaitingUnlock = state.breakAwaitingUnlock === true && Boolean(this._preparedDevertAd || this._pendingDevertAds.length);
+    this._longFormBreakDue = state.longFormBreakDue === true;
     this._failedDevertCampaigns = new Map((state.failedDevertCampaigns || []).map(entry => [String(entry.campaignId), {
       failedAt: entry.failedAt,
       musicPlayCount: entry.musicPlayCount,
@@ -2645,6 +2673,7 @@ export class JukeLoopSession {
       preparedDevertAd: this._preparedDevertAd,
       pendingDevertAds: this._pendingDevertAds,
       breakAwaitingUnlock: this._breakAwaitingUnlock,
+      longFormBreakDue: this._longFormBreakDue,
       unbookedLiveOccurrenceId: this._unbookedLiveOccurrenceId,
       failedDevertCampaigns: [...this._failedDevertCampaigns.entries()].map(([campaignId, entry]) => ({
         campaignId,
