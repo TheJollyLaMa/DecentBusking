@@ -55,8 +55,13 @@ function _renderPayrollNotice(root) {
   }
   const count = Number.isSafeInteger(queueNotice.count) && queueNotice.count > 0 ? queueNotice.count : 0;
   const parts = [];
-  if (queueNotice.weeklyFunds?.length) parts.push(`${queueNotice.weeklyFunds.join(' and ')} weekly funds awaiting settlement`);
-  if (queueNotice.repositoryCount) parts.push(`${queueNotice.repositoryCount} unpaid repository items`);
+  if (queueNotice.sections) {
+    parts.push(...queueNotice.sections.filter(section => section.count > 0).map(section => `${section.label}: ${section.count}`));
+  }
+  else {
+    if (queueNotice.weeklyFunds?.length) parts.push(`${queueNotice.weeklyFunds.join(' and ')} weekly funds awaiting settlement`);
+    if (queueNotice.repositoryCount) parts.push(`${queueNotice.repositoryCount} unpaid repository items`);
+  }
   if (!parts.length && count) parts.push(`${count} unpaid payroll items`);
   if (queueNotice.error) parts.push(queueNotice.error);
   const label = `${parts.join(' · ')} · Left ankh → Payroll`;

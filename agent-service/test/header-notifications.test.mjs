@@ -113,6 +113,10 @@ test('payroll badges lead from closed ankh to Payroll, survive rerender and stay
     }
   };
   check('2');
+  publish({ count: 1, sections: [{ target: 'pinner-weekly-receipts', label: 'Pinner weekly receipts', count: 1 }] });
+  check('1');
+  for (const header of f.headers) assert.match(header.shadowRoot.querySelector('[data-payroll-notice]').title, /Pinner weekly receipts/);
+  publish({ count: 2, repositoryCount: 0, weeklyFunds: ['Playback', 'Top10'] });
   let opens = 0;
   f.window.document.addEventListener('open-payroll', () => { opens++; });
   f.headers[0].shadowRoot.querySelector('[data-payroll-item]').click();

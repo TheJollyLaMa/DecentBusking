@@ -5,6 +5,7 @@ import { NFT_ESCROW, NFT_ESCROW_ABI, nftEscrowId, nftEscrowReady, supporterWorkL
 import { getBaseReadProvider } from './base-chain.mjs?v=20261018-shared-provider';
 import { fetchPromotionsState, signedPromotionCommand, promotionWallet } from './promotions-ui.mjs?v=20261126-eth-gifts';
 import { isAdminWallet } from './admin-access.mjs';
+import { setPayrollBadge } from './payroll-badges.mjs';
 
 const rewardKey = item => item.tokenKey || supporterRewardKey(item.token);
 const journalKey = item => `decentbusking:supporter-delivery:${item.campaignId}:${item.wallet}${rewardKey(item) === supporterRewardKey() ? '' : `:${rewardKey(item)}`}`;
@@ -172,6 +173,7 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
     info.title = 'Earned in referral and pinner campaigns. One of each selected Base Supporter DNFT per eligible wallet, released from the campaign escrow when copies are locked there, otherwise sent from the admin wallet. Delivered after 2 confirmations.';
     head.append(el('h4', '', '🎖 Supporter tokens owed'),
       el('span', 'supporter-payroll-count', `${open.length} owed${done ? ` · ${done} ✅` : ''}`), info);
+    setPayrollBadge(head.querySelector('h4'), open.length, `${open.length} Supporter deliveries awaiting admin attention`);
     const list = el('ul', 'supporter-payroll-list');
     for (const item of open) {
       const row = el('li', `supporter-payroll-row is-${item.status}`);
@@ -180,6 +182,7 @@ export function createSupporterPayroll({ root, fetchState = fetchPromotionsState
       if (item.recipient) who.textContent += ` → ${short(item.recipient)}`;
       const what = el('span', 'supporter-payroll-what', `🎖 ${item.token?.name || `Supporter #${item.token?.tokenId || '75'}`} ×1 · ${item.title || 'Referral Campaign'}`);
       const actions = el('span', 'supporter-payroll-actions');
+      setPayrollBadge(actions, 1, 'Supporter delivery or receipt check needed');
       const button = (label, title, fn) => {
         const b = el('button', 'payroll-btn payroll-btn-secondary supporter-payroll-btn', label);
         b.type = 'button';

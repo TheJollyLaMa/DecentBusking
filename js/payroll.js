@@ -36,6 +36,7 @@ import { loadReferralMatchPayroll } from './referral-match-payroll.mjs?v=2026112
 import { loadCampaignPayouts } from './campaign-payouts.mjs?v=20261202-campaign-payouts';
 import { loadCampaignHistory } from './payroll-campaign-history.mjs?v=20261213-campaign-history';
 import { loadPinnerPayroll } from './pinner-rewards-ui.mjs?v=20261213-payroll-polish';
+import { setPayrollBadge } from './payroll-badges.mjs';
 import { FUND_ADMIN_ABI, SETTLEMENT_ROUTER_ADDRESS, verifyFundAdmin, confirmFundAction, mountFundAdmin } from './fund-admin.mjs?v=20261128-fund-create';
 
 function _displayTokenAmount(units, currency, decimals) {
@@ -501,6 +502,7 @@ export async function loadPayrollQueue() {
   const emptyMsg   = document.getElementById('payroll-empty-msg');
 
   if (!tableBody) return;
+  setPayrollBadge(settleBtn, 0, '');
   const referralOptions = { isBusy: () => _settling, setBusy: value => { _settling = value; } };
   void loadSupporterPayroll(document, referralOptions);
   void loadReferralMatchPayroll(document, referralOptions);
@@ -597,6 +599,7 @@ export async function loadPayrollQueue() {
   // Attach individual Pay button listeners
   const renderedEntries = _pendingEntries.slice();
   tableBody.querySelectorAll('.payroll-pay-btn').forEach(btn => {
+    setPayrollBadge(btn, 1, 'Repository payout awaiting your wallet confirmation');
     btn.addEventListener('click', async () => {
       const entry = renderedEntries[Number(btn.dataset.index)];
       const idx = _pendingEntries.indexOf(entry);
@@ -610,6 +613,7 @@ export async function loadPayrollQueue() {
   if (settleBtn) {
     settleBtn.disabled = payableCount === 0;
     settleBtn.textContent = `💸 Settle All (${payableCount} payable)`;
+    setPayrollBadge(settleBtn, payableCount, `${payableCount} repository payouts awaiting settlement`);
   }
 }
 
@@ -1533,6 +1537,8 @@ function _renderRadioReviews() {
     const heading = document.createElement('h4'); heading.textContent = category === 'playback' ? 'Playback artists' : 'Top 10 song prizes';
     const badge = document.createElement('span'); badge.className = `payroll-state payroll-state-${tone}`; badge.textContent = label;
     header.append(heading, badge);
+    const attention = saved && unpaid.length ? (batch.checking ? '!' : unpaid.length) : 0;
+    setPayrollBadge(heading, attention, batch.checking ? 'Verify Base payment status before paying' : `${unpaid.length} unpaid entries`);
     const total = document.createElement('strong'); total.className = 'payroll-batch-total';
     total.textContent = saved ? `${formatUsdcUnits(batch.remainingUnits)} USDC` : 'Not prepared';
     const caption = document.createElement('p'); caption.className = 'payroll-batch-caption';
@@ -1545,6 +1551,7 @@ function _renderRadioReviews() {
       button.disabled = !batch.ready;
       button.textContent = tone === 'paid' ? 'All payments complete'
         : `Pay${paid ? ' remaining' : ''} ${batch.walletPayments || ''} artist${batch.walletPayments === 1 ? '' : 's'}`.replace(/\s+/g, ' ');
+      setPayrollBadge(button, attention, batch.checking ? 'Verify Base payment status before paying' : `${unpaid.length} unpaid entries; ${reason}`);
       button.setAttribute('aria-describedby', `payroll-${category}-guidance`);
       guidance.id = `payroll-${category}-guidance`;
       card.append(button);
@@ -1878,6 +1885,13 @@ export function initPayroll() {
   const closeBtn    = document.getElementById('payroll-close-btn');
   const modal       = document.getElementById('payroll-modal');
   const overlay     = document.getElementById('payroll-overlay');
+  document.addEventListener('payroll-queue-status', event => {
+    if (!isAdminWallet() || _settling || modal?.classList.contains('hidden')) return;
+    const sections = (event.detail?.sections || [])
+      .filter(section => section.target.startsWith('pinner-') || section.target === 'payroll-pinner-rewards');
+    if (!sections.length || JSON.stringify(sections) === document.getElementById('payroll-pinner-rewards')?.dataset.payrollAttention) return;
+    void loadPinnerPayroll(document, { isBusy: () => _settling, setBusy: value => { _settling = value; } });
+  });
 
   // Open via the legacy inline button (if still present) or via the
   // "open-payroll" custom event dispatched by the header dropdown link.

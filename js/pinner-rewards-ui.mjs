@@ -1,4 +1,5 @@
-import { buildPinnerCommandMessage, PINNER_FUND, PINNER_POLICY, pinPinnerOwnership, readLocalPinnerIdentity, inspectLocalPinnerSetup, validatePinnerReceipt } from './pinner-rewards.mjs';
+import { buildPinnerCommandMessage, PINNER_FUND, PINNER_POLICY, pinPinnerOwnership, readLocalPinnerIdentity, inspectLocalPinnerSetup, validatePinnerReceipt, pinnerPayrollSections } from './pinner-rewards.mjs';
+import { setPayrollBadge } from './payroll-badges.mjs';
 import { settleReviewedFundAllocation } from './radio-payroll.mjs?v=20261125-pinner-rewards';
 import { promotionWallet } from './promotions-ui.mjs?v=20261126-eth-gifts';
 import { isAdminWallet } from './admin-access.mjs';
@@ -309,6 +310,7 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
     }
   }
   function render() {
+    delete root.dataset.payrollAttention;
     if (enrollment && state?.ready && state.rewardStatus === 'active') {
       root.replaceChildren();
       renderEnrollment();
@@ -323,6 +325,10 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       line.setAttribute('role', 'status'); root.append(line);
       return;
     }
+    const sections = pinnerPayrollSections(state);
+    root.dataset.payrollAttention = JSON.stringify(sections);
+    const attention = sections.reduce((sum, section) => sum + section.count, 0);
+    setPayrollBadge(root.querySelector('h4'), attention, `${attention} pinner actions awaiting admin attention`);
     const help = element('details', '', 'pinner-info');
     const summary = element('summary', 'ⓘ');
     summary.setAttribute('aria-label', 'About Community Pinner Rewards');
@@ -436,8 +442,11 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
     root.append(heading);
 
     const cards = element('section', '', 'pinner-admin-cards');
+    cards.id = 'pinner-payroll-nodes';
     cards.setAttribute('aria-label', 'Community pinners');
     cards.append(element('h5', '📡 Pinners'));
+    const approvals = state.participants.filter(person => person.status === 'pending').length;
+    setPayrollBadge(cards.querySelector('h5'), approvals, `${approvals} nodes awaiting approval`);
     if (!people.size) cards.append(element('p', 'No pinners yet.'));
     for (const person of people.values()) {
       const card = element('article', '', 'pinner-admin-card');
@@ -468,13 +477,14 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       );
       card.append(facts);
       if (person.peerId) {
-        button(person.status === 'active' ? 'Suspend' : 'Verify & approve', async () => {
+        const approve = button(person.status === 'active' ? 'Suspend' : 'Verify & approve', async () => {
           status('Checking the registered node and confirming your signed decision...');
           state = await signedPinnerCommand({ action: person.status === 'active' ? 'suspend' : 'approve',
             wallet: person.wallet, peerId: person.peerId, fetchImpl, getWallet });
           doc.dispatchEvent(new CustomEvent('pinner-registration-changed'));
           status('Pinner status saved.');
         }, card);
+        setPayrollBadge(approve, person.status === 'pending' ? 1 : 0, 'Node awaiting verification and approval');
       }
       cards.append(card);
       void identity(person.wallet).then(found => {
@@ -497,15 +507,19 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
     root.append(cards);
 
     const receipts = element('section', '', 'pinner-admin-receipts');
+    receipts.id = 'pinner-weekly-receipts';
     const receiptTitle = element('div', '', 'pinner-fund-head');
     receiptTitle.append(element('h5', '🧾 Weekly receipts'), infoTip(doc,
       'Each receipt is the immutable weekly allocation. A payout is complete only after its Base work reference is confirmed.'));
     receipts.append(receiptTitle);
+    const unpaidCount = pinnerPayrollSections(state).find(section => section.target === receipts.id).count;
+    setPayrollBadge(receiptTitle.querySelector('h5'), unpaidCount, `${unpaidCount} pinner payments awaiting settlement`);
     if (!state.receipts.length) receipts.append(element('p', 'No closed-week awards yet.'));
     for (const record of [...state.receipts].reverse()) {
       const row = element('article', '', 'pinner-admin-receipt');
       const unpaid = record.allocation.entries.filter(entry => !record.paidWorkReferences?.includes(entry.workReferenceText));
       row.append(element('strong', `${record.allocation.week} · ${money(record.allocation.allocatedUnits)} awarded`));
+      setPayrollBadge(row.querySelector('strong'), unpaid.length, `${unpaid.length} unpaid pinners in ${record.allocation.week}`);
       for (const entry of record.allocation.entries) {
         const settled = !unpaid.includes(entry);
         const lineItem = element('div', '', 'pinner-receipt-person');
@@ -516,16 +530,19 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       const proof = element('a', 'View IPFS receipt');
       proof.href = `https://ipfs.io/ipfs/${record.metadataUri.slice(7)}`;
       proof.target = '_blank'; proof.rel = 'noopener'; row.append(proof);
-      if (unpaid.length) button('Pay unpaid pinners', async () => {
-        const w = await getWallet();
-        if (!admin() || w.address.toLowerCase() !== state.ownerWallet.toLowerCase()) throw new Error('Connect the registered owner wallet');
-        const { PROMOTIONS_ROUTER_ABI } = await import('./promotions.mjs?v=20261126-eth-gifts');
-        const result = await settlePinnerReceipt({ record, router: new w.ethers.Contract(state.routerAddress, PROMOTIONS_ROUTER_ABI, w.signer),
-          signer: w.signer, owner: state.ownerWallet, hashReference: w.ethers.id,
-          onStep: text => status(text) });
-        await w.check();
-        status(`${result.confirmed.length} pinner payments confirmed; ${result.skipped} already-paid entries skipped. Queue status refreshes within a minute.`);
-      }, row, true);
+      if (unpaid.length) {
+        const pay = button('Pay unpaid pinners', async () => {
+          const w = await getWallet();
+          if (!admin() || w.address.toLowerCase() !== state.ownerWallet.toLowerCase()) throw new Error('Connect the registered owner wallet');
+          const { PROMOTIONS_ROUTER_ABI } = await import('./promotions.mjs?v=20261126-eth-gifts');
+          const result = await settlePinnerReceipt({ record, router: new w.ethers.Contract(state.routerAddress, PROMOTIONS_ROUTER_ABI, w.signer),
+            signer: w.signer, owner: state.ownerWallet, hashReference: w.ethers.id,
+            onStep: text => status(text) });
+          await w.check();
+          status(`${result.confirmed.length} pinner payments confirmed; ${result.skipped} already-paid entries skipped. Queue status refreshes within a minute.`);
+        }, row, true);
+        setPayrollBadge(pay, unpaid.length, `${unpaid.length} pinner payments require your wallet confirmation`);
+      }
       receipts.append(row);
     }
     root.append(receipts);
@@ -548,6 +565,7 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       try { state = await fetchPinnerState({ fetchImpl }); }
       catch (error) { failed = true; message = `${message} Status refresh failed: ${error.message}`; }
       render(); status(message, failed);
+      doc.dispatchEvent(new CustomEvent('payroll-updated'));
     }
   }
   async function load() {
@@ -556,7 +574,10 @@ export function createPinnerRewardsView({ root, enrollment = false, fetchImpl = 
       if (enrollment) void discordStatus().then(() => { if (!busy && state) render(); });
       state = await fetchPinnerState({ fetchImpl }); render();
     }
-    catch (error) { state = undefined; onMusicState(null); root.textContent = `Pinner rewards unavailable: ${error.message}`; }
+    catch (error) {
+      state = undefined; onMusicState(null); delete root.dataset.payrollAttention;
+      root.textContent = `Pinner rewards unavailable: ${error.message}`;
+    }
   }
   return { load };
 }
@@ -566,5 +587,7 @@ export async function loadPinnerPayroll(doc = document, options = {}) {
   const root = doc.getElementById('payroll-pinner-rewards');
   if (!root) return;
   if (payrollView?.root !== root) payrollView = { root, view: createPinnerRewardsView({ root, ...options }) };
-  await payrollView.view.load();
+  const current = payrollView;
+  current.loading ||= current.view.load().finally(() => { current.loading = null; });
+  await current.loading;
 }

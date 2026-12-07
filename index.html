@@ -112,10 +112,10 @@
       "./js/promotions.mjs?v=20261206-qualifying":"./js/promotions.mjs?v=20261205-management-growth",
       "./js/promotions-ui.mjs?v=20261206-qualifying":"./js/promotions-ui.mjs?v=20261205-management-growth",
       "./js/dbusk-calendar-core.mjs?v=20261206-qualifying":"./js/dbusk-calendar-core.mjs?v=20261203-busking-calendar",
-      "./js/supporter-payroll.mjs?v=20261123-supporter-queue":"./js/supporter-payroll.mjs?v=20261203-mixed-referrals",
-      "./js/campaign-payouts.mjs?v=20261202-campaign-payouts":"./js/campaign-payouts.mjs?v=20261203-migration-payee",
+      "./js/supporter-payroll.mjs?v=20261123-supporter-queue":"./js/supporter-payroll.mjs?v=20261207-action-trail",
+      "./js/campaign-payouts.mjs?v=20261202-campaign-payouts":"./js/campaign-payouts.mjs?v=20261207-action-trail",
       "./js/payroll-campaign-history.mjs?v=20261213-campaign-history":"./js/payroll-campaign-history.mjs?v=20261203-mixed-referrals",
-      "./js/referral-match-payroll.mjs?v=20261126-referral-match":"./js/referral-match-payroll.mjs?v=20261203-mixed-referrals",
+      "./js/referral-match-payroll.mjs?v=20261126-referral-match":"./js/referral-match-payroll.mjs?v=20261207-action-trail",
       "./js/pinner-campaign-editor.mjs?v=20261130-pinner-gifts":"./js/pinner-campaign-editor.mjs?v=20261206-qualifying",
       "./js/pinner-campaign-editor.mjs?v=20261201-nft-escrow":"./js/pinner-campaign-editor.mjs?v=20261206-qualifying",
       "./js/eth-usd-quote.mjs?v=20261126-eth-gifts":"./js/eth-usd-quote.mjs?v=20261128-pinner-eth",
@@ -127,14 +127,14 @@
       "./js/settlement-funds.mjs?v=20261124-fund-bunny":"./js/settlement-funds.mjs?v=20261206-fund-return",
       "./js/settlement-funds.mjs?v=20261116-promotions":"./js/settlement-funds.mjs?v=20261206-fund-return",
       "./js/settlement-funds.mjs?v=20261124-admin-funds":"./js/settlement-funds.mjs?v=20261206-fund-return",
-      "./js/pinner-rewards.mjs":"./js/pinner-rewards.mjs?v=20261129-pinner-diagnostics",
-      "./js/pinner-rewards-ui.mjs?v=20261126-pinner-dashboard":"./js/pinner-rewards-ui.mjs?v=20261215-supporter-joinby",
-      "./js/pinner-rewards-ui.mjs?v=20261213-payroll-polish":"./js/pinner-rewards-ui.mjs?v=20261215-supporter-joinby",
-      "./js/pinner-rewards-ui.mjs?v=20261130-station-inbox":"./js/pinner-rewards-ui.mjs?v=20261215-supporter-joinby",
-      "./js/pinner-rewards-ui.mjs?v=20261130-music-ready":"./js/pinner-rewards-ui.mjs?v=20261215-supporter-joinby",
-      "./js/pinner-rewards-ui.mjs?v=20261206-qualifying":"./js/pinner-rewards-ui.mjs?v=20261215-supporter-joinby",
-      "./js/pinner-rewards-ui.mjs?v=20261207-reconnect":"./js/pinner-rewards-ui.mjs?v=20261215-supporter-joinby",
-      "./js/pinner-rewards-ui.mjs?v=20261207-relay-outage":"./js/pinner-rewards-ui.mjs?v=20261215-supporter-joinby",
+      "./js/pinner-rewards.mjs":"./js/pinner-rewards.mjs?v=20261207-action-trail",
+      "./js/pinner-rewards-ui.mjs?v=20261126-pinner-dashboard":"./js/pinner-rewards-ui.mjs?v=20261207-action-trail",
+      "./js/pinner-rewards-ui.mjs?v=20261213-payroll-polish":"./js/pinner-rewards-ui.mjs?v=20261207-action-trail",
+      "./js/pinner-rewards-ui.mjs?v=20261130-station-inbox":"./js/pinner-rewards-ui.mjs?v=20261207-action-trail",
+      "./js/pinner-rewards-ui.mjs?v=20261130-music-ready":"./js/pinner-rewards-ui.mjs?v=20261207-action-trail",
+      "./js/pinner-rewards-ui.mjs?v=20261206-qualifying":"./js/pinner-rewards-ui.mjs?v=20261207-action-trail",
+      "./js/pinner-rewards-ui.mjs?v=20261207-reconnect":"./js/pinner-rewards-ui.mjs?v=20261207-action-trail",
+      "./js/pinner-rewards-ui.mjs?v=20261207-relay-outage":"./js/pinner-rewards-ui.mjs?v=20261207-action-trail",
       "./js/pinner-network-view.mjs?v=20261130-station-inbox":"./js/pinner-network-view.mjs?v=20261206-qualifying",
       "./js/pinner-network-view.mjs?v=20261205-pinner-calc":"./js/pinner-network-view.mjs?v=20261206-qualifying",
       "./js/radio-payroll.mjs?v=20261123-song-splits":"./js/radio-payroll.mjs?v=20261125-pinner-rewards",
@@ -1276,6 +1276,8 @@
         <div id="payroll-wallet-status" class="payroll-status"></div>
       </div>
 
+      <nav id="payroll-attention" aria-label="Payroll sections needing admin attention" hidden></nav>
+
       <details id="settlement-router-section" class="payroll-section settlement-router-section">
         <summary><span>⚸ Fund Allocations</span><small>Create · fund · archive · restore</small></summary>
         <div class="fund-admin-intro">
@@ -1473,9 +1475,9 @@
   <script type="module" src="js/components/header.js?v=20261203-wallet-toggle"></script>
 
   <!-- Inject 💸 Payroll link into left ankh header dropdown -->
-  <script type="module" src="js/components/header-payroll-inject.js?v=20261207-payroll-reminder"></script>
+  <script type="module" src="js/components/header-payroll-inject.js?v=20261207-action-trail"></script>
   <script type="module" src="js/issue-helper.mjs?v=20261118-github-reports"></script>
-  <script type="module" src="js/payroll-notice.mjs?v=20261207-payroll-reminder"></script>
+  <script type="module" src="js/payroll-notice.mjs?v=20261207-action-trail"></script>
 
   <!-- Inject 🔑 Admin link + owner pending mint badge -->
   <script type="module" src="js/components/header-admin-inject.js?v=20261202-notification-trail"></script>
@@ -1498,8 +1500,8 @@
   <script type="module" src="js/content-review-ui.mjs?v=20261107-flags"></script>
   <script type="module" src="js/dbusker-admin.mjs?v=20261127-dbusker-steward"></script>
 
-  <link rel="stylesheet" href="css/payroll-workspace.css?v=20261019-payroll-workspace">
-  <script type="module" src="js/payroll.js?v=20261213-payroll-polish"></script>
+  <link rel="stylesheet" href="css/payroll-workspace.css?v=20261207-action-trail">
+  <script type="module" src="js/payroll.js?v=20261207-action-trail"></script>
   <link rel="stylesheet" href="css/playback-trends.css?v=20261127-weekly-story">
   <script type="module" src="js/radio-history.js?v=20261127-history-repair"></script>
   <script type="module" src="js/radio-schedule-ui.mjs?v=20261216-promotion-dcal"></script>
@@ -1520,7 +1522,7 @@
   <script type="module" src="js/panel-equalizers.mjs?v=20261025-seamless-handoff"></script>
   <script type="module" src="js/top-ten-live-meter.mjs?v=20261025-seamless-handoff"></script>
   <script type="module">
-    import { initPayroll } from './js/payroll.js?v=20261213-payroll-polish';
+    import { initPayroll } from './js/payroll.js?v=20261207-action-trail';
     document.addEventListener('DOMContentLoaded', initPayroll);
   </script>
   <script type="module">

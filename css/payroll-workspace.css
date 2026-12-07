@@ -2,6 +2,18 @@
 #payroll-modal-inner { background: #0c111c; border-color: #35515c; padding: 24px; gap: 16px; }
 #payroll-modal-header { position: sticky; top: -24px; z-index: 2; background: #0c111cf5; padding: 16px 0; border-bottom: 1px solid #293646; }
 #payroll-modal-header h2 { font-size: 1.3rem; }
+.payroll-action-badge { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  min-width: 1.25rem; height: 1.25rem; margin-left: .5rem; padding: 0 .25rem; border-radius: 999px;
+  background: #a7ffd3; color: #10251a; border: 1px solid #4fa67a; box-shadow: 0 0 10px #7fffc366;
+  font: 800 .72rem/1 system-ui; vertical-align: middle; }
+.payroll-action-badge[hidden], #payroll-attention[hidden] { display: none; }
+#payroll-attention { display: flex; flex-wrap: wrap; gap: .65rem; padding: .75rem 0; }
+#payroll-attention .payroll-attention-link { display: inline-flex; align-items: center; gap: .2rem;
+  border: 1px solid #538f7e; border-radius: 999px; padding: .55rem .8rem; background: #17372f;
+  color: #d7fff0; cursor: pointer; font: 600 .82rem/1.4 system-ui; }
+#payroll-attention .payroll-attention-link:hover { background: #245143; border-color: #a7ffd3; }
+#payroll-modal section, #payroll-queue-header { scroll-margin-top: 6rem; }
+#payroll-modal section:focus-visible { outline: 2px solid #a7ffd3; outline-offset: 5px; }
 #payroll-modal .payroll-description { line-height: 1.55; color: #a8b7c9; }
 #payroll-modal .payroll-section { border-top-color: #293646; }
 #payroll-modal .payroll-status { line-height: 1.5; overflow-wrap: anywhere; color: #a8b7c9; font-size: .85rem; font-weight: 400; }
