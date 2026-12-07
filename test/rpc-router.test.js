@@ -52,6 +52,14 @@ test('reads go public-first, fail over to paid on rate limits, and trip the brea
   assert.equal(health.endpoints.find(endpoint => endpoint.tier === 'public').rateLimited, 2);
 });
 
+test('public endpoint rate-limit wording is classified as a limit before unsupported-provider wording', async () => {
+  const { classifyRpcError } = await import(moduleUrl);
+  assert.equal(classifyRpcError({
+    code: -32011,
+    message: 'You reached Public endpoint rate limit, please upgrade to paid plan',
+  }), 'limit');
+});
+
 test('logs and critical calls go paid-first; paid outages fall back to public', async () => {
   const { createRpcRouter } = await import(moduleUrl);
   const { fetchImpl, calls } = mockFetch({ [PUBLIC]: () => ({ result: [] }), [PAID]: () => ({ status: 503 }) });

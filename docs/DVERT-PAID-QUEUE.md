@@ -295,6 +295,8 @@ The public endpoint is `GET /api/devert/queue`. Snapshots use a fixed Base block
 with at least two confirmations, verify price/count/token, and detect reorgs.
 Recent refunds cover a bounded recent history; any older refund can still be
 claimed using its numeric request ID from the payer's transaction receipt.
+The public snapshot keeps this history; the playback worker reads only pending
+requests and refund IDs held by its active playback journal.
 The checkout includes a receipt link and request ID after confirmation.
 
 No mainnet deployment or payments are performed by the implementation tests.
