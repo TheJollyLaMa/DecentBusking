@@ -5,36 +5,45 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const songId = `0x${'a'.repeat(64)}`;
-async function load() {
+test('the page and playlist cart share one personal-payment controller', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+  const imports = JSON.parse(html.match(/<script type="importmap">\s*([\s\S]*?)<\/script>/)[1]).imports;
+  const cart = fs.readFileSync(path.join(__dirname, '../js/djuke-playlists-ui.mjs'), 'utf8');
+  const reference = cart.match(/from '(\.\/listens\.mjs[^']*)'/)[1].replace('./', './js/');
+  const script = './' + html.match(/src="(js\/listens\.mjs[^"]*)"/)[1];
+  assert.equal(imports[reference] || reference, imports[script] || script);
+});
+
+async function load(overrides = {}) {
   const { formatUsdcUnits } = await import('../js/usdc-format.mjs');
   const { approvalNotice, ensureBaseNetwork, waitForAllowance, retryMissingRevertData } = await import('../js/base-chain.mjs');
   const { supportsDjukeAlbumsAndGas } = await import('../js/djuke-version.mjs');
+  const { nftArtistLabel } = await import('../js/nft-loader.js');
+  const { createPersonalPlayRecovery, verifyPersonalPlaySession } = await import('../js/personal-play-recovery.mjs');
   const celebrationCalls = [];
   const source = fs.readFileSync(path.join(__dirname, '../js/listens.mjs'), 'utf8')
     .replace(/^import .*;$/gm, '').replace(/^export /gm, '')
     .replace(/^if \(typeof document[^\n]*$/m, '');
   const context = vm.createContext({ crypto, setInterval, clearInterval, setTimeout, Promise, BigInt, JSON, AbortSignal,
-    formatUsdcUnits,
+    formatUsdcUnits, nftArtistLabel,
+    createPersonalPlayRecovery: () => createPersonalPlayRecovery(overrides.localStorage), verifyPersonalPlaySession,
     supportsDjukeAlbumsAndGas, approvalNotice, ensureBaseNetwork, waitForAllowance, retryMissingRevertData,
-    announcePaymentCelebration: detail => { celebrationCalls.push(detail); return { accepted: true }; } });
-  vm.runInContext(`${source}\nglobalThis.api = { createListenController, createListenPlaylist, purchaseListens, audioCid, formatUsdc };`, context);
+    announcePaymentCelebration: detail => { celebrationCalls.push(detail); return { accepted: true }; }, ...overrides });
+  vm.runInContext(`${source}\nglobalThis.api = { createListenController, createListenPlaylist, purchaseListens, audioCid, formatUsdc, initListens };`, context);
   return { ...context.api, context, celebrationCalls };
 }
 
-test('listen gate plays free while payments are off and previews 30 seconds once live', async () => {
+test('previews stay bounded without a payment catalog, including replay after the cutoff', async () => {
   const api = await load();
   const media = { currentTime: 0, paused: false, pause() { this.paused = true; }, play: async function () { this.paused = false; } };
   let session = null;
-  let live = null;
   const played = [];
   const gates = [];
-  const controller = api.createListenController({ getLive: async () => live,
+  const controller = api.createListenController({ getLive: async () => { throw new Error('Catalog offline'); },
     play: song => { session = song.sessionId; played.push(song.title); },
     freePlay: song => played.push(`free:${song.title}`), getSession: () => session, getMedia: () => media,
     onPreviewEnded: gate => gates.push(gate), pollMs: 5 });
   const song = { title: 'Song', audioUrl: 'ipfs://bafyaudio' };
-  assert.equal(await controller.playSong(song), 'free');
-  live = { songIdForCid: cid => (cid === 'bafyaudio' ? songId : '') };
   assert.equal(await controller.playSong(song), 'preview');
   media.currentTime = 29;
   await new Promise(resolve => setTimeout(resolve, 20));
@@ -43,11 +52,14 @@ test('listen gate plays free while payments are off and previews 30 seconds once
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(gates.length, 1);
   assert.equal(media.paused, true);
-  assert.equal(gates[0].song.songId, songId);
-  gates[0].resume();
+  await media.play();
   assert.equal(media.paused, false);
-  assert.equal(await controller.playSong({ title: 'Unregistered', audioUrl: 'ipfs://other' }), 'free');
-  assert.deepEqual(played, ['free:Song', 'Song', 'free:Unregistered']);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(media.paused, true);
+  assert.equal(gates.length, 1);
+  assert.equal(await controller.playSong({ title: 'Unregistered', audioUrl: 'ipfs://other' }), 'preview');
+  assert.deepEqual(played, ['Song', 'Unregistered']);
+  controller.stop();
 });
 
 test('v02 and v03 personal listen purchases use the actual creator quote, not the legacy fixed price', async () => {
@@ -99,9 +111,9 @@ test('a paid single-view play replaces the preview with an uninterrupted full li
   controller.stop();
 });
 
-test('closing the single view ends only an active preview', async () => {
+test('closing the single view pauses the active preview before removing its cutoff', async () => {
   const api = await load();
-  const media = { currentTime: 0, pause() {}, play: async () => {} };
+  const media = { currentTime: 0, paused: false, pause() { this.paused = true; }, play: async () => {} };
   let session = null;
   const gates = [];
   const controller = api.createListenController({ getLive: async () => ({ songIdForCid: () => songId }),
@@ -109,6 +121,7 @@ test('closing the single view ends only an active preview', async () => {
     getMedia: () => media, onPreviewEnded: gate => gates.push(gate), pollMs: 5 });
   await controller.playSong({ title: 'Song', audioUrl: 'ipfs://a' });
   assert.equal(controller.endPreview(), true);
+  assert.equal(media.paused, true);
   media.currentTime = 45;
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(gates.length, 0);
@@ -165,15 +178,15 @@ test('paid playback checkpoints, restores the correct song and seek position, an
 test('switching away retains paid progress and invalidates old continuation callbacks', async () => {
   const api = await load();
   let session;
-  const media = { currentTime: 52, readyState: 1 };
+  const media = { currentTime: 52, readyState: 1, pause() {} };
   const plays = [], progress = [];
   const controller = api.createListenController({ play: song => { session = song.sessionId; plays.push(song); },
     getSession: () => session, getMedia: () => media, freePlay: () => {} });
   controller.playPurchased([{ title: 'One' }, { title: 'Two' }], { onProgress: value => progress.push(value) });
-  controller.playFree({ title: 'Something else' });
+  await controller.playSong({ title: 'Something else' });
   assert.equal(progress.at(-1).position, 52);
   assert.equal(plays[0].onEnded(), false);
-  assert.equal(plays.length, 1);
+  assert.equal(plays.length, 2);
   controller.stop();
 });
 
@@ -232,4 +245,141 @@ test('listen purchases approve exactly 0.25 USDC per song and switch to Base bef
   assert.equal(api.audioCid('ipfs://bafyx'), 'bafyx');
   assert.equal(api.audioCid('https://gateway.pinata.cloud/ipfs/bafyy?x=1'), 'bafyy');
   assert.equal(api.formatUsdc(750000n), '0.75');
+});
+
+async function listenUiFixture({ catalog = 'available', registered = true } = {}) {
+  const fixture = purchaseFixture();
+  fixture.djuke.quoteListens = async () => 250000n;
+  fixture.djuke.getSong = async () => ({ enabled: registered, audioURI: 'ipfs://audio' });
+  const document = new EventTarget();
+  const elements = new Map(['listen-gate', 'listen-gate-text', 'listen-gate-status',
+    'listen-gate-pay', 'listen-gate-add', 'listen-gate-radio'].map(id => [id, Object.assign(new EventTarget(), {
+    textContent: '', open: false, showModal() { this.open = true; }, close() { this.open = false; },
+  })]));
+  document.getElementById = id => elements.get(id) || null;
+  const window = Object.assign(new EventTarget(), {
+    DecentConfig: { ipfsUploadServiceUrl: 'https://api.example', djukeContractAddress: fixture.djuke.target, djukeContractVersion: '0.5' },
+    _wallet: { signer: fixture.signer, address: await fixture.signer.getAddress() },
+  });
+  const storage = new Map(), timers = new Map(), plays = [], statuses = [];
+  let timerId = 0, session = null, returned = 0;
+  const media = { currentTime: 0, readyState: 1, paused: true, pause() { this.paused = true; } };
+  const api = await load({
+    document, window, CustomEvent, console,
+    localStorage: { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) },
+    setInterval: callback => { timers.set(++timerId, callback); return timerId; },
+    clearInterval: id => timers.delete(id),
+    getBaseReadProvider: () => fixture.signer.provider,
+    ethers: { Contract: function (address) { return address === fixture.djuke.target ? fixture.djuke : fixture.usdc; } },
+    fetch: async () => {
+      if (catalog === 'offline') throw new Error('Catalog offline');
+      return { ok: true, json: async () => ({ paymentsEnabled: catalog !== 'disabled', contractAddress: fixture.djuke.target,
+        tracks: catalog === 'available' ? [{ ipfsCid: 'audio', songId, artist: 'Withinthevacuum' }] : [] }) };
+    },
+    playArchiveTrack: song => { session = song.sessionId; media.currentTime = 0; media.paused = false; plays.push(song); },
+    archiveSessionId: () => session, archiveMedia: () => media,
+    returnToRadio: () => { session = null; media.pause(); returned++; },
+  });
+  api.initListens();
+  const nft = { name: 'Alice personal listen', artistName: 'The artist', creator: window._wallet.address, audioUrl: 'ipfs://audio' };
+  const dispatch = (type, value = nft) => {
+    const event = new CustomEvent(type, { cancelable: true, detail: { nft: value, status: text => statuses.push(text) } });
+    document.dispatchEvent(event);
+    return event.detail.result;
+  };
+  return { fixture, window, nft, media, plays, statuses, dispatch, get returned() { return returned; },
+    tick(position) { media.currentTime = position; for (const callback of [...timers.values()]) callback(); } };
+}
+
+test('preview to Listen stops before connection, approval, purchase or confirmation can fail', async t => {
+  for (const stage of ['connection', 'approval', 'purchase', 'confirmation']) {
+    await t.test(stage, async () => {
+      const ui = await listenUiFixture();
+      const rejected = async () => { throw new Error(`${stage} rejected`); };
+      if (stage === 'connection') {
+        ui.window._wallet.signer = null;
+        ui.window._wallet.connect = rejected;
+      } else if (stage === 'approval') ui.fixture.usdc.approve = rejected;
+      else {
+        const purchase = stage === 'purchase' ? rejected : async () => ({
+          hash: `0x${'b'.repeat(64)}`, wait: async () => ({ status: 0 }),
+        });
+        purchase.staticCall = async () => {};
+        ui.fixture.djuke.purchaseListens = purchase;
+      }
+      ui.dispatch('dbusk-listen');
+      assert.equal(ui.media.paused, false, 'before: preview is playing');
+      const result = ui.dispatch('dbusk-buy-listen');
+      assert.equal(ui.media.paused, true, 'during: stopped synchronously, before any await');
+      ui.tick(45);
+      assert.equal(await result, 'failed');
+      assert.match(ui.statuses.at(-1), stage === 'confirmation' ? /did not confirm/ : new RegExp(`${stage} rejected`));
+      assert.equal(ui.media.paused, true, 'after: rejected payment cannot unlock audio');
+      assert.equal(ui.plays.length, 1);
+      assert.equal(ui.returned, 1);
+    });
+  }
+});
+
+test('missing catalog and unknown recordings never unlock full playback, even for their creator', async t => {
+  for (const catalog of ['offline', 'disabled', 'missing']) {
+    await t.test(catalog, async () => {
+      const ui = await listenUiFixture({ catalog });
+      ui.dispatch('dbusk-listen');
+      const result = ui.dispatch('dbusk-buy-listen');
+      assert.equal(await result, 'failed');
+      ui.tick(45);
+      assert.equal(ui.media.paused, true);
+      assert.equal(ui.plays.length, 1);
+      assert.equal(ui.fixture.calls.length, 0);
+      assert.match(ui.statuses.at(-1), /offline|unavailable|not registered/);
+    });
+  }
+});
+
+test('radio-excluded Alice-style recordings require matching on-chain identity and confirmed payment', async () => {
+  const ui = await listenUiFixture({ catalog: 'missing' });
+  ui.nft.djukeSongId = songId;
+  let submitted;
+  const waiting = new Promise(resolve => { submitted = resolve; });
+  let confirm;
+  const purchase = async () => {
+    submitted();
+    return { hash: `0x${'b'.repeat(64)}`, wait: () => new Promise(resolve => { confirm = resolve; }) };
+  };
+  purchase.staticCall = async () => {};
+  ui.fixture.djuke.purchaseListens = purchase;
+  ui.dispatch('dbusk-listen');
+  const result = ui.dispatch('dbusk-buy-listen');
+  await Promise.race([waiting, result.then(mode => {
+    throw new Error(`Purchase was not submitted (${mode}): ${ui.statuses.join('; ')}`);
+  })]);
+  await new Promise(resolve => setImmediate(resolve));
+  ui.tick(45);
+  assert.equal(ui.media.paused, true, 'unanswered confirmation leaves the preview stopped');
+  assert.equal(ui.plays.length, 1);
+  confirm({ status: 1 });
+  assert.equal(await result, 'purchased');
+  assert.equal(ui.plays.length, 2);
+  assert.equal(ui.plays[1].artist, 'The artist');
+  assert.equal(ui.media.paused, false);
+  assert.equal(ui.media.currentTime, 0, 'confirmed personal listen starts from the beginning');
+
+  const mismatch = await listenUiFixture({ catalog: 'missing', registered: false });
+  mismatch.nft.djukeSongId = songId;
+  assert.equal(await mismatch.dispatch('dbusk-buy-listen'), 'failed');
+  assert.equal(mismatch.plays.length, 0);
+  assert.equal(mismatch.fixture.calls.length, 0);
+  assert.match(mismatch.statuses.at(-1), /does not match/);
+});
+
+test('confirmed Wonderful-style listens use the catalog artist name when NFT metadata has only an address', async () => {
+  const ui = await listenUiFixture();
+  const purchase = async () => ({ hash: `0x${'c'.repeat(64)}`, wait: async () => ({ status: 1 }) });
+  purchase.staticCall = async () => {};
+  ui.fixture.djuke.purchaseListens = purchase;
+  ui.nft.artistName = '';
+  ui.nft.creator = `0x${'2'.repeat(40)}`;
+  assert.equal(await ui.dispatch('dbusk-buy-listen'), 'purchased');
+  assert.equal(ui.plays[0].artist, 'Withinthevacuum');
 });
