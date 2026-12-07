@@ -325,6 +325,7 @@ test('DJuke prompts only on a disconnected queue click, renders ENS payouts and 
   let playlistReceipts = [];
   let queueRequests = [], playlistBatches = [], activePlaylistBatchId = null;
   let queueReads = 0;
+  let longFormQuotes = 0;
   let scheduled;
   let tracks = [{ trackId: 'a', songId: `0x${'a'.repeat(64)}`, title: 'First song', artist: 'Musician' }];
   const longForm = await import('../js/djuke-longform.mjs');
@@ -335,6 +336,11 @@ test('DJuke prompts only on a disconnected queue click, renders ENS payouts and 
     CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
     clearTimeout() { scheduled = null; }, setTimeout(callback) { scheduled = callback; },
     fetch: async url => {
+      if (url.includes('/long-form-quote?')) {
+        longFormQuotes++;
+        return { ok: true, json: async () => ({ deadline: Date.now() / 1000 + 120,
+          checkoutAddress: address, contributionWei: '0' }) };
+      }
       if (url.endsWith('/earners')) return { ok: !earningsFail, status: earningsFail ? 503 : 200,
         json: async () => ({ chainId: 8453, asset: 'USDC', period: 'all-time', earners: [{ address, totalUnits: '1125000' }] }) };
       queueReads++;
@@ -391,6 +397,15 @@ test('DJuke prompts only on a disconnected queue click, renders ENS payouts and 
   document.dispatchEvent({ type: 'wallet-connected' });
   assert.equal(element('djuke-payment-state').textContent, '');
   assert.equal(element('djuke-pay').disabled, true, 'a connected wallet still needs a selected song');
+  context.window.DecentConfig.djukeContractVersion = '0.5';
+  tracks = tracks.map(track => track.trackId === 'a' ? { ...track, longForm: true } : track);
+  select.value = 'a';
+  await click('djuke-refresh');
+  assert.equal(element('djuke-price').textContent, '3.25');
+  const quotesBeforePoll = longFormQuotes;
+  await click('djuke-refresh');
+  assert.equal(longFormQuotes, quotesBeforePoll, 'unchanged polls reuse the worker quote');
+  assert.equal(element('djuke-price').textContent, '3.25', 'cached quotes must not reset the displayed total to the base tier');
   await click('djuke-info');
   document.dispatchEvent({ type: 'keydown', key: 'Escape' });
   assert.equal(element('djuke-tab').getAttribute('aria-expanded'), 'true');

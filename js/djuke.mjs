@@ -178,6 +178,9 @@ export function initDjuke() {
   let gasQuoteKey = '';
   const currentGasKey = () => `${window._wallet?.address?.toLowerCase() || ''}|${selectedSongId()}|${live?.priceUnits || ''}`;
   const refreshGasQuote = async ({ force = false } = {}) => {
+    const songId = selectedSongId();
+    if (live) price.textContent = formatDjukeUsdc(BigInt(live.priceUnits) +
+      (live.tracks.find(track => track.songId === songId)?.longForm ? LONG_FORM_FEE_UNITS : 0n));
     const key = currentGasKey();
     // Reuse a matching quote (or one already loading) so queue polls and typing don't hammer the worker RPC.
     if (force !== true && key === gasQuoteKey && (!gasQuote || gasQuote.deadline - 30 > Date.now() / 1000)) {
@@ -189,9 +192,6 @@ export function initDjuke() {
     const check = ++gasGeneration;
     if (gasStatus) gasStatus.textContent = '';
     syncPayButton();
-    const songId = selectedSongId();
-    if (live) price.textContent = formatDjukeUsdc(BigInt(live.priceUnits) +
-      (live.tracks.find(track => track.songId === songId)?.longForm ? LONG_FORM_FEE_UNITS : 0n));
     if (!supportsDjukeAlbumsAndGas(window.DecentConfig?.djukeContractVersion) || !songId || !window._wallet?.address) return;
     if (gasStatus) gasStatus.textContent = window.DecentConfig?.djukeContractVersion === '0.5'
       ? 'Verifying payment availability' : 'Estimating worker gas';
