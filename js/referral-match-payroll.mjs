@@ -2,6 +2,7 @@ import { campaignAsset, formatAssetUnits, PROMOTIONS_ROUTER_ABI, PROMOTIONS_USDC
 import { fetchPromotionsState, signedPromotionCommand, promotionWallet, payReferralFundMatchSource } from './promotions-ui.mjs?v=20261126-referral-match';
 import { depositSettlementUsdc } from './settlement-funds.mjs';
 import { isAdminWallet } from './admin-access.mjs';
+import { setPayrollBadge } from './payroll-badges.mjs';
 
 const tokenAbi = ['function decimals() view returns(uint8)', 'function balanceOf(address) view returns(uint256)',
   'function allowance(address,address) view returns(uint256)', 'function approve(address,uint256) returns(bool)'];
@@ -98,6 +99,7 @@ export function createReferralMatchPayroll({ root, fetchState = fetchPromotionsS
     const items = referralFundMatchQueue(state?.campaigns?.filter(isBuskingCampaign), state?.claims).filter(item => item.status !== 'paid');
     root.replaceChildren(el('h4', '', '🏆 📻 Referral fund matches owed'),
       el('p', 'rc-help', 'Qualified newcomers only, after the campaign ends or fills. One flow: release the source share to the admin → deposit the fixed USDC match. Each stage is verified on Base; no automatic swap.'));
+    setPayrollBadge(root.querySelector('h4'), items.length, `${items.length} fund matches awaiting admin attention`);
     for (const item of items) {
       const row = el('article', 'supporter-payroll-row referral-match-row');
       const campaign = state.campaigns.find(c => c.id === item.campaignId);
@@ -108,6 +110,7 @@ export function createReferralMatchPayroll({ root, fetchState = fetchPromotionsS
       const phase = item.source.status === 'paid' ? 'deposit' : 'source';
       const record = journal(item, phase);
       const unresolved = record || ['payment-pending', 'deposit-pending'].includes(item[phase].status);
+      setPayrollBadge(row, 1, unresolved ? 'Check this receipt before sending again' : 'Fund match awaiting settlement');
       const button = (label, fn) => {
         const b = el('button', 'payroll-btn payroll-btn-secondary', label);
         b.disabled = busy || isBusy() || !isAdminWallet();

@@ -71,6 +71,7 @@ test('owner badge polls only while eligible, distinguishes failure, and ignores 
       return { verified: true, pending: [{}, {}] };
     },
     readWeeklyStatus: async () => [],
+    readPinnerStatus: async () => [], readPromotionsStatus: async () => [],
   });
   assert.equal(calls, 0);
   owner = true;
@@ -126,6 +127,7 @@ test('weekly work appears while repo checks wait, survives repo failure, and cle
     fetchQueue: () => repoFails ? new Promise((_, reject) => { rejectRepo = reject; }) : Promise.resolve({ ok: true, json: async () => ({}) }),
     readStatus: async () => ({ verified: true, pending: [] }),
     readWeeklyStatus: async () => weekly,
+    readPinnerStatus: async () => [], readPromotionsStatus: async () => [],
   });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(notices.at(-1).count, 2, 'weekly reminder must not wait for repository RPC');
@@ -153,6 +155,7 @@ test('a wallet reconnect during an in-flight request queues a fresh read and sup
     fetchQueue: async () => ({ ok: true, json: async () => ({}) }),
     readStatus: async () => ({ verified: true, pending: [] }),
     readWeeklyStatus: () => ++calls === 1 ? new Promise(resolve => { release = resolve; }) : Promise.resolve(['Top10']),
+    readPinnerStatus: async () => [], readPromotionsStatus: async () => [],
   });
   owner = false;
   document.dispatchEvent(new dom.window.Event('wallet-disconnected'));
@@ -163,5 +166,35 @@ test('a wallet reconnect during an in-flight request queues a fresh read and sup
   assert.equal(calls, 2);
   assert.equal(notices.at(-1).count, 1);
   assert.equal(notices.some(n => n.count === 2), false);
+  stop(); dom.window.close();
+});
+
+test('pinner-only work reaches the outer reminder without radio or repository work and survives another source failure', async () => {
+  const dom = new JSDOM('', { pretendToBeVisual: true });
+  const notices = [];
+  dom.window.document.addEventListener('payroll-queue-status', e => notices.push(e.detail));
+  let count = 1, failed = false;
+  const stop = initPayrollNotice({ document: dom.window.document, window: dom.window, isAdmin: () => true,
+    fetchQueue: async () => ({ ok: true, json: async () => ({}) }),
+    readStatus: async () => ({ verified: true, pending: [] }),
+    readWeeklyStatus: async () => [],
+    readPinnerStatus: async () => {
+      if (failed) throw new Error('Pinner verification unavailable');
+      return [{ target: 'pinner-weekly-receipts', label: 'Pinner weekly receipts', count }];
+    },
+    readPromotionsStatus: async () => { throw new Error('Campaigns offline'); },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(notices.at(-1).count, 1);
+  assert.match(notices.at(-1).error, /Campaigns unavailable/);
+  assert.equal(notices.at(-1).sections.find(s => s.target === 'pinner-weekly-receipts').count, 1);
+  failed = true;
+  dom.window.document.dispatchEvent(new dom.window.Event('payroll-updated'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(notices.at(-1).sections.find(s => s.target === 'payroll-pinner-rewards').error, /Pinners unavailable/);
+  failed = false; count = 0;
+  dom.window.document.dispatchEvent(new dom.window.Event('payroll-updated'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(notices.at(-1).count, 0);
   stop(); dom.window.close();
 });

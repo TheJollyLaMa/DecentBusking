@@ -229,6 +229,23 @@ export const PINNER_FUND = 'dbusk-pinners';
 export const PINNER_POLICY = Object.freeze({ fundShareBps: 10000, minimumChecks: 20,
   minimumAvailabilityBps: 9000, staleAfterMs: 86400000 });
 
+export function pinnerPayrollSections(state, now = Date.now()) {
+  if (state?.ready !== true || state.rewardStatus !== 'active' || state.lastError ||
+      !Array.isArray(state.participants) || !Array.isArray(state.receipts)) throw new Error('Pinner payroll status is unavailable');
+  let unpaid = 0;
+  for (const record of state.receipts) {
+    validatePinnerReceipt(record.allocation, state.routerAddress);
+    if (!Array.isArray(record.paidWorkReferences)) throw new Error('Pinner payment status is unavailable');
+    if (Date.parse(record.allocation.endAt) <= now) {
+      unpaid += record.allocation.entries.filter(entry => !record.paidWorkReferences.includes(entry.workReferenceText)).length;
+    }
+  }
+  return [
+    { target: 'pinner-weekly-receipts', label: 'Pinner weekly receipts', count: unpaid },
+    { target: 'pinner-payroll-nodes', label: 'Pinner approvals', count: state.participants.filter(person => person.status === 'pending').length },
+  ];
+}
+
 export const PINNER_APPS = Object.freeze({ decentbusking: 'DecentBusking', decentcanopy: 'DecentCanopy' });
 
 export function buildPinnerCommandMessage({ action, address, wallet, peerId, peerAddresses, revision, nonce, issuedAt, origin },

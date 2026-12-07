@@ -3,6 +3,7 @@ import { campaignAsset, formatAssetUnits, isBuskingCampaign, referralLegAsset, i
 import { fetchPromotionsState, signedPromotionCommand, payPromotion, enablePromotionRecipient, promotionPaymentWallet,
   sendCampaignGift, reconcileCampaignGift, releaseCampaignGiftPreparation } from './promotions-ui.mjs?v=20261126-eth-gifts';
 import { isAdminWallet } from './admin-access.mjs';
+import { setPayrollBadge } from './payroll-badges.mjs';
 
 const OPEN = ['submitted', 'needs-evidence', 'approved', 'payment-pending'];
 const DONE = ['approved', 'payment-pending', 'paid'];
@@ -131,12 +132,13 @@ export function createCampaignPayouts({ root, fetchState = fetchPromotionsState,
     return list;
   }
 
-  function actionButton(row, label, run, primary = false) {
+  function actionButton(row, label, run, primary = false, needsAction = primary) {
     const b = el('button', `payroll-btn ${primary ? 'payroll-btn-primary' : 'payroll-btn-secondary'}`, label);
     b.type = 'button';
     b.disabled = busy || isBusy() || !isAdminWallet();
     b.addEventListener('click', () => guard(run));
     row.append(b);
+    setPayrollBadge(b, needsAction ? 1 : 0, 'Campaign action awaiting admin attention');
     return b;
   }
 
@@ -182,7 +184,7 @@ export function createCampaignPayouts({ root, fetchState = fetchPromotionsState,
           if (now && (now.status === 'paid' || now.lastRevertedHash === hash.toLowerCase() ||
             !['payment-pending', 'pending'].includes(now.status))) storage.removeItem(journalKey);
           return now?.status === 'paid' ? 'Receipt verified.' : 'Still unresolved; do not send again.';
-        });
+        }, false, true);
         if (!leg.txHash) actionButton(row, 'Review unsent', async () => {
           if (!confirmAction('Inspect the owner wallet history. Confirm only if no payment transaction was broadcast. Releasing this preparation does not change its payout destination.')) return 'Nothing changed.';
           const reason = String(ask('Record why no payment was broadcast:') || '').trim();
@@ -199,7 +201,7 @@ export function createCampaignPayouts({ root, fetchState = fetchPromotionsState,
           if (!hash) return 'No hash entered; nothing changed.';
           await command({ action: 'reconcile-funding-leg', claimId: claim.id, legId: leg.id, txHash: hash });
           return 'Fund deposit checked.';
-        });
+        }, false, true);
       }
       if (leg.txHash) row.append(link(`https://basescan.org/tx/${leg.txHash}`, 'receipt'));
       box.append(row);
@@ -218,7 +220,7 @@ export function createCampaignPayouts({ root, fetchState = fetchPromotionsState,
           const hash = String(ask('Bonus transaction hash', award.txHash || '') || '').trim();
           await reconcileGift({ campaign, award, command, txHash: hash });
           return 'Bonus receipt checked.';
-        });
+        }, false, true);
         if (!award.txHash) actionButton(row, 'Review unsent', async () => {
           if (!confirmAction('Inspect the owner wallet history. Confirm only if no bonus payment was broadcast.')) return 'Nothing changed.';
           await releaseGift({ campaign, award, command, reason: String(ask('Record why this bonus was not broadcast:') || '') });
@@ -255,7 +257,7 @@ export function createCampaignPayouts({ root, fetchState = fetchPromotionsState,
     };
     if (claim.status === 'approved') actionButton(box, 'Reject approved claim', review('rejected'));
     else {
-      actionButton(box, '✓ Approve', review('approved'), true);
+      actionButton(box, '✓ Approve', review('approved'), true, claim.status === 'submitted');
       actionButton(box, 'Ask for evidence', review('needs-evidence'));
       actionButton(box, 'Reject', review('rejected'));
     }
@@ -271,6 +273,7 @@ export function createCampaignPayouts({ root, fetchState = fetchPromotionsState,
     title.href = `?promotion=${encodeURIComponent(campaign.id)}`;
     head.append(title, el('span', 'cp-total', isMixedAssetReferral(campaign)
       ? campaignMoneyText(campaign, 'rewardUnits') : formatAssetUnits(claim.amountUnits || 0, campaignAsset(campaign))));
+    setPayrollBadge(head, claim.status === 'needs-evidence' ? 0 : 1, 'Campaign review or settlement awaiting admin attention');
     const people = el('div', 'cp-people');
     people.append(person(claim.wallet, claim.subjectWallet ? 'referrer' : 'claimant'));
     if (claim.subjectWallet) people.append(el('span', 'cp-arrow', '→'), person(claim.subjectWallet, 'musician'));
@@ -286,6 +289,8 @@ export function createCampaignPayouts({ root, fetchState = fetchPromotionsState,
     const items = campaignPayoutClaims(state);
     const head = el('div', 'supporter-payroll-head');
     head.append(el('h4', '', '🎟 Campaign payouts'), el('span', 'supporter-payroll-count', `${items.length}`));
+    const attention = items.filter(({ claim }) => claim.status !== 'needs-evidence').length;
+    setPayrollBadge(head.querySelector('h4'), attention, `${attention} campaign claims awaiting admin attention`);
     root.replaceChildren(head, el('p', 'rc-help', 'Each card shows who did the work, their proof, and each payout. Approve, then pay each line on Base.'));
     const grid = el('div', 'cp-grid');
     for (const item of items) grid.append(card(item));

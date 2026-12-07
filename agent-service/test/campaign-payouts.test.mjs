@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { campaignPayoutClaims, claimProofs, createCampaignPayouts } from '../../js/campaign-payouts.mjs';
+import { promotionPayrollSections } from '../../js/payroll-notice.mjs';
 
 const jolly = '0x807061df657a7697c04045da7d16d941861caabc';
 const vacuum = '0x405bb3cdf23833bb27bad6629b7cd4f01688235f';
@@ -51,8 +52,9 @@ test('mixed referral cards show each wallet currency and never format conversion
   const { view, doc } = mount([{ ...pilot(conversion), campaigns: [mixed] }], () => ({}));
   await view.load();
   assert.equal(doc.querySelector('.cp-total').textContent, 'Ξ0.0025 + $15');
-  assert.equal(doc.querySelector('[data-leg="referrer"] .payroll-btn-primary').textContent, 'Pay Ξ0.0025');
-  assert.equal(doc.querySelector('[data-leg="musician"] .payroll-btn-primary').textContent, 'Pay $5');
+  assert.equal(doc.querySelector('[data-leg="referrer"] .payroll-btn-primary').firstChild.textContent, 'Pay Ξ0.0025');
+  assert.equal(doc.querySelector('[data-leg="musician"] .payroll-btn-primary').firstChild.textContent, 'Pay $5');
+  assert.equal(doc.querySelector('[data-leg="musician"] .payroll-action-badge').hidden, false);
 });
 
 test('Canopy Supporter deliveries and escrow management never enter Busking payroll', async () => {
@@ -98,7 +100,7 @@ test('approve, then pay each leg on Base (recipient enabled first), and the card
     pay: async ({ leg, command }) => { calls.push(['pay', leg.id]); await command({ action: 'reconcile', claimId: 'c1', legId: leg.id, txHash: '0xabc' }); },
   }));
   await view.load();
-  const approve = [...doc.querySelectorAll('.cp-review button')].find(b => b.textContent === '✓ Approve');
+  const approve = [...doc.querySelectorAll('.cp-review button')].find(b => b.firstChild.textContent === '✓ Approve');
   approve.click();
   await settle(); await settle();
   const { reason, ...review } = calls[0][1];
@@ -106,10 +108,47 @@ test('approve, then pay each leg on Base (recipient enabled first), and the card
     confirmNewAdvertiser: false, confirmRefundAndDisputeReview: false });
   assert.match(reason, /Fall In Love/);
   const payMusician = doc.querySelector('[data-leg="musician"] .payroll-btn-primary');
-  assert.equal(payMusician.textContent, 'Pay Ξ0.0001');
+  assert.equal(payMusician.firstChild.textContent, 'Pay Ξ0.0001');
   payMusician.click();
   await settle(); await settle();
   assert.deepEqual(calls.slice(1, 3), [['enable', vacuum, 'approved'], ['pay', 'musician']]);
   assert.equal(doc.querySelectorAll('[data-claim]').length, 0);
   assert.equal(campaignPayoutClaims(pilot(paid)).length, 0);
+  assert.equal(doc.querySelector('h4 .payroll-action-badge').hidden, true);
+});
+
+test('promotion reminders match their action sections and exclude other apps, paid work and claimant-waiting states', async () => {
+  const routerAddress = '0x' + '1'.repeat(40);
+  const token = { chainId: 8453, contract: '0x' + 'ab'.repeat(20), tokenId: '75', quantity: 1 };
+  const c = { ...campaign, supporterRewards: [token], supporterToken: { eligibleWallets: [jolly], deliveries: [] },
+    settlementVersion: 'eth-usdc-match-v1', maxAwards: 1 };
+  const conversion = claim('approved', 'approved');
+  conversion.legs.push({ id: 'dbusk-top10', kind: 'funding-needed', fund: 'dbusk-top10', status: 'approved',
+    amountUnits: '10000', match: { usdcUnits: '10000', source: { status: 'paid' }, deposit: { status: 'owed' } } });
+  const state = { routerAddress, campaigns: [c, { ...c, id: 'canopy', application: 'decentcanopy' }],
+    claims: [conversion, { ...conversion, id: 'other', campaignId: 'canopy' }] };
+  assert.deepEqual(promotionPayrollSections(state, { routerAddress }).map(s => s.count), [1, 1, 1]);
+  const { createSupporterPayroll } = await import('../../js/supporter-payroll.mjs');
+  const { createReferralMatchPayroll } = await import('../../js/referral-match-payroll.mjs');
+  const dom = new JSDOM('<section id="supporter"></section><section id="match"></section>');
+  globalThis.window = { _wallet: { address: jolly } };
+  const options = { fetchState: async () => state, storage: { getItem: () => null } };
+  const supporter = createSupporterPayroll({ ...options, root: dom.window.document.getElementById('supporter') });
+  const match = createReferralMatchPayroll({ ...options, root: dom.window.document.getElementById('match') });
+  await supporter.load(); await match.load();
+  for (const id of ['supporter', 'match']) {
+    assert.equal(dom.window.document.querySelector(`#${id} h4 .payroll-action-badge`).hidden, false);
+    assert.equal(dom.window.document.querySelector(`#${id} .supporter-payroll-row .payroll-action-badge`).hidden, false);
+  }
+  c.supporterToken.eligibleWallets = [];
+  conversion.status = 'paid'; conversion.legs.at(-1).status = 'paid';
+  assert.deepEqual(promotionPayrollSections(state, { routerAddress }).map(s => s.count), [0, 0, 0]);
+  await supporter.load(); await match.load();
+  for (const id of ['supporter', 'match']) assert.equal(dom.window.document.querySelector(`#${id} h4 .payroll-action-badge`).hidden, true);
+  dom.window.close();
+  const waiting = { ...pilot(claim('needs-evidence', 'pending')), routerAddress };
+  assert.equal(promotionPayrollSections(waiting, { routerAddress }).at(-1).count, 0);
+  const { view, doc } = mount([waiting], () => ({}));
+  await view.load();
+  assert.ok([...doc.querySelectorAll('.payroll-action-badge')].every(badge => badge.hidden));
 });
