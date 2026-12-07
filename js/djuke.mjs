@@ -232,7 +232,8 @@ export function initDjuke() {
     const rows = [
       ['Artist / collaborators', `${formatDjukeUsdc(artistUnits)} USDC`],
       ['Platform funds', `${formatDjukeUsdc(fundUnits)} USDC (8% pinning, 2% dev fund)`],
-      ...(gasQuote.checkoutAddress ? [['Long-form Top10', '1.50 USDC'], ['Long-form Playback', '1.50 USDC'],
+      ...(gasQuote.checkoutAddress ? [['Long-form fee', '3.00 USDC held in escrow until the slot plays'],
+        ['After it plays', '1.50 USDC Top10 · 1.50 USDC Playback; refunded if it cannot play'],
         ['Total', `${formatDjukeUsdc(priceUnits + LONG_FORM_FEE_UNITS)} USDC · 20 minutes maximum; 15-second fade before the limit`]] : []),
       ...(BigInt(gasQuote.contributionWei) > 0n
         ? [['Worker execution', `~${formatDjukeEth(BigInt(gasQuote.contributionWei))} ETH contribution`]] : []),

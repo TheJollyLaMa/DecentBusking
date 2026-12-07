@@ -2,18 +2,31 @@
 
 ## Paid long-form radio slots
 
-The Base deployment is
+The Base deployment is the escrowed checkout
+[`0x3465Fd98C2572febdc0c4EAF9Ad0f9878349A2D1`](https://basescan.org/address/0x3465Fd98C2572febdc0c4EAF9Ad0f9878349A2D1#code),
+source-verified at block 67464215. Its public deployment manifest is in
+[DecentMarket](https://github.com/TheJollyLaMa/DecentMarket/blob/main/deployments/djuke-longform-escrow-base.json).
+It replaces the first sidecar
 [`0xA4C397A308C52F8746e4EE8Ad4626DeA8C4fB48e`](https://basescan.org/address/0xA4C397A308C52F8746e4EE8Ad4626DeA8C4fB48e#code),
-source-verified at block 67442207. Its public deployment manifest is in
-[DecentMarket](https://github.com/TheJollyLaMa/DecentMarket/blob/main/deployments/djuke-longform-base.json).
+which deposited the surcharge into the funds at purchase and is now paused.
 Deployment alone does not activate worker checkout; follow the gates below.
 
-The optional `DJUKE_LONG_FORM_CHECKOUT_ADDRESS` activates the Base atomic checkout
-from DecentMarket's `contracts/DJukeLongFormCheckout.sol`. It does not replace
+The optional `DJUKE_LONG_FORM_CHECKOUT_ADDRESS` activates the Base checkout from
+DecentMarket's `contracts/DJukeLongFormEscrowCheckout.sol`. It does not replace
 DJuke v0.5, migrate its catalog or change Personal Listen. The cost is the current
 queue tier **plus 3 USDC** (3.25 USDC at the first tier), plus normal Base gas.
-The extra 3 USDC deposits 1.50 each into `dbusk-top10` and `dbusk-playback`
-in the same transaction. The core price retains its 90/8/2 allocation.
+
+The surcharge is escrowed exactly like the DJuke song fee. The core price goes to
+DJuke, which holds it until the worker fulfills the played slot (90/8/2). The
+extra 3 USDC stays in the checkout contract until DJuke records that same
+request as fulfilled; only then can `releaseSurcharge` (callable by anyone; the
+worker calls it after each settlement and sweeps every five minutes) deposit
+1.50 each into `dbusk-playback` and `dbusk-top10`. A played slot is never refunded.
+An unplayed slot's 3 USDC is returned to the listener by `refundSurcharge`:
+the worker does so after three failed deliveries, the steward may at any time,
+and the listener may reclaim it directly after 24 hours without playback.
+DJuke v0.5 has no single-request refund, so the core price remains queued for a
+later delivery; a refunded slot that eventually plays is not charged again.
 
 Only recordings with a verified duration over 10 minutes qualify. The slot is
 at most 1,200 seconds; the final 15 seconds fade out. A commercial break takes

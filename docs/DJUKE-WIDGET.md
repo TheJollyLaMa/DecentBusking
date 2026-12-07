@@ -50,8 +50,9 @@ receipts/recovery intact. Theme changes must not conceal payment disclosures.
 
 When the worker exposes its verified long-form checkout, the song selector marks
 recordings over 10 minutes with **long-form, $3 extra; 20 min max**. The displayed
-total includes the current queue tier plus 3 USDC, split 1.50 each to Top10 and
-Playback. Artist payment on the core tier is unchanged. Long-form radio slots
+total includes the current queue tier plus 3 USDC. The 3 USDC is held in escrow
+until the slot plays, then split 1.50 each to Top10 and Playback; it is refunded
+if the slot cannot be delivered. Artist payment on the core tier is unchanged. Long-form radio slots
 are purchased individually, not added to playlist drafts. Their last 15 seconds
 fade before the 20-minute limit, followed by an available commercial and radio.
 Personal playback and scheduled long-form programming keep their existing limits.

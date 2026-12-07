@@ -10,7 +10,13 @@ export const LONG_FORM_CHECKOUT_ABI = [
   'function requestOwners(uint256) view returns(address)',
   'function requestPlay(bytes32,uint256,uint256,uint256,bytes,bytes) returns(uint256)',
   'function replaceRequest(uint256,bytes32,uint256,uint256,bytes)',
+  'function REFUND_DELAY() view returns(uint256)',
+  'function heldRequests() view returns(uint256[])',
+  'function escrows(uint256) view returns(address listener,uint64 createdAt,uint8 status)',
+  'function releaseSurcharge(uint256)',
+  'function refundSurcharge(uint256)',
 ];
+export const LONG_FORM_REFUND_AFTER_FAILURES = 3;
 export const LONG_FORM_TYPES = { LongFormCheckout: [
   { name: 'listener', type: 'address' }, { name: 'songId', type: 'bytes32' },
   { name: 'maxPrice', type: 'uint256' }, { name: 'nonce', type: 'uint256' }, { name: 'deadline', type: 'uint256' },

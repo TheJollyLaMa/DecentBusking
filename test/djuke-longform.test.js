@@ -183,3 +183,20 @@ test('actual FFmpeg output fades and ends at precisely 1200 seconds without capp
     }
   }
 });
+
+test('escrow settler releases only fulfilled slots and refunds only held, unplayed ones', async () => {
+  const { createLongFormEscrowSettler } = await import('../discord-bot/djuke-longform.js');
+  const sent = [];
+  const tx = label => async id => { sent.push([label, String(id)]); return { hash: `0x${label}`, wait: async () => ({ status: 1 }) }; };
+  const fulfilled = new Set(['1']);
+  const status = { 1: 1, 2: 1, 3: 3 };
+  const settler = createLongFormEscrowSettler({ log: { info() {}, warn() {} },
+    djuke: { getRequest: async id => ({ fulfilled: fulfilled.has(String(id)) }) },
+    checkout: { heldRequests: async () => [1n, 2n], escrows: async id => ({ status: BigInt(status[id]) }),
+      releaseSurcharge: tx('release'), refundSurcharge: tx('refund') } });
+  assert.deepEqual(await settler.sweep(), ['1']);
+  assert.equal(await settler.refundUndeliverable('1'), null, 'a played slot is never refunded');
+  assert.equal(await settler.refundUndeliverable('3'), null, 'an already refunded slot is skipped');
+  assert.equal(await settler.refundUndeliverable('2'), '0xrefund');
+  assert.deepEqual(sent, [['release', '1'], ['refund', '2']]);
+});

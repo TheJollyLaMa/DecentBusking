@@ -1,6 +1,8 @@
 import { isAddress, ZeroAddress } from 'ethers';
 import { LONG_FORM_TYPES, LONG_FORM_REPLACEMENT_TYPES, LONG_FORM_FEE_UNITS,
   LONG_FORM_SLOT_SECONDS, longFormDomain } from '../js/djuke-longform.mjs';
+
+const ESCROW_HELD = 1;
 import { recordingDurationReason } from '../js/radio-duration.mjs';
 import { BASE_USDC } from './djuke.js';
 
@@ -46,4 +48,35 @@ export function createLongFormQuotes({ checkout, djuke, signer, readGasQuote, ge
       authorization: await signer.signTypedData(longFormDomain(checkout.target), LONG_FORM_TYPES, authorization) };
   };
   return Object.assign(quote, { checkConfiguration: check });
+}
+
+// The $3 surcharge stays in the checkout escrow until DJuke fulfills the slot; this moves it on from there.
+export function createLongFormEscrowSettler({ checkout, djuke, log = console }) {
+  let running = null;
+  const confirm = async (transaction, action) => {
+    if ((await transaction.wait())?.status !== 1) throw new Error(`Long-form ${action} failed: ${transaction.hash}`);
+    return transaction.hash;
+  };
+  const sweep = () => running ||= (async () => {
+    const released = [];
+    for (const requestId of await checkout.heldRequests()) {
+      try {
+        if (!(await djuke.getRequest(requestId)).fulfilled) continue;
+        const hash = await confirm(await checkout.releaseSurcharge(requestId), 'surcharge release');
+        released.push(String(requestId));
+        log.info?.(`[djuke] Long-form ${requestId} played; $3 surcharge released to Playback/Top10 (${hash}).`);
+      } catch (error) {
+        log.warn(`[djuke] Long-form ${requestId} surcharge release deferred: ${error.shortMessage || error.message}`);
+      }
+    }
+    return released;
+  })().finally(() => { running = null; });
+  const refundUndeliverable = async requestId => {
+    if (Number((await checkout.escrows(requestId)).status) !== ESCROW_HELD) return null;
+    if ((await djuke.getRequest(requestId)).fulfilled) return null;
+    const hash = await confirm(await checkout.refundSurcharge(requestId), 'surcharge refund');
+    log.warn(`[djuke] Long-form ${requestId} could not be delivered; $3 surcharge refunded to the listener (${hash}).`);
+    return hash;
+  };
+  return { sweep, refundUndeliverable };
 }
