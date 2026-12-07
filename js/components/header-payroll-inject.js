@@ -13,7 +13,7 @@
 // consistent with the app's CSS custom properties.
 import { isAdminWallet } from '../admin-access.mjs';
 
-let queueNotice = '';
+let queueNotice = { count: 0 };
 const PAYROLL_LINK_STYLE = `
   .payroll-nav-item {
     list-style: none;
@@ -32,7 +32,42 @@ const PAYROLL_LINK_STYLE = `
   .payroll-nav-item[data-dbusker-admin-item][hidden], .payroll-nav-item[data-payroll-item][hidden] { display: none; }
   .payroll-nav-item img, .payroll-nav-icon { order: -1; width: 22px; height: 22px; border-radius: 50%; object-fit: cover; }
   .payroll-nav-icon { display: inline-grid; place-items: center; font-size: 1.05rem; line-height: 1; }
+  .ankh-left { position: relative; }
+  .payroll-count-badge { display: inline-grid; place-items: center; min-width: 1.25rem; padding: 0 .25rem;
+    height: 1.25rem; border-radius: 999px; color: #10251a; background: #a7ffd3;
+    box-shadow: 0 0 10px #7fffc388; font: 800 .7rem/1.25rem system-ui; cursor: inherit; }
+  .payroll-count-badge[hidden] { display: none; }
+  .ankh-left > .payroll-count-badge { position: absolute; bottom: -5px; left: -5px; z-index: 3; }
+  .payroll-count-badge:not([hidden]) { animation: payroll-count-pulse 4s ease-in-out infinite; }
+  @keyframes payroll-count-pulse { 50% { box-shadow: 0 0 16px #7fffc3cc; transform: scale(1.06); } }
+  @media (prefers-reduced-motion: reduce) { .payroll-count-badge { animation: none !important; } }
 `;
+
+function _renderPayrollNotice(root) {
+  if (!root) return;
+  const ankh = root.querySelector('.ankh-left');
+  let outer = ankh?.querySelector(':scope > .payroll-count-badge');
+  if (ankh && !outer) {
+    outer = document.createElement('span');
+    outer.className = 'payroll-count-badge';
+    outer.setAttribute('role', 'status');
+    ankh.appendChild(outer);
+  }
+  const count = Number.isSafeInteger(queueNotice.count) && queueNotice.count > 0 ? queueNotice.count : 0;
+  const parts = [];
+  if (queueNotice.weeklyFunds?.length) parts.push(`${queueNotice.weeklyFunds.join(' and ')} weekly funds awaiting settlement`);
+  if (queueNotice.repositoryCount) parts.push(`${queueNotice.repositoryCount} unpaid repository items`);
+  if (!parts.length && count) parts.push(`${count} unpaid payroll items`);
+  if (queueNotice.error) parts.push(queueNotice.error);
+  const label = `${parts.join(' · ')} · Left ankh → Payroll`;
+  for (const badge of [outer, root.querySelector('[data-payroll-notice]')]) {
+    if (!badge) continue;
+    badge.textContent = `${count || ''}${queueNotice.error ? '!' : ''}`;
+    badge.hidden = !isAdminWallet() || (!count && !queueNotice.error);
+    badge.title = label;
+    badge.setAttribute('aria-label', label);
+  }
+}
 
 function patchAppTitle() {
   const cls = customElements.get('app-title');
@@ -43,10 +78,14 @@ function patchAppTitle() {
   cls.prototype.render = function () {
     originalRender.call(this);
     _injectPayrollLink(this.shadowRoot);
+    _renderPayrollNotice(this.shadowRoot);
   };
 
   // Inject into any AppTitle instances already rendered in the DOM.
-  _findAllAppTitles().forEach(el => _injectPayrollLink(el.shadowRoot));
+  _findAllAppTitles().forEach(el => {
+    _injectPayrollLink(el.shadowRoot);
+    _renderPayrollNotice(el.shadowRoot);
+  });
 }
 
 function _injectPayrollLink(shadowRoot) {
@@ -94,9 +133,9 @@ function _injectPayrollLink(shadowRoot) {
     item.textContent = label;
     if (eventName === 'open-payroll') {
       const notice = document.createElement('span');
+      notice.className = 'payroll-count-badge';
       notice.dataset.payrollNotice = '1';
       notice.setAttribute('role', 'status');
-      notice.textContent = queueNotice;
       item.appendChild(notice);
       const icon = document.createElement('span');
       icon.className = 'payroll-nav-icon';
@@ -142,18 +181,18 @@ if (customElements.get('app-title')) {
 }
 
 function updateAdminItems() {
+  queueNotice = { count: 0 };
   for (const title of _findAllAppTitles()) {
     title.shadowRoot?.querySelectorAll('[data-admin-only]').forEach(item => { item.hidden = !isAdminWallet(); });
+    _renderPayrollNotice(title.shadowRoot);
   }
 }
 document.addEventListener('wallet-connected', updateAdminItems);
 document.addEventListener('wallet-disconnected', updateAdminItems);
 
 document.addEventListener('payroll-queue-status', event => {
-  queueNotice = event.detail.error ? ' - unavailable'
-    : event.detail.count ? ` - ${event.detail.count} unpaid` : '';
+  queueNotice = event.detail || { count: 0 };
   for (const title of _findAllAppTitles()) {
-    const notice = title.shadowRoot?.querySelector('[data-payroll-notice]');
-    if (notice) notice.textContent = queueNotice;
+    _renderPayrollNotice(title.shadowRoot);
   }
 });

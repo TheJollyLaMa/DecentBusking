@@ -95,3 +95,41 @@ test('a delayed mint count cannot restore another wallet or an old owner session
     assert.equal(header.shadowRoot.querySelector('[data-admin-item] > .admin-mint-count-badge').textContent, '1');
   }
 });
+
+test('payroll badges lead from closed ankh to Payroll, survive rerender and stay separate from mint/live work', async t => {
+  const f = await fixture(t);
+  const publish = detail => f.window.document.dispatchEvent(new f.window.CustomEvent('payroll-queue-status', { detail }));
+  f.connect(owner);
+  f.publish(3);
+  publish({ count: 2, repositoryCount: 0, weeklyFunds: ['Playback', 'Top10'] });
+  const check = (text, hidden = false) => {
+    for (const header of f.headers) {
+      for (const selector of ['.ankh-left > .payroll-count-badge', '[data-payroll-notice]']) {
+        const badge = header.shadowRoot.querySelector(selector);
+        assert.equal(badge.textContent, text);
+        assert.equal(badge.hidden, hidden);
+        if (!hidden) assert.match(badge.getAttribute('aria-label'), /Left ankh → Payroll/);
+      }
+    }
+  };
+  check('2');
+  let opens = 0;
+  f.window.document.addEventListener('open-payroll', () => { opens++; });
+  f.headers[0].shadowRoot.querySelector('[data-payroll-item]').click();
+  assert.equal(opens, 1);
+  check('2', false);
+  f.headers.forEach(header => header.render());
+  check('2');
+  for (const header of f.headers) assert.equal(header.shadowRoot.querySelector('.admin-mint-count-badge').textContent, '3');
+  publish({ count: 2, weeklyFunds: ['Playback', 'Top10'], error: 'Repository unavailable' });
+  check('2!');
+  publish({ count: null, error: 'Weekly unavailable' });
+  check('!');
+  publish({ count: 0 });
+  check('', true);
+  publish({ count: 2 });
+  f.connect(null);
+  check('', true);
+  publish({ count: 2 });
+  check('2', true);
+});
