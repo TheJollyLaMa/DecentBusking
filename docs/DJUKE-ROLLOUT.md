@@ -2,6 +2,12 @@
 
 ## Paid long-form radio slots
 
+The Base deployment is
+[`0xA4C397A308C52F8746e4EE8Ad4626DeA8C4fB48e`](https://basescan.org/address/0xA4C397A308C52F8746e4EE8Ad4626DeA8C4fB48e#code),
+source-verified at block 67442207. Its public deployment manifest is in
+[DecentMarket](https://github.com/TheJollyLaMa/DecentMarket/blob/main/deployments/djuke-longform-base.json).
+Deployment alone does not activate worker checkout; follow the gates below.
+
 The optional `DJUKE_LONG_FORM_CHECKOUT_ADDRESS` activates the Base atomic checkout
 from DecentMarket's `contracts/DJukeLongFormCheckout.sol`. It does not replace
 DJuke v0.5, migrate its catalog or change Personal Listen. The cost is the current
