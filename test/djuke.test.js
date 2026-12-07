@@ -327,7 +327,8 @@ test('DJuke prompts only on a disconnected queue click, renders ENS payouts and 
   let queueReads = 0;
   let scheduled;
   let tracks = [{ trackId: 'a', songId: `0x${'a'.repeat(64)}`, title: 'First song', artist: 'Musician' }];
-  const context = vm.createContext({ ...helpers, ...versions, renderWalletAddress, formatUsdcUnits, mountDjukeQueueFocus, playlistBatchProgress,
+  const longForm = await import('../js/djuke-longform.mjs');
+  const context = vm.createContext({ ...helpers, ...versions, ...longForm, renderWalletAddress, formatUsdcUnits, mountDjukeQueueFocus, playlistBatchProgress,
     getRadioStateSnapshot: () => null, document, AbortSignal,
     window: { DecentConfig: { ipfsUploadServiceUrl: 'https://service.example', djukeContractAddress: address } },
     lookupEnsName: async () => 'musician.eth',

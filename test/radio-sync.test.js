@@ -18,7 +18,7 @@ test('cached radio importers resolve to one cache-busted live-audio controller',
     assert.ok(references.length, file);
     for (const [, reference] of references) {
       const url = new URL(reference, `https://radio.example/js/${file}`).href;
-      assert.equal(imports.get(url) || url, 'https://radio.example/js/radio-sync.js?v=20261207-personal-payment');
+      assert.equal(imports.get(url) || url, 'https://radio.example/js/radio-sync.js?v=20261207-longform');
     }
   }
 });
@@ -32,6 +32,7 @@ function radioSyncSource() {
   const shared = fs.readFileSync(path.join(__dirname, '../js/radio-client.mjs'), 'utf8')
     .replace(/export /g, '').replace('function sendRadioVote(', 'function sharedRadioVote(');
   return `const DEVERT_MAX_AD_SECONDS = 120;
+    const LONG_FORM_SLOT_SECONDS = 1200, LONG_FORM_FADE_SECONDS = 15;
     const createLivePublisherPresence = () => ({ isPublishing() { return false; }, watch() { return () => {}; } });
     const createLiveAudioListener = () => ({ update() {}, disconnect() { return Promise.resolve(); }, play() {} });
     const createLiveAudioFaultSlate = () => ({ play() {}, stop() {} });
@@ -245,6 +246,40 @@ test('late ad joins get only the remaining slot and media position also enforces
   media.audio.currentTime = 120;
   media.context.check();
   assert.equal(media.audio.paused, true);
+});
+
+test('paid long-form fades over the final 15 seconds and stops at exactly 20 minutes, including late joins', () => {
+  const { context, audio, tick } = adClockHarness();
+  vm.runInContext(`_radio = { playId: 'ad-play', longFormSlot: true };
+    _applyRadioVolume = () => { globalThis.level = _longFormFade; };
+    _armRadioAd(_radio, 0);`, context);
+  audio.currentTime = 1185;
+  context.check();
+  assert.equal(context.level, 1);
+  audio.currentTime = 1192.5;
+  context.check();
+  assert.equal(context.level, 0.5);
+  audio.currentTime = 1199.999;
+  context.check();
+  assert.ok(context.level > 0 && context.level < 0.001);
+  assert.equal(audio.paused, false);
+  tick(1200000);
+  assert.equal(audio.paused, true);
+  assert.equal(context.transitions, 1);
+  context.check();
+  assert.equal(context.transitions, 1);
+  const late = adClockHarness();
+  late.audio.currentTime = 1190;
+  vm.runInContext(`_applyRadioVolume = () => {};
+    _radio = { playId: 'ad-play', longFormSlot: true }; _armRadioAd(_radio, 1190);`, late.context);
+  late.tick(9999);
+  assert.equal(late.audio.paused, false);
+  late.tick(10000);
+  assert.equal(late.audio.paused, true);
+  const personal = adClockHarness();
+  vm.runInContext(`_mode = 'archive'; _armRadioAd({ playId: 'personal', longFormSlot: true }, 0);`, personal.context);
+  personal.tick(2400000);
+  assert.equal(personal.audio.paused, false, 'personal full playback is not a capped radio slot');
 });
 
 test('short adverts transition early and the next radio song starts at zero rather than live offset', () => {

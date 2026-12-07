@@ -1,5 +1,54 @@
 # DJuke and DNft rollout
 
+## Paid long-form radio slots
+
+The optional `DJUKE_LONG_FORM_CHECKOUT_ADDRESS` activates the Base atomic checkout
+from DecentMarket's `contracts/DJukeLongFormCheckout.sol`. It does not replace
+DJuke v0.5, migrate its catalog or change Personal Listen. The cost is the current
+queue tier **plus 3 USDC** (3.25 USDC at the first tier), plus normal Base gas.
+The extra 3 USDC deposits 1.50 each into `dbusk-top10` and `dbusk-playback`
+in the same transaction. The core price retains its 90/8/2 allocation.
+
+Only recordings with a verified duration over 10 minutes qualify. The slot is
+at most 1,200 seconds; the final 15 seconds fade out. A commercial break takes
+priority over subsequent paid songs, then the existing radio policy resumes.
+If no eligible commercial is available, the worker explicitly logs/notifies
+that condition and returns to music; it never invents an ad impression.
+Protected live events and playlist/Top10 reservations remain protected.
+Scheduled long-form shows and personal playback are not capped by this policy.
+The browser mirrors the cap for direct-IPFS radio; Discord/public broadcasts
+receive the actual capped and faded PCM.
+
+The confirmed queue resolves sidecar-owned requests to their original listener
+at the same block as the core request. Replacements require that listener and a
+worker-signed revision authorization; no second surcharge is charged.
+Ordinary requests cannot acquire a long-form slot through direct replacement.
+Long-form radio purchases are individual slots, not playlist-fee purchases.
+Quotes share the sidecar's core nonce: concurrent buyers may need to refresh,
+but a stale quote reverts atomically without a partial payment.
+
+Deployment order:
+1. Run the contract and receiving-app tests and the local Base-fork rehearsal.
+2. Deploy with DecentMarket's guarded `scripts/deploy_djuke_longform.js`;
+   require its persisted manifest to say `sourceVerified: true` on BaseScan.
+3. Deploy compatible worker/site code through the existing paid-lane drain.
+4. Configure the verified sidecar address on that worker through another safe
+   deployment. Check its quote, catalog, listener mapping and radio metadata.
+   Leave the variable absent until the contract and worker are ready.
+5. Do not remove/change the address while any sidecar-owned request is pending.
+   Pause new checkout on the sidecar if needed; retain the owner mapping for
+   existing paid work. Rollback must preserve that compatibility.
+
+The prototype has an explicit root-admin pause and token-recovery authority.
+There is no new automatic single-slot refund policy. Accidental transfers or
+core refunds received by the sidecar require an audited steward recovery to
+the original listener; never describe that recovery as automatic.
+
+Reuse: adapt existing DJuke v0.5 and fund-router interfaces from DecentMarket
+main `a617442`, plus JukeLoop duration admission, FFmpeg, commercial reservations
+and the shared browser payment boundary. The small sidecar adds atomic splitting
+and listener ownership because the non-upgradeable core has one queue-tier price.
+
 ## Paid playlist continuity and safe worker updates
 
 Once a purchased playlist starts, its exact batch ID owns normal radio until

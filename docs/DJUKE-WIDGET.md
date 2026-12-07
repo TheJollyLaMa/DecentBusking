@@ -48,11 +48,20 @@ receipts/recovery intact. Theme changes must not conceal payment disclosures.
 
 ## Platform dependencies and compatibility
 
+When the worker exposes its verified long-form checkout, the song selector marks
+recordings over 10 minutes with **long-form, $3 extra; 20 min max**. The displayed
+total includes the current queue tier plus 3 USDC, split 1.50 each to Top10 and
+Playback. Artist payment on the core tier is unchanged. Long-form radio slots
+are purchased individually, not added to playlist drafts. Their last 15 seconds
+fade before the 20-minute limit, followed by an available commercial and radio.
+Personal playback and scheduled long-form programming keep their existing limits.
+The same confirmed listener can replace an unavailable paid slot without another
+surcharge. See [the rollout gates](DJUKE-ROLLOUT.md#paid-long-form-radio-slots).
+
 Cloning static code does **not** deploy the paid platform. Production reads and
 signed checkout quotes still use DecentBusking's existing worker; settlement,
 durable journal/mirror, retries, EOF/PCM per-resource evidence (#274), milestone
-fees, partial refunds and service funding remain there. This work does not alter
-worker or contract logic. The host origin must be explicitly allowed by the
+fees, partial refunds and service funding remain there. The host origin must be explicitly allowed by the
 worker's CORS and signed profile authorization policy before saving playlists.
 Missing/offline/mismatched config disables checkout with an explicit error.
 This product requires the configured **v0.5 USDC-only** deployment. The legacy

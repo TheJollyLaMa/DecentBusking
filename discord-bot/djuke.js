@@ -193,6 +193,7 @@ export function createDjukePlaybackJournal({ restore, save, now = () => Date.now
           trackId: request.trackId,
           payer: request.payer,
           amountUnits: request.amountUnits,
+          ...(request.longFormCheckout ? { longFormCheckout: request.longFormCheckout } : {}),
           ...(request.tier !== undefined ? { tier: request.tier } : {}),
           ...(request.campaignId !== undefined ? { campaignId: String(request.campaignId) } : {}),
           ...(request.playlistLaneId !== undefined ? { playlistLaneId: String(request.playlistLaneId) } : {}),
@@ -284,7 +285,7 @@ export function createDjukePlaybackJournal({ restore, save, now = () => Date.now
 }
 
 export function createDjukeQueueReader({ rpcUrl, contractAddress, getPlaylist, provider, contract, confirmations = 2,
-  playlistLaneEnabled = false, paymentsEnabled = false, songCacheMs = 300000, concurrency = 5, readRetryAttempts = 3,
+  longFormCheckout = null, playlistLaneEnabled = false, paymentsEnabled = false, songCacheMs = 300000, concurrency = 5, readRetryAttempts = 3,
   readRetryDelayMs = 200, now = () => Date.now(), log = console, getPlaylistBatches = () => [] }) {
   if (!isAddress(contractAddress) || /^0x0{40}$/i.test(contractAddress)) throw new Error('Invalid DJuke contract address');
   if (!Number.isSafeInteger(confirmations) || confirmations < 2) throw new Error('DJuke needs at least two confirmations');
@@ -341,13 +342,17 @@ export function createDjukeQueueReader({ rpcUrl, contractAddress, getPlaylist, p
       const song = await getSong(request.songId);
       const track = catalog.get(request.songId);
       const mapped = track && song.audioURI === `ipfs://${track.ipfsCid}`;
+      const viaLongForm = longFormCheckout && request.payer.toLowerCase() === longFormCheckout.target.toLowerCase();
+      const owner = viaLongForm ? await longFormCheckout.requestOwners(requestId, options) : request.payer;
+      if (viaLongForm && (!isAddress(owner) || /^0x0{40}$/i.test(owner))) throw new Error('Long-form request owner could not be verified');
       requests.push({ requestId: `8453:${contractAddress.toLowerCase()}:${requestId}`,
         chainRequestId: String(requestId), songId: request.songId,
         revision: String(request.revision),
         trackId: mapped ? track.trackId : `djuke:${request.songId}`,
         title: mapped ? track.title : 'Paid recording awaiting catalog recovery',
         artist: mapped ? track.uploader || track.mintRecipient : '',
-        payer: request.payer, amountUnits: request.amount.toString(), playable: !!mapped });
+        payer: owner, amountUnits: request.amount.toString(), playable: !!mapped,
+        ...(viaLongForm ? { longFormCheckout: longFormCheckout.target } : {}) });
     }
     const mainPending = requests.length;
     let playlistPending = 0;
@@ -576,6 +581,12 @@ export function createDjukeRuntime({ readState, readPlaybackState = readState, j
       return run;
     },
     async complete(record, play) {
+      if (record.longFormCheckout && (!play || play.finished !== true ||
+          radioCompletionDiagnostics(play.audibleMs, play.expectedMs).short === true)) {
+        await retainUpdate(record, () => journal.fail(record.requestId,
+          `Long-form slot did not finish audibly (${play?.media?.reason || 'audio_evidence_missing'})`));
+        return;
+      }
       if (record.playlistBatchId !== undefined && (!play || play.finished !== true || play.audibleMs < minAudibleMs)) {
         const reason = !play ? 'audio_evidence_missing'
           : play.finished !== true ? play.media?.reason || 'audio_stream_incomplete' : 'insufficient_audible_time';

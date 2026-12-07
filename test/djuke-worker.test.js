@@ -48,6 +48,36 @@ test('DJuke refuses wrong-chain and incomplete snapshots rather than inventing a
   await assert.rejects(read(), /Base-only/);
 });
 
+test('confirmed sidecar requests resolve the real listener at the same block and retain paid-slot evidence in the journal', async () => {
+  const { createDjukeQueueReader, createDjukePlaybackJournal } = await import('../discord-bot/djuke.js');
+  const owner = `0x${'2'.repeat(40)}`, sidecar = `0x${'3'.repeat(40)}`;
+  const track = { trackId: 'long', ipfsCid: 'recording', mintRecipient: owner, title: 'Long' };
+  let actualOwner = owner;
+  const read = createDjukeQueueReader({ contractAddress: `0x${'1'.repeat(40)}`,
+    provider: { getNetwork: async () => ({ chainId: 8453n }), getBlockNumber: async () => 100,
+      getBlock: async () => ({ hash: 'same-block' }) },
+    contract: { headRequestId: async () => 0n, nextRequestId: async () => 1n,
+      getRequest: async () => ({ songId: id('long'), payer: sidecar, amount: 250000n, fulfilled: false, revision: 0n }),
+      getSong: async () => ({ audioURI: 'ipfs://recording', enabled: true }) },
+    getPlaylist: () => [track],
+    longFormCheckout: { target: sidecar, requestOwners: async (request, options) => {
+      assert.equal(String(request), '0');
+      assert.deepEqual(options, { blockTag: 99 });
+      return actualOwner;
+    } },
+  });
+  const state = await read();
+  assert.equal(state.requests[0].payer, owner);
+  assert.equal(state.requests[0].longFormCheckout, sidecar);
+  const journal = createDjukePlaybackJournal({ restore: async () => null, save: async () => 'ipfs://checkpoint' });
+  await journal.initialize();
+  await journal.synchronize(state.requests);
+  assert.equal(journal.getState()[0].longFormCheckout, sidecar);
+  actualOwner = `0x${'0'.repeat(40)}`;
+  read.invalidate([]);
+  await assert.rejects(read(), /owner|listener/i);
+});
+
 test('DJuke catalog accepts radio-eligible artist-attributed songs, including unminted album imports', async () => {
   const { djukeCatalog } = await import('../discord-bot/djuke.js');
   const wallet = `0x${'2'.repeat(40)}`;
@@ -275,6 +305,26 @@ test('runtime follows payer replacements and replays when a stale fulfillment is
   await runtime.complete(replaced.record, { playId: 'new', audibleMs: 180000 });
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal((await runtime.nextPaid()).track.trackId, 'b');
+});
+
+test('paid long-form settles a clean capped slot but retains incomplete or short slots for retry', async () => {
+  const api = await import('../discord-bot/djuke.js');
+  const request = { requestId: 'long', chainRequestId: '0', songId: id('song'), revision: '0',
+    trackId: 'song', playable: true, longFormCheckout: `0x${'3'.repeat(40)}` };
+  const fulfilled = [];
+  const journal = memoryJournal(api);
+  const runtime = api.createDjukeRuntime({ readState: async () => ({ requests: [request] }), journal,
+    fulfill: async value => fulfilled.push(value), getTrack: trackId => ({ trackId }), log: { warn() {} } });
+  let next = await runtime.nextPaid();
+  await runtime.complete(next.record, { playId: 'broken', audibleMs: 1200000, expectedMs: 1200000, finished: false });
+  assert.equal(fulfilled.length, 0);
+  next = await runtime.nextPaid();
+  await runtime.complete(next.record, { playId: 'too-short', audibleMs: 100000, expectedMs: 1200000, finished: true });
+  assert.equal(fulfilled.length, 0);
+  next = await runtime.nextPaid();
+  await runtime.complete(next.record, { playId: 'capped', audibleMs: 1200000, expectedMs: 1200000, finished: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fulfilled[0].playId, 'capped');
 });
 
 test('runtime does not wait for the optional DeVert boost hook before returning a paid request', async () => {

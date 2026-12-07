@@ -35,6 +35,9 @@
   </script>
   <script type="module" src="https://cdn.jsdelivr.net/gh/TheJollyLaMa/DecentHead@072a5206489d0e4a3f2576c56f8debb729d933c9/js/main.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/ethers@6.17.0/dist/ethers.umd.min.js"></script>
+  <script type="importmap">
+    {"imports":{"./js/djuke-payment.mjs":"./js/djuke-payment.mjs?v=20261207-longform"}}
+  </script>
 </head>
 <body>
   <decent-header></decent-header>
@@ -47,7 +50,7 @@
     <p><a href="docs/DJUKE-WIDGET.md">Configuration, customization, support and release gates</a></p>
   </main>
   <script type="module">
-    import { mount } from './js/djuke-widget.mjs?v=20261107-review';
+    import { mount } from './js/djuke-widget.mjs?v=20261207-longform';
     const widget = mount(document.getElementById('djuke'), { ethers: window.ethers,
       config: {
         ipfsUploadServiceUrl: 'https://decentbusking.onrender.com',

@@ -293,6 +293,7 @@ export function createWorkerRequestHandler({
   radioAnnouncements,
   getDjukeState,
   getDjukeGasQuote,
+  getDjukeLongFormQuote,
   getDjukePlaylistGasQuote,
   getDjukePlaylistReadiness,
   getDevertState,
@@ -1297,6 +1298,14 @@ export function createWorkerRequestHandler({
         if (!getDjukePlaylistGasQuote) throw new Error('DJuke v0.4 playlist gas funding is not configured');
         const songIds = requestUrl.searchParams.getAll('songId');
         sendJson(response, 200, await getDjukePlaylistGasQuote({ listener: requestUrl.searchParams.get('listener'), songIds }), '*');
+        return;
+      }
+      if (request.method === 'GET' && requestUrl.pathname === '/api/djuke/long-form-quote') {
+        if (!getDjukeLongFormQuote) throw new Error('Long-form radio checkout is not available');
+        sendJson(response, 200, await getDjukeLongFormQuote({
+          listener: requestUrl.searchParams.get('listener'), songId: requestUrl.searchParams.get('songId'),
+          requestId: requestUrl.searchParams.get('requestId'),
+        }), '*');
         return;
       }
       if (request.method === 'GET' && requestUrl.pathname === '/api/djuke/gas-quote') {
