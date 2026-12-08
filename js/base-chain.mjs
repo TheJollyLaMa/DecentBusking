@@ -62,6 +62,8 @@ export const DEFAULT_PUBLIC_BASE_RPC_URLS = Object.freeze([
 ]);
 const RATE_LIMIT_CODES = new Set([-32005, -32011, -32016, -32090, 429]);
 const RATE_LIMIT_TEXT = /rate limit|request limit|too many|exceeded|capacity|throttl|personal token|free plan|timeout/i;
+// Stale or faulting nodes: another endpoint can answer. Reverts stay final.
+const RETRY_ELSEWHERE_TEXT = /beyond (the )?current head|header not found|unknown block|block not found|internal (server )?error|bad gateway|upstream/i;
 const READ_BATCH_MAX = 10;
 
 export function baseReadEndpoints(config = globalThis.window?.DecentConfig || {}) {
@@ -72,7 +74,9 @@ export function baseReadEndpoints(config = globalThis.window?.DecentConfig || {}
 }
 
 function isLimitError(error) {
-  return RATE_LIMIT_CODES.has(Number(error?.code)) || RATE_LIMIT_TEXT.test(String(error?.message || ''));
+  const message = String(error?.message || '');
+  if (RATE_LIMIT_CODES.has(Number(error?.code)) || RATE_LIMIT_TEXT.test(message)) return true;
+  return !/revert/i.test(message) && (Number(error?.code) === -32603 || RETRY_ELSEWHERE_TEXT.test(message));
 }
 
 export function createBaseRpcTransport({
