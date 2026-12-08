@@ -1,7 +1,7 @@
 import { workerEnsProvider } from './ens-client.mjs?v=20261016-ens-worker';
 import { getBaseReadProvider } from './base-chain.mjs?v=20261018-shared-provider';
-import { escapeHtml, formatUsdcUnits, renderFundPendingTable, renderFundSummary, renderFundWeeklyArchive, renderUsdcAmount, renderWalletButton, resolveWalletLabel, shortAddress } from './fund-display.mjs?v=20261124-visible-payments';
-import { isDmtvEscrow, labelKnownAddress, normalizeKnownAddress } from './known-addresses.mjs?v=20261124-lazy-funds';
+import { escapeHtml, formatUsdcUnits, renderFundPendingTable, renderFundSummary, renderFundWeeklyArchive, renderUsdcAmount, renderWalletButton, resolveWalletLabel, shortAddress } from './fund-display.mjs?v=20261208-fund-source-names';
+import { isDjukeLongForm, isDmtvEscrow, labelKnownAddress, normalizeKnownAddress } from './known-addresses.mjs?v=20261208-fund-source-names';
 import { currentPayrollPeriod, payrollPeriods, weekNumberFromKey } from './payroll-week.mjs';
 import { rankTopTenSongs, previewTopTenSongPayroll } from './top-ten-prizes.mjs?v=20261123-song-splits';
 import { playbackArtistKey, previewPlaybackPayroll } from './radio-payroll.mjs?v=20261123-song-splits';
@@ -119,11 +119,41 @@ function sourceHintMap(fundState = {}) {
   return hints;
 }
 
+const contractCodeCache = new Map();
+let contractCodeReader = address => getBaseReadProvider().getCode(address);
+
+export function setContractCodeReader(reader) {
+  contractCodeReader = reader;
+  contractCodeCache.clear();
+}
+
+function isBaseContract(address) {
+  const key = normalizeAddress(address);
+  if (!contractCodeCache.has(key)) {
+    contractCodeCache.set(key, Promise.resolve()
+      .then(() => contractCodeReader(address))
+      .then(code => typeof code === 'string' && code !== '0x' && code.length > 2)
+      .catch(() => {
+        contractCodeCache.delete(key);
+        return false;
+      }));
+  }
+  return contractCodeCache.get(key);
+}
+
+// Unnamed contracts link to BaseScan instead of opening the personnel profile panel.
+async function markUnknownContract(wallet) {
+  if (!wallet?.address || wallet.kind === 'contract' || wallet.label !== shortAddress(wallet.address)) return wallet;
+  return await isBaseContract(wallet.address)
+    ? { ...wallet, kind: 'contract', href: `https://basescan.org/address/${wallet.address}#code` }
+    : wallet;
+}
+
 async function resolveWallet(address, provider, sponsorAliases, cache, resolveNames = true) {
   if (!address) return { address: '', label: '' };
   if (!resolveNames) return labelKnownAddress(address) || { address, label: shortAddress(address) };
   const key = `wallet:${normalizeAddress(address)}`;
-  if (!cache.has(key)) cache.set(key, resolveWalletLabel(address, provider, sponsorAliases, cache));
+  if (!cache.has(key)) cache.set(key, resolveWalletLabel(address, provider, sponsorAliases, cache).then(markUnknownContract));
   return cache.get(key);
 }
 
@@ -131,6 +161,7 @@ function sourceKindLabel(kind) {
   return {
     advert: 'Advert purchase',
     djuke: 'DJuke purchase',
+    'djuke-long-form': 'DJuke long-form fee',
     dmtv: 'DMTv purchase',
     sponsor: 'Sponsor deposit',
     payout: 'Payroll payout',
@@ -144,14 +175,16 @@ async function inflowRow(source, { ensProvider, sponsorAliases, cache, resolveNa
   const devertContract = normalizeKnownAddress(config.devertContractAddress || '0x135Cbc573F87637158eb3186C87c584fb0B34CD9');
   const djukeContract = normalizeKnownAddress(config.djukeContractAddress || '0x5d07489163feBCdB39C9F579CCC36dff5A067FF9');
   // The worker ledger labels DMTv escrow settlements as generic sponsor deposits.
-  const kind = isDmtvEscrow(funder) ? 'dmtv' : source.kind || (funder === devertContract ? 'advert' : funder === djukeContract ? 'djuke' : 'sponsor');
+  const kind = isDmtvEscrow(funder) ? 'dmtv' : isDjukeLongForm(funder) ? 'djuke-long-form' : source.kind || (funder === devertContract ? 'advert' : funder === djukeContract ? 'djuke' : 'sponsor');
   const advertiser = source.advertiser ? await resolveWallet(source.advertiser, ensProvider, sponsorAliases, cache, resolveNames) : null;
   const extra = kind === 'advert'
     ? [source.campaignId ? `Campaign #${source.campaignId}` : '', source.title || '']
       .filter(Boolean).join(' · ')
     : kind === 'djuke'
       ? source.requestId ? `DJuke request #${escapeHtml(String(source.requestId))}` : 'DJuke purchase'
-      : '';
+      : kind === 'djuke-long-form'
+        ? source.requestId ? `Long-form surcharge · DJuke request #${escapeHtml(String(source.requestId))}` : 'Long-form surcharge'
+        : '';
   const timestamp = Number(source.timestamp || 0);
   const txHash = String(source.txHash || '');
   return {

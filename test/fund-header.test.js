@@ -188,6 +188,35 @@ test('fund reports name current and historical DJuke inflows without requiring E
   }
 });
 
+test('long-form surcharges name their add-on, and unnamed contracts link to BaseScan instead of profiles', async () => {
+  const { loadFundBreakdown, setContractCodeReader } = await import(url);
+  const unknownContract = `0x${'c'.repeat(40)}`;
+  const person = `0x${'e'.repeat(40)}`;
+  const reads = [];
+  setContractCodeReader(async address => {
+    reads.push(address);
+    return address === unknownContract ? '0x6080' : '0x';
+  });
+  try {
+    const sources = ['0x3465Fd98C2572febdc0c4EAF9Ad0f9878349A2D1', '0xA4C397A308C52F8746e4EE8Ad4626DeA8C4fB48e', unknownContract, person]
+      .map((funder, index) => ({ funder, kind: 'sponsor', amountUnits: '1500000', txHash: `0x${String(index + 1).repeat(64)}`, blockNumber: index + 1, logIndex: 0 }));
+    const result = await loadFundBreakdown({ fundSlug: top10, ensProvider: null,
+      fundState: { balanceUnits: '6000000', sourcesAvailable: true, payoutsAvailable: true, payouts: [], sources } });
+    const row = funder => result.rows.find(entry => entry.sourceHtml.includes(funder));
+    for (const [funder, label] of [[sources[0].funder, 'DJuke long-form escrow'], [sources[1].funder, 'DJuke long-form v1 (retired)']]) {
+      assert.equal(row(funder).typeLabel, 'DJuke long-form fee');
+      assert.match(row(funder).sourceLabel, new RegExp(label.replace(/[()]/g, '\\$&')));
+      assert.match(row(funder).sourceHtml, new RegExp(`href="https://basescan\\.org/address/${funder}#code"`));
+    }
+    assert.match(row(unknownContract).sourceHtml, new RegExp(`<a [^>]*href="https://basescan\\.org/address/${unknownContract}#code"`));
+    assert.doesNotMatch(row(unknownContract).sourceHtml, /data-creator/);
+    assert.match(row(person).sourceHtml, new RegExp(`data-creator="${person}"`));
+    assert.deepEqual(reads.sort(), [unknownContract, person].sort());
+  } finally {
+    setContractCodeReader(async () => '0x');
+  }
+});
+
 test('advert purchasers render as wallet buttons without ENS and campaign text is escaped only at rendering', async () => {
   const { loadFundBreakdown } = await import(url);
   const buyer = `0x${'1'.repeat(40)}`;
