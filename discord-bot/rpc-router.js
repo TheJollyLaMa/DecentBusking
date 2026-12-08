@@ -33,6 +33,10 @@ const UNSUPPORTED_TEXT = /archive|personal token|not supported on free|upgrade t
 const EXHAUSTED_TEXT = /monthly|spending (limit|cap)|billing|out of (compute|cu)|credits? (exhausted|depleted)|plan limit/i;
 const RANGE_TEXT = /block range|ranges? over \d+ blocks|range (is )?too (large|wide)|query returned more than|too many (results|logs)|response size|limited to \d+|log response size exceeded|max.*range|range.*exceed/i;
 const ALREADY_SENT_TEXT = /already known|known transaction|nonce too low|already imported/i;
+// The endpoint's node is behind the chain head, so its answer is stale rather than wrong-sized.
+const LAG_TEXT = /beyond (the )?current head|header not found|unknown block|block not found|block (number )?is in the future|after (the )?(latest|current|last) block/i;
+// Provider-side faults that another endpoint may serve; reverts are real answers and stay final.
+const SERVER_FAULT_TEXT = /internal (server )?error|bad gateway|gateway time-?out|upstream/i;
 
 export function isPaidRpcUrl(url) {
   try {
@@ -89,10 +93,12 @@ class RpcAttemptError extends Error {
 
 export function classifyRpcError(error) {
   const message = `${error?.message || ''} ${typeof error?.data === 'string' ? error.data : ''}`;
+  if (LAG_TEXT.test(message)) return 'lagging';
   if (RANGE_TEXT.test(message)) return 'range';
   if (EXHAUSTED_TEXT.test(message)) return 'exhausted';
   if (RATE_LIMIT_CODES.has(Number(error?.code)) || RATE_LIMIT_TEXT.test(message)) return 'limit';
   if (UNSUPPORTED_TEXT.test(message)) return 'unsupported';
+  if (!/revert/i.test(message) && (Number(error?.code) === -32603 || SERVER_FAULT_TEXT.test(message))) return 'server';
   return 'final';
 }
 
@@ -294,7 +300,7 @@ export function createRpcRouter({
         const errorBody = await response.json().catch(() => null);
         const rpcError = errorBody?.error;
         const rpcKind = rpcError ? classifyRpcError(rpcError) : '';
-        if (rpcKind === 'range' || rpcKind === 'unsupported') throw new RpcAttemptError(rpcError.message, { kind: rpcKind });
+        if (rpcKind === 'range' || rpcKind === 'unsupported' || rpcKind === 'lagging') throw new RpcAttemptError(rpcError.message, { kind: rpcKind });
         if (rpcKind === 'exhausted') throw new RpcAttemptError(rpcError.message, { kind: endpoint.tier === 'paid' ? 'exhausted' : 'unsupported' });
         const kind = [401, 403, 408, 429].includes(response.status) || response.status >= 500 ? 'limit' : 'final';
         const detail = rpcError?.message ? `: ${String(rpcError.message).slice(0, 120)}` : '';
@@ -310,6 +316,7 @@ export function createRpcRouter({
         const kind = classifyRpcError(body.error);
         if (kind === 'exhausted' && endpoint.tier === 'public') throw new RpcAttemptError(body.error.message || 'RPC error', { kind: 'unsupported' });
         if (kind === 'final') return { error: body.error };
+        if (kind === 'server') throw new RpcAttemptError(body.error.message || 'RPC error', { kind: 'limit', ambiguous: true });
         throw new RpcAttemptError(body.error.message || 'RPC error', { kind });
       }
       endpoint.latencies.push(now() - started);
@@ -351,6 +358,11 @@ export function createRpcRouter({
         }
         if (error.kind === 'unsupported') {
           endpoint.lastError = String(error.message).slice(0, 160);
+          continue;
+        }
+        // A node behind the head would serve stale reads too, so rest it like a throttled host.
+        if (error.kind === 'lagging') {
+          trip(endpoint, error.message);
           continue;
         }
         if (error.kind === 'exhausted') {

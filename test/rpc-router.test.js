@@ -100,6 +100,32 @@ test('reverts are returned as-is without failover', async () => {
   assert.equal(calls.length, 1);
 });
 
+test('internal server errors fail over and trip the faulting endpoint; reverts with that code stay final', async () => {
+  const { createRpcRouter, classifyRpcError } = await import(moduleUrl);
+  const { fetchImpl, calls } = mockFetch({
+    [PUBLIC]: () => ({ error: { code: -32603, message: 'Internal server error' } }),
+    [PAID]: () => ({ result: '0x2a' }),
+  });
+  const router = createRpcRouter({ publicUrls: [PUBLIC], paidUrls: [PAID], fetchImpl });
+  assert.equal((await router.request('read', 'eth_blockNumber')).result, '0x2a');
+  assert.deepEqual(calls.map(call => call.url), [PUBLIC, PAID]);
+  assert.equal(router.health().endpoints.find(entry => entry.tier === 'public').breaker.open, true);
+  assert.equal(classifyRpcError({ code: -32603, message: 'execution reverted: paused' }), 'final');
+});
+
+test('getLogs skips a node behind the chain head without splitting the range', async () => {
+  const { createRpcRouter } = await import(moduleUrl);
+  const { fetchImpl, calls } = mockFetch({
+    [PUBLIC]: () => ({ error: { code: -32603, message: 'block range extends beyond current head block: requested 67707636, head 67703925' } }),
+    [PAID]: () => ({ result: [{ blockNumber: '0x40922eb' }] }),
+  });
+  const router = createRpcRouter({ publicUrls: [PUBLIC], paidUrls: [PAID], fetchImpl });
+  const outcome = await router.request('logs', 'eth_getLogs', [{ fromBlock: '0x40922eb', toBlock: '0x4092311' }]);
+  assert.equal(outcome.result.length, 1);
+  assert.equal(calls.length, 2, 'stale-head errors are not treated as an oversized range');
+  assert.equal(router.health().endpoints.find(entry => entry.tier === 'public').breaker.open, true);
+});
+
 test('a resent transaction reported as already known resolves to its hash', async () => {
   const { createRpcRouter } = await import(moduleUrl);
   const { keccak256 } = require(path.join(__dirname, '..', 'discord-bot', 'node_modules', 'ethers'));

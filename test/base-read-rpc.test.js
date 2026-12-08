@@ -71,6 +71,25 @@ test('read transport passes contract reverts through instead of failing over', a
   assert.equal(hits.length, 1);
 });
 
+test('read transport moves past nodes that fault or lag behind the head', async () => {
+  const { createBaseRpcTransport } = await import(url);
+  const hits = [];
+  const transport = createBaseRpcTransport({
+    publicUrls: ['https://a.example', 'https://b.example'],
+    workerUrl: 'https://worker.example/api/rpc',
+    fetchImpl: async (target, init) => {
+      hits.push(new URL(target).host);
+      const [item] = JSON.parse(init.body);
+      if (target.startsWith('https://a.')) return reply(200, [{ jsonrpc: '2.0', id: item.id, error: { code: -32603, message: 'Internal server error' } }]);
+      if (target.startsWith('https://b.')) return reply(200, [{ jsonrpc: '2.0', id: item.id, error: { code: -32000, message: 'block range extends beyond current head block' } }]);
+      return reply(200, [{ jsonrpc: '2.0', id: item.id, result: '0x10' }]);
+    },
+  });
+  const [result] = await transport.send([{ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }]);
+  assert.equal(result.result, '0x10');
+  assert.deepEqual(hits, ['a.example', 'b.example', 'worker.example']);
+});
+
 test('getBaseReadProvider reads through the transport without a chainId round trip', async () => {
   const { getBaseReadProvider } = await import(url);
   const methods = [];
