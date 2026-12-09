@@ -20,7 +20,7 @@ const bookings = { bookings: [
 ] };
 
 async function inbox({ artLimit = 2, art = async () => ({ bytes: Buffer.from('art'), type: 'image/png', taskId: 't', creditsSpent: 8, balanceAfter: 744 }),
-  posted = {}, editPosted = null, balance = 752 } = {}) {
+  posted = {}, editPosted = null, balance = 752, usage = null } = {}) {
   const { createCommunityPoster } = await import('../discord-bot/community-poster.js');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'poster-'));
   let time = Date.parse('2026-12-10T15:00:00Z');
@@ -33,7 +33,7 @@ async function inbox({ artLimit = 2, art = async () => ({ bytes: Buffer.from('ar
       { title: 'Add paid long-form DJuke slots', repository_url: 'https://api.github.com/repos/TheJollyLaMa/DecentBusking' }] }) }),
     generateArt: async options => { artCalls.push(options); return art(options); },
     render: async markup => { html.push(markup); return Buffer.from('png'); },
-    readBalance: async () => balance, getPostedMessageId: async date => posted[date] || null, editPosted,
+    readBalance: async () => balance, ...(usage ? { readUsage: usage } : {}), getPostedMessageId: async date => posted[date] || null, editPosted,
     now: () => time, log: { log() {}, warn() {}, error() {} } });
   await poster.ready;
   return { poster, dir, artCalls, html, time: value => { time = value; } };
@@ -185,6 +185,38 @@ test('word edits are free, keep the art, and the inbox reports Runway costs and 
   assert.match(f.html.at(-1), /data:image\/png;base64,YXJ0/, 'the previous Runway art is reused');
   assert.deepEqual(edited.spend, { credits: 8, images: 1, copyTokens: 0 });
   await assert.rejects(f.poster.command({ action: 'edit', text: { headline: ' ' } }), /headline cannot be empty/);
+});
+
+test('poster art is tagged for Runway and the inbox shows Runway\'s own ledger, including outside repaints', async () => {
+  const usageCalls = [];
+  const f = await inbox({ artLimit: 4, posted: { '2026-12-07': 'msg-1' }, usage: async options => {
+    usageCalls.push(options);
+    return { through: '2026-12-09', total: 188, byPoster: { '2026-12-07': 16 } };
+  } });
+  f.time(Date.parse('2026-12-09T22:30:00Z'));
+  await f.poster.command({ action: 'refresh', date: '2026-12-07', tweak: 'IPFS pinners' });
+  assert.deepEqual(f.artCalls[0].tags, ['app:decentbusking', 'poster:2026-12-07']);
+  const { costs } = await f.poster.inbox('2026-12-07');
+  assert.deepEqual(costs.ledger, { from: '2026-11-30', through: '2026-12-09', poster: 16, all: 188, error: null });
+  assert.deepEqual(usageCalls.at(-1), { apiKey: 'runway', startDate: '2026-11-30', beforeDate: '2026-12-10', fetchImpl: usageCalls.at(-1).fetchImpl });
+  const failing = await inbox({ usage: async () => { throw new Error('Runway usage check failed (503)'); } });
+  assert.match((await failing.poster.inbox()).costs.ledger.error, /503/);
+});
+
+test('readRunwayUsage totals every model and splits spend by poster tag', async () => {
+  const { readRunwayUsage } = await import('../discord-bot/community-poster.js');
+  let sent;
+  const usage = await readRunwayUsage({ apiKey: 'k', startDate: '2026-11-30', beforeDate: '2026-12-10', fetchImpl: async (url, init) => {
+    sent = { url, body: JSON.parse(init.body) };
+    return { ok: true, json: async () => ({
+      results: [{ date: '2026-12-08', usedCredits: [{ model: 'gen4_image', amount: 120 }] },
+        { date: '2026-12-09', usedCredits: [{ model: 'gen4_image', amount: 16 }, { model: 'gen4_turbo', amount: 50 }] }],
+      resultsByTag: [{ date: '2026-12-08', usedCredits: [{ tag: null, amount: 120 }] },
+        { date: '2026-12-09', usedCredits: [{ tag: 'poster:2026-12-07', amount: 16 }, { tag: null, amount: 50 }] }] }) };
+  } });
+  assert.match(sent.url, /\/organization\/usage$/);
+  assert.equal(sent.body.groupBy, 'tag:poster');
+  assert.deepEqual(usage, { through: '2026-12-09', total: 186, byPoster: { '2026-12-07': 16 } });
 });
 
 test('repaints left respects the credit reserve', async () => {
