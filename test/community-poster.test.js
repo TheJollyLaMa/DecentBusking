@@ -19,7 +19,8 @@ const bookings = { bookings: [
   { status: 'draft', displayName: 'Unpaid', title: 'Draft', startUtc: '2026-12-18T01:00:00.000Z' },
 ] };
 
-async function inbox({ artLimit = 2, art = async () => ({ bytes: Buffer.from('art'), type: 'image/png', taskId: 't' }) } = {}) {
+async function inbox({ artLimit = 2, art = async () => ({ bytes: Buffer.from('art'), type: 'image/png', taskId: 't', creditsSpent: 8, balanceAfter: 744 }),
+  posted = {}, editPosted = null, balance = 752 } = {}) {
   const { createCommunityPoster } = await import('../discord-bot/community-poster.js');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'poster-'));
   let time = Date.parse('2026-12-10T15:00:00Z');
@@ -32,6 +33,7 @@ async function inbox({ artLimit = 2, art = async () => ({ bytes: Buffer.from('ar
       { title: 'Add paid long-form DJuke slots', repository_url: 'https://api.github.com/repos/TheJollyLaMa/DecentBusking' }] }) }),
     generateArt: async options => { artCalls.push(options); return art(options); },
     render: async markup => { html.push(markup); return Buffer.from('png'); },
+    readBalance: async () => balance, getPostedMessageId: async date => posted[date] || null, editPosted,
     now: () => time, log: { log() {}, warn() {}, error() {} } });
   await poster.ready;
   return { poster, dir, artCalls, html, time: value => { time = value; } };
@@ -127,4 +129,92 @@ test('Monday reminder posts only the approved poster and skips unapproved weeks'
   assert.match(message.embeds[0].fields[1].value, /withinthevacuum — Fri 8:00 PM ET/);
   assert.equal(message.embeds[0].footer.text, 'decent-community-monday:2026-12-14');
   assert.deepEqual(posted, [['2026-12-14', '123456789012345678']]);
+});
+
+test('the posted Monday poster can be revised: hide a campaign, follow a new direction, and update Discord in place', async () => {
+  const edits = [];
+  const seeded = { campaigns: [...promotions.campaigns,
+    { status: 'published', title: 'Seed Referral Campaign', endsAt: '2026-12-13T13:00:00.000Z', template: 'referral', asset: 'eth' }] };
+  const f = await inbox({ posted: { '2026-12-07': '1579497890693251195' },
+    editPosted: async (date, approved) => { edits.push([date, approved]); return '1579497890693251195'; } });
+  const original = promotions.campaigns;
+  promotions.campaigns = seeded.campaigns;
+  try {
+    const view = await f.poster.inbox();
+    assert.deepEqual(view.targets.map(t => [t.date, t.kind]), [['2026-12-14', 'upcoming'], ['2026-12-07', 'live']]);
+    assert.equal(view.week, '2026-12-14', 'the upcoming poster stays the default');
+    const direction = 'IPFS pinners and referrals rain USDC, ETH and supporter tokens on the Decent people';
+    await f.poster.command({ action: 'refresh', date: '2026-12-07', subject: 'custom', tweak: direction,
+      hidden: ['Seed Referral Campaign'] });
+    for (let i = 0; i < 50 && (await f.poster.inbox('2026-12-07')).generating; i++) await new Promise(r => setTimeout(r, 10));
+    const live = await f.poster.inbox('2026-12-07');
+    assert.equal(live.kind, 'live');
+    assert.equal(live.poster.status, 'draft');
+    assert.deepEqual(live.poster.digest.campaigns.map(c => c.title), ['Primordial Pins Reward Campaign']);
+    assert.ok(live.poster.digest.campaignOptions.includes('Seed Referral Campaign'), 'hidden campaigns stay toggleable');
+    assert.doesNotMatch(f.html.at(-1), /Seed Referral|Live at the Corner/);
+    assert.match(f.artCalls.at(-1).promptText, /Art direction \(follow closely\): IPFS pinners/);
+    assert.doesNotMatch(f.artCalls.at(-1).promptText, /phone booth/, 'a direction replaces the default scene');
+    assert.deepEqual(live.poster.spend, { credits: 8, images: 1, copyTokens: 0 });
+    await assert.rejects(f.poster.command({ action: 'deny', date: '2026-12-07' }), /stays up/);
+    await f.poster.command({ action: 'approve', date: '2026-12-07' });
+    assert.equal(edits.length, 1);
+    assert.equal(edits[0][0], '2026-12-07');
+    assert.ok(fs.existsSync(edits[0][1].file));
+    assert.equal((await f.poster.inbox('2026-12-07')).poster.status, 'posted');
+    await assert.rejects(f.poster.command({ action: 'approve', date: '2026-12-07' }), /already the one in Discord/);
+    await assert.rejects(f.poster.command({ action: 'refresh', date: '2026-11-30' }), /can no longer be changed/);
+  } finally {
+    promotions.campaigns = original;
+  }
+});
+
+test('word edits are free, keep the art, and the inbox reports Runway costs and repaints left', async () => {
+  const f = await inbox({ artLimit: 4, balance: 182 });
+  f.time(saturdayAfterNoon);
+  await f.poster.generate('2026-12-14');
+  const before = await f.poster.inbox();
+  assert.equal(before.costs.creditsPerArt, 8);
+  assert.equal(before.costs.repaintsLeft, 3, '4-image limit minus 1 used, and 744 credits easily covers it');
+  const edited = await f.poster.command({ action: 'edit', text: { headline: 'Rain on the Pinners', tagline: 'Pin, refer, earn.',
+    highlights: ['Pinners earn ETH', '', 'Referrals bring the crowd'] } });
+  assert.equal(edited.versions, 2);
+  assert.equal(edited.copy.headline, 'Rain on the Pinners');
+  assert.deepEqual(edited.copy.highlights, ['Pinners earn ETH', 'Referrals bring the crowd']);
+  assert.equal(f.artCalls.length, 1, 'no Runway call for a word edit');
+  assert.match(f.html.at(-1), /data:image\/png;base64,YXJ0/, 'the previous Runway art is reused');
+  assert.deepEqual(edited.spend, { credits: 8, images: 1, copyTokens: 0 });
+  await assert.rejects(f.poster.command({ action: 'edit', text: { headline: ' ' } }), /headline cannot be empty/);
+});
+
+test('repaints left respects the credit reserve', async () => {
+  const f = await inbox({ artLimit: 4, balance: 170 });
+  assert.equal((await f.poster.inbox()).costs.repaintsLeft, 2, '(170 - 150) / 8 = 2');
+});
+
+test('a revision edits the posted Discord message in place without a new ping and drops an empty live board', async () => {
+  const { createCommunityReminder, buildCommunityReminder } = await import('../discord-bot/community-reminder.js');
+  const edits = [];
+  const message = { edit: async payload => { edits.push(payload); return message; } };
+  const channel = { id: '943117480883265539', name: 'themessagebox', guild: { id: '943117480883265536' },
+    isTextBased: () => true, permissionsFor: () => ({ has: () => true }), send: async () => ({}),
+    messages: { fetch: async id => { assert.equal(id, '1579497890693251195'); return message; } } };
+  const client = { user: { id: 'bot' }, isReady: () => true, channels: { fetch: async () => channel } };
+  const reminder = createCommunityReminder({ store: { restore: async () => ({ schemaVersion: 1, channelId: '943117480883265539',
+      deliveries: [{ date: '2026-12-07', status: 'sent', nonce: 'a'.repeat(24), createdAt: 1, messageId: '1579497890693251195' }] }),
+    save: async () => 'ipfs://receipt' }, getClient: () => client, canAnnounce: () => true,
+    siteUrl: 'https://thejollylama.github.io/DecentBusking/', now: () => Date.parse('2026-12-09T22:00:00Z'), log: { log() {}, error() {} } });
+  assert.equal(await reminder.postedMessageId('2026-12-07'), '1579497890693251195');
+  assert.equal(await reminder.postedMessageId('2026-12-14'), null);
+  const approved = { file: '/tmp/poster.png', copy: { headline: 'Rain on the Pinners', tagline: 'Pin, refer, earn.' },
+    digest: { campaigns: [{ title: 'Primordial Pins Reward Campaign', ends: 'Dec 21' }], live: [] } };
+  assert.equal(await reminder.editPosted('2026-12-07', approved), '1579497890693251195');
+  assert.deepEqual(edits[0].allowedMentions, { parse: [] });
+  assert.deepEqual(edits[0].attachments, []);
+  assert.equal(edits[0].files[0].attachment, '/tmp/poster.png');
+  assert.deepEqual(edits[0].embeds[0].fields.map(f => f.name), ['💸 Earn this week']);
+  await assert.rejects(reminder.editPosted('2026-12-14', approved), /no posted Monday message/);
+  const withLive = buildCommunityReminder('2026-12-14', 'https://thejollylama.github.io/DecentBusking/',
+    { ...approved, digest: { ...approved.digest, live: [{ performer: 'withinthevacuum', when: 'Fri 8:00 PM' }] } });
+  assert.equal(withLive.embeds[0].fields.length, 2);
 });

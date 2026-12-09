@@ -2135,7 +2135,10 @@ async function main() {
     openaiApiKey: process.env.OPENAI_API_KEY || '', runwayApiKey: process.env.RUNWAYML_API_SECRET || '',
     githubToken: process.env.GITHUB_TOKEN || '',
     weeklyArtLimit: Number(process.env.COMMUNITY_POSTER_WEEKLY_ART_LIMIT || 4),
-    runwayReserve: Number(process.env.RUNWAY_CREDIT_RESERVE || 150) });
+    runwayReserve: Number(process.env.RUNWAY_CREDIT_RESERVE || 150),
+    // Bound lazily: the reminder below owns the Discord deliveries the inbox revises.
+    getPostedMessageId: date => communityReminder.postedMessageId(date),
+    editPosted: (date, approved) => communityReminder.editPosted(date, approved) });
   communityPoster.ready.catch(error => console.error('[community-poster] Inbox unavailable:', error.message));
   setInterval(() => { void communityPoster.tick().catch(() => {}); }, 10 * 60_000).unref();
   const communityReminder = createCommunityReminder({

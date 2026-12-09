@@ -5041,4 +5041,19 @@ img.celebrate-particle { width: 28px; height: 28px; filter: drop-shadow(0 0 8px 
 .poster-meta { font-size: .78rem; opacity: .85; margin: 0; }
 .poster-info { cursor: help; color: #2de2e6; }
 .poster-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.poster-targets { display: flex; flex-wrap: wrap; gap: .4rem; }
+.poster-targets button { font: inherit; font-size: .82rem; font-weight: 700; padding: .4rem .75rem; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(45, 226, 230, .6); background: rgba(0, 0, 0, .35); color: #9ff6f7; }
+.poster-targets button.active { background: #ffd23f; border-color: #ffd23f; color: #1a0b2e; }
+.poster-costs { display: grid; gap: .2rem; padding: .55rem .7rem; border-radius: 10px; background: rgba(0, 0, 0, .3); border: 1px solid rgba(255, 210, 63, .35); font-size: .78rem; }
+.poster-costs p { margin: 0; display: flex; justify-content: space-between; gap: .75rem; }
+.poster-costs b { text-align: right; color: #ffd23f; }
+.poster-costs small { color: #9ff6f7; font-weight: 600; }
+.poster-campaigns { border: 1px solid rgba(255, 255, 255, .2); border-radius: 8px; padding: .4rem .6rem; font-size: .8rem; display: grid; gap: .25rem; }
+.poster-campaigns legend { font-weight: 600; padding: 0 .25rem; }
+.poster-check { display: flex !important; align-items: center; gap: .4rem; font-weight: 500 !important; }
+.poster-words summary { cursor: pointer; font-weight: 700; font-size: .85rem; }
+.poster-words summary small { opacity: .75; font-weight: 500; }
+.poster-words[open] { display: grid; gap: .45rem; }
+.poster-words input { font: inherit; padding: .4rem .55rem; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .25); background: rgba(0, 0, 0, .35); color: inherit; }
 @media (max-width: 560px) { .poster-workspace { grid-template-columns: 1fr; } .poster-preview img { max-width: 260px; } }

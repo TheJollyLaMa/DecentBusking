@@ -66,7 +66,7 @@ export function buildCommunityReminder(date, siteUrl, approved = null) {
         description: `[Community calendar & sync](${calendar.href}) · [Run a DVert ad](${adverts.href}) · [Send jams, listen & vote](${site.href})`,
         fields: [
           { name: '💸 Earn this week', value: `${earn || 'New campaigns land on the calendar.'}\n[Open campaigns on the calendar](${calendar.href})`.slice(0, 1024) },
-          { name: '☎️ Live at the Corner', value: `${live || 'The Phone Booth is open: book a live set.'}\n[Live schedule](${calendar.href})`.slice(0, 1024) },
+          ...(live ? [{ name: '☎️ Live at the Corner', value: `${live}\n[Live schedule](${calendar.href})`.slice(0, 1024) }] : []),
         ],
         footer: { text: markerFor(date) },
       }],
@@ -148,6 +148,21 @@ export function createCommunityReminder({ store, getClient, canAnnounce, siteUrl
   }
   return {
     ready,
+    /** Discord message id of a Monday DBusker already posted, so the poster inbox can revise it. */
+    async postedMessageId(date) {
+      await ready;
+      return state?.deliveries.find(entry => entry.date === date && entry.status === 'sent')?.messageId || null;
+    },
+    /** Swap an approved revision into the posted message in place; edits never re-ping @everyone. */
+    async editPosted(date, approved) {
+      await ready;
+      const entry = state?.deliveries.find(item => item.date === date && item.status === 'sent');
+      if (!entry) throw new Error('DBusker has no posted Monday message for that week');
+      const message = await (await destination()).messages.fetch(entry.messageId);
+      const { content, embeds, files } = buildCommunityReminder(date, siteUrl, approved);
+      await message.edit({ content, embeds, files, attachments: [], allowedMentions: { parse: [] } });
+      return entry.messageId;
+    },
     getStatus: () => ({ ready: initialized, channelId: COMMUNITY_CHANNEL_ID,
       timeZone: 'America/New_York', schedule: 'Monday 09:00', nextRunAt: communityReminderTime(now()).nextRunAt,
       error, retryAt: retryAt || null, lastDelivery: state?.deliveries.findLast(entry => entry.status === 'sent') || null }),

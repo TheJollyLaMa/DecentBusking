@@ -1572,9 +1572,12 @@ export function createWorkerRequestHandler({
             posterSessions.set(session, now() + 2 * 60 * 60_000);
           }
           const action = String(body.action || 'inbox');
-          const result = action === 'inbox' ? await communityPoster.inbox()
-            : { poster: await communityPoster.command({ action, date: body.date, subject: body.subject, tweak: body.tweak }),
-              inbox: await communityPoster.inbox() };
+          const date = typeof body.date === 'string' ? body.date : undefined;
+          const result = action === 'inbox' ? await communityPoster.inbox(date)
+            : { poster: await communityPoster.command({ action, date, subject: body.subject, tweak: body.tweak,
+              hidden: Array.isArray(body.hidden) ? body.hidden : undefined,
+              text: body.text && typeof body.text === 'object' ? body.text : undefined }),
+              inbox: await communityPoster.inbox(date) };
           sendJson(response, 200, { session, ...(action === 'inbox' ? { inbox: result } : result) }, corsOrigin);
           return;
         }
