@@ -38,15 +38,19 @@ const showTime = ms => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New
 
 /** Facts only — copy never invents campaigns or shows. */
 export async function collectPosterDigest({ date, subject = 'busking', getPromotions, getLiveBookings,
-  fetchImpl = fetch, githubToken = '', now = Date.now() }) {
+  fetchImpl = fetch, githubToken = '', now = Date.now(), hidden = [] }) {
   const weekStart = Date.parse(newYorkInputToUtc(`${date}T00:00`));
   const weekEnd = weekStart + 7 * DAY;
   const settle = async promise => { try { return await promise; } catch { return null; } };
   const [promotions, bookings] = await Promise.all([settle(getPromotions?.()), settle(getLiveBookings?.())]);
-  const campaigns = (promotions?.campaigns || [])
+  const eligible = (promotions?.campaigns || [])
     .filter(c => c.status === 'published' && Date.parse(c.endsAt) > now && !/\btest\b/i.test(c.title || ''))
-    .sort((a, b) => Date.parse(a.endsAt) - Date.parse(b.endsAt)).slice(0, 4)
-    .map(c => ({ title: clean(c.title, 60), endsAt: c.endsAt, ends: shortDate(Date.parse(c.endsAt)) }));
+    .sort((a, b) => Date.parse(a.endsAt) - Date.parse(b.endsAt))
+    .map(c => ({ title: clean(c.title, 60), endsAt: c.endsAt, ends: shortDate(Date.parse(c.endsAt)),
+      kind: clean(c.template, 40), asset: clean(c.asset, 12), supporterToken: !!(c.supporterToken || c.supporterRewards),
+      terms: clean(c.terms, 240) }));
+  const hide = new Set(hidden);
+  const campaigns = eligible.filter(c => !hide.has(c.title)).slice(0, 4);
   const live = (bookings?.bookings || [])
     .filter(b => ['paid', 'confirmed', 'scheduled'].includes(b.status) &&
       Date.parse(b.startUtc) >= Math.min(now, weekStart) && Date.parse(b.startUtc) < weekEnd)
@@ -63,7 +67,8 @@ export async function collectPosterDigest({ date, subject = 'busking', getPromot
     repo: String(item.repository_url || '').split('/').pop() || 'DecentBusking' }));
   const repos = Object.entries(work.reduce((acc, item) => ({ ...acc, [item.repo]: (acc[item.repo] || 0) + 1 }), {}))
     .sort((a, b) => b[1] - a[1]).map(([name, merged]) => ({ name, merged }));
-  return { date, subject, campaigns, live, work: work.slice(0, 25), repos: repos.slice(0, 5) };
+  return { date, subject, campaigns, campaignOptions: eligible.map(c => c.title).slice(0, 12), live,
+    work: work.slice(0, 25), repos: repos.slice(0, 5) };
 }
 
 const copySchema = {
@@ -86,16 +91,20 @@ export function fallbackPosterCopy(digest) {
 }
 
 const ART_STYLE = 'Psychedelic 1960s festival concert poster artwork, swirling liquid light show, saturated magenta, ' +
-  'turquoise, saffron and violet, ornate art-nouveau borders, glowing sacred geometry, an ankh, a radiant all-seeing ' +
-  'eye sun, vinyl records and sound waves blooming like flowers, a glowing phone booth on a cobblestone busking ' +
-  'corner between tall stone buildings, crowd silhouettes dancing. Leave a calm darker band across the top quarter ' +
-  'and the bottom third for lettering. Absolutely no text, letters, words, numbers, logos or watermarks.';
+  'turquoise, saffron and violet, ornate art-nouveau borders, glowing sacred geometry, an ankh, a radiant all-seeing eye sun.';
+const DEFAULT_SCENE = 'Vinyl records and sound waves blooming like flowers, a glowing phone booth on a cobblestone busking ' +
+  'corner between tall stone buildings, crowd silhouettes dancing.';
+const ART_LAYOUT = 'Leave a calm darker band across the top quarter and the bottom third for lettering. ' +
+  'Absolutely no text, letters, words, numbers, logos or watermarks.';
 
+/** The admin's direction replaces the default busking-corner scene instead of being appended to it. */
 export function posterArtPrompt(copy, digest, tweak = '') {
-  const theme = clean(copy.artPrompt, 300) || (digest.subject === 'agency'
+  const direction = clean(tweak, 300);
+  const theme = clean(copy.artPrompt, 300) || direction || (digest.subject === 'agency'
     ? `celebrating a week of building across ${digest.repos.map(r => r.name).slice(0, 3).join(', ') || 'the Decent Agency'}`
     : 'celebrating street musicians broadcasting live to a joyful village radio');
-  return clean(`${ART_STYLE} Theme: ${theme}. ${tweak ? `Art direction: ${clean(tweak, 300)}.` : ''}`, 990);
+  return clean(`${ART_STYLE} ${direction ? '' : DEFAULT_SCENE} Theme: ${theme}. ` +
+    `${direction ? `Art direction (follow closely): ${direction}. ` : ''}${ART_LAYOUT}`, 990);
 }
 
 export async function writePosterCopy({ digest, tweak = '', apiKey, model = 'gpt-5.4-mini', fetchImpl = fetch }) {
@@ -112,9 +121,13 @@ export async function writePosterCopy({ digest, tweak = '', apiKey, model = 'gpt
           'tagline: max 14 words, invites people to come play, listen, pin and earn. highlights: exactly 3 items, max ' +
           '8 words each, each a plain-language benefit drawn only from the merged work list (no PR jargon, no numbers ' +
           'you were not given). artPrompt: one vivid visual theme sentence for the background art, no text in the art. ' +
-          'Never invent campaigns, shows, prices or dates. Follow the admin direction when given.',
+          'Never invent campaigns, shows, prices or dates. When adminDirection is given it overrides the default theme: ' +
+          'headline, tagline, highlights and artPrompt must all express it, and highlights may describe the listed ' +
+          'campaigns (what people do and what they earn) instead of merged work.',
         input: JSON.stringify({ subject: digest.subject, adminDirection: clean(tweak, 400), repos: digest.repos,
-          mergedWork: digest.work.map(item => `${item.repo}: ${item.title}`) }),
+          campaigns: digest.campaigns.map(({ title, ends, kind, asset, supporterToken, terms }) =>
+            ({ title, ends, kind, payout: asset, supporterToken, terms })),
+          liveShows: digest.live.length, mergedWork: digest.work.map(item => `${item.repo}: ${item.title}`) }),
         text: { format: { type: 'json_schema', name: 'poster_copy', strict: true, schema: copySchema } },
       }),
     });
@@ -126,19 +139,31 @@ export async function writePosterCopy({ digest, tweak = '', apiKey, model = 'gpt
     const highlights = (Array.isArray(copy.highlights) ? copy.highlights : []).map(h => clean(h, 60)).filter(Boolean).slice(0, 3);
     if (!clean(copy.headline, 40)) throw new Error('empty headline');
     return { headline: clean(copy.headline, 40), tagline: clean(copy.tagline, 110) || fallback.tagline,
-      highlights: highlights.length ? highlights : fallback.highlights, artPrompt: clean(copy.artPrompt, 300), source: model };
+      highlights: highlights.length ? highlights : fallback.highlights, artPrompt: clean(copy.artPrompt, 300), source: model,
+      tokens: Number(result.usage?.total_tokens) || 0 };
   } catch (error) {
     return { ...fallback, source: 'template', copyError: error.message };
   }
 }
 
+/** gen4_image at 1080p; the real spend is measured from the balance before and after. */
+export const RUNWAY_CREDITS_PER_ART = 8;
+export const RUNWAY_USD_PER_CREDIT = 0.01;
+
+export async function readRunwayBalance({ apiKey, fetchImpl = fetch }) {
+  const org = await fetchImpl(`${RUNWAY_API}/organization`, { signal: AbortSignal.timeout(20_000),
+    headers: { authorization: `Bearer ${apiKey}`, 'x-runway-version': RUNWAY_VERSION } });
+  if (!org.ok) throw new Error(`Runway balance check failed (${org.status})`);
+  const balance = Number((await org.json()).creditBalance);
+  if (!Number.isFinite(balance)) throw new Error('Runway returned no credit balance');
+  return balance;
+}
+
 export async function generateRunwayArt({ apiKey, promptText, ratio = '1080:1440', fetchImpl = fetch,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeoutMs = 240_000, reserve = 150, onTask = () => {} }) {
   const headers = { authorization: `Bearer ${apiKey}`, 'x-runway-version': RUNWAY_VERSION, 'content-type': 'application/json' };
-  const org = await fetchImpl(`${RUNWAY_API}/organization`, { headers, signal: AbortSignal.timeout(20_000) });
-  if (!org.ok) throw new Error(`Runway balance check failed (${org.status})`);
-  const balance = Number((await org.json()).creditBalance);
-  if (!Number.isFinite(balance) || balance < reserve + 8) throw new Error(`Runway credits (${balance}) are at the ${reserve}-credit reserve`);
+  const balance = await readRunwayBalance({ apiKey, fetchImpl });
+  if (balance < reserve + RUNWAY_CREDITS_PER_ART) throw new Error(`Runway credits (${balance}) are at the ${reserve}-credit reserve`);
   const start = await fetchImpl(`${RUNWAY_API}/text_to_image`, { method: 'POST', headers, signal: AbortSignal.timeout(30_000),
     body: JSON.stringify({ model: 'gen4_image', promptText, ratio }) });
   if (!start.ok) throw new Error(`Runway rejected the poster art (${start.status}): ${clean(await start.text(), 200)}`);
@@ -153,8 +178,10 @@ export async function generateRunwayArt({ apiKey, promptText, ratio = '1080:1440
     if (task.status === 'SUCCEEDED') {
       const image = await fetchImpl(task.output?.[0], { signal: AbortSignal.timeout(60_000) });
       if (!image.ok) throw new Error('Runway art download failed');
-      return { taskId: id, balanceBefore: balance, bytes: Buffer.from(await image.arrayBuffer()),
-        type: image.headers.get('content-type') || 'image/png' };
+      const bytes = Buffer.from(await image.arrayBuffer());
+      const balanceAfter = await readRunwayBalance({ apiKey, fetchImpl }).catch(() => null);
+      return { taskId: id, balanceBefore: balance, balanceAfter, bytes, type: image.headers.get('content-type') || 'image/png',
+        creditsSpent: balanceAfter == null ? RUNWAY_CREDITS_PER_ART : Math.max(0, balance - balanceAfter) };
     }
     if (['FAILED', 'CANCELLED'].includes(task.status)) throw new Error(`Runway task ${task.status}: ${clean(task.failure, 160)}`);
   }
@@ -183,9 +210,10 @@ export async function buildPosterHtml({ copy, digest, art, siteHost = 'thejollyl
   const earn = digest.campaigns.length
     ? list(digest.campaigns, c => `<b>${escapeHtml(c.title)}</b><span>ends ${escapeHtml(c.ends)}</span>`)
     : '<li><b>Pin, play &amp; refer</b><span>new campaigns land on the calendar</span></li>';
+  // The live board only appears when a set is actually booked; otherwise campaigns get the full width.
   const live = digest.live.length
-    ? list(digest.live, b => `<b>${escapeHtml(b.performer || b.title)}</b><span>${escapeHtml(b.when)} ET</span>`)
-    : '<li><b>The Phone Booth is open</b><span>book a live set on the calendar</span></li>';
+    ? `<div class="board live"><h2>Live at the Corner</h2><ul>${list(digest.live, b =>
+      `<b>${escapeHtml(b.performer || b.title)}</b><span>${escapeHtml(b.when)} ET</span>`)}</ul></div>` : '';
   const highlights = copy.highlights.length
     ? `<ul class="glow">${list(copy.highlights, h => escapeHtml(h))}</ul>` : '';
   return `<!doctype html><html><head><meta charset="utf-8"><style>${fonts}
@@ -202,6 +230,7 @@ h1{font-family:Display,serif;font-size:118px;line-height:1.02;margin-top:12px;co
 .glow{position:absolute;top:500px;left:90px;right:90px;list-style:none;display:flex;gap:16px;justify-content:center;flex-wrap:wrap}
 .glow li{background:rgba(18,5,31,.72);border:2px solid #2de2e6;border-radius:999px;padding:10px 24px;font-size:23px;font-weight:700}
 .boards{position:absolute;left:62px;right:62px;bottom:178px;display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.boards.solo{grid-template-columns:1fr}.boards.solo ul{grid-template-columns:1fr 1fr;gap:18px 40px;align-items:start}
 .board{background:rgba(18,5,31,.8);border-radius:28px;padding:26px 30px;border:3px solid #ffd23f}
 .board.live{border-color:#ff3ea5}
 .board h2{font-family:Display,serif;font-size:44px;color:#ffd23f;margin-bottom:12px}
@@ -217,8 +246,7 @@ footer .base{margin-left:auto;text-align:right;font-size:21px;font-weight:700;co
 </style></head><body><div class="art"></div><div class="veil"></div><div class="frame"></div>
 <header><div class="kicker">A Decent Agency · Week of ${escapeHtml(shortDate(Date.parse(`${digest.date}T16:00:00Z`)))}</div>
 <h1>${escapeHtml(copy.headline)}</h1><p class="tag">${escapeHtml(copy.tagline)}</p></header>${highlights}
-<section class="boards"><div class="board"><h2>Earn this week</h2><ul>${earn}</ul></div>
-<div class="board live"><h2>Live at the Corner</h2><ul>${live}</ul></div></section>
+<section class="boards${live ? '' : ' solo'}"><div class="board"><h2>Earn this week</h2><ul>${earn}</ul></div>${live}</section>
 <footer><img src="${dataUri(busker, 'image/jpeg')}" alt=""><img src="${dataUri(breathe, 'image/png')}" alt="">
 <div class="site">DecentBusking<small>${escapeHtml(siteHost)}</small></div><div class="base">Tips, pins &amp; payroll<br>settle on Base</div></footer>
 </body></html>`;
@@ -257,14 +285,17 @@ const emptyState = () => ({ schemaVersion: 1, posters: {}, credits: {} });
 /**
  * Weekly poster inbox. Drafts are generated Saturday noon ET for the coming Monday and never
  * reach Discord until an admin approves them; denied or unapproved weeks simply skip.
+ * The Monday poster already in Discord stays revisable for its week: approving a revision edits that message.
  */
 export function createCommunityPoster({ dir = defaultPosterDir(), getPromotions, getLiveBookings, siteUrl = '',
   openaiApiKey = '', runwayApiKey = '', githubToken = '', model = 'gpt-5.4-mini', weeklyArtLimit = 4,
   runwayReserve = 150, fetchImpl = fetch, render = renderPosterPng, now = () => Date.now(), log = console,
-  generateArt = generateRunwayArt } = {}) {
+  generateArt = generateRunwayArt, readBalance = readRunwayBalance, getPostedMessageId = async () => null,
+  editPosted = null } = {}) {
   let state;
   let busy = null;
   let lastAutoAttempt = 0;
+  let balanceCache = { at: 0, value: null, error: null };
   const statePath = join(dir, 'state.json');
   const ready = (async () => {
     await mkdir(dir, { recursive: true });
@@ -287,19 +318,81 @@ export function createCommunityPoster({ dir = defaultPosterDir(), getPromotions,
     copy: poster.copy, digest: poster.digest, error: poster.error || null, updatedAt: poster.updatedAt,
     approvedAt: poster.approvedAt || null, deniedAt: poster.deniedAt || null, messageId: poster.messageId || null,
     imageId: poster.current || null, versions: poster.versions.length, artSource: poster.artSource || null,
+    hidden: poster.hidden || [], revision: !!poster.revision, revisedAt: poster.revisedAt || null,
+    spend: poster.spend || { credits: 0, images: 0, copyTokens: 0 },
   });
   const artUsed = date => state.credits[date] || 0;
 
-  async function generate(date, { subject, tweak } = {}) {
+  /** Upcoming Monday, plus this week's already-posted Monday while it can still be revised. */
+  async function targets() {
+    const upcoming = posterWeek(now()).date;
+    const list = [];
+    for (const date of [upcoming, addDays(upcoming, -7)]) {
+      const messageId = await Promise.resolve(getPostedMessageId(date)).catch(() => null);
+      if (messageId) list.push({ date, kind: 'live', messageId });
+      else if (date === upcoming) list.push({ date, kind: 'upcoming', messageId: null });
+    }
+    return list;
+  }
+  async function target(date) {
+    const list = await targets();
+    const found = date ? list.find(item => item.date === date) : list.find(item => item.kind === 'upcoming') || list[0];
+    if (!found) throw new Error('That poster week can no longer be changed');
+    return found;
+  }
+
+  async function runwayBalance() {
+    if (!runwayApiKey) return { value: null, error: 'Runway is not configured' };
+    if (now() - balanceCache.at < 60_000) return balanceCache;
+    try { balanceCache = { at: now(), value: await readBalance({ apiKey: runwayApiKey, fetchImpl }), error: null }; }
+    catch (error) { balanceCache = { at: now(), value: null, error: error.message }; }
+    return balanceCache;
+  }
+
+  async function costs(date) {
+    const { value: balance, error } = await runwayBalance();
+    const used = artUsed(date);
+    const affordable = balance == null ? 0 : Math.max(0, Math.floor((balance - runwayReserve) / RUNWAY_CREDITS_PER_ART));
+    return { usdPerCredit: RUNWAY_USD_PER_CREDIT, creditsPerArt: RUNWAY_CREDITS_PER_ART, reserve: runwayReserve,
+      balance, balanceError: error, weekLimit: weeklyArtLimit, weekUsed: used,
+      repaintsLeft: runwayApiKey ? Math.min(Math.max(0, weeklyArtLimit - used), affordable) : 0,
+      copyModel: openaiApiKey ? model : null, textEditsFree: true };
+  }
+
+  async function produce(poster, png, art, artSource) {
+    const id = `${poster.date}-${randomBytes(6).toString('hex')}`;
+    await writeFile(join(dir, `${id}.png`), png);
+    let artFile = null;
+    if (art) {
+      artFile = `${id}-art.${art.type.includes('jpeg') ? 'jpg' : 'png'}`;
+      await writeFile(join(dir, artFile), art.bytes);
+    }
+    const createdAt = new Date(now()).toISOString();
+    Object.assign(poster, { status: 'draft', current: id, error: null, updatedAt: createdAt, approvedAt: null, deniedAt: null,
+      artSource });
+    poster.versions = [...poster.versions, { id, createdAt, art: artSource, artFile, credits: art?.creditsSpent || 0 }].slice(-12);
+    await save();
+    return view(poster);
+  }
+
+  function prepare(date, kind) {
+    const poster = state.posters[date] ||= { date, status: 'draft', subject: 'busking', tweak: '', versions: [] };
+    if (poster.status === 'posted' && kind !== 'live') throw new Error('This week\'s poster was already posted');
+    poster.revision = kind === 'live';
+    poster.spend ||= { credits: 0, images: 0, copyTokens: 0 };
+    return poster;
+  }
+
+  async function generate(date, { subject, tweak, hidden, kind = 'upcoming' } = {}) {
     await ready;
     if (busy) throw new Error('A poster is already being generated; try again in a minute');
-    const poster = state.posters[date] ||= { date, status: 'draft', subject: 'busking', tweak: '', versions: [] };
-    if (poster.status === 'posted') throw new Error('This week\'s poster was already posted');
+    const poster = prepare(date, kind);
     if (subject !== undefined) {
       if (!POSTER_SUBJECTS.includes(subject)) throw new Error('Unknown poster subject');
       poster.subject = subject;
     }
     if (tweak !== undefined) poster.tweak = clean(tweak, 400);
+    if (Array.isArray(hidden)) poster.hidden = hidden.map(title => clean(title, 60)).filter(Boolean).slice(0, 12);
     if (poster.subject === 'custom' && !poster.tweak) throw new Error('A custom subject needs a prompt');
     busy = (async () => {
       poster.status = 'generating';
@@ -307,31 +400,30 @@ export function createCommunityPoster({ dir = defaultPosterDir(), getPromotions,
       await save();
       try {
         const digest = await collectPosterDigest({ date, subject: poster.subject, getPromotions, getLiveBookings,
-          fetchImpl, githubToken, now: now() });
+          fetchImpl, githubToken, now: now(), hidden: poster.hidden || [] });
         const copy = await writePosterCopy({ digest, tweak: poster.tweak, apiKey: openaiApiKey, model, fetchImpl });
+        poster.spend.copyTokens += copy.tokens || 0;
         let art = null;
-        poster.artSource = 'library';
         if (runwayApiKey && artUsed(date) < weeklyArtLimit) {
           try {
             state.credits[date] = artUsed(date) + 1;
             await save();
             art = await generateArt({ apiKey: runwayApiKey, promptText: posterArtPrompt(copy, digest, poster.tweak),
               fetchImpl, reserve: runwayReserve });
-            poster.artSource = 'runway';
+            poster.spend.images += 1;
+            poster.spend.credits += art.creditsSpent ?? RUNWAY_CREDITS_PER_ART;
+            balanceCache = { at: now(), value: art.balanceAfter ?? null, error: null };
+            if (art.balanceAfter == null) balanceCache.at = 0;
+            poster.artError = null;
           } catch (error) {
             log.warn?.('[community-poster] Runway art unavailable:', error.message);
             poster.artError = error.message;
+            balanceCache.at = 0;
           }
-        }
-        const png = await render(await buildPosterHtml({ copy, digest, art, siteHost }));
-        const id = `${date}-${randomBytes(6).toString('hex')}`;
-        await writeFile(join(dir, `${id}.png`), png);
-        if (art) await writeFile(join(dir, `${id}-art.${art.type.includes('jpeg') ? 'jpg' : 'png'}`), art.bytes);
-        Object.assign(poster, { status: 'draft', copy, digest, current: id, error: null,
-          updatedAt: new Date(now()).toISOString(), approvedAt: null, deniedAt: null });
-        poster.versions = [...poster.versions, { id, createdAt: poster.updatedAt, art: poster.artSource }].slice(-12);
-        await save();
-        return view(poster);
+        } else if (runwayApiKey) poster.artError = `Weekly Runway limit (${weeklyArtLimit}) reached; using fallback art`;
+        Object.assign(poster, { copy, digest });
+        return await produce(poster, await render(await buildPosterHtml({ copy, digest, art, siteHost })), art,
+          art ? 'runway' : 'library');
       } catch (error) {
         Object.assign(poster, { status: poster.current ? 'draft' : 'failed', error: error.message,
           updatedAt: new Date(now()).toISOString() });
@@ -342,51 +434,113 @@ export function createCommunityPoster({ dir = defaultPosterDir(), getPromotions,
     return busy;
   }
 
-  async function setStatus(date, status) {
+  /** Free final edit: new words over the current version's art, no Runway or model call. */
+  async function editText(date, kind, text = {}) {
+    await ready;
+    if (busy) throw new Error('A poster is already being generated; try again in a minute');
+    const poster = prepare(date, kind);
+    if (!poster.current || !poster.copy) throw new Error('Generate a poster before editing its words');
+    const headline = clean(text.headline, 40);
+    if (!headline) throw new Error('The headline cannot be empty');
+    const highlights = (Array.isArray(text.highlights) ? text.highlights : []).map(h => clean(h, 60)).filter(Boolean).slice(0, 3);
+    const copy = { ...poster.copy, headline, tagline: clean(text.tagline, 110), highlights, source: 'admin edit' };
+    const version = poster.versions.find(item => item.id === poster.current);
+    let art = null;
+    if (version?.artFile) {
+      try {
+        art = { bytes: await readFile(join(dir, version.artFile)), type: version.artFile.endsWith('.jpg') ? 'image/jpeg' : 'image/png' };
+      } catch {}
+    }
+    busy = (async () => {
+      const png = await render(await buildPosterHtml({ copy, digest: poster.digest, art, siteHost }));
+      poster.copy = copy;
+      const result = await produce(poster, png, null, art ? poster.artSource : 'library');
+      if (art) { poster.versions.at(-1).artFile = version.artFile; await save(); }
+      return result;
+    })().finally(() => { busy = null; });
+    return busy;
+  }
+
+  async function approve(date, kind) {
     await ready;
     const poster = state.posters[date];
-    if (!poster?.current && status === 'approved') throw new Error('Generate a poster before approving it');
-    if (poster?.status === 'posted') throw new Error('This week\'s poster was already posted');
-    const entry = state.posters[date] ||= { date, subject: 'busking', tweak: '', versions: [] };
-    entry.status = status;
-    entry.updatedAt = new Date(now()).toISOString();
-    entry[status === 'approved' ? 'approvedAt' : 'deniedAt'] = entry.updatedAt;
+    if (!poster?.current) throw new Error('Generate a poster before approving it');
+    if (kind !== 'live') {
+      if (poster.status === 'posted') throw new Error('This week\'s poster was already posted');
+      return setStatus(poster, 'approved');
+    }
+    if (!editPosted) throw new Error('Editing the posted Discord message is not configured');
+    if (poster.status === 'posted' && poster.revisedAt && poster.revisedFrom === poster.current) {
+      throw new Error('This version is already the one in Discord');
+    }
+    try {
+      const messageId = await editPosted(date, { file: join(dir, `${poster.current}.png`), copy: poster.copy, digest: poster.digest });
+      Object.assign(poster, { status: 'posted', messageId: messageId || poster.messageId, error: null,
+        revisedAt: new Date(now()).toISOString(), revisedFrom: poster.current, approvedAt: new Date(now()).toISOString() });
+    } catch (error) {
+      poster.error = `Discord update failed: ${error.message}`;
+      await save();
+      throw new Error(poster.error);
+    }
     await save();
-    return view(entry);
+    return view(poster);
+  }
+
+  async function setStatus(poster, status) {
+    poster.status = status;
+    poster.updatedAt = new Date(now()).toISOString();
+    poster[status === 'approved' ? 'approvedAt' : 'deniedAt'] = poster.updatedAt;
+    await save();
+    return view(poster);
+  }
+
+  async function inbox(date) {
+    await ready;
+    const list = await targets();
+    const chosen = list.find(item => item.date === date) || list.find(item => item.kind === 'upcoming') || list[0];
+    const week = posterWeek(now());
+    return { week: chosen.date, kind: chosen.kind, targets: list, draftAt: new Date(week.draftAt).toISOString(),
+      postAt: chosen.kind === 'upcoming' ? new Date(week.postAt).toISOString() : null,
+      subjects: POSTER_SUBJECTS, artBudget: { limit: weeklyArtLimit, used: artUsed(chosen.date) },
+      costs: await costs(chosen.date), runwayConfigured: !!runwayApiKey, copyConfigured: !!openaiApiKey, generating: !!busy,
+      poster: view(state.posters[chosen.date]) || null,
+      recent: Object.values(state.posters).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6).map(view) };
   }
 
   return {
     ready,
-    async inbox() {
-      await ready;
-      const week = posterWeek(now());
-      return { week: week.date, draftAt: new Date(week.draftAt).toISOString(), postAt: new Date(week.postAt).toISOString(),
-        subjects: POSTER_SUBJECTS, artBudget: { limit: weeklyArtLimit, used: artUsed(week.date) },
-        runwayConfigured: !!runwayApiKey, copyConfigured: !!openaiApiKey, generating: !!busy,
-        poster: view(state.posters[week.date]) || null,
-        recent: Object.values(state.posters).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6).map(view) };
-    },
+    inbox,
     async badge() {
       await ready;
-      const poster = state.posters[posterWeek(now()).date];
-      return { awaiting: poster?.status === 'draft' && poster.current ? 1 : 0, week: posterWeek(now()).date };
+      const awaiting = (await targets()).filter(({ date }) => {
+        const poster = state.posters[date];
+        return poster?.status === 'draft' && poster.current;
+      }).length;
+      return { awaiting, week: posterWeek(now()).date };
     },
     async image(id) {
       if (!/^\d{4}-\d{2}-\d{2}-[a-f0-9]{12}$/.test(id || '')) return null;
       try { return await readFile(join(dir, `${id}.png`)); } catch { return null; }
     },
-    async command({ action, date, subject, tweak }) {
-      const week = date || posterWeek(now()).date;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new Error('Invalid poster week');
+    async command({ action, date, subject, tweak, hidden, text }) {
+      if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw new Error('Invalid poster week');
+      const { date: week, kind } = await target(date);
       if (action === 'refresh') {
         // Runway can take a minute; return once validation passes and let the inbox poll.
-        const job = generate(week, { subject, tweak });
+        const job = generate(week, { subject, tweak, hidden, kind });
         job.catch(() => {});
         const early = await Promise.race([job, new Promise(resolve => setTimeout(resolve, 1500, null))]);
         return early || { date: week, status: 'generating' };
       }
-      if (action === 'approve') return setStatus(week, 'approved');
-      if (action === 'deny') return setStatus(week, 'denied');
+      if (action === 'edit') return editText(week, kind, text);
+      if (action === 'approve') return approve(week, kind);
+      if (action === 'deny') {
+        if (kind === 'live') throw new Error('The posted poster stays up; refresh and approve a revision to change it');
+        await ready;
+        const poster = state.posters[week] ||= { date: week, subject: 'busking', tweak: '', versions: [] };
+        if (poster.status === 'posted') throw new Error('This week\'s poster was already posted');
+        return setStatus(poster, 'denied');
+      }
       throw new Error('Unknown poster action');
     },
     generate,
@@ -401,7 +555,7 @@ export function createCommunityPoster({ dir = defaultPosterDir(), getPromotions,
       await ready;
       const poster = state.posters[date];
       if (!poster) return;
-      Object.assign(poster, { status: 'posted', messageId, postedAt: new Date(now()).toISOString() });
+      Object.assign(poster, { status: 'posted', messageId, postedAt: new Date(now()).toISOString(), revisedFrom: poster.current });
       await save();
     },
     async tick() {
