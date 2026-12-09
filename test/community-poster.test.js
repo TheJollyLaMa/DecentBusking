@@ -89,6 +89,18 @@ test('refresh applies the admin prompt, and Runway spend stops at the weekly cap
   await assert.rejects(f.poster.generate('2026-12-14', { subject: 'custom', tweak: '' }), /custom subject needs a prompt/);
 });
 
+test('a long admin direction reaches Runway whole, ending included, within the 1000-character prompt', async () => {
+  const f = await inbox();
+  f.time(saturdayAfterNoon);
+  const direction = `Pinners tend a glowing IPFS constellation; ${'swirling light '.repeat(30)}and USDC, ETH and supporter tokens rain down.`;
+  assert.ok(direction.length > 400 && direction.length <= 600);
+  await f.poster.generate('2026-12-14', { subject: 'custom', tweak: direction });
+  const prompt = f.artCalls[0].promptText;
+  assert.ok(prompt.includes(direction), 'the whole direction, including its last sentence, is in the prompt');
+  assert.doesNotMatch(prompt, /phone booth/, 'the direction replaces the default scene');
+  assert.ok(prompt.length <= 1000);
+});
+
 test('Runway failures still produce a reviewable draft with fallback art', async () => {
   const f = await inbox({ art: async () => { throw new Error('reserve reached'); } });
   f.time(saturdayAfterNoon);
@@ -153,7 +165,7 @@ test('the posted Monday poster can be revised: hide a campaign, follow a new dir
     assert.deepEqual(live.poster.digest.campaigns.map(c => c.title), ['Primordial Pins Reward Campaign']);
     assert.ok(live.poster.digest.campaignOptions.includes('Seed Referral Campaign'), 'hidden campaigns stay toggleable');
     assert.doesNotMatch(f.html.at(-1), /Seed Referral|Live at the Corner/);
-    assert.match(f.artCalls.at(-1).promptText, /Art direction \(follow closely\): IPFS pinners/);
+    assert.match(f.artCalls.at(-1).promptText, /Scene \(follow closely\): IPFS pinners/);
     assert.doesNotMatch(f.artCalls.at(-1).promptText, /phone booth/, 'a direction replaces the default scene');
     assert.deepEqual(live.poster.spend, { credits: 8, images: 1, copyTokens: 0 });
     await assert.rejects(f.poster.command({ action: 'deny', date: '2026-12-07' }), /stays up/);

@@ -97,14 +97,19 @@ const DEFAULT_SCENE = 'Vinyl records and sound waves blooming like flowers, a gl
 const ART_LAYOUT = 'Leave a calm darker band across the top quarter and the bottom third for lettering. ' +
   'Absolutely no text, letters, words, numbers, logos or watermarks.';
 
-/** The admin's direction replaces the default busking-corner scene instead of being appended to it. */
+export const POSTER_DIRECTION_MAX = 600;
+
+/**
+ * The admin's direction replaces both the default busking-corner scene and the model's paraphrase,
+ * and fits whole inside Runway's 1000-character prompt so no part of it is silently dropped.
+ */
 export function posterArtPrompt(copy, digest, tweak = '') {
-  const direction = clean(tweak, 300);
-  const theme = clean(copy.artPrompt, 300) || direction || (digest.subject === 'agency'
+  const direction = clean(tweak, POSTER_DIRECTION_MAX);
+  if (direction) return clean(`${ART_STYLE} Scene (follow closely): ${direction}. ${ART_LAYOUT}`, 1000);
+  const theme = clean(copy.artPrompt, 300) || (digest.subject === 'agency'
     ? `celebrating a week of building across ${digest.repos.map(r => r.name).slice(0, 3).join(', ') || 'the Decent Agency'}`
     : 'celebrating street musicians broadcasting live to a joyful village radio');
-  return clean(`${ART_STYLE} ${direction ? '' : DEFAULT_SCENE} Theme: ${theme}. ` +
-    `${direction ? `Art direction (follow closely): ${direction}. ` : ''}${ART_LAYOUT}`, 990);
+  return clean(`${ART_STYLE} ${DEFAULT_SCENE} Theme: ${theme}. ${ART_LAYOUT}`, 1000);
 }
 
 export async function writePosterCopy({ digest, tweak = '', apiKey, model = 'gpt-5.4-mini', fetchImpl = fetch }) {
@@ -124,7 +129,7 @@ export async function writePosterCopy({ digest, tweak = '', apiKey, model = 'gpt
           'Never invent campaigns, shows, prices or dates. When adminDirection is given it overrides the default theme: ' +
           'headline, tagline, highlights and artPrompt must all express it, and highlights may describe the listed ' +
           'campaigns (what people do and what they earn) instead of merged work.',
-        input: JSON.stringify({ subject: digest.subject, adminDirection: clean(tweak, 400), repos: digest.repos,
+        input: JSON.stringify({ subject: digest.subject, adminDirection: clean(tweak, POSTER_DIRECTION_MAX), repos: digest.repos,
           campaigns: digest.campaigns.map(({ title, ends, kind, asset, supporterToken, terms }) =>
             ({ title, ends, kind, payout: asset, supporterToken, terms })),
           liveShows: digest.live.length, mergedWork: digest.work.map(item => `${item.repo}: ${item.title}`) }),
@@ -437,7 +442,7 @@ export function createCommunityPoster({ dir = defaultPosterDir(), getPromotions,
       if (!POSTER_SUBJECTS.includes(subject)) throw new Error('Unknown poster subject');
       poster.subject = subject;
     }
-    if (tweak !== undefined) poster.tweak = clean(tweak, 400);
+    if (tweak !== undefined) poster.tweak = clean(tweak, POSTER_DIRECTION_MAX);
     if (Array.isArray(hidden)) poster.hidden = hidden.map(title => clean(title, 60)).filter(Boolean).slice(0, 12);
     if (poster.subject === 'custom' && !poster.tweak) throw new Error('A custom subject needs a prompt');
     busy = (async () => {

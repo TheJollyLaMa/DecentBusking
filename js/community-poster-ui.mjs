@@ -65,7 +65,7 @@ export function mountCommunityPoster(root) {
           <label>Subject<select data-subject>${Object.entries(SUBJECTS).map(([value, label]) =>
             `<option value="${value}">${label}</option>`).join('')}</select></label>
           <label>Last change or new subject <span class="poster-info" title="Leave empty for a fresh take. Example: 'more cosmic, feature the phone booth' or 'celebrate the Primordial Pins campaign'.">ⓘ</span>
-            <textarea data-tweak rows="3" maxlength="400" placeholder="Optional direction for the next refresh"></textarea></label>
+            <textarea data-tweak rows="4" maxlength="600" placeholder="Optional direction for the next refresh"></textarea></label>
           <fieldset class="poster-campaigns" data-campaigns hidden><legend>Campaigns on the poster <span class="poster-info" title="Untick test or finished campaigns. Applies on the next Refresh.">ⓘ</span></legend></fieldset>
           <div class="poster-actions">
             <button type="button" class="admin-btn admin-btn-secondary" data-action="refresh">↻ Refresh</button>
