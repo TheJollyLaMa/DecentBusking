@@ -4,6 +4,8 @@ import { prepareMediaRelease } from './release-batch.js';
 import { AbiCoder, Contract, Interface, JsonRpcProvider, keccak256, toUtf8Bytes, verifyMessage, verifyTypedData } from 'ethers';
 import { Readable } from 'node:stream';
 import { createRequire } from 'node:module';
+import { randomBytes } from 'node:crypto';
+import { buildPosterAdminMessage } from './community-poster.js';
 import { readFile } from 'node:fs/promises';
 import { finished, pipeline } from 'node:stream/promises';
 import { createRepeatLog } from './repeat-log.js';
@@ -330,6 +332,7 @@ export function createWorkerRequestHandler({
   reconcilePayment,
   onRadioVote,
   promotions,
+  communityPoster,
   onMediaSubmission,
   onReleaseBatch,
   artworkUpdateQueue,
@@ -355,6 +358,7 @@ export function createWorkerRequestHandler({
   const origins = new Set(allowedOrigins);
   const radioOrigins = new Set([...allowedOrigins, ...radioAllowedOrigins]);
   const expectedOwner = ownerWallet.toLowerCase();
+  const posterSessions = new Map();
   let fundsRead;
   let fundsReadAt = 0;
   let fundsReading = false;
@@ -1533,6 +1537,47 @@ export function createWorkerRequestHandler({
           ? await getAirplayCalendar({ wallet, ...(dayWeek ? { dayWeek } : {}) }) : undefined;
         sendJson(response, 200, { weeks: history, catalog, periods }, '*');
         return;
+      }
+      if (requestUrl.pathname.startsWith('/api/community-poster')) {
+        if (!communityPoster) throw new Error('The weekly poster inbox is not configured');
+        const imageMatch = requestUrl.pathname.match(/^\/api\/community-poster\/image\/([0-9a-f-]+)\.png$/);
+        if (request.method === 'GET' && imageMatch) {
+          const bytes = await communityPoster.image(imageMatch[1]);
+          if (!bytes) { sendJson(response, 404, { error: 'Poster not found' }, '*'); return; }
+          response.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=31536000, immutable',
+            'access-control-allow-origin': '*', 'content-length': bytes.length });
+          response.end(bytes);
+          return;
+        }
+        if (request.method === 'GET' && requestUrl.pathname === '/api/community-poster/badge') {
+          sendJson(response, 200, await communityPoster.badge(), '*');
+          return;
+        }
+        if (request.method === 'POST' && requestUrl.pathname === '/api/community-poster') {
+          if (!corsOrigin) throw new Error('Origin is not allowed');
+          const body = await readJson(request);
+          for (const [token, expires] of posterSessions) if (expires <= now()) posterSessions.delete(token);
+          let session = typeof body.session === 'string' && posterSessions.has(body.session) ? body.session : '';
+          if (!session) {
+            const issuedAtMs = Date.parse(body.issuedAt);
+            if (!/^0x[0-9a-fA-F]{40}$/.test(body.address || '') || typeof body.signature !== 'string' ||
+                !Number.isFinite(issuedAtMs) || Math.abs(now() - issuedAtMs) > MAX_SIGNATURE_AGE_MS) {
+              sendJson(response, 401, { error: 'Sign in to the poster inbox', sessionExpired: true }, corsOrigin);
+              return;
+            }
+            const recovered = verifyMessage(buildPosterAdminMessage({ address: body.address, origin, issuedAt: body.issuedAt }),
+              body.signature).toLowerCase();
+            if (recovered !== expectedOwner) throw new Error('Only the owner wallet can manage the weekly poster');
+            session = randomBytes(24).toString('hex');
+            posterSessions.set(session, now() + 2 * 60 * 60_000);
+          }
+          const action = String(body.action || 'inbox');
+          const result = action === 'inbox' ? await communityPoster.inbox()
+            : { poster: await communityPoster.command({ action, date: body.date, subject: body.subject, tweak: body.tweak }),
+              inbox: await communityPoster.inbox() };
+          sendJson(response, 200, { session, ...(action === 'inbox' ? { inbox: result } : result) }, corsOrigin);
+          return;
+        }
       }
       if (request.method === 'GET' && requestUrl.pathname === '/api/mint-queue/pending-count') {
         if (!getMintQueue) throw new Error('Mint queue is not configured');
