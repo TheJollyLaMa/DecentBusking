@@ -7,6 +7,18 @@ const STATUS = { draft: '🟡 Awaiting your approval', approved: '✅ Approved f
 const LIVE_STATUS = { draft: '🟡 Revision ready — approve to update the Discord post', posted: '📨 Live in Discord' };
 const dayLabel = date => new Date(`${date}T12:00:00Z`).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const usd = credits => `$${(credits * 0.01).toFixed(2)}`;
+const shortDay = date => new Date(`${date}T12:00:00Z`).toLocaleDateString([], { month: 'short', day: 'numeric' });
+
+/** Runway's own ledger, which also counts repaints made outside this inbox; it closes whole UTC days. */
+function ledgerRows(ledger) {
+  if (!ledger) return '';
+  const info = '<span class="poster-info" title="Read from Runway\'s usage records, so it includes repaints made anywhere with this poster\'s tag and other Runway work such as DLang scenes. Runway adds each day once it closes (UTC), so today\'s spend appears tomorrow.">ⓘ</span>';
+  if (ledger.error) return `<p><span>📒 Runway ledger ${info}</span><b>unavailable (${esc(ledger.error)})</b></p>`;
+  if (!ledger.through) return `<p><span>📒 Runway ledger ${info}</span><b>nothing recorded yet</b></p>`;
+  const range = `${shortDay(ledger.from)}–${shortDay(ledger.through)}`;
+  return `<p><span>📒 Runway ledger: this poster ${info}</span><b>${ledger.poster} credits · ${usd(ledger.poster)} <small>(through ${shortDay(ledger.through)})</small></b></p>
+      <p><span>🌐 All Runway use ${range}</span><b>${ledger.all} credits · ${usd(ledger.all)}</b></p>`;
+}
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const SESSION_KEY = 'decent-poster-session';
 
@@ -104,6 +116,7 @@ export function mountCommunityPoster(root) {
       <p><span>↻ Each repaint</span><b>≈ ${c.creditsPerArt} credits · ${usd(c.creditsPerArt)}</b></p>
       <p><span>🔁 Repaints left</span><b>${c.repaintsLeft} <small>(${c.weekUsed}/${c.weekLimit} this week · keeps a ${c.reserve}-credit reserve)</small></b></p>
       <p><span>🧾 This poster so far</span><b>${spend.images} image${spend.images === 1 ? '' : 's'} · ${spend.credits} credits · ${usd(spend.credits)}${spend.copyTokens ? ' + words &lt; $0.01' : ''}</b></p>
+      ${ledgerRows(c.ledger)}
       <p><span>✍️ Word edits</span><b>free</b></p>`;
     const options = poster?.digest?.campaignOptions || [];
     const hidden = new Set(poster?.hidden || []);

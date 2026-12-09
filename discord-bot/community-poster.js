@@ -159,12 +159,38 @@ export async function readRunwayBalance({ apiKey, fetchImpl = fetch }) {
   return balance;
 }
 
-export async function generateRunwayArt({ apiKey, promptText, ratio = '1080:1440', fetchImpl = fetch,
+/** Runway usage tags for a poster week, so Runway's own ledger attributes the spend wherever the call ran. */
+export const posterRunwayTags = date => ['app:decentbusking', `poster:${date}`];
+
+/**
+ * Runway's credit ledger for a date range, split by poster week. Runway reports whole UTC days,
+ * so today's spend only appears once the day closes.
+ */
+export async function readRunwayUsage({ apiKey, startDate, beforeDate, fetchImpl = fetch }) {
+  const response = await fetchImpl(`${RUNWAY_API}/organization/usage`, { method: 'POST', signal: AbortSignal.timeout(20_000),
+    headers: { authorization: `Bearer ${apiKey}`, 'x-runway-version': RUNWAY_VERSION, 'content-type': 'application/json' },
+    body: JSON.stringify({ startDate, beforeDate, groupBy: 'tag:poster' }) });
+  if (!response.ok) throw new Error(`Runway usage check failed (${response.status})`);
+  const data = await response.json();
+  const sum = list => (list || []).reduce((total, item) => total + (Number(item?.amount) || 0), 0);
+  const days = Array.isArray(data.results) ? data.results : [];
+  const byPoster = {};
+  for (const day of data.resultsByTag || []) {
+    for (const { tag, amount } of day.usedCredits || []) {
+      const week = typeof tag === 'string' && tag.startsWith('poster:') ? tag.slice(7) : null;
+      if (week) byPoster[week] = (byPoster[week] || 0) + (Number(amount) || 0);
+    }
+  }
+  return { through: days.at(-1)?.date || null, total: days.reduce((total, day) => total + sum(day.usedCredits), 0), byPoster };
+}
+
+export async function generateRunwayArt({ apiKey, promptText, ratio = '1080:1440', fetchImpl = fetch, tags = [],
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeoutMs = 240_000, reserve = 150, onTask = () => {} }) {
   const headers = { authorization: `Bearer ${apiKey}`, 'x-runway-version': RUNWAY_VERSION, 'content-type': 'application/json' };
+  const startHeaders = tags.length ? { ...headers, 'x-runway-tags': tags.join(',') } : headers;
   const balance = await readRunwayBalance({ apiKey, fetchImpl });
   if (balance < reserve + RUNWAY_CREDITS_PER_ART) throw new Error(`Runway credits (${balance}) are at the ${reserve}-credit reserve`);
-  const start = await fetchImpl(`${RUNWAY_API}/text_to_image`, { method: 'POST', headers, signal: AbortSignal.timeout(30_000),
+  const start = await fetchImpl(`${RUNWAY_API}/text_to_image`, { method: 'POST', headers: startHeaders, signal: AbortSignal.timeout(30_000),
     body: JSON.stringify({ model: 'gen4_image', promptText, ratio }) });
   if (!start.ok) throw new Error(`Runway rejected the poster art (${start.status}): ${clean(await start.text(), 200)}`);
   const { id } = await start.json();
@@ -290,12 +316,13 @@ const emptyState = () => ({ schemaVersion: 1, posters: {}, credits: {} });
 export function createCommunityPoster({ dir = defaultPosterDir(), getPromotions, getLiveBookings, siteUrl = '',
   openaiApiKey = '', runwayApiKey = '', githubToken = '', model = 'gpt-5.4-mini', weeklyArtLimit = 4,
   runwayReserve = 150, fetchImpl = fetch, render = renderPosterPng, now = () => Date.now(), log = console,
-  generateArt = generateRunwayArt, readBalance = readRunwayBalance, getPostedMessageId = async () => null,
-  editPosted = null } = {}) {
+  generateArt = generateRunwayArt, readBalance = readRunwayBalance, readUsage = readRunwayUsage,
+  getPostedMessageId = async () => null, editPosted = null } = {}) {
   let state;
   let busy = null;
   let lastAutoAttempt = 0;
   let balanceCache = { at: 0, value: null, error: null };
+  const usageCache = new Map();
   const statePath = join(dir, 'state.json');
   const ready = (async () => {
     await mkdir(dir, { recursive: true });
@@ -349,14 +376,33 @@ export function createCommunityPoster({ dir = defaultPosterDir(), getPromotions,
     return balanceCache;
   }
 
+  /** Runway's own record for the poster's week: drafts start the Saturday before, revisions run through Sunday. */
+  async function ledger(date) {
+    if (!runwayApiKey) return null;
+    const startDate = addDays(date, -7);
+    const beforeDate = [addDays(date, 7), addDays(nyDate(now()), 1)].sort()[0];
+    const key = `${startDate}/${beforeDate}`;
+    const cached = usageCache.get(key);
+    if (cached && now() - cached.at < 10 * 60_000) return cached.value;
+    let value;
+    try {
+      const usage = await readUsage({ apiKey: runwayApiKey, startDate, beforeDate, fetchImpl });
+      value = { from: startDate, through: usage.through, poster: usage.byPoster[date] || 0, all: usage.total, error: null };
+    } catch (error) {
+      value = { from: startDate, through: null, poster: null, all: null, error: error.message };
+    }
+    usageCache.set(key, { at: now(), value });
+    return value;
+  }
+
   async function costs(date) {
-    const { value: balance, error } = await runwayBalance();
+    const [{ value: balance, error }, runwayLedger] = await Promise.all([runwayBalance(), ledger(date)]);
     const used = artUsed(date);
     const affordable = balance == null ? 0 : Math.max(0, Math.floor((balance - runwayReserve) / RUNWAY_CREDITS_PER_ART));
     return { usdPerCredit: RUNWAY_USD_PER_CREDIT, creditsPerArt: RUNWAY_CREDITS_PER_ART, reserve: runwayReserve,
       balance, balanceError: error, weekLimit: weeklyArtLimit, weekUsed: used,
       repaintsLeft: runwayApiKey ? Math.min(Math.max(0, weeklyArtLimit - used), affordable) : 0,
-      copyModel: openaiApiKey ? model : null, textEditsFree: true };
+      copyModel: openaiApiKey ? model : null, textEditsFree: true, ledger: runwayLedger };
   }
 
   async function produce(poster, png, art, artSource) {
@@ -409,7 +455,8 @@ export function createCommunityPoster({ dir = defaultPosterDir(), getPromotions,
             state.credits[date] = artUsed(date) + 1;
             await save();
             art = await generateArt({ apiKey: runwayApiKey, promptText: posterArtPrompt(copy, digest, poster.tweak),
-              fetchImpl, reserve: runwayReserve });
+              fetchImpl, reserve: runwayReserve, tags: posterRunwayTags(date) });
+            usageCache.clear();
             poster.spend.images += 1;
             poster.spend.credits += art.creditsSpent ?? RUNWAY_CREDITS_PER_ART;
             balanceCache = { at: now(), value: art.balanceAfter ?? null, error: null };
