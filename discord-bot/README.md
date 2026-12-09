@@ -525,19 +525,34 @@ vertically; saving or refreshing the calendar preserves its scroll position.
 
 Every Monday at **09:00 America/New_York** (EST/EDT automatically), DBusker posts
 one `@everyone` community poster in DecentAgency's **#themessagebox**
-(`943117480883265539`). The first scheduled occurrence is October 26, 2026.
-The original orange/blue psychedelic artwork with metallic gold/silver accents
-is maintained in `img/community-monday.svg`;
-`img/community-monday.png` is the 1200 x 1500 Discord attachment. Rasterize the SVG
-with a standards-compliant browser at its intrinsic resolution after artwork edits;
-inspect the complete PNG before committing it. No image-generation service or
-new runtime dependency is needed.
+(`943117480883265539`) — but only a poster an admin has **approved** in the
+weekly poster inbox. Unapproved or denied weeks are skipped.
 
-The poster asks people to check and sync **Public Schedule** in the right ankh
-menu, run DVert adverts/public announcements to fuel the funds, submit radio
-music and invite friends, and listen/vote. A short caption, accessible image
-description, and clickable links accompany it. `?schedule=1` opens the actual
-public schedule, including its calendar subscription controls, without a wallet.
+**Weekly poster inbox** (`community-poster.js`, Admin → 🪧 Weekly poster):
+
+1. Saturday 12:00 ET the worker paints a draft for the coming Monday from facts
+   only: published, unexpired, non-test campaigns (`/api/promotions`), paid live
+   bookings for that week, and the past week's merged PRs (DecentBusking, or all
+   of `TheJollyLaMa` for the "Agency focus" subject).
+2. `OPENAI_API_KEY` (gpt-5.4-mini, about a cent) writes the headline, tagline and three
+   highlights; without it a template is used. Copy never invents campaigns or shows.
+3. `RUNWAYML_API_SECRET` paints text-free psychedelic festival art (`gen4_image`,
+   1080:1440, ~8 credits). At most `COMMUNITY_POSTER_WEEKLY_ART_LIMIT` (default 4)
+   paintings per week, and never below `RUNWAY_CREDIT_RESERVE` (default 150, shared
+   with DLang). On cap, failure or no key the draft uses library art instead.
+4. Headless Chrome (the DMTv verifier install; system Chrome locally) lays out our own
+   lettering with bundled OFL fonts (`assets/poster-fonts/`) into a 1200 x 1500 PNG.
+   Drafts and state live on the persistent disk beside `PROMOTIONS_STORAGE_PATH`
+   (`community-posters/`), or `COMMUNITY_POSTER_DIR`.
+5. The admin badge (outer ankh and the section) lights up while a draft waits. In the
+   inbox: **Refresh** (optional prompt for a last change), **Subject** (this week in
+   DecentBusking / Agency focus / custom prompt), **Approve**, or **Deny**. One owner
+   signature opens a 2-hour inbox session.
+
+The Monday message carries the approved poster plus "Earn this week" and "Live at the
+Corner" fields linking `?schedule=1`, which opens the public schedule (campaigns and
+live sets) and its calendar subscription controls without a wallet. The legacy
+`img/community-monday.png` remains only for the reminder's non-inbox mode.
 
 The worker checks its local clock every minute but makes no reminder-related
 Discord requests outside the delivery window. If unavailable at 09:00, it may

@@ -2,6 +2,7 @@ node_modules/
 .env
 discord-bot/jukeloop-playlist.json
 discord-bot/.dmtv-browsers/
+discord-bot/.community-posters/
 agent-service/access.json
 agent-service/approval.json
 agent-service/state.sqlite*

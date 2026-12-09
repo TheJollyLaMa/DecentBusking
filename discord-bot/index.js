@@ -1,5 +1,6 @@
 import { createRadioAnnouncements, deserializeAnnouncements } from './radio-announcements.js';
 import { createCommunityReminder, deserializeCommunityReminders } from './community-reminder.js';
+import { createCommunityPoster } from './community-poster.js';
 import { createLiveBookings } from './live-bookings.js';
 import { createLiveAudioService, createLiveAudioWatchdogTick } from './live-audio.js';
 import { createLiveFeedback, parseTrustedProxyHops } from './live-feedback.js';
@@ -2129,8 +2130,18 @@ async function main() {
     serialize: value => value, deserialize: deserializeCommunityReminders,
     beforeUpload: checkpointMirror ? (bytes, options) => checkpointMirror.mirror(bytes, options) : undefined,
   }) : null;
+  const communityPoster = createCommunityPoster({ siteUrl: config.siteUrl,
+    getPromotions: () => promotions?.publicState(), getLiveBookings: () => liveBookings?.getState(),
+    openaiApiKey: process.env.OPENAI_API_KEY || '', runwayApiKey: process.env.RUNWAYML_API_SECRET || '',
+    githubToken: process.env.GITHUB_TOKEN || '',
+    weeklyArtLimit: Number(process.env.COMMUNITY_POSTER_WEEKLY_ART_LIMIT || 4),
+    runwayReserve: Number(process.env.RUNWAY_CREDIT_RESERVE || 150) });
+  communityPoster.ready.catch(error => console.error('[community-poster] Inbox unavailable:', error.message));
+  setInterval(() => { void communityPoster.tick().catch(() => {}); }, 10 * 60_000).unref();
   const communityReminder = createCommunityReminder({
     store: communityReminderStore, siteUrl: config.siteUrl,
+    getPoster: date => communityPoster.approvedFor(date),
+    onPosted: (date, messageId) => communityPoster.markPosted(date, messageId),
     getClient: () => config.getDiscordClient?.() || client,
     canAnnounce: () => discordDiagnostics.bot('dbusker').notBefore() <= Date.now(),
   });
@@ -2459,6 +2470,7 @@ async function main() {
     dmtvEscrowStatus,
     contentReview: _contentReview,
     promotions,
+    communityPoster,
     getMediaGateways: async () => [await discoverDedicatedGateway(config) || config.ipfsGateway],
     radioAnnouncements,
     liveBookings,

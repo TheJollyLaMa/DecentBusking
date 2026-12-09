@@ -5029,3 +5029,16 @@ img.celebrate-particle { width: 28px; height: 28px; filter: drop-shadow(0 0 8px 
 #community-pin-dialog .pinner-network-map .pinner-map-portrait { pointer-events: none; }
 @keyframes pinner-mine-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .pinner-station-mark, #community-pin-dialog .pinner-network-map .pinner-map-mine-ring { animation: none; } }
+
+/* Weekly community poster inbox */
+.poster-inbox { display: grid; gap: .75rem; }
+.poster-workspace { display: grid; grid-template-columns: minmax(0, 220px) 1fr; gap: 1rem; align-items: start; }
+.poster-preview img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 12px; border: 2px solid #ffd23f; box-shadow: 0 0 18px rgba(255, 62, 165, .45); }
+.poster-side { display: grid; gap: .6rem; }
+.poster-side label { display: grid; gap: .3rem; font-size: .82rem; font-weight: 600; }
+.poster-side select, .poster-side textarea { font: inherit; padding: .45rem .55rem; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .25); background: rgba(0, 0, 0, .35); color: inherit; }
+.poster-state { font-weight: 700; margin: 0; }
+.poster-meta { font-size: .78rem; opacity: .85; margin: 0; }
+.poster-info { cursor: help; color: #2de2e6; }
+.poster-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+@media (max-width: 560px) { .poster-workspace { grid-template-columns: 1fr; } .poster-preview img { max-width: 260px; } }

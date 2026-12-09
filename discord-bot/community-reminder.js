@@ -41,7 +41,7 @@ export function deserializeCommunityReminders(value) {
   return value;
 }
 
-export function buildCommunityReminder(date, siteUrl) {
+export function buildCommunityReminder(date, siteUrl, approved = null) {
   const site = new URL(siteUrl);
   if (site.protocol !== 'https:') throw new Error('Community reminder needs an HTTPS site URL');
   site.search = '';
@@ -50,6 +50,28 @@ export function buildCommunityReminder(date, siteUrl) {
   calendar.searchParams.set('schedule', '1');
   const adverts = new URL(site);
   adverts.hash = 'devert-tab';
+  if (approved) {
+    const { copy, digest } = approved;
+    const earn = digest.campaigns.map(c => `• ${c.title} — ends ${c.ends}`).join('\n');
+    const live = digest.live.map(b => `• ${b.performer || b.title} — ${b.when} ET`).join('\n');
+    const alt = [copy.headline, copy.tagline, ...digest.campaigns.map(c => c.title), ...digest.live.map(b => b.performer)]
+      .filter(Boolean).join('. ').slice(0, 1000);
+    return {
+      content: `@everyone **${copy.headline}** · ${copy.tagline}`.slice(0, 1900),
+      allowedMentions: { parse: ['everyone'], roles: [], users: [], repliedUser: false },
+      files: [{ attachment: approved.file, name: 'community-poster.png', description: alt }],
+      embeds: [{
+        color: 0xff3ea5,
+        image: { url: 'attachment://community-poster.png' },
+        description: `[Community calendar & sync](${calendar.href}) · [Run a DVert ad](${adverts.href}) · [Send jams, listen & vote](${site.href})`,
+        fields: [
+          { name: '💸 Earn this week', value: `${earn || 'New campaigns land on the calendar.'}\n[Open campaigns on the calendar](${calendar.href})`.slice(0, 1024) },
+          { name: '☎️ Live at the Corner', value: `${live || 'The Phone Booth is open: book a live set.'}\n[Live schedule](${calendar.href})`.slice(0, 1024) },
+        ],
+        footer: { text: markerFor(date) },
+      }],
+    };
+  }
   return {
     content: '@everyone The world is your village, Busk from home!',
     allowedMentions: { parse: ['everyone'], roles: [], users: [], repliedUser: false },
@@ -64,7 +86,9 @@ export function buildCommunityReminder(date, siteUrl) {
   };
 }
 
-export function createCommunityReminder({ store, getClient, canAnnounce, siteUrl, now = () => Date.now(), log = console }) {
+export function createCommunityReminder({ store, getClient, canAnnounce, siteUrl, getPoster, onPosted,
+  now = () => Date.now(), log = console }) {
+  let skippedDate = null;
   let state;
   let initialized = false;
   let error = null;
@@ -142,6 +166,13 @@ export function createCommunityReminder({ store, getClient, canAnnounce, siteUrl
           if (dirty) await save();
           return true;
         }
+        // With an inbox, only an admin-approved poster is posted; unapproved or denied weeks skip.
+        const approved = getPoster ? await getPoster(occurrence.date) : null;
+        if (getPoster && !approved) {
+          if (skippedDate !== occurrence.date) log.log(`[community-reminder] No approved poster for ${occurrence.date}; skipping.`);
+          skippedDate = occurrence.date;
+          return true;
+        }
         let channel = await destination();
         const entry = { date: occurrence.date, status: 'pending', nonce: randomBytes(12).toString('hex'), createdAt: now() };
         state.deliveries.push(entry);
@@ -165,7 +196,7 @@ export function createCommunityReminder({ store, getClient, canAnnounce, siteUrl
         }
         let message;
         try {
-          message = await channel.send({ ...buildCommunityReminder(entry.date, siteUrl),
+          message = await channel.send({ ...buildCommunityReminder(entry.date, siteUrl, approved),
             nonce: entry.nonce, enforceNonce: true });
         } catch (failure) {
           if (failure.status >= 400 && failure.status < 500 && failure.status !== 408) {
@@ -180,6 +211,7 @@ export function createCommunityReminder({ store, getClient, canAnnounce, siteUrl
         entry.status = 'sent';
         entry.messageId = message.id;
         await save();
+        if (approved) await onPosted?.(entry.date, message.id);
         log.log(`[community-reminder] Posted ${entry.date} in #${channel.name}.`);
         return true;
       })().then(completed => {

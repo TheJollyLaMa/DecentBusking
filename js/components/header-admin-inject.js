@@ -125,12 +125,23 @@ function _ensureMintBadge(shadowRoot) {
       badge.setAttribute('role', 'status');
       target.appendChild(badge);
     }
-    badge.textContent = _currentCount > 0 ? String(_currentCount) : '';
-    badge.hidden = _currentCount <= 0;
-    badge.classList.toggle('is-pending', _currentCount > 0);
-    badge.title = `${_currentCount} pending NFT requests · Admin Nft Mint → NFT Requests`;
+    const total = _currentCount + _posterCount;
+    badge.textContent = total > 0 ? String(total) : '';
+    badge.hidden = total <= 0;
+    badge.classList.toggle('is-pending', total > 0);
+    badge.title = [_currentCount > 0 && `${_currentCount} pending NFT requests · Admin Nft Mint → NFT Requests`,
+      _posterCount > 0 && 'Weekly poster awaiting approval · Admin → Weekly poster'].filter(Boolean).join(' · ') || 'No admin actions waiting';
     badge.setAttribute('aria-label', badge.title);
   }
+}
+
+let _posterCount = 0;
+
+function _applyPosterCount(count) {
+  const config = window.DecentConfig || {};
+  const owner = (config.adminWalletAddress || config.mintOwnerWallet || '').toLowerCase();
+  _posterCount = owner && window._wallet?.address?.toLowerCase() === owner && Number.isSafeInteger(count) && count > 0 ? count : 0;
+  _findAllAppTitles().forEach(el => _ensureMintBadge(el.shadowRoot));
 }
 
 function _applyCount(count) {
@@ -150,6 +161,12 @@ async function _refreshPendingCount() {
     document.dispatchEvent(new CustomEvent('mint-queue-count-updated', { detail: { count: 0 } }));
     return;
   }
+  void fetch(`${config.ipfsUploadServiceUrl.replace(/\/$/, '')}/api/community-poster/badge`, { cache: 'no-store' })
+    .then(response => response.ok ? response.json() : { awaiting: 0 })
+    .then(payload => {
+      if (generation !== _countGeneration) return;
+      document.dispatchEvent(new CustomEvent('community-poster-count-updated', { detail: { count: payload.awaiting } }));
+    }).catch(() => {});
   try {
     const response = await fetch(`${config.ipfsUploadServiceUrl.replace(/\/$/, '')}/api/mint-queue/pending-count`, { cache: 'no-store' });
     const payload = await response.json().catch(() => ({}));
@@ -166,6 +183,7 @@ function _syncPolling() {
   clearInterval(_badgePollTimer);
   _badgePollTimer = 0;
   document.dispatchEvent(new CustomEvent('mint-queue-count-updated', { detail: { count: 0 } }));
+  _applyPosterCount(0);
   if (!window._wallet?.address) {
     return;
   }
@@ -198,6 +216,9 @@ if (customElements.get('app-title')) {
 
 document.addEventListener('wallet-connected', _syncPolling);
 document.addEventListener('wallet-disconnected', _syncPolling);
+document.addEventListener('community-poster-count-updated', event => {
+  _applyPosterCount(event.detail?.count);
+});
 document.addEventListener('mint-queue-count-updated', event => {
   _applyCount(event.detail?.count);
 });
