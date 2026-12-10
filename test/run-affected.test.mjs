@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -65,5 +65,24 @@ test('manifest changes select the whole suite and uncovered code is named', () =
   try {
     assert.match(selected(dir, 'package.json').out, /package\.json changed, so running the full suite: 2 test files/);
     assert.match(selected(dir, 'lib/lonely.mjs').out, /No test reaches: lib\/lonely\.mjs\nNothing to run\./);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('failing files are rerun alone; only tests that fail again count', () => {
+  const dir = fixture({
+    'lib/x.mjs': 'export const x = 1;\n',
+    'lib/y.mjs': 'export const y = 1;\n',
+    'test/flaky.test.mjs': "import fs from 'node:fs';\nimport test from 'node:test';\nimport '../lib/x.mjs';\n"
+      + "test('flaky', () => { if (!fs.existsSync('ran')) { fs.writeFileSync('ran', ''); throw new Error('first run'); } });\n",
+    'test/broken.test.mjs': "import test from 'node:test';\nimport '../lib/y.mjs';\ntest('broken', () => { throw new Error('always'); });\n",
+  });
+  const runIt = file => spawnSync(process.execPath, ['test/run-affected.mjs', file], { cwd: dir, encoding: 'utf8' });
+  try {
+    const flaky = runIt('lib/x.mjs');
+    assert.equal(flaky.status, 0, flaky.stdout + flaky.stderr);
+    assert.match(flaky.stdout, /1 passed when rerun alone \(flaky\): test\/flaky\.test\.mjs \(1\)/);
+    const broken = runIt('lib/y.mjs');
+    assert.equal(broken.status, 1, broken.stdout + broken.stderr);
+    assert.match(broken.stdout, /✖ {2}test\/broken\.test\.mjs:3 {2}broken\n {6}always/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

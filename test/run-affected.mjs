@@ -10,9 +10,10 @@
 //   node test/run-affected.mjs --verbose  stream node's normal reporter instead of the short summary
 //   node test/run-affected.mjs -- --test-name-pattern=ens   pass options through to node --test
 //
-// Output is short: totals, then one line per failing test. Failing files are re-run once on the merge base
-// (in a temporary worktree that shares this checkout's node_modules), and each failure is marked NEW or
-// "also fails on <base>". The exit code is 1 only for NEW failures, so a red main does not block a branch.
+// Output is short: totals, then one line per failing test. Failing files are rerun once on their own (a test
+// that then passes is listed as flaky) and once on the merge base (in a temporary worktree that shares this
+// checkout's node_modules), and each remaining failure is marked NEW or "also fails on <base>". The exit code
+// is 1 only for NEW failures, so a red main does not block a branch.
 //
 // A test is selected when it imports a changed file (directly or through other imports), or names a
 // changed file by path, as `fs.readFileSync('../js/x.mjs')`, `new URL('../js/x.mjs', import.meta.url)` or
@@ -60,11 +61,15 @@ function changedFiles() {
     .filter(f => !SKIP_DIRS.test(f));
 }
 
+// Inside another `node --test`, NODE_TEST_CONTEXT would make the child report over IPC instead of TAP.
+const testEnv = { ...process.env };
+delete testEnv.NODE_TEST_CONTEXT;
+
 // Leaf failures from node's TAP output: { key, file, line, name, error }.
 function runTap(cwd, selected) {
   const started = Date.now();
   const out = spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...nodeTestArgs, ...selected],
-    { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+    { cwd, env: testEnv, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   const tap = `${out.stdout || ''}`;
   const count = key => Number((tap.match(new RegExp(`^# ${key} (\\d+)$`, 'm')) || [])[1] || 0);
   const failures = [];
@@ -104,15 +109,21 @@ function onBase(files) {
 function run(selected, why) {
   console.log(why);
   if (flag('--list') || !selected.length) return 0;
-  if (flag('--verbose')) return spawnSync(process.execPath, ['--test', ...nodeTestArgs, ...selected], { stdio: 'inherit' }).status ?? 1;
+  if (flag('--verbose')) return spawnSync(process.execPath, ['--test', ...nodeTestArgs, ...selected], { stdio: 'inherit', env: testEnv }).status ?? 1;
   const result = runTap(root, selected);
   console.log(`${result.fail ? '✖' : '✔'} ${result.pass} passed · ${result.fail} failed · ${result.tests} tests in ${selected.length} files · ${result.seconds.toFixed(1)}s`);
   if (!result.failures.length) return result.fail ? 1 : 0;
   const failingFiles = [...new Set(result.failures.map(f => f.file))].filter(f => fs.existsSync(f));
-  const atBase = mergeBase === git('rev-parse', 'HEAD') && !git('status', '--porcelain');
-  const baseline = mergeBase && !atBase && !flag('--no-compare') ? onBase(failingFiles) : null;
-  const fresh = result.failures.filter(f => !baseline?.has(f.key));
-  const old = result.failures.filter(f => baseline?.has(f.key));
+  // A full parallel run can starve slow (browser) tests, so failing files are rerun alone here, as on the base.
+  const again = failingFiles.length ? new Set(runTap(root, failingFiles).failures.map(f => f.key)) : new Set();
+  const stillFails = f => !failingFiles.includes(f.file) || again.has(f.key);
+  const flaky = result.failures.filter(f => !stillFails(f));
+  const failures = result.failures.filter(stillFails);
+  const atBase = () => mergeBase === git('rev-parse', 'HEAD') && !git('status', '--porcelain');
+  const compare = failures.length && mergeBase && !flag('--no-compare') && !atBase();
+  const baseline = compare ? onBase([...new Set(failures.map(f => f.file))].filter(f => fs.existsSync(f))) : null;
+  const fresh = failures.filter(f => !baseline?.has(f.key));
+  const old = failures.filter(f => baseline?.has(f.key));
   const label = baseline ? 'NEW' : '✖';
   for (const f of fresh.slice(0, 15)) {
     console.log(`  ${label}  ${f.file}${f.line ? `:${f.line}` : ''}  ${f.name}${f.error ? `\n      ${f.error}` : ''}`);
@@ -121,8 +132,9 @@ function run(selected, why) {
     .map(([file, n]) => `${file} (${n})`).join(', ');
   if (fresh.length > 15) console.log(`  …and ${fresh.length - 15} more: ${perFile(fresh.slice(15))}`);
   if (old.length) console.log(`  ${old.length} also fail on ${base}: ${perFile(old)}`);
+  if (flaky.length) console.log(`  ${flaky.length} passed when rerun alone (flaky): ${perFile(flaky)}`);
   if (baseline) console.log(fresh.length ? `${fresh.length} NEW failure(s).` : `No new failures.`);
-  else if (mergeBase === null) console.log(`Could not compare with ${base}.`);
+  else if (failures.length && mergeBase === null) console.log(`Could not compare with ${base}.`);
   return fresh.length ? 1 : 0;
 }
 
