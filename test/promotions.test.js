@@ -2539,7 +2539,7 @@ const splitVersion = 'canopy-supporter-referral-v2', application = 'decentcanopy
 const canopyGift = { chainId: 8453, contract: '0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b', tokenId: '79', quantity: 1 };
 const splitInput = (patch = {}) => supporterReferralInput({ qualificationVersion: splitVersion, fund: 'dcanopy-referral', maxAwards: 1,
   rewardUnits: '3', budgetUnits: '3', creatorRewardUnits: '5', creatorBudgetUnits: '5', extraRewards: [], supporterRewards: [canopyGift], ...patch });
-async function splitFixture(initial) {
+async function splitFixture(initial, options = {}) {
   const hooks = { newCreator: true, verified: true, stock: 10n, head: 100, eth: 500n, usdc: 500n };
   const readSupporterMint = Object.assign(async ({ wallet, mintTxHash, campaign, joinedAt }) => {
     if (!hooks.verified) throw new Error('Project approval unavailable');
@@ -2555,7 +2555,7 @@ async function splitFixture(initial) {
     return { wallet, sourceRevision: 'a'.repeat(40), blockNumber: 80, blockHash: id('join block'), nextTokenId: '8', creatorProjectCount: '0' };
   } });
   const f = await fixture({ application, readSupporterMint, readFunding: async (_, asset) => hooks[asset] ?? 0n,
-    nftEscrow: null, readSupporterInventory: async () => ({ erc1155: true, balanceUnits: hooks.stock }) }, initial);
+    nftEscrow: null, readSupporterInventory: async () => ({ erc1155: true, balanceUnits: hooks.stock }), ...options }, initial);
   f.cfg.provider.getBlockNumber = async () => hooks.head;
   return Object.assign(f, { hooks,
     submit: (c, who = bob, subject = bob, hash = txHash) =>
@@ -2663,8 +2663,8 @@ test('a paid, attributed Busking musician can be new to split Canopy, not v1; cu
   assert.equal((await f.submit(other, dave, dave, id('a different mint'))).claims.at(-1).status, 'submitted');
 });
 
-async function earnedSplit(patch) {
-  const f = await splitFixture(), c = await f.create(splitInput(patch));
+async function earnedSplit(patch, options) {
+  const f = await splitFixture(undefined, options), c = await f.create(splitInput(patch));
   await f.publish(c); await f.join(c, alice); await f.join(c, bob, alice.address); f.setTime(epoch + 3000);
   const claim = (await f.submit(c)).claims[0];
   const campaign = (await f.approve(claim)).campaigns[0];
@@ -2686,7 +2686,7 @@ test('a referrer gift adds one #79 for the referrer, reserved before publication
   const { f: g, c, claim } = await earnedSplit({ referrerGift: true });
   const saved = g.stored(), referrer = claim.wallet, creator = claim.subjectWallet;
   assert.match(saved.campaigns[0].terms, /each referrer receives one #79 per offer/);
-  assert.deepEqual(saved.campaigns[0].supporterToken.eligibleWallets.sort(), [creator, referrer].sort());
+  assert.deepEqual([...saved.campaigns[0].supporterToken.eligibleWallets].sort(), [creator, referrer].sort());
   const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
   validatePromotionCheckpoint(saved);
   const bad = structuredClone(saved); bad.campaigns[0].supporterToken.eligibleWallets = [creator];
@@ -2827,4 +2827,196 @@ test('creator-first split payment frees only its own ETH; expansion retains pend
   const after = f.stored();
   for (const k of ['bonusAwards', 'supporterToken', 'curatedReferrers']) assert.deepEqual(after.campaigns[0][k], before.campaigns[0][k]);
   assert.deepEqual(after.claims, before.claims); assert.deepEqual(after.members, before.members);
+});
+
+const canopyEnsGift = { capAsset: 'eth', capUnits: '5000000000000000', minLength: 5 };
+const canopyEnsVerifiers = (log = {}) => ({
+  quoteEnsGiftName: async label => {
+    log.quoted = label;
+    return { available: true, baseWei: '4000000000000000', premiumWei: String(log.premium || 0n) };
+  },
+  verifyEnsGiftCommit: async ({ txHash: hash }) => ({ txHash: hash.toLowerCase(), blockNumber: 101,
+    blockHash: '0x' + '34'.repeat(32), committedAt: new Date(epoch).toISOString() }),
+  ensGiftCommitStatus: async () => 'active',
+  verifyEnsGiftRegistration: async ({ txHash: hash, owner: recipient, admin, capWei }) => {
+    log.registration = { owner: recipient, admin, capWei };
+    return { txHash: hash.toLowerCase(), blockNumber: 102, blockHash: '0x' + '56'.repeat(32),
+      deliveredAt: new Date(epoch + 4000).toISOString(),
+      expiresAt: new Date(epoch + 4000 + 365 * 24 * 60 * 60 * 1000).toISOString(), owner: recipient };
+  },
+});
+
+test('a Canopy split ENS gift is optional, needs mainnet verification to save or publish, and is stated in the terms', async () => {
+  const { supporterReferralSplitTerms, supporterReferralSplitConfig, canopyEnsGiftConfig } = await import('../js/canopy-referral-split.mjs');
+  const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
+  assert.deepEqual(canopyEnsGiftConfig({ capAsset: 'eth', capUnits: canopyEnsGift.capUnits }), canopyEnsGift);
+  for (const bad of [null, [], { ...canopyEnsGift, capAsset: 'usdc' }, { ...canopyEnsGift, capUnits: 5000 },
+    { ...canopyEnsGift, capUnits: '0' }, { ...canopyEnsGift, capUnits: '1000000000000000001' },
+    { ...canopyEnsGift, minLength: 4 }, { ...canopyEnsGift, minLength: 64 }, { ...canopyEnsGift, minLength: 5.5 }]) {
+    assert.throws(() => canopyEnsGiftConfig(bad), /ENS name gift/);
+  }
+  assert.equal('ensNameGift' in supporterReferralSplitConfig(splitInput()), false);
+  assert.doesNotMatch(supporterReferralSplitTerms(splitInput()), /ENS/);
+  const base = supporterReferralSplitTerms(splitInput({ referrerGift: true }));
+  assert.equal(supporterReferralSplitTerms(splitInput({ referrerGift: true, ensNameGift: canopyEnsGift })), base +
+    " ENS name gift: each wallet that receives #79 from this offer may accept one year of its own .eth name (ENSIP-15 normalised, 5+ characters, up to 0.005 ETH per name) or decline it; at most 2 names, worst case 0.01 ETH plus mainnet gas from the steward's separate wallet. After steward approval the steward wallet registers it on Ethereum mainnet through the official ENS ETHRegistrarController with the recipient's wallet as owner and address record; DecentCanopy never holds it. Premium or over-cap names are not covered, a name taken before registration must be chosen again, and renewal after one year is the owner's responsibility. Mainnet is used only for this gift; payouts stay on Base.");
+  assert.match(supporterReferralSplitTerms(splitInput({ ensNameGift: canopyEnsGift })), /at most 1 name, worst case 0\.005 ETH plus/);
+
+  const plain = await splitFixture();
+  assert.equal((await plain.view()).features.canopyEnsGift, null);
+  await assert.rejects(plain.create(splitInput({ ensNameGift: canopyEnsGift })), /ENS gift verification is not configured/);
+  const f = await splitFixture(undefined, canopyEnsVerifiers());
+  assert.equal((await f.view()).features.canopyEnsGift, 'canopy-ens-gift-v1');
+  await assert.rejects(f.create(splitInput({ ensNameGift: { ...canopyEnsGift, minLength: 4 } })), /ENS name gift/);
+  const save = async (id, patch) => (await f.exec({ action: 'save', campaignId: id, campaign: splitInput(patch) }))
+    .campaigns.find(c => c.id === id);
+  let c = await f.create(splitInput({ ensNameGift: { capAsset: 'eth', capUnits: canopyEnsGift.capUnits } }));
+  assert.deepEqual(c.ensNameGift, canopyEnsGift);
+  assert.equal(c.terms, supporterReferralSplitTerms(c));
+  c = await save(c.id, {});
+  assert.equal(c.ensNameGift, undefined, 'a re-saved draft can drop the optional gift');
+  assert.doesNotMatch(c.terms, /ENS/);
+  c = await save(c.id, { ensNameGift: canopyEnsGift });
+  const legacy = await f.create(supporterReferralInput({ maxAwards: 1, rewardUnits: '1', budgetUnits: '1' }));
+  const unverified = await splitFixture(f.stored());
+  await assert.rejects(unverified.publish(c), /ENS gift verification is not configured/);
+  await f.publish(c);
+  await assert.rejects(save(c.id, {}), /immutable/);
+  const expand = patch => f.exec({ action: 'expand-canopy-referral', campaignId: c.id, addSlots: 1, ...patch });
+  await assert.rejects(expand({ ensNameGift: { ...canopyEnsGift, capUnits: '1' } }), /cannot change rates, gifts/);
+  const expanded = (await expand()).campaigns.find(p => p.id === c.id);
+  assert.deepEqual([expanded.maxAwards, expanded.ensNameGift], [2, canopyEnsGift]);
+  assert.match(expanded.terms, /at most 2 names, worst case 0\.01 ETH plus mainnet gas/);
+  assert.equal(expanded.terms, supporterReferralSplitTerms(expanded));
+  const saved = f.stored();
+  assert.doesNotThrow(() => validatePromotionCheckpoint(saved));
+  for (const breakIt of [
+    s => { s.campaigns.find(p => p.id === legacy.id).ensNameGift = canopyEnsGift; },
+    s => { s.campaigns.find(p => p.id === c.id).ensNameGift.capUnits = '6000000000000000'; },
+    s => { delete s.campaigns.find(p => p.id === c.id).ensNameGift; },
+    s => { s.campaigns.find(p => p.id === c.id).ensNameGift.extra = true; },
+    s => { s.campaigns.find(p => p.id === legacy.id).ensGiftAwards = []; },
+  ]) {
+    const bad = structuredClone(saved); breakIt(bad);
+    assert.throws(() => validatePromotionCheckpoint(bad));
+  }
+});
+
+test('each #79 recipient of a Canopy split may choose or decline one ENS name; the steward approves and registers it to them', async () => {
+  const log = {};
+  const { f, c, claim } = await earnedSplit({ referrerGift: true, ensNameGift: canopyEnsGift }, canopyEnsVerifiers(log));
+  const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
+  const creator = bob.address.toLowerCase(), referrer = alice.address.toLowerCase(), at = new Date(epoch + 3000).toISOString();
+  const recipient = (action, who, extra = {}) => f.exec({ action, campaignId: c.id, giftId: 'ens-name', ...extra }, who);
+  const steward = (action, wallet, extra = {}, who = owner) =>
+    f.exec({ action, campaignId: c.id, giftId: 'ens-name', wallet: wallet.address, ...extra }, who);
+  const awards = state => state.campaigns.find(p => p.id === c.id).ensGiftAwards;
+  await assert.rejects(recipient('choose-ens-name', carol, { label: 'carolname' }), /no selectable ENS name gift/);
+  await assert.rejects(recipient('decline-ens-name', carol), /no selectable ENS name gift/);
+  await assert.rejects(recipient('choose-ens-name', bob, { label: 'bobsname', giftId: 'gift-participation' }), /no selectable/);
+  await assert.rejects(recipient('choose-ens-name', bob, { label: 'abcd' }), /5–63 characters/);
+  await assert.rejects(recipient('choose-ens-name', bob, { label: 'bobs.name' }), /5–63 characters/);
+  await recipient('choose-ens-name', bob, { label: 'firstname' });
+  let award = awards(await recipient('choose-ens-name', bob, { label: 'BobsName.eth'.toLowerCase() }))[0];
+  assert.deepEqual(award, { id: 'ens-name', wallet: creator, source: 'basket', createdAt: at,
+    ensName: { ...canopyEnsGift, status: 'chosen', history: [], label: 'bobsname', name: 'bobsname.eth', chosenAt: at } });
+  const declined = awards(await recipient('decline-ens-name', alice))[1];
+  assert.deepEqual(declined, { id: 'ens-name', wallet: referrer, source: 'basket', createdAt: at,
+    ensName: { ...canopyEnsGift, status: 'declined', history: [], declinedAt: at } });
+  await assert.rejects(recipient('choose-ens-name', alice, { label: 'alicename' }), /declined/);
+  await assert.rejects(recipient('decline-ens-name', alice), /declined/);
+  await assert.rejects(steward('approve-ens-name', alice), /Choose a name before approving/);
+  await assert.rejects(steward('approve-ens-name', bob, {}, bob), /Only the configured admin/);
+  award = awards(await steward('approve-ens-name', bob))[0];
+  assert.equal(log.quoted, 'bobsname');
+  assert.deepEqual([award.ensName.status, award.ensName.approvedPriceWei, award.ensName.maxValueWei],
+    ['approved', '4000000000000000', canopyEnsGift.capUnits]);
+  await assert.rejects(recipient('decline-ens-name', bob), /Only an owed or chosen/);
+  await assert.rejects(recipient('choose-ens-name', bob, { label: 'othername' }), /no selectable/);
+  await assert.rejects(f.exec({ action: 'review', claimId: claim.id, decision: 'rejected', reason: 'Reverse after approval' }),
+    /ENS name gift is approved or registered/);
+  await steward('prepare-ens-commit', bob, { commitment: '0x' + 'cd'.repeat(32) });
+  assert.equal(awards(await steward('record-ens-commit', bob, { txHash: '0x' + 'CE'.repeat(32) }))[0].ensName.status, 'committed');
+  const delivered = awards(await steward('record-ens-registration', bob, { txHash: '0x' + 'de'.repeat(32) }))[0].ensName;
+  assert.deepEqual([delivered.status, delivered.owner, delivered.commitTxHash, delivered.registerTxHash],
+    ['delivered', creator, '0x' + 'ce'.repeat(32), '0x' + 'de'.repeat(32)]);
+  assert.deepEqual(log.registration, { owner: creator, admin: owner.address.toLowerCase(), capWei: canopyEnsGift.capUnits });
+  assert.equal(JSON.stringify(f.stored()).includes('secret'), false, 'the ENS commit secret is never checkpointed');
+  assert.equal(awards(await f.service.publicState()).length, 2, 'ENS gift awards are public');
+  const saved = f.stored();
+  assert.doesNotThrow(() => validatePromotionCheckpoint(saved));
+  for (const breakIt of [
+    a => { a[0].ensName.secret = '0x' + '11'.repeat(32); },
+    a => { a[1].wallet = carol.address.toLowerCase(); },
+    a => { a.push(structuredClone(a[1])); },
+    a => { a[0].source = 'grant'; },
+    a => { a[1].grantedBy = owner.address.toLowerCase(); },
+    a => { a[0].ensName.capUnits = '6000000000000000'; },
+    a => { a[1].ensName.approvedAt = a[0].ensName.approvedAt; },
+    a => { a[1].ensName.status = 'owed'; },
+    a => { a[1].ensName.declinedAt = 'never'; },
+    a => { a[1].ensName.chosenAt = a[1].ensName.declinedAt; },
+    a => { a[0].ensName.owner = referrer; },
+    a => { a[0].ensName.status = 'declined'; },
+    a => { a[0].id = 'gift-participation'; },
+    a => { a[0].note = 'extra'; },
+    a => { a[1].ensName.registerTxHash = a[0].ensName.registerTxHash; },
+  ]) {
+    const bad = structuredClone(saved); breakIt(bad.campaigns[0].ensGiftAwards);
+    assert.throws(() => validatePromotionCheckpoint(bad), /Invalid promotions checkpoint/);
+  }
+});
+
+test('admins grant one ENS name to a Canopy participant, optionally pre-approved, and archive waits for registration', async () => {
+  const log = {};
+  const f = await splitFixture(undefined, canopyEnsVerifiers(log));
+  const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
+  const c = await f.create(supporterReferralInput({ maxAwards: 1, rewardUnits: '1', budgetUnits: '1' }));
+  const grant = (patch = {}, who = owner) => f.exec({ action: 'grant-ens-name', campaignId: c.id, wallet: alice.address,
+    capUnits: canopyEnsGift.capUnits, ...patch }, who);
+  const awards = state => state.campaigns.find(p => p.id === c.id).ensGiftAwards;
+  await assert.rejects(grant({ label: '8withinthevacuum8' }), /published, paused or closed/);
+  await f.publish(c); await f.join(c, alice); await f.join(c, carol);
+  await assert.rejects(grant({}, alice), /Only the configured admin/);
+  await assert.rejects(grant({ wallet: dave.address }), /participant of this campaign/);
+  for (const capUnits of ['1000000000000000001', '0', 5000]) await assert.rejects(grant({ capUnits }), /up to 1 ETH/);
+  await assert.rejects(grant({ capUnits: '3000000000000000', label: '8withinthevacuum8' }), /above this grant's per-name cap/);
+  log.premium = 1n; await assert.rejects(grant({ label: '8withinthevacuum8' }), /Premium/); log.premium = 0n;
+  await assert.rejects(grant({ label: 'abc' }), /5–63 characters/);
+  const at = new Date(epoch).toISOString(), admin = owner.address.toLowerCase();
+  const [granted] = awards(await grant({ label: '8withinthevacuum8.eth' }));
+  assert.equal(log.quoted, '8withinthevacuum8');
+  assert.deepEqual(granted, { id: 'ens-name', wallet: alice.address.toLowerCase(), source: 'grant', createdAt: at, grantedBy: admin,
+    ensName: { ...canopyEnsGift, status: 'approved', history: [], label: '8withinthevacuum8', name: '8withinthevacuum8.eth',
+      chosenAt: at, approvedAt: at, approvedBy: admin, approvedPriceWei: '4000000000000000', maxValueWei: canopyEnsGift.capUnits } });
+  await assert.rejects(grant({}), /already has an ENS name gift/);
+  await assert.rejects(f.exec({ action: 'decline-ens-name', campaignId: c.id, giftId: 'ens-name' }, alice), /Only an owed or chosen/);
+  const owed = awards(await grant({ wallet: carol.address, capUnits: '2000000000000000' }))[1];
+  assert.deepEqual(owed.ensName, { capAsset: 'eth', capUnits: '2000000000000000', minLength: 5, status: 'owed', history: [] });
+  await f.exec({ action: 'choose-ens-name', campaignId: c.id, giftId: 'ens-name', label: 'carolname' }, carol);
+  const saved = f.stored();
+  assert.doesNotThrow(() => validatePromotionCheckpoint(saved));
+  for (const breakIt of [
+    a => { delete a[0].grantedBy; }, a => { a[0].wallet = dave.address.toLowerCase(); }, a => { a[0].ensName.minLength = 6; },
+    a => { a[0].ensName.capUnits = '2000000000000000000'; }, a => { a[1].ensName.approvedBy = admin; },
+  ]) {
+    const bad = structuredClone(saved); breakIt(bad.campaigns.find(p => p.id === c.id).ensGiftAwards);
+    assert.throws(() => validatePromotionCheckpoint(bad), /Invalid promotions checkpoint/);
+  }
+  await f.exec({ action: 'status', campaignId: c.id, status: 'closed' });
+  await assert.rejects(f.exec({ action: 'status', campaignId: c.id, status: 'archived' }), /Register or reject approved ENS name gifts/);
+  await f.exec({ action: 'reject-ens-name', campaignId: c.id, giftId: 'ens-name', wallet: alice.address, reason: 'Let the recipient choose' });
+  await f.exec({ action: 'status', campaignId: c.id, status: 'archived' });
+  await assert.rejects(f.exec({ action: 'choose-ens-name', campaignId: c.id, giftId: 'ens-name', label: 'alicename' }, alice), /Archived/);
+  await assert.rejects(grant({ wallet: carol.address }), /published, paused or closed/);
+  await f.exec({ action: 'decline-ens-name', campaignId: c.id, giftId: 'ens-name' }, alice);
+  const final = awards(f.stored());
+  assert.deepEqual(final.map(a => a.ensName.status), ['declined', 'chosen']);
+  assert.equal(final[0].ensName.history[0].action, 'rejected');
+  assert.doesNotThrow(() => validatePromotionCheckpoint(f.stored()));
+  const unverified = await splitFixture();
+  const other = await unverified.create(supporterReferralInput({ maxAwards: 1, rewardUnits: '1', budgetUnits: '1' }));
+  await unverified.publish(other); await unverified.join(other, alice);
+  await assert.rejects(unverified.exec({ action: 'grant-ens-name', campaignId: other.id, wallet: alice.address,
+    capUnits: canopyEnsGift.capUnits }), /ENS gift verification is not configured/);
 });

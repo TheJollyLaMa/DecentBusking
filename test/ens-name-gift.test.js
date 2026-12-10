@@ -67,3 +67,27 @@ test('ENS mainnet verifier refuses an RPC connected to another chain', async () 
     admin: '0x' + '33'.repeat(20) }), /not connected to Ethereum mainnet/);
   assert.deepEqual(calls, []);
 });
+
+test('DecentCanopy ENS gifts can be declined, name their app, and reconcile from ensGiftAwards', async () => {
+  const { ENS_GIFT_STATUSES, ensGiftStatusText, ensGiftInstructions, runEnsGiftRegistration } = await import('../js/ens-name-gift.mjs');
+  assert.ok(ENS_GIFT_STATUSES.includes('declined'));
+  assert.equal(ensGiftStatusText({ status: 'declined' }), 'ENS gift declined');
+  assert.equal(ensGiftStatusText({ status: 'declined', name: 'creator.eth' }), 'creator.eth gift declined');
+  const ens = { status: 'delivered', name: 'creator.eth', expiresAt: '2027-12-01T12:00:00Z' };
+  assert.match(ensGiftInstructions(ens).at(-1), /^DecentBusking does not hold/);
+  assert.match(ensGiftInstructions(ens, { app: 'DecentCanopy' }).at(-1), /^DecentCanopy does not hold/);
+  const wallet = '0x' + '11'.repeat(20), commitment = '0x' + 'aa'.repeat(32), registerTxHash = '0x' + 'bb'.repeat(32);
+  const journal = new Map([[`decentbusking:ens-gift:offer:${wallet}`,
+    JSON.stringify({ commitment, secret: '0x' + 'cc'.repeat(32), commitTxHash: '0x' + 'dd'.repeat(32), registerTxHash })]]);
+  const storage = { getItem: k => journal.get(k) ?? null, setItem: (k, v) => journal.set(k, v), removeItem: k => journal.delete(k) };
+  const award = { id: 'ens-name', wallet, ensName: { status: 'committed', commitment, label: 'creator', name: 'creator.eth' } };
+  const commands = [];
+  const result = await runEnsGiftRegistration({ campaign: { id: 'offer' }, award, storage, adminAddress: wallet,
+    command: async body => {
+      commands.push(body);
+      return { campaigns: [{ id: 'offer', ensGiftAwards: [{ ...award, ensName: { ...award.ensName, status: 'delivered' } }] }] };
+    } });
+  assert.deepEqual(commands.map(c => [c.action, c.giftId, c.txHash]), [['record-ens-registration', 'ens-name', registerTxHash]]);
+  assert.equal(result.registerTxHash, registerTxHash);
+  assert.equal(journal.size, 0, 'the local secret is cleared once ownership is recorded');
+});
