@@ -921,6 +921,15 @@ npx serve .
 
 The static dapp can be explored without a wallet. Connect MetaMask on Base for wallet features. Local IPFS upload can use Kubo/IPFS Desktop; production uploads use the Render service and Pinata.
 
+### Tests
+
+```sh
+npm ci --prefix discord-bot      # worker deps that tests import; refresh after lockfile changes
+node test/run-affected.mjs       # tests affected by your changes vs origin/main
+```
+
+The runner follows imports and test files that read sources by path, so a change to `discord-bot/promotions.js` runs about 9 of ~190 test files instead of the whole suite (about 90 s). Failing files are rerun once on their own (tests that then pass are listed as flaky) and once on the merge base: only **NEW** failures exit non-zero, while failures that also happen on `main` are listed separately. `--list` shows what would run and why, `--full` runs everything, and `node test/run-affected.mjs <files…>` treats the named files as the change. Changes to a package manifest/lockfile, `.nvmrc` or the runner itself run the full suite. Pull requests run the same selection in the **Tests** workflow; run that workflow manually for the full suite. The import graph cannot see contracts with other repositories (for example modules vendored into DecentCanopy), so run the affected tests there too.
+
 ### Base RPC
 
 Browsers read Base from free public RPCs and only fall back to the worker's read-only `POST /api/rpc` proxy when those are rate-limited. Fund breakdowns and creator earnings come from the worker's indexes (`/api/funds`, `/api/earnings/:address`), not browser log scans. The worker keeps the paid (Alchemy) URLs in Render env vars only, paces them against a monthly compute-unit budget and falls back to public endpoints when that runs low; see `discord-bot/.env.example` and `GET /api/rpc-health`. Never put RPC keys in `decent.config.js`.
