@@ -16,7 +16,8 @@ Sign in the existing `application: "decentcanopy"` domain. Save a new draft, the
 it with the existing signed `status` command. Vendor
 [`js/canopy-referral-split.mjs`](../js/canopy-referral-split.mjs) unchanged: it exports
 `CANOPY_REFERRAL_SPLIT` (the version string), `supporterReferralSplitConfig(c)` (normalized
-wire fields), `CANOPY_REFERRAL_GIFT` and `supporterReferralSplitTerms(c)` (exact terms).
+wire fields), `CANOPY_REFERRAL_GIFT`, `canopyEnsGiftConfig(value)` (optional ENS gift) and
+`supporterReferralSplitTerms(c)` (exact terms).
 Keep the existing title, criteria, terms and explicitly zoned dates. The split fields are:
 
 | Field | Meaning |
@@ -28,6 +29,7 @@ Keep the existing title, criteria, terms and explicitly zoned dates. The split f
 | `extraRewards`, `supporterRewards` | `[]` and exactly `[{chainId:8453,contract:"0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b",tokenId:"79",quantity:1}]`. The invited creator earns the edition. |
 | `referrerGift` | Optional `true`: each referrer also earns one #79 **once per offer**, however many referrals they bring. Inventory is reserved at 2 × `maxAwards`. The terms text states it. |
 | `curatedReferrers` | Optional list of up to 50 distinct lowercase wallets. Empty: use registered referrers. Populated: only these candidates may refer; they can share the published invite **before** joining, but must accept the terms before either party submits the claim. |
+| `ensNameGift` | Optional `{capAsset:"eth",capUnits:"<wei>",minLength:5}` (cap ≤ 1 ETH per name, `minLength` 5–63). Each #79 recipient may choose or decline one year of its own `.eth` name; requires `features.canopyEnsGift`. See [DecentCanopy campaigns](#decentcanopy-campaigns) under ENS name gifts. |
 
 **Eligibility and evidence.** The invitee signs an attributed `join` before Canopy onboarding.
 Attribution must match any recorded inviter at join and cannot be reassigned later. Prior Busking
@@ -435,6 +437,51 @@ the admin presses **🎁 Award** on the campaign bar. That signed `award-gifts`
 command freezes the winners and adds 🎖 winners to the Supporter queue (see
 **🎖 Supporter tokens owed** below). New-policy full-campaign Supporter eligibility
 requires successful wallet rewards, not delayed fund-match deposits.
+
+##### DecentCanopy campaigns
+
+DecentCanopy campaigns (signed with application `decentcanopy`) reuse the same
+mainnet registration, but record their gifts in the public campaign field
+`ensGiftAwards` instead of `giftAwards`. Each wallet has at most one ENS gift per
+campaign, always with gift ID `ens-name`. `features.canopyEnsGift`
+(`canopy-ens-gift-v1`) appears only when the mainnet ENS verifiers are configured.
+
+- **Optional split-referral basket gift.** A `canopy-supporter-referral-v2`
+  draft may set `ensNameGift: { capAsset: 'eth', capUnits: '<wei>', minLength }`.
+  The cap is per name, at most 1 ETH; `minLength` is 5–63 characters and
+  defaults to 5. Like the other split terms, it is locked at publication. Saving
+  or publishing it requires the ENS verifiers. The published terms state the
+  worst case (`cap × #79 copies`). Each wallet that earns the offer's #79 (the
+  new creator, plus the referrer when `referrerGift` is set) may sign
+  `choose-ens-name { campaignId, giftId: 'ens-name', label }`. Or it may sign
+  `decline-ens-name { campaignId, giftId: 'ens-name' }`. Either command creates
+  its award with `source: 'basket'`.
+- **Admin grant.** On a published, paused or closed Canopy referral or pinner
+  campaign, the admin may sign
+  `grant-ens-name { campaignId, wallet, capUnits, label? }` for one participant.
+  A participant is a member, or a referrer or referred wallet on one of the
+  campaign's claims. The grant has a minimum of 5 characters, and `capUnits` is
+  in wei, up to 1 ETH. Without a label the gift is `owed` and the recipient
+  chooses the name. With a label, the worker checks the current mainnet quote
+  as `approve-ens-name` does: the name must be available, not premium, and
+  within the cap. The gift is then stored as `approved`
+  (`source: 'grant'`, `grantedBy`).
+- **Statuses.**
+  - `owed` → `chosen` → `approved` → `prepared` → `committed` → `delivered`.
+  - `declined` is the recipient's final choice. It is only possible from
+    `owed` or `chosen`.
+  - Every later step uses the same commands as musician-referral gifts:
+    `approve-ens-name`, `reject-ens-name`, `prepare-ens-commit`,
+    `record-ens-commit`, `reset-ens-commit` and `record-ens-registration`.
+    They pass `wallet` and `giftId: 'ens-name'`.
+- **Restrictions.**
+  - A basket gift can only be chosen or approved while its wallet still
+    earns #79.
+  - An approved or registered basket gift blocks reversing that #79 award.
+  - An archived campaign accepts no new choices or approvals, though
+    recipients can still decline.
+  - A campaign cannot be archived while any ENS gift is `approved`,
+    `prepared` or `committed`.
 
 ### Live payout rehearsal before announcing
 

@@ -11,7 +11,8 @@ export const ENS_MAINNET = Object.freeze({
 });
 export const ENS_GIFT_DURATION_SECONDS = 365 * 24 * 60 * 60;
 export const ENS_GRACE_PERIOD_DAYS = 90;
-export const ENS_GIFT_STATUSES = Object.freeze(['owed', 'chosen', 'approved', 'prepared', 'committed', 'delivered']);
+// 'declined' is final and only used by DecentCanopy awards, whose recipients may refuse the gift.
+export const ENS_GIFT_STATUSES = Object.freeze(['owed', 'chosen', 'declined', 'approved', 'prepared', 'committed', 'delivered']);
 // Register value headroom over the approved quote; the controller refunds any excess.
 export const ENS_GIFT_PRICE_HEADROOM_PERCENT = 10n;
 export const ENS_GIFT_COMMIT_BUFFER_SECONDS = 15;
@@ -87,6 +88,7 @@ export function ensGiftStatusText(ens) {
   return ({
     owed: 'Choose your .eth name',
     chosen: `${name}chosen; waiting for admin approval`,
+    declined: `${name || 'ENS '}gift declined`,
     approved: `${name}approved; registration not started yet`,
     prepared: `${name}registration is being prepared`,
     committed: `${name}commitment confirmed; registration still required (not reserved)`,
@@ -94,7 +96,7 @@ export function ensGiftStatusText(ens) {
   })[ens?.status] || 'ENS name gift';
 }
 
-export function ensGiftInstructions(ens) {
+export function ensGiftInstructions(ens, { app = 'DecentBusking' } = {}) {
   const expires = ens?.expiresAt ? new Date(ens.expiresAt).toISOString().slice(0, 10) : 'one year after registration';
   return [
     'ENS is the Ethereum Name Service: a readable name like yourname.eth that points to your wallet, so people can pay or find you without copying a long address.',
@@ -102,7 +104,7 @@ export function ensGiftInstructions(ens) {
     'To show it in apps, set it as your primary name at app.ens.domains (one small mainnet transaction you pay for).',
     `It expires ${expires}. Renew any time before then at app.ens.domains; anyone can pay a renewal for you.`,
     `After expiry there is a ${ENS_GRACE_PERIOD_DAYS}-day grace period to renew before the name can be released to anyone. Someone else can pay the renewal without taking ownership.`,
-    'DecentBusking does not hold, control or back up this name and cannot recover it if your wallet is lost or the name expires.',
+    `${app} does not hold, control or back up this name and cannot recover it if your wallet is lost or the name expires.`,
   ];
 }
 
@@ -131,7 +133,7 @@ const formatEth = wei => {
 };
 export const ensGiftEthText = formatEth;
 
-export function renderEnsGiftCard({ campaign, award, gift }) {
+export function renderEnsGiftCard({ campaign, award, gift, app = 'DecentBusking' }) {
   const ens = award.ensName;
   const title = escapeHtml(campaign.title || 'Campaign');
   const chooser = ['owed', 'chosen'].includes(ens.status) ? `
@@ -146,8 +148,8 @@ export function renderEnsGiftCard({ campaign, award, gift }) {
   const history = (ens.history || []).filter(h => h.action === 'rejected').slice(-1)[0];
   const rejected = ens.status === 'owed' && history ? `<p class="ens-gift-rejected">Previous choice was not approved: ${escapeHtml(history.reason)}</p>` : '';
   const instructions = ens.status === 'delivered'
-    ? `<ul class="ens-gift-instructions">${ensGiftInstructions(ens).map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`
-    : `<p class="ens-gift-note">Once registered, the name is owned by your wallet for one year. DecentBusking never holds it.</p>`;
+    ? `<ul class="ens-gift-instructions">${ensGiftInstructions(ens, { app }).map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`
+    : `<p class="ens-gift-note">Once registered, the name is owned by your wallet for one year. ${escapeHtml(app)} never holds it.</p>`;
   return `<article class="ens-gift-card" data-ens-gift="${escapeHtml(campaign.id)}|${escapeHtml(award.id)}">
     <h4>🪪 ${escapeHtml(ensGiftStatusText(ens))}</h4>
     <p>A gift from ${title}: one year of your own .eth name, up to ${escapeHtml(gift.capText)}.</p>
@@ -182,6 +184,13 @@ function clearJournal(campaignId, wallet, storage = globalThis.localStorage) {
   storage.removeItem(journalKey(campaignId, wallet));
 }
 
+// Musician-referral awards live in giftAwards; DecentCanopy awards live in ensGiftAwards.
+const refreshedEns = (result, campaign, award) => {
+  const next = result?.campaigns?.find(c => c.id === campaign.id);
+  return [...(next?.giftAwards || []), ...(next?.ensGiftAwards || [])]
+    .find(a => a.id === award.id && a.wallet === award.wallet)?.ensName;
+};
+
 // Admin flow: commit, wait the controller's minimum commitment age, register, all on mainnet.
 // `command` signs Promotions commands (Base); `adminAddress` must be the injected admin account.
 export async function runEnsGiftRegistration({ campaign, award, command, adminAddress, onStatus = () => {},
@@ -198,7 +207,7 @@ export async function runEnsGiftRegistration({ campaign, award, command, adminAd
     onStatus('Recording the registration plan…');
     const result = await command({ action: 'prepare-ens-commit', campaignId: campaign.id, giftId: award.id,
       wallet: award.wallet, commitment });
-    current = result.campaigns?.find(c => c.id === campaign.id)?.giftAwards?.find(a => a.id === award.id && a.wallet === award.wallet)?.ensName;
+    current = refreshedEns(result, campaign, award);
     if (current?.status !== 'prepared') throw new Error('Registration plan was not recorded; refresh and retry');
   }
   journal = ensGiftJournal(campaign.id, award.wallet, storage);
@@ -209,8 +218,7 @@ export async function runEnsGiftRegistration({ campaign, award, command, adminAd
   if (journal.registerTxHash && current.status === 'committed') {
     const reconciled = await command({ action: 'record-ens-registration', campaignId: campaign.id,
       giftId: award.id, wallet: award.wallet, txHash: journal.registerTxHash });
-    const delivered = reconciled.campaigns?.find(c => c.id === campaign.id)?.giftAwards
-      ?.find(a => a.id === award.id && a.wallet === award.wallet)?.ensName;
+    const delivered = refreshedEns(reconciled, campaign, award);
     if (delivered?.status !== 'delivered') throw new Error('Registration receipt could not be reconciled; inspect the transaction before retrying');
     clearJournal(campaign.id, award.wallet, storage);
     return { commitTxHash: journal.commitTxHash || current.commitTxHash, registerTxHash: journal.registerTxHash };
@@ -250,7 +258,7 @@ export async function runEnsGiftRegistration({ campaign, award, command, adminAd
       await switchInjectedChain('0x2105', ethereum);
       const commitResult = await command({ action: 'record-ens-commit', campaignId: campaign.id,
         giftId: award.id, wallet: award.wallet, txHash: commitTxHash });
-      current = commitResult.campaigns?.find(c => c.id === campaign.id)?.giftAwards?.find(a => a.id === award.id && a.wallet === award.wallet)?.ensName;
+      current = refreshedEns(commitResult, campaign, award);
       if (current?.status !== 'committed') throw new Error('Confirmed ENS commit was not recorded; reconcile its hash and retry');
       await switchInjectedChain(ENS_GIFT_CHAIN_HEX, ethereum);
       ({ browser, controller } = await mainnetWallet());
@@ -284,8 +292,7 @@ export async function runEnsGiftRegistration({ campaign, award, command, adminAd
     await switchInjectedChain('0x2105', ethereum);
     const registered = await command({ action: 'record-ens-registration', campaignId: campaign.id,
       giftId: award.id, wallet: award.wallet, txHash: tx.hash });
-    const delivered = registered.campaigns?.find(c => c.id === campaign.id)?.giftAwards
-      ?.find(a => a.id === award.id && a.wallet === award.wallet)?.ensName;
+    const delivered = refreshedEns(registered, campaign, award);
     if (delivered?.status !== 'delivered') throw new Error('Confirmed ENS registration could not be verified; reconcile the registration hash');
     clearJournal(campaign.id, award.wallet, storage);
     result = { commitTxHash, registerTxHash: tx.hash };
