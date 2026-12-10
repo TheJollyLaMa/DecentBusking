@@ -456,8 +456,8 @@ campaign, always with gift ID `ens-name`. `features.canopyEnsGift`
   `choose-ens-name { campaignId, giftId: 'ens-name', label }`. Or it may sign
   `decline-ens-name { campaignId, giftId: 'ens-name' }`. Either command creates
   its award with `source: 'basket'`.
-- **Admin grant.** On a published, paused or closed Canopy referral or pinner
-  campaign, the admin may sign
+- **Admin grant.** On a published, paused or closed Canopy referral
+  campaign (`supporter-referral`), the admin may sign
   `grant-ens-name { campaignId, wallet, capUnits, label? }` for one participant.
   A participant is a member, or a referrer or referred wallet on one of the
   campaign's claims. The grant has a minimum of 5 characters, and `capUnits` is
@@ -482,6 +482,26 @@ campaign, always with gift ID `ens-name`. `features.canopyEnsGift`
     recipients can still decline.
   - A campaign cannot be archived while any ENS gift is `approved`,
     `prepared` or `committed`.
+
+##### DecentCanopy gifts outside a campaign
+
+`features.canopyDirectEnsGift` (`canopy-direct-ens-gift-v1`) appears with the
+same mainnet verifiers. The admin may gift a `.eth` name to any wallet, with no
+campaign, by signing `grant-ens-name { wallet, capUnits, label?, note? }` with
+application `decentcanopy` and no `campaignId`.
+
+- The gift is stored in the public top-level `ensGifts` list as
+  `{ id: 'ens-<16 hex>', wallet, application: 'decentcanopy', source: 'direct', createdAt, grantedBy, note?, ensName }`.
+  The optional `note` is at most 280 characters and shows to the recipient.
+- A wallet may hold only one open (not `delivered` or `declined`) direct gift.
+  A delivered gift does not block another.
+- Every later command is the same as for campaign gifts, without `campaignId`
+  and with `giftId` set to the gift's own `id`. Only the gift's wallet may
+  sign `choose-ens-name` or `decline-ens-name`.
+- `cancel-ens-gift { giftId, wallet }` (admin) removes a direct gift while it is
+  `owed`, `chosen` or `approved`, before any mainnet commit.
+- Registration names the recipient as owner, so they hold the name and all its
+  permissions; nothing is transferred afterwards.
 
 ### Live payout rehearsal before announcing
 

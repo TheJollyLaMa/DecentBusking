@@ -3020,3 +3020,46 @@ test('admins grant one ENS name to a Canopy participant, optionally pre-approved
   await assert.rejects(unverified.exec({ action: 'grant-ens-name', campaignId: other.id, wallet: alice.address,
     capUnits: canopyEnsGift.capUnits }), /ENS gift verification is not configured/);
 });
+
+test('stewards gift a .eth name to any wallet outside a campaign; only that wallet answers it and an unstarted gift can be cancelled', async () => {
+  const log = {};
+  const f = await splitFixture(undefined, canopyEnsVerifiers(log));
+  const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
+  const admin = owner.address.toLowerCase(), recipientWallet = dave.address.toLowerCase(), at = new Date(epoch).toISOString();
+  const grant = (patch = {}, who = owner) => f.exec({ action: 'grant-ens-name', wallet: dave.address, capUnits: canopyEnsGift.capUnits, ...patch }, who);
+  assert.equal((await f.service.publicState()).features.canopyDirectEnsGift, 'canopy-direct-ens-gift-v1');
+  await assert.rejects(grant({}, alice), /Only the configured admin/);
+  await assert.rejects(grant({ note: 'x'.repeat(281) }), /note/);
+  const [gift] = (await grant({ note: 'Welcome to the Canopy!' })).ensGifts;
+  assert.match(gift.id, /^ens-[0-9a-f]{16}$/);
+  assert.deepEqual(gift, { id: gift.id, wallet: recipientWallet, application: 'decentcanopy', source: 'direct', createdAt: at,
+    grantedBy: admin, note: 'Welcome to the Canopy!', ensName: { ...canopyEnsGift, status: 'owed', history: [] } });
+  await assert.rejects(grant(), /already has an open \.eth name gift/);
+  const answer = (action, who, extra = {}) => f.exec({ action, giftId: gift.id, ...extra }, who);
+  const steward = (action, extra = {}, id = gift.id) => f.exec({ action, giftId: id, wallet: dave.address, ...extra });
+  await assert.rejects(answer('choose-ens-name', alice, { label: 'alicename' }), /no selectable/);
+  await answer('choose-ens-name', dave, { label: 'davesname' });
+  await steward('approve-ens-name');
+  await steward('prepare-ens-commit', { commitment: '0x' + 'cd'.repeat(32) });
+  await assert.rejects(steward('cancel-ens-gift'), /not started its mainnet commit/);
+  await steward('record-ens-commit', { txHash: '0x' + 'ce'.repeat(32) });
+  const delivered = (await steward('record-ens-registration', { txHash: '0x' + 'de'.repeat(32) })).ensGifts[0].ensName;
+  assert.deepEqual([delivered.status, delivered.owner, delivered.name], ['delivered', recipientWallet, 'davesname.eth']);
+  assert.equal(log.registration.owner, recipientWallet);
+  const second = (await grant({ label: 'davesecond' })).ensGifts[1];
+  assert.equal(second.ensName.status, 'approved', 'a delivered gift does not block another');
+  assert.equal((await steward('cancel-ens-gift', {}, second.id)).ensGifts.length, 1);
+  assert.equal((await f.service.publicState()).ensGifts.length, 1, 'direct gifts are public for the For You card');
+  const saved = f.stored();
+  assert.doesNotThrow(() => validatePromotionCheckpoint(saved));
+  const owed = g => ({ ...structuredClone(g[0]), ensName: { ...canopyEnsGift, status: 'owed', history: [] } });
+  for (const breakIt of [
+    g => { g[0].id = 'ens-name'; }, g => { g[0].application = 'decentbusking'; }, g => { g[0].source = 'grant'; },
+    g => { g[0].extra = true; }, g => { delete g[0].grantedBy; }, g => { g[0].note = ' '; },
+    g => { g[0].ensName.owner = admin; }, g => { g.push(structuredClone(g[0])); },
+    g => { g.push({ ...owed(g), id: 'ens-' + 'a'.repeat(16) }, { ...owed(g), id: 'ens-' + 'b'.repeat(16) }); },
+  ]) {
+    const bad = structuredClone(saved); breakIt(bad.ensGifts);
+    assert.throws(() => validatePromotionCheckpoint(bad), /Invalid promotions checkpoint|note/);
+  }
+});

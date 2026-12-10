@@ -90,4 +90,14 @@ test('DecentCanopy ENS gifts can be declined, name their app, and reconcile from
   assert.deepEqual(commands.map(c => [c.action, c.giftId, c.txHash]), [['record-ens-registration', 'ens-name', registerTxHash]]);
   assert.equal(result.registerTxHash, registerTxHash);
   assert.equal(journal.size, 0, 'the local secret is cleared once ownership is recorded');
+  const direct = { ...award, id: 'ens-' + '12'.repeat(8) };
+  journal.set(`decentbusking:ens-gift:${direct.id}:${wallet}`, JSON.stringify({ commitment, secret: '0x' + 'cc'.repeat(32), registerTxHash }));
+  commands.length = 0;
+  await runEnsGiftRegistration({ award: direct, storage, adminAddress: wallet, command: async body => {
+    commands.push(body);
+    return { campaigns: [], ensGifts: [{ ...direct, ensName: { ...direct.ensName, status: 'delivered' } }] };
+  } });
+  assert.deepEqual(commands, [{ action: 'record-ens-registration', giftId: direct.id, wallet, txHash: registerTxHash }],
+    'a campaign-free gift is addressed by its own id');
+  assert.equal(journal.size, 0);
 });
