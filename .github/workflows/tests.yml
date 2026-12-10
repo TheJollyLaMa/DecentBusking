@@ -1,0 +1,37 @@
+name: Tests
+
+# Pull requests run only the tests affected by their changes (see test/run-affected.mjs); failures that
+# also happen on the base branch are reported but do not fail the job. Run manually for the full suite.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: discord-bot/package-lock.json
+      - run: npm ci --prefix discord-bot --no-audit --no-fund
+      - name: Affected tests
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: node test/run-affected.mjs --base "$BASE"
+      - name: Full suite
+        if: github.event_name == 'workflow_dispatch'
+        run: node test/run-affected.mjs --full
