@@ -38,9 +38,9 @@ test('Canopy pin manifests are validated, cached and fall back to the Busking ca
   await assert.rejects(createCanopyManifestSource({ fetchImpl: async () => new Response('', { status: 404 }) })(), /HTTP 404/);
 });
 
-function mintChain({ creator, projectHash, tokenId = 7n, mintedAt, approved = true, boundCreator = creator }) {
+function mintChain({ creator, projectHash, tokenId = 7n, mintedAt, approved = true, boundCreator = creator, to = minter }) {
   const mintLog = (iface, address, name, values) => ({ address, ...iface.encodeEventLog(name, values) });
-  const receipt = { status: 1, to: minter, blockNumber: 100, blockHash: id('block-100'), logs: [
+  const receipt = { status: 1, to, blockNumber: 100, blockHash: id('block-100'), logs: [
     mintLog(minterAbi, minter, 'CreatorProjectLinked', [tokenId, creator, projectHash]),
     mintLog(collectionAbi, collection, 'TokenRegistered', [tokenId, minter, 10n, 0, `ipfs://${cid}`]),
     mintLog(collectionAbi, collection, 'TransferSingle', [minter, '0x0000000000000000000000000000000000000000', creator, tokenId, 1n]),
@@ -68,6 +68,10 @@ test('Supporter referrals qualify only for the referee minting their own still-a
   assert.equal(qualified.tokenId, '7');
   assert.equal(qualified.projectHash, projectHash);
   assert.equal(qualified.checkedBlock, 102);
+  // A smart account (MetaMask DelegationManager) relays the mint; the minter's log still proves the creator.
+  const relayed = await verifier(mintChain({ creator: referee, projectHash, mintedAt: '2026-11-12T00:00:00Z',
+    to: '0xdb9b1e94b5b69df7e401ddbede43491141047db3' }))(input);
+  assert.equal(relayed.tokenId, '7');
   await assert.rejects(verifier(mintChain({ creator: referee, projectHash, mintedAt: '2026-11-09T00:00:00Z' }))(input), /after joining/);
   await assert.rejects(verifier(mintChain({ creator: Wallet.createRandom().address, projectHash,
     mintedAt: '2026-11-12T00:00:00Z' }))(input), /does not register and mint/);

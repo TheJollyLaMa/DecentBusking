@@ -144,8 +144,10 @@ export async function verifyCreatorMintReceipt({ provider, collectionAddress, mi
   mintTxHash, joinedAt, startsAt, endsAt, strict = false }) {
   const receipt = await provider.getTransactionReceipt(mintTxHash);
   const block = await provider.getBlockNumber();
+  // Smart accounts (e.g. MetaMask's DelegationManager) relay the call, so receipt.to may not be the minter;
+  // the minter's own CreatorProjectLinked log (creator = msg.sender) proves the creator below.
   if (!receipt || Number(receipt.status) !== 1 || block - receipt.blockNumber + 1 < 2 ||
-      !equal(receipt.to, minterAddress)) throw new Error('Mint needs two successful Base confirmations on the configured creator minter');
+      !receipt.logs?.some(log => equal(log.address, minterAddress))) throw new Error('Mint needs two successful Base confirmations on the configured creator minter');
   const mintBlock = await provider.getBlock(receipt.blockNumber);
   if (strict && (!equal(receipt.hash, mintTxHash) || !equal(receipt.from, wallet) ||
       !Number.isSafeInteger(receipt.blockNumber) || receipt.blockNumber < 1 || !Number.isSafeInteger(block) ||
