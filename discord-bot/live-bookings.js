@@ -20,6 +20,7 @@ const addressPattern = /^0x[0-9a-fA-F]{40}$/;
 const hashPattern = /^0x[0-9a-fA-F]{64}$/;
 const lower = value => String(value || '').toLowerCase();
 const clone = value => JSON.parse(JSON.stringify(value));
+export const CURSOR_CHECKPOINT_MS = 60 * 60 * 1000;
 const required = (value, label, max = 500) => {
   if (typeof value !== 'string' || !value.trim() || value.length > max) throw new Error(`${label} is required (max ${max})`);
   return value.trim();
@@ -69,13 +70,18 @@ export function createLiveBookings({ provider, ownerWallet, escrowAddress = '', 
   let queue = Promise.resolve();
   const run = fn => { const result = queue.then(fn); queue = result.catch(() => {}); return result; };
   const initialize = () => initialized ||= restore().then(value => { if (value) state = value; });
+  let durableSavedAt = -Infinity;
   async function commit(next, { indexCheckpoint = false } = {}) {
     if (!save) throw new Error('Durable booking storage unavailable; no changes saved');
     // A scan cursor can advance while a wallet prompt is open without changing any booking.
     const changed = !indexCheckpoint || !isDeepStrictEqual(next.bookings, state.bookings);
     next.revision = state.revision + Number(changed);
+    // Cursor-only advances stay in memory between hourly saves (#499): a restart rescans at most an hour of
+    // blocks with no booking changes instead of the store pinning a new checkpoint on every scan.
+    if (!changed && now() - durableSavedAt < CURSOR_CHECKPOINT_MS) { state = next; return; }
     const checkpoint = await save(next);
     if (!/^ipfs:\/\//.test(checkpoint || '')) throw new Error('Booking checkpoint did not confirm');
+    durableSavedAt = now();
     state = next;
   }
   function eventFor(b) {

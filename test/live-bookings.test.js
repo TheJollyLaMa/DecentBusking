@@ -41,6 +41,18 @@ async function fixture(options = {}) {
  return { service, exec, create, ack, funding, provider, cfg, shared, stored:()=>stored, schedule:()=>schedule,
    time:value=>{clock=value;}, receipt:value=>{receipt=value;}, head:value=>{head=value;} };
 }
+test('escrow cursor-only scans save hourly instead of pinning a checkpoint per scan (#499)', async()=>{
+ let saves=0;
+ const f=await fixture({escrowAddress:'0x'+'ef'.repeat(20),escrowStartBlock:100,
+   save:async()=>{ saves++; return 'ipfs://bafycheckpoint'; }});
+ f.head(110); await f.service.getState(); assert.equal(saves,1,'first scan records the cursor');
+ for (const head of [111,112,113]) { f.head(head); await f.service.getState(); }
+ assert.equal(saves,1,'cursor-only advances stay in memory');
+ assert.equal((await f.service.getState()).revision,0);
+ f.time(when+60*60*1000); f.head(114); await f.service.getState();
+ assert.equal(saves,2,'an hour later the cursor is saved again');
+ await f.create(); assert.equal(saves,3,'booking changes always save at once');
+});
 test('actual allocated completion gates new decisions without changing fee or original financial clocks', async()=>{
   let completion={known:true,pending:true,actualEndedAt:null};
   const f=await fixture({getBroadcastCompletion:()=>completion});
