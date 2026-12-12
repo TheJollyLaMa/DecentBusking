@@ -72,12 +72,13 @@ body.dmtv-open :is(#top-ten-tab, #djuke-tab, #devert-tab, #dmtv-tab) { left: var
   position: fixed;
   z-index: 180;
   left: 0;
-  top: var(--left-tab-top, 154px);
+  /* Below the subheader, and below the left ankh dropdown while it is open. */
+  top: max(var(--left-tab-top, 154px), var(--dmtv-ankh-clear, 0px));
   bottom: calc(var(--radio-footer-height,96px) + 8px);
   width: var(--dmtv-width);
   box-sizing: border-box;
   transform: translateX(-102%);
-  transition: transform .32s cubic-bezier(.2,.8,.2,1);
+  transition: transform .32s cubic-bezier(.2,.8,.2,1), top .22s ease-out;
   padding: 12px;
   border-right: 1px solid rgba(190,220,240,.28);
   background:
@@ -178,9 +179,9 @@ body.dmtv-open :is(#top-ten-tab, #djuke-tab, #devert-tab, #dmtv-tab) { left: var
 .dmtv-queue li button { background:none; border:0; padding:0; color:inherit; text-align:left; font:inherit; cursor:pointer; }
 .dmtv-queue small .fund-wallet-address { color:inherit; text-transform:none; white-space:nowrap; }
 
-/* watchParty: full-colour badge over the banner; Decent glyphs crowd a TV that flips between studio-ident homages. */
-.dmtv-watch-party { position:relative; z-index:4; flex:0 0 auto; width:104px; height:100px; padding:0; border:1.5px solid #ffd678; border-radius:14px; background:radial-gradient(circle at 50% 30%, #6a3fb8, #241550 62%, #0c0a24); cursor:pointer; box-shadow:0 6px 18px rgba(0,0,0,.55), 0 0 0 0 rgba(255,214,120,.4); animation:wp-glow 4s ease-in-out infinite; }
-.dmtv-watch-party:hover, .dmtv-watch-party:focus-visible { outline:2px solid #ffd678; outline-offset:2px; }
+/* watchParty: full-colour glyphs straight on the banner (no backing); the outline glows on hover. */
+.dmtv-watch-party { position:relative; z-index:4; flex:0 0 auto; width:104px; height:100px; padding:0; border:1.5px solid transparent; border-radius:14px; background:transparent; cursor:pointer; box-shadow:none; transition:border-color .2s, box-shadow .2s; }
+.dmtv-watch-party:hover, .dmtv-watch-party:focus-visible { outline:none; border-color:#ffd678; box-shadow:0 0 14px 2px rgba(255,214,120,.55), inset 0 0 12px rgba(255,214,120,.25); }
 .wp-icon-tv { position:absolute; left:50%; top:8px; width:48px; height:32px; margin-left:-26px; border:2px solid #f2e6c9; border-radius:5px; background:#050713; overflow:hidden; box-shadow:0 0 10px rgba(159,198,255,.55); animation:wp-flicker 3s steps(1) infinite; }
 .wp-icon-tv::after { content:""; position:absolute; left:50%; bottom:-6px; width:12px; height:3px; margin-left:-6px; background:#f2e6c9; border-radius:2px; }
 .wp-emblem { position:absolute; inset:0; display:grid; place-items:center; font-style:normal; font-size:17px; line-height:1; opacity:0; animation:wp-channel 9s infinite; }
@@ -208,9 +209,6 @@ body.dmtv-open :is(#top-ten-tab, #djuke-tab, #devert-tab, #dmtv-tab) { left: var
   70% { transform:rotate(calc(var(--lean,0deg) * .6)) translateY(0); }
 }
 @keyframes wp-flicker { 0%, 96% { filter:none; } 97% { filter:brightness(1.8); } 99% { filter:brightness(.6); } }
-@keyframes wp-glow { 0%, 100% { box-shadow:0 6px 18px rgba(0,0,0,.55), 0 0 0 0 rgba(255,214,120,0); } 50% { box-shadow:0 6px 18px rgba(0,0,0,.55), 0 0 16px 3px rgba(255,214,120,.45); } }
-/* Keep the left ankh dropdown above the open panel. */
-body.ankh-menu-open decent-header { z-index:190; }
 @media (max-width:600px) {
   .dmtv-watch-party { width:76px; height:74px; }
   .wp-icon-tv { width:36px; height:24px; margin-left:-20px; }
@@ -240,21 +238,41 @@ body.ankh-menu-open decent-header { z-index:190; }
 .wps-card div { display:grid; gap:3px; min-width:0; }
 .wps-card strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.88rem; }
 .wps-card span { font-size:.78rem; color:#d8cdf5; }
-.wps-days { display:flex; gap:6px; margin:12px 0 8px; overflow-x:auto; padding-bottom:4px; }
-.wps-day { flex:none; padding:6px 10px; border:1px solid rgba(255,255,255,.18); border-radius:999px; background:transparent; color:#dfe8ff; font-size:.76rem; cursor:pointer; }
-.wps-day[aria-selected="true"] { background:#ffd678; color:#1a1430; border-color:#ffd678; font-weight:700; }
-.wps-slots { display:grid; gap:4px; max-height:min(300px, 38dvh); overflow-y:auto; padding-right:4px; }
-.wps-hour { display:grid; grid-template-columns:repeat(4, 1fr); gap:4px; }
-.wps-slot { padding:6px 2px; border:1px solid rgba(127,224,200,.35); border-radius:8px; background:rgba(127,224,200,.08); color:#d9fff4; font-size:.74rem; cursor:pointer; }
-.wps-slot:disabled { opacity:.32; cursor:not-allowed; border-color:rgba(255,255,255,.1); background:transparent; color:#aab; }
-.wps-slot.taken { opacity:.6; background:repeating-linear-gradient(135deg, rgba(255,120,150,.15) 0 4px, transparent 4px 8px); color:#ffc3d0; }
-.wps-slot[aria-pressed="true"], .wps-slot.over { background:#7fe0c8; color:#082019; font-weight:700; }
+.wps-section-title { margin:0; font-size:.8rem; font-weight:700; color:#fff1b8; letter-spacing:.02em; }
+.wps-soon { margin:12px 0 4px; display:grid; gap:6px; }
+.wps-jumps { display:flex; gap:6px; flex-wrap:wrap; }
+.wps-jumps[hidden] { display:none; }
+.wps-jump { padding:5px 10px; border:1px solid rgba(255,214,120,.5); border-radius:999px; background:transparent; color:#ffe7a6; font-size:.74rem; font-weight:700; cursor:pointer; }
+.wps-jump:disabled { opacity:.3; cursor:not-allowed; }
+.wps-quick { display:flex; flex-wrap:wrap; gap:4px; max-height:88px; overflow-y:auto; padding-right:4px; }
+.wps-pill { padding:5px 9px; border:1px solid rgba(127,224,200,.4); border-radius:999px; background:rgba(127,224,200,.08); color:#d9fff4; font-size:.74rem; cursor:pointer; }
+.wps-jump:hover, .wps-pill:hover, .wps-week-step:hover:not(:disabled) { box-shadow:0 0 8px rgba(255,214,120,.45); }
+.wps-pill[aria-pressed="true"], .wps-jump[aria-pressed="true"] { background:#7fe0c8; border-color:#7fe0c8; color:#082019; font-weight:700; }
+.wps-week { margin-top:10px; display:grid; gap:6px; }
+.wps-week-nav { display:flex; align-items:center; gap:8px; }
+.wps-week-nav .wps-section-title { flex:1; text-align:center; }
+.wps-week-step { width:30px; height:26px; border:1px solid rgba(255,255,255,.2); border-radius:8px; background:transparent; color:#f6efdd; font-size:1rem; line-height:1; cursor:pointer; }
+.wps-week-step:disabled { opacity:.25; cursor:not-allowed; }
+.wps-grid { display:grid; grid-template-columns:38px repeat(var(--wps-cols,7), minmax(0, 1fr)); grid-template-rows:30px; grid-auto-rows:11px; column-gap:3px; max-height:min(280px, 34dvh); overflow-y:auto; padding-right:2px; position:relative; }
+.wps-corner, .wps-dayhead { position:sticky; top:0; z-index:2; grid-row:1; height:30px; background:#10142e; }
+.wps-corner { grid-column:1; }
+.wps-dayhead { display:grid; place-items:center; line-height:1.05; border-bottom:1px solid rgba(255,214,120,.3); }
+.wps-dayhead b { font-size:.7rem; color:#fff1b8; }
+.wps-dayhead small { font-size:.66rem; color:#c9d3ef; }
+.wps-hour-label { grid-column:1; font-size:.62rem; color:#aeb8d6; text-align:right; padding-right:4px; transform:translateY(-5px); white-space:nowrap; }
+.wps-cell { display:block; margin:0; padding:0; border:0; border-top:1px solid rgba(255,255,255,.04); background:rgba(127,224,200,.1); cursor:pointer; min-width:0; }
+.wps-cell.hour { border-top-color:rgba(255,255,255,.2); }
+.wps-cell.free:hover, .wps-cell.ghost { background:rgba(255,214,120,.55); }
+.wps-cell.blocked { background:repeating-linear-gradient(135deg, rgba(170,180,210,.16) 0 3px, transparent 3px 7px); cursor:not-allowed; }
+.wps-cell.taken { background:repeating-linear-gradient(135deg, rgba(255,120,150,.4) 0 3px, rgba(255,120,150,.08) 3px 7px); cursor:not-allowed; }
+.wps-cell.picked { background:#7fe0c8; box-shadow:inset 2px 0 0 #fff1b8, inset -2px 0 0 #fff1b8; }
+.wps-cell:focus-visible { outline:2px solid #ffd678; outline-offset:-1px; }
 .wps-pay { width:100%; margin-top:12px; padding:12px; border:0; border-radius:12px; background:linear-gradient(90deg, #ffd678, #ff9fd0); color:#1a1430; font-weight:800; font-size:.95rem; cursor:pointer; }
 .wps-pay:disabled { opacity:.45; cursor:not-allowed; }
 .wps-message { min-height:18px; margin:8px 2px 0; font-size:.8rem; line-height:1.4; color:#dceaf1; }
 .wps-message.error { color:#ffb3c4; }
 @media (prefers-reduced-motion: reduce) {
-  .dmtv-watch-party, .wp-icon-crowd i, .wp-icon-tv { animation:none; }
+  .wp-icon-crowd i, .wp-icon-tv { animation:none; }
   .wp-icon-crowd i { transform:rotate(var(--lean,0deg)); }
   .wp-emblem { animation-duration:30s; }
 }

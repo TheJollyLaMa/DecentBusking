@@ -112,3 +112,18 @@ test('scheduler marks slots whose party would run into a show as taken', async (
   assert.equal(slot(16).free, true);
   assert.equal(slot(13.5).reason, 'Hype');
 });
+
+test('soonest picks are one video long, back to back, and skip shows', async () => {
+  const { watchPartyQuickStarts } = await import('../js/watch-party-booking.mjs');
+  const now = Date.parse('2026-12-17T14:00:30Z');
+  const at = minutes => new Date(Date.parse('2026-12-17T14:00:00Z') + minutes * 60_000).toISOString();
+  const picks = watchPartyQuickStarts({ videoSeconds: 200, now, busy: [{ startUtc: at(40), endUtc: at(70), label: 'Hype' }] });
+  assert.equal(picks[0].startUtc, at(10), '3 min lead + 2 min to pay, rounded to 5 min');
+  assert.equal(picks[1].startUtc, at(14), 'a 3:20 video gets a pill every 4 minutes');
+  assert.ok(picks.every(pick => Date.parse(pick.startUtc) >= Date.parse(at(70)) || Date.parse(pick.startUtc) + 200_000 + 15 * 60_000 <= Date.parse(at(40))),
+    'no pick (plus its 15 min slack) runs into the show');
+  assert.ok(picks.some(pick => pick.startUtc === at(70)), 'picks resume right after the show');
+  const long = watchPartyQuickStarts({ videoSeconds: 40 * 60, now });
+  assert.equal(long[0].startUtc, '2026-12-18T02:05:00.000Z', 'videos of 30 min+ start after 12 hours notice');
+  assert.deepEqual(watchPartyQuickStarts({ videoSeconds: 3 * 3600, now }), []);
+});

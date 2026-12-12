@@ -82,6 +82,30 @@ export function watchPartyBusyWindows(occurrences, now = Date.now()) {
 }
 
 export const WATCH_PARTY_SLOT_STEP_MS = 15 * 60_000;
+const QUICK_ROUND_MS = 5 * 60_000;
+// Room to connect a wallet and pay before the soonest start passes its lead time.
+const QUICK_PAY_BUFFER_MS = 2 * 60_000;
+
+/**
+ * Soonest starts, back to back and one video long each, for the first few hours after the lead time.
+ * Shows already on the calendar are skipped; each pill's own slack only matters once one of them is booked.
+ */
+export function watchPartyQuickStarts({ videoSeconds, busy = [], now = Date.now(), hours = 3 } = {}) {
+  if (watchPartyPriceUnits(videoSeconds) === null) return [];
+  const length = Math.ceil(Number(videoSeconds) / 60) * 60_000;
+  const windows = busy.map(item => [Date.parse(item.startUtc), Date.parse(item.endUtc)]);
+  const first = Math.ceil((earliestWatchPartyStart(videoSeconds, now) + QUICK_PAY_BUFFER_MS) / QUICK_ROUND_MS) * QUICK_ROUND_MS;
+  const stop = Math.min(first + hours * 3600_000, now + WATCH_PARTY_HORIZON_MS);
+  const starts = [];
+  for (let at = first; at <= stop;) {
+    const end = Date.parse(watchPartyEndUtc(new Date(at).toISOString(), videoSeconds));
+    const clash = windows.filter(([start, until]) => start < end && until > at).sort((a, b) => b[1] - a[1])[0];
+    if (clash) { at = Math.ceil(clash[1] / 60_000) * 60_000; continue; }
+    starts.push({ startUtc: new Date(at).toISOString(), endUtc: new Date(at + Number(videoSeconds) * 1000).toISOString() });
+    at += length;
+  }
+  return starts;
+}
 
 /** Start times for one local day, each marked free or with the reason it is not (listener's own time zone). */
 export function watchPartySlotStarts(dayStart, { videoSeconds, busy = [], now = Date.now() } = {}) {
