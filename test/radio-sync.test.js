@@ -18,7 +18,7 @@ test('cached radio importers resolve to one cache-busted live-audio controller',
     assert.ok(references.length, file);
     for (const [, reference] of references) {
       const url = new URL(reference, `https://radio.example/js/${file}`).href;
-      assert.equal(imports.get(url) || url, 'https://radio.example/js/radio-sync.js?v=20261211-watch-party');
+      assert.equal(imports.get(url) || url, 'https://radio.example/js/radio-sync.js?v=20261212-watch-party-preset');
     }
   }
 });

@@ -303,7 +303,7 @@ export function formatMainRadioAdCountdown(countdown, { disconnected = false, co
   if (disconnected) return 'Main radio ad: disconnected';
   if (!countdown) return 'Main radio ad: scheduling unavailable';
   const paid = countdown.paidQueue;
-  const protectedShow = ['weekly_top10', 'live_performance'].includes(countdown.activeShow?.type);
+  const protectedShow = ['weekly_top10', 'live_performance', 'watch_party'].includes(countdown.activeShow?.type);
   if (countdown.status !== 'playing' && paid?.pendingCount > 0) {
     const queued = `${paid.pendingCount} paid ad${paid.pendingCount === 1 ? '' : 's'} queued`;
     if (protectedShow) return `${queued} · deferred during ${countdown.activeShow.label || 'this show'}`;

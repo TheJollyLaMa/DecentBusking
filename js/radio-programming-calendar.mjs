@@ -1,6 +1,7 @@
 import { radioCalendarOccurrences, promotionCalendarOccurrences, utcToNewYorkInput, newYorkInputToUtc, ANNOUNCE_LEAD_OPTIONS, DEFAULT_ANNOUNCE_LEAD_MINUTES, RADIO_ANNOUNCEMENTS_VERSION, announcementLeadLabel, announcementLeadMinutes } from './radio-calendar.mjs?v=20261201-cal-announce';
 import { RADIO_PLAYLISTS } from './radio-playlists.mjs?v=20261116-longform';
-import { upsertLivePerformanceEvent, cancelLivePerformanceEvent, validateWeeklyScheduleOverrides, validateRadioProgrammingConflicts } from './radio-schedule.mjs?v=20261116-longform';
+import { youtubeVideoId, watchPartyEndUtc, WATCH_PARTY_MAX_VIDEO_SECONDS } from './watch-party-plan.mjs';
+import { upsertLivePerformanceEvent, removeLivePerformanceEvent, cancelLivePerformanceEvent, validateWeeklyScheduleOverrides, validateRadioProgrammingConflicts } from './radio-schedule.mjs?v=20261116-longform';
 import { openReferralCampaignEditor, referralTemplateFrom } from './referral-campaign-editor.mjs?v=20261126-eth-gifts';
 import { openPromotionCalendarEditor } from './promotions-ui.mjs?v=20261126-pinner-dashboard';
 import { openPinnerCampaignEditor } from './pinner-campaign-editor.mjs?v=20261130-pinner-gifts';
@@ -89,7 +90,29 @@ export function programmingNow(value = Date.now()) {
   return { date: local.slice(0, 10), minute, slot: Math.floor(minute / 30) };
 }
 
-export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurrent = () => true, announceNow }) {
+export function formatVideoLength(seconds) {
+  if (!Number.isInteger(seconds) || seconds < 1) return '';
+  const h = Math.floor(seconds / 3600), m = Math.floor(seconds % 3600 / 60), sec = seconds % 60;
+  return [h, m, sec].map((part, index) => index ? String(part).padStart(2, '0') : String(part)).join(':').replace(/^0:/, '');
+}
+
+export function parseVideoLength(text) {
+  const parts = String(text || '').trim().split(':').map(Number);
+  if (!parts.length || parts.length > 3 || parts.some(part => !Number.isInteger(part) || part < 0)) return null;
+  const seconds = parts.reduce((total, part) => total * 60 + part, 0);
+  return seconds > 0 ? seconds : null;
+}
+
+// A YouTube link dragged in from another tab arrives as text/uri-list or plain text.
+export function droppedYoutubeLink(dataTransfer) {
+  for (const kind of ['text/uri-list', 'text/plain']) {
+    const value = String(dataTransfer?.getData?.(kind) || '').split(/\r?\n/).find(line => line && !line.startsWith('#'));
+    if (value && youtubeVideoId(value)) return value.trim();
+  }
+  return null;
+}
+
+export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurrent = () => true, announceNow, lookupYoutube }) {
   let offset = 0;
   let busy = false;
   let generation = 0;
@@ -137,8 +160,116 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
       if (focused?.isConnected && !focused.disabled) focused.focus();
     }
   }
+  function editWatchParty(event = null, local = null, link = '') {
+    if (busy || data().ready !== true) return;
+    if (editor.open) editor.close();
+    editor.replaceChildren();
+    const form = node('form', undefined, 'radio-calendar-editor is-watch-party');
+    form.append(node('h4', event ? '📺 Edit watch party' : '📺 Schedule a watch party'));
+    form.append(node('p', '🎵 Song ends → 📢 commercial → 📺 video for everyone → 📢 commercial → 📻 radio', 'radio-calendar-hint'));
+    const url = field(form, 'YouTube link', input('url', link || (event ? `https://youtu.be/${event.youtubeId}` : '')));
+    url.required = true;
+    url.placeholder = 'https://youtu.be/…';
+    const preview = node('div', undefined, 'radio-calendar-video-preview');
+    form.append(preview);
+    const length = field(form, 'Video length (h:mm:ss)', input('text', formatVideoLength(event?.videoSeconds)));
+    length.required = true;
+    length.pattern = '\\d+(:\\d{1,2}){0,2}';
+    const title = field(form, 'Event name', input('text', event?.title || '📺 Watch Party'));
+    title.required = true;
+    title.maxLength = 100;
+    const start = field(form, 'Starts · New York time', input('datetime-local',
+      local || (event ? utcToNewYorkInput(event.startUtc) : `${selectedDay}T21:00`)));
+    start.required = true;
+    start.step = 60;
+    const timingReady = announcementsReady();
+    const announce = field(form, 'Announce in Discord and on the radio', input('checkbox', event ? event.announce !== false : true));
+    const announceLead = field(form, 'Announcement timing', select(ANNOUNCE_LEAD_OPTIONS.map(([minutes, label]) => [String(minutes), label]),
+      String(Number.isInteger(event?.announceLeadMinutes) ? event.announceLeadMinutes : 30)));
+    announceLead.disabled = !announce.checked || !timingReady;
+    announce.addEventListener('change', () => { announceLead.disabled = !announce.checked || !timingReady; });
+    let video = event ? { youtubeId: event.youtubeId, title: event.videoTitle, lengthSeconds: event.videoSeconds, embeddable: true } : null;
+    let lookupId = 0;
+    const showVideo = () => {
+      preview.replaceChildren();
+      if (!video) return;
+      const thumb = node('img');
+      thumb.src = `https://i.ytimg.com/vi/${video.youtubeId}/mqdefault.jpg`;
+      thumb.alt = '';
+      preview.append(thumb, node('strong', video.title || 'Untitled video'),
+        node('span', video.embeddable === false ? '⛔ This video does not allow embedding' : `✅ Plays on the site${video.lengthSeconds ? ` · ${formatVideoLength(video.lengthSeconds)}` : ''}`));
+    };
+    const look = async () => {
+      const id = youtubeVideoId(url.value);
+      if (!id) { video = null; showVideo(); if (url.value.trim()) say('That is not a YouTube video link.', true); return; }
+      if (video?.youtubeId === id) return;
+      const request = ++lookupId;
+      say('Looking up the video…');
+      try {
+        const found = await lookupYoutube(url.value.trim());
+        if (request !== lookupId) return;
+        video = found;
+        if (found.lengthSeconds) length.value = formatVideoLength(found.lengthSeconds);
+        showVideo();
+        say(found.lengthSeconds ? '' : 'YouTube did not report a length (live streams). Enter it below.');
+      } catch (error) {
+        if (request !== lookupId) return;
+        video = { youtubeId: id, title: '', lengthSeconds: null };
+        showVideo();
+        say(`${error.message}. You can still enter the title and length.`, true);
+      }
+    };
+    url.addEventListener('change', look);
+    url.addEventListener('paste', () => setTimeout(look, 0));
+    url.addEventListener('drop', () => setTimeout(look, 0));
+    const actions = node('div', undefined, 'radio-calendar-actions');
+    const submit = node('button', 'Save watch party');
+    submit.type = 'submit';
+    actions.append(submit, button('Close', () => editor.close()));
+    if (event) {
+      const remove = button('Remove watch party', async () => {
+        if (!globalThis.confirm(`Remove ${event.title}?`)) return;
+        try { await persist(removeLivePerformanceEvent(data().events, event.id), data().weeklySchedule || {}); editor.close(); }
+        catch { /* Persist reports the failure. */ }
+      });
+      remove.className = 'radio-calendar-danger';
+      actions.append(remove);
+    }
+    form.append(actions);
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      try {
+        if (busy) return;
+        await look();
+        if (!video) throw new Error('Paste a YouTube video link.');
+        if (video.embeddable === false) throw new Error('This video does not allow embedding on other sites.');
+        const videoSeconds = parseVideoLength(length.value);
+        if (!videoSeconds || videoSeconds > WATCH_PARTY_MAX_VIDEO_SECONDS) throw new Error('Enter the video length as h:mm:ss (up to 3:45:00).');
+        const startUtc = newYorkInputToUtc(start.value);
+        if (Date.parse(startUtc) <= Date.now()) throw new Error('Choose a future start time');
+        const eventData = { id: event?.id || crypto.randomUUID(), type: 'watch_party', title: title.value.trim(),
+          youtubeId: video.youtubeId, videoTitle: (video.title || title.value).trim().slice(0, 200), videoSeconds,
+          announce: announce.checked, ...(announce.checked && timingReady ? { announceLeadMinutes: Number(announceLead.value) } : {}),
+          startUtc, endUtc: watchPartyEndUtc(startUtc, videoSeconds) };
+        await persist(upsertLivePerformanceEvent(data().events.filter(item => item.id !== event?.id), eventData), data().weeklySchedule || {});
+        editor.close();
+      } catch (error) { say(error.message, true); }
+    });
+    editor.append(form);
+    const feedback = node('p', undefined, 'radio-calendar-status');
+    feedback.setAttribute('role', 'status');
+    editor.append(feedback);
+    const outerStatus = status;
+    status = feedback;
+    editor.addEventListener('close', () => { if (status === feedback) status = outerStatus; }, { once: true });
+    editor.showModal();
+    showVideo();
+    if (link) void look();
+    (link ? title : url).focus();
+  }
   function edit(event = null, local = null, presetId = selectedPreset) {
     if (busy || data().ready !== true) return;
+    if (event?.type === 'watch_party') { editWatchParty(event, local); return; }
     if (!event && presetId === 'live') {
       openLivePerformanceCalendar({ startsAt: local || `${selectedDay}T21:00` });
       return;
@@ -343,7 +474,12 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
     liveChip.className = 'radio-calendar-chip is-live';
     liveChip.draggable = true;
     liveChip.addEventListener('dragstart', e => { drag = { preset: 'live' }; e.dataTransfer.setData('text/plain', 'live'); });
-    palette.append(campaignChip, liveChip);
+    const watchChip = button('📺 Watch Party', () => editWatchParty(null, null));
+    watchChip.className = 'radio-calendar-chip is-watch-party';
+    watchChip.draggable = true;
+    watchChip.title = 'Drag onto the calendar, or drop a YouTube link on a time slot';
+    watchChip.addEventListener('dragstart', e => { drag = { watchParty: true }; e.dataTransfer.setData('text/plain', 'watch-party'); });
+    palette.append(campaignChip, liveChip, watchChip);
     root.append(palette);
     status = node('p', data().promotionEventsError
       ? `Promotions unavailable: ${data().promotionEventsError}`
@@ -467,9 +603,13 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
         slot.addEventListener('dragover', e => { e.preventDefault(); });
         slot.addEventListener('drop', async e => {
           e.preventDefault();
-          if (!drag || busy) return;
+          if (busy) return;
+          const youtubeLink = drag ? null : droppedYoutubeLink(e.dataTransfer);
+          if (!drag && !youtubeLink) return;
           try {
-            if (drag.event) edit(drag.event, `${day}T${time}`);
+            if (youtubeLink) editWatchParty(null, `${day}T${time}`, youtubeLink);
+            else if (drag.watchParty) editWatchParty(null, `${day}T${time}`);
+            else if (drag.event) edit(drag.event, `${day}T${time}`);
             else if (drag.campaign) openCampaign(drag.campaign, `${day}T${time}`);
             else edit(null, `${day}T${time}`, drag.preset);
           } catch (error) { say(error.message, true); }
@@ -491,7 +631,7 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
         const segmentEnd = Math.min(Date.parse(event.endUtc), dayEnd);
         const height = Math.max(slotHeight, (segmentEnd - Math.max(Date.parse(event.startUtc), dayStart)) / 1800000 * slotHeight);
         const card = node('div');
-        card.className = `radio-calendar-event ${event.showId ? 'is-weekly' : 'is-once'} ${event.type === 'live_performance' ? 'is-live' : ''} ${height < 2 * slotHeight ? 'is-partial' : ''}`;
+        card.className = `radio-calendar-event ${event.showId ? 'is-weekly' : 'is-once'} ${event.type === 'live_performance' ? 'is-live' : event.type === 'watch_party' ? 'is-watch-party' : ''} ${height < 2 * slotHeight ? 'is-partial' : ''}`;
         card.classList.toggle('is-cancelled', event.status === 'cancelled');
         card.classList.toggle('is-short-live', event.type === 'live_performance' && height <= slotHeight);
         if (event.status === 'cancelled') card.append(node('b', 'Canceled', 'radio-calendar-cancel-stamp'));
@@ -506,6 +646,7 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
         details.append(node('strong', event.title), node('span', `${timeLabel.format(new Date(event.startUtc))} · ${event.showId ? 'Weekly' : 'One time'}`),
           node('small', announcement));
         if (event.type === 'live_performance') details.append(node('span', undefined, 'radio-calendar-live-blurb'));
+        if (event.type === 'watch_party') details.append(node('span', `📺 ${event.videoTitle}`, 'radio-calendar-video-blurb'));
         card.append(details);
         if (announceNow && event.status !== 'cancelled') {
           const announce = button('📣', eventClick => {

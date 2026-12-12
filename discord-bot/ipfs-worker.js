@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { finished, pipeline } from 'node:stream/promises';
 import { createRepeatLog } from './repeat-log.js';
 import { MEDIA_TYPES, mediaTypeFor, normalizeMediaCid, buildSubmissionAuthorizationMessage } from './media.js';
+import { createYoutubeLookup } from './youtube-lookup.js';
 import { validateLivePerformanceSchedule, validateWeeklyScheduleOverrides, validateRadioProgrammingConflicts } from '../js/radio-schedule.mjs';
 import { buildFundWeeklyArchive, projectFundState } from '../js/fund-archive.mjs';
 import { payrollPeriodFromKey } from '../js/payroll-week.mjs';
@@ -293,6 +294,7 @@ export function createWorkerRequestHandler({
   getRadioSchedule,
   saveRadioSchedule,
   radioAnnouncements,
+  lookupYoutubeVideo = createYoutubeLookup(),
   getDjukeState,
   getDjukeGasQuote,
   getDjukeLongFormQuote,
@@ -825,6 +827,15 @@ export function createWorkerRequestHandler({
         if (!radioAnnouncements) throw new Error('Radio announcements are not configured');
         const action = requestUrl.pathname.slice('/api/radio/announcements/'.length);
         sendJson(response, 200, await radioAnnouncements.handle(action, await readJson(request), origin), corsOrigin);
+        return;
+      }
+      if (request.method === 'GET' && requestUrl.pathname === '/api/watch-party/youtube') {
+        if (!corsOrigin) throw new Error('Origin is not allowed');
+        try {
+          sendJson(response, 200, await lookupYoutubeVideo(requestUrl.searchParams.get('url') || ''), corsOrigin);
+        } catch (error) {
+          sendJson(response, error.statusCode || 502, { error: error.message }, corsOrigin);
+        }
         return;
       }
       if (request.method === 'GET' && requestUrl.pathname === '/api/radio/schedule') {

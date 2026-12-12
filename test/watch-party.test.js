@@ -9,60 +9,69 @@ const source = fs.readFileSync(path.join(__dirname, '../js/watch-party.mjs'), 'u
   .replace(/if \(typeof document !== 'undefined' && typeof window[\s\S]*$/, '');
 
 function fakeNode(tag) {
-  return { tag, children: [], dataset: {}, hidden: false, attrs: {}, listeners: {},
+  return { tag, children: [], dataset: {}, hidden: false, attrs: {}, listeners: {}, style: { setProperty(k, v) { this[k] = v; } },
+    classList: { set: new Set(), toggle(name, on) { on ? this.set.add(name) : this.set.delete(name); }, add(n) { this.set.add(n); }, remove(n) { this.set.delete(n); } },
     setAttribute(name, value) { this.attrs[name] = value; },
     append(...nodes) { this.children.push(...nodes); },
     replaceChildren(...nodes) { this.children = nodes; },
     addEventListener(type, fn) { this.listeners[type] = fn; },
+    removeEventListener() {},
     remove() {} };
 }
 
-function harness(schedule) {
-  const timers = [];
+function harness() {
   const store = new Map();
   const holds = [];
+  const docListeners = {};
   const context = vm.createContext({
-    URLSearchParams, console, Date,
-    setTimeout(fn, ms) { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {},
-    setInterval() { return 0; }, clearInterval() {},
-    document: { createElement: fakeNode, body: fakeNode('body') },
+    URLSearchParams, console, Date, Math, Number, String,
+    window: { innerWidth: 1200, addEventListener() {}, removeEventListener() {} },
+    document: { createElement: fakeNode, body: fakeNode('body'),
+      addEventListener(type, fn) { docListeners[type] = fn; }, removeEventListener() {} },
   });
   vm.runInContext(source, context);
-  const clock = { now: Date.parse('2026-12-12T02:09:00Z') };
-  const party = context.mountWatchParty({ fetchSchedule: async () => schedule, hold: on => holds.push(on), now: () => clock.now,
-    storage: { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) } });
+  const clock = { now: Date.parse('2026-12-20T02:00:00Z') };
+  const memory = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) };
+  const party = context.mountWatchParty({ hold: on => holds.push(on), now: () => clock.now, storage: memory, session: memory,
+    anchor: () => ({ getBoundingClientRect: () => ({ bottom: 148 }) }) });
   const card = context.document.body.children[0];
-  return { context, clock, party, card, holds, frame: () => card.children[1].children[0] };
+  const heading = card.children[0];
+  return { context, clock, party, card, holds, store, heading, emit: state => docListeners['dbusk-radio-state']({ detail: state }),
+    frame: () => card.children[1].children[0].children[0] };
 }
 
-const schedule = { id: 'hendrix', youtubeId: '7SYeW3I9psY', title: 'Hendrix',
-  startAt: '2026-12-12T02:10:00Z', endAt: '2026-12-12T03:06:29Z' };
+const video = { eventId: 'wp-1', title: 'Movie night', youtubeId: '7SYeW3I9psY', videoTitle: 'Hendrix', videoSeconds: 3379 };
 
-test('watch party announces, holds the radio at the shared offset, then releases it when the video ends', async () => {
-  const h = harness(schedule);
-  await h.party.refresh();
+test('watch party follows the radio: coming up, lead-in, shared video with the radio held, then released', () => {
+  const h = harness();
+  h.emit({ serverTime: h.clock.now, watchPartyUpcoming: { ...video, startUtc: '2026-12-20T02:30:00Z' } });
   assert.equal(h.card.dataset.phase, 'soon');
+  assert.match(h.heading.children[0].textContent, /in 30 min · Hendrix/);
+  assert.equal(h.card.style.top, '148px', 'hangs from the bottom of the subheader');
+  h.emit({ serverTime: h.clock.now, activeShow: { type: 'live_audio_ads', watchParty: { ...video, phase: 'lead-in' } } });
+  assert.equal(h.card.dataset.phase, 'lead-in');
   assert.deepEqual(h.holds, []);
-  h.clock.now = Date.parse('2026-12-12T02:15:30Z');
-  await h.party.refresh();
-  assert.equal(h.card.dataset.phase, 'live');
+  const startedAt = h.clock.now - 90_000;
+  h.emit({ serverTime: h.clock.now, activeShow: { type: 'watch_party', watchParty: { ...video, phase: 'video', videoStartedAt: startedAt } } });
   assert.deepEqual(h.holds, [true]);
-  assert.match(h.frame().src, /youtube-nocookie\.com\/embed\/7SYeW3I9psY\?.*start=330/);
-  h.clock.now = Date.parse('2026-12-12T03:06:29Z');
-  await h.party.refresh();
+  assert.match(h.frame().src, /youtube-nocookie\.com\/embed\/7SYeW3I9psY\?.*start=90/);
+  assert.equal(h.card.style['--watch-party-opacity'], '0.85');
+  h.emit({ serverTime: h.clock.now, activeShow: { type: 'live_audio_ads', watchParty: { ...video, phase: 'outro' } } });
   assert.equal(h.card.hidden, true);
   assert.deepEqual(h.holds, [true, false]);
 });
 
-test('closing the watch party returns that listener to the radio and rejects malformed schedules', async () => {
-  const h = harness(schedule);
-  h.clock.now = Date.parse('2026-12-12T02:20:00Z');
-  await h.party.refresh();
-  h.card.children[0].children[1].listeners.click();
+test('watch party window collapses to its title bar and leaving returns that listener to the radio', () => {
+  const h = harness();
+  const live = { serverTime: h.clock.now, activeShow: { type: 'watch_party', watchParty: { ...video, phase: 'video', videoStartedAt: h.clock.now } } };
+  h.emit(live);
+  const [, , collapse, close] = h.heading.children;
+  collapse.listeners.click();
+  assert.equal(h.card.classList.set.has('is-collapsed'), true);
+  collapse.listeners.click();
+  assert.equal(h.card.classList.set.has('is-collapsed'), false);
+  close.listeners.click();
   assert.equal(h.card.hidden, true);
+  h.emit(live);
   assert.deepEqual(h.holds, [true, false]);
-  await h.party.refresh();
-  assert.deepEqual(h.holds, [true, false]);
-  assert.equal(h.context.normalizeWatchParty({ ...schedule, youtubeId: 'x"><script>' }), null);
-  assert.equal(h.context.normalizeWatchParty({ ...schedule, endAt: schedule.startAt }), null);
 });

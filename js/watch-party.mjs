@@ -1,28 +1,25 @@
-import { setWatchPartyHold } from './radio-sync.js?v=20261030-ad-cutoff';
+import { setWatchPartyHold, getRadioStateSnapshot } from './radio-sync.js?v=20261030-ad-cutoff';
 
-const SCHEDULE_URL = 'data/watch-party.json';
-const POLL_MS = 60_000;
-const HEADS_UP_MS = 30 * 60_000;
-const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+// Driven by the radio state: the worker decides when the song, commercials and video happen for everyone.
+const OPACITY_KEY = 'dbusk-watch-party-opacity';
+const DEFAULT_OPACITY = 85;
 
-export function normalizeWatchParty(raw) {
-  const startAt = Date.parse(raw?.startAt);
-  const endAt = Date.parse(raw?.endAt);
-  if (!YOUTUBE_ID.test(raw?.youtubeId || '') || !Number.isFinite(startAt) || !(endAt > startAt)) return null;
-  return { id: String(raw.id || `${raw.youtubeId}:${raw.startAt}`), youtubeId: raw.youtubeId,
-    title: String(raw.title || 'Watch party'), note: String(raw.note || ''), startAt, endAt };
+export function watchPartyView(state, receivedAt = Date.now()) {
+  const party = state?.activeShow?.watchParty;
+  if (party?.phase === 'video' && Number.isFinite(party.videoStartedAt)) {
+    // The worker's clock decides the shared position; correct for this device's clock.
+    const skew = Number.isFinite(state.serverTime) ? state.serverTime - receivedAt : 0;
+    return { phase: 'video', party, offsetSeconds: Math.max(0, Math.floor((receivedAt + skew - party.videoStartedAt) / 1000)) };
+  }
+  if (party?.phase === 'lead-in') return { phase: 'lead-in', party };
+  const upcoming = state?.watchPartyUpcoming;
+  if (!party && upcoming?.youtubeId) return { phase: 'soon', party: upcoming };
+  return { phase: 'none', party: null };
 }
 
-export function watchPartyPhase(party, now) {
-  if (!party || now >= party.endAt) return 'none';
-  if (now >= party.startAt) return 'live';
-  return party.startAt - now <= HEADS_UP_MS ? 'soon' : 'none';
-}
-
-export function watchPartyEmbedUrl(party, now) {
-  const start = Math.max(0, Math.floor((now - party.startAt) / 1000));
-  const params = new URLSearchParams({ autoplay: '1', start: String(start), playsinline: '1', rel: '0', modestbranding: '1' });
-  return `https://www.youtube-nocookie.com/embed/${party.youtubeId}?${params}`;
+export function watchPartyEmbedUrl(youtubeId, offsetSeconds = 0) {
+  const params = new URLSearchParams({ autoplay: '1', start: String(Math.max(0, offsetSeconds)), playsinline: '1', rel: '0', modestbranding: '1' });
+  return `https://www.youtube-nocookie.com/embed/${youtubeId}?${params}`;
 }
 
 function el(tag, className, text) {
@@ -32,90 +29,150 @@ function el(tag, className, text) {
   return node;
 }
 
-export function mountWatchParty({ fetchSchedule, hold = setWatchPartyHold, now = () => Date.now(),
-  storage = globalThis.sessionStorage } = {}) {
-  let party = null;
-  let shownId = null;
+export function mountWatchParty({ hold = setWatchPartyHold, now = () => Date.now(), storage = globalThis.localStorage,
+  session = globalThis.sessionStorage, anchor = () => document.getElementById('artist-filter-bar'), initialState = null } = {}) {
+  let view = { phase: 'none', party: null };
+  let shownKey = null;
   let held = false;
-  let tickTimer = 0;
+  let collapsed = false;
+  let left = null;
   const card = el('section', 'watch-party');
   card.hidden = true;
   card.setAttribute('aria-label', 'Watch party');
   const heading = el('header', 'watch-party-heading');
   const label = el('strong', 'watch-party-label');
-  const close = el('button', 'watch-party-close', '✕');
+  const opacityLabel = el('label', 'watch-party-opacity');
+  opacityLabel.title = 'Video see-through';
+  const opacity = el('input');
+  opacity.type = 'range'; opacity.min = '30'; opacity.max = '100'; opacity.step = '5';
+  opacity.setAttribute('aria-label', 'Video opacity');
+  opacityLabel.append(el('span', undefined, '◐'), opacity);
+  const collapse = el('button', 'watch-party-button watch-party-collapse', '▴');
+  collapse.type = 'button';
+  const close = el('button', 'watch-party-button watch-party-close', '✕');
   close.type = 'button';
-  close.setAttribute('aria-label', 'Close the video and return to the radio');
-  heading.append(label, close);
+  close.setAttribute('aria-label', 'Leave the watch party and return to the radio');
+  heading.append(label, opacityLabel, collapse, close);
+  const body = el('div', 'watch-party-body');
   const frameBox = el('div', 'watch-party-frame');
   const note = el('p', 'watch-party-note');
-  card.append(heading, frameBox, note);
+  body.append(frameBox, note);
+  card.append(heading, body);
   document.body.append(card);
 
-  const dismissedKey = id => `dbusk-watch-party-dismissed:${id}`;
-  const dismissed = id => { try { return storage?.getItem(dismissedKey(id)) === '1'; } catch { return false; } };
+  const read = (store, key) => { try { return store?.getItem(key); } catch { return null; } };
+  const write = (store, key, value) => { try { store?.setItem(key, value); } catch { /* Private mode. */ } };
+  const setOpacity = value => {
+    const percent = Math.min(100, Math.max(30, Number(value) || DEFAULT_OPACITY));
+    opacity.value = String(percent);
+    card.style.setProperty('--watch-party-opacity', String(percent / 100));
+  };
+  setOpacity(read(storage, OPACITY_KEY) ?? DEFAULT_OPACITY);
+  opacity.addEventListener('input', () => { setOpacity(opacity.value); write(storage, OPACITY_KEY, opacity.value); });
+
+  const setCollapsed = value => {
+    collapsed = value;
+    card.classList.toggle('is-collapsed', collapsed);
+    collapse.textContent = collapsed ? '▾' : '▴';
+    collapse.setAttribute('aria-label', collapsed ? 'Expand the watch party' : 'Collapse to the title bar');
+    collapse.setAttribute('aria-expanded', String(!collapsed));
+  };
+  setCollapsed(false);
+  collapse.addEventListener('click', () => setCollapsed(!collapsed));
+
+  const place = () => {
+    const bar = anchor()?.getBoundingClientRect?.();
+    card.style.top = `${bar && bar.bottom > 0 ? Math.round(bar.bottom) : 72}px`;
+    if (left === null) { card.style.left = ''; card.style.transform = ''; return; }
+    const width = card.offsetWidth || 0;
+    left = Math.min(Math.max(0, left), Math.max(0, window.innerWidth - width));
+    card.style.left = `${left}px`;
+    card.style.transform = 'none';
+  };
+  // Slide left or right by the title bar; it stays attached under the subheader.
+  heading.addEventListener('pointerdown', event => {
+    if (event.target.closest('button, input, label')) return;
+    const startX = event.clientX;
+    const origin = card.getBoundingClientRect().left;
+    heading.setPointerCapture?.(event.pointerId);
+    card.classList.add('is-dragging');
+    const move = moveEvent => { left = origin + moveEvent.clientX - startX; place(); };
+    const end = () => {
+      card.classList.remove('is-dragging');
+      heading.removeEventListener('pointermove', move);
+      heading.removeEventListener('pointerup', end);
+      heading.removeEventListener('pointercancel', end);
+    };
+    heading.addEventListener('pointermove', move);
+    heading.addEventListener('pointerup', end);
+    heading.addEventListener('pointercancel', end);
+  });
+  window.addEventListener('resize', place);
+
+  const dismissedKey = (party, phase) => `dbusk-watch-party-dismissed:${party.eventId}:${phase === 'soon' ? 'soon' : 'party'}`;
   const setHold = on => { if (held !== on) { held = on; hold(on); } };
-  const clearFrame = () => { frameBox.replaceChildren(); shownId = null; };
+  const clearFrame = () => { frameBox.replaceChildren(); shownKey = null; };
 
   const render = () => {
-    const at = now();
-    const phase = dismissed(party?.id) ? 'none' : watchPartyPhase(party, at);
+    const { party } = view;
+    const phase = party && read(session, dismissedKey(party, view.phase)) === '1' ? 'none' : view.phase;
     card.dataset.phase = phase;
     card.hidden = phase === 'none';
-    if (phase !== 'live') { clearFrame(); setHold(false); }
+    if (phase !== 'video') { clearFrame(); setHold(false); }
+    if (phase === 'none') return;
     if (phase === 'soon') {
-      const minutes = Math.max(1, Math.ceil((party.startAt - at) / 60_000));
-      label.textContent = `📺 Watch party in ${minutes} min · ${party.title}`;
-      note.textContent = 'The website radio will pause for the video and come back when it ends.';
-    } else if (phase === 'live') {
-      label.textContent = `📺 Watch party · ${party.title}`;
-      note.textContent = party.note || 'Radio paused here while the video plays. Discord keeps the radio on.';
-      if (shownId !== party.id) {
+      const minutes = Math.max(1, Math.ceil((Date.parse(party.startUtc) - now()) / 60_000));
+      label.textContent = `📺 Watch party in ${minutes} min · ${party.videoTitle}`;
+      note.textContent = 'The radio steps aside after the current song and a commercial, then comes back when the video ends.';
+    } else if (phase === 'lead-in') {
+      label.textContent = `📺 Up next · ${party.videoTitle}`;
+      note.textContent = 'Getting the video ready. It starts for everyone after this song and one commercial.';
+      if (shownKey !== `thumb:${party.youtubeId}`) {
+        const thumb = el('img', 'watch-party-thumb');
+        thumb.src = `https://i.ytimg.com/vi/${party.youtubeId}/hqdefault.jpg`;
+        thumb.alt = '';
+        frameBox.replaceChildren(thumb);
+        shownKey = `thumb:${party.youtubeId}`;
+      }
+    } else {
+      label.textContent = `📺 Watch party · ${party.videoTitle}`;
+      note.textContent = 'The radio is quiet while everyone watches. A commercial, then the radio returns when it ends. ✕ leaves the party.';
+      const key = `video:${party.eventId}:${party.videoStartedAt}`;
+      if (shownKey !== key) {
         const frame = el('iframe');
-        frame.src = watchPartyEmbedUrl(party, at);
-        frame.title = party.title;
+        frame.src = watchPartyEmbedUrl(party.youtubeId, view.offsetSeconds);
+        frame.title = party.videoTitle;
         frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
         frame.allowFullscreen = true;
         frame.referrerPolicy = 'strict-origin-when-cross-origin';
         frameBox.replaceChildren(frame);
-        shownId = party.id;
+        shownKey = key;
       }
       setHold(true);
     }
-    clearTimeout(tickTimer);
-    if (phase !== 'none') tickTimer = setTimeout(render, phase === 'live' ? Math.min(30_000, Math.max(250, party.endAt - at)) : 30_000);
+    place();
   };
 
   close.addEventListener('click', () => {
-    if (party) { try { storage?.setItem(dismissedKey(party.id), '1'); } catch {} }
+    if (view.party) write(session, dismissedKey(view.party, view.phase), '1');
     render();
   });
-
-  const refresh = async () => {
-    try {
-      party = normalizeWatchParty(await fetchSchedule());
-    } catch (error) {
-      console.warn('[watch-party] Schedule unavailable:', error.message);
-    }
-    render();
-  };
-  refresh();
-  const poll = setInterval(refresh, POLL_MS);
+  const update = state => { view = watchPartyView(state, now()); render(); };
+  const onState = event => update(event.detail);
+  document.addEventListener('dbusk-radio-state', onState);
+  if (initialState) update(initialState);
   return {
-    refresh,
-    destroy() { clearInterval(poll); clearTimeout(tickTimer); setHold(false); card.remove(); },
+    update,
+    destroy() {
+      document.removeEventListener('dbusk-radio-state', onState);
+      window.removeEventListener('resize', place);
+      setHold(false); card.remove();
+    },
   };
 }
 
 if (typeof document !== 'undefined' && typeof window !== 'undefined') {
-  const start = () => mountWatchParty({
-    fetchSchedule: async () => {
-      const response = await fetch(`${SCHEDULE_URL}?t=${Math.floor(Date.now() / POLL_MS)}`, { cache: 'no-store' });
-      if (response.status === 404) return null;
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.json();
-    },
-  });
+  const start = () => mountWatchParty({ initialState: getRadioStateSnapshot() });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 }

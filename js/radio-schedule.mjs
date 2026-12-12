@@ -1,6 +1,7 @@
 import { RADIO_PLAYLISTS, radioPlaylistDefinition, validateRadioPreset } from './radio-playlists.mjs?v=20261116-longform';
 import { radioCalendarOccurrences, ANNOUNCE_LEAD_MINUTES } from './radio-calendar.mjs?v=20261201-cal-announce';
 import { currentPayrollPeriod, PAYROLL_TIME_ZONE } from './payroll-week.mjs';
+import { normalizeWatchPartyFields, WATCH_PARTY_TYPE } from './watch-party-plan.mjs';
 
 const USDC = 1_000_000n;
 const FINAL_SHOW_DURATION_MS = 60 * 60 * 1000;
@@ -37,7 +38,8 @@ function normalizeLivePerformanceEvent(event) {
   const top10Cancellation = type === 'weekly_top10' && event.status === 'cancelled' &&
     /^(friday-top10-hype|weekly-top10-final-listen):\d{4}-\d{2}-\d{2}$/.test(id) &&
     id.endsWith(`:${localDateAndHour(start, PAYROLL_TIME_ZONE).date}`);
-  if (!['live_performance', 'playlist_show'].includes(type) && !top10Cancellation) throw new Error('Invalid schedule event type');
+  if (!['live_performance', 'playlist_show', WATCH_PARTY_TYPE].includes(type) && !top10Cancellation) throw new Error('Invalid schedule event type');
+  const watchParty = type === WATCH_PARTY_TYPE ? normalizeWatchPartyFields(event) : null;
   const playlist = type === 'playlist_show' ? radioPlaylistDefinition(event.playlistId, event.playlistDefinition) : null;
   const priority = playlist ? 50 : top10Cancellation ? 90 : Number(event.priority ?? 200);
   if (!Number.isFinite(priority)) throw new Error('Invalid live performance event priority');
@@ -53,6 +55,7 @@ function normalizeLivePerformanceEvent(event) {
   } else if (event.status && event.status !== 'scheduled') throw new Error('Invalid event status');
   return { id, type, ...(playlist ? { playlistId: playlist.id,
     ...(event.playlistDefinition ? { playlistDefinition: playlist } : {}) } : {}),
+    ...(watchParty || {}),
     ...(event.announce !== undefined ? { announce: event.announce !== false } : {}),
     ...(event.announceLeadMinutes !== undefined ? { announceLeadMinutes: event.announceLeadMinutes } : {}),
     title, startUtc: new Date(start).toISOString(), endUtc: new Date(end).toISOString(), priority, ...cancellation };
@@ -87,6 +90,11 @@ export function validateLivePerformanceSchedule(events, { now = Date.now() } = {
   if (playlistEvents.some((event, index) => playlistEvents.slice(index + 1).some(other =>
     Date.parse(event.startUtc) < Date.parse(other.endUtc) && Date.parse(other.startUtc) < Date.parse(event.endUtc)))) {
     throw new Error('Playlist shows cannot overlap');
+  }
+  const parties = normalized.filter(event => event.type === WATCH_PARTY_TYPE && event.status !== 'cancelled');
+  if (parties.some((event, index) => parties.slice(index + 1).some(other =>
+    Date.parse(event.startUtc) < Date.parse(other.endUtc) && Date.parse(other.startUtc) < Date.parse(event.endUtc)))) {
+    throw new Error('Watch parties cannot overlap');
   }
   return normalized.filter(event => {
     const start = Date.parse(event.startUtc);
@@ -195,7 +203,7 @@ export function validateRadioProgrammingConflicts(events, weeklySchedule, { now 
     const first = occurrences[index];
     for (const second of occurrences.slice(index + 1)) {
       if (Date.parse(second.startUtc) >= Date.parse(first.endUtc)) break;
-      if (first.type === 'playlist_show' || second.type === 'playlist_show') {
+      if ([first.type, second.type].some(type => type === 'playlist_show' || type === WATCH_PARTY_TYPE)) {
         throw new Error(`Radio hour overlaps another show: ${first.title} / ${second.title}`);
       }
     }

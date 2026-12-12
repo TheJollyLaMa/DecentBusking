@@ -88,6 +88,7 @@
 .radio-programming-calendar button:disabled { cursor: not-allowed; opacity: .5; }
 .radio-calendar-presets .radio-calendar-chip { background: #214f51; border-color: #65aaa4; cursor: grab; }
 .radio-calendar-presets .radio-calendar-chip.is-referral { background: #5a3d75; border-color: #d5a8ff; cursor: grab; }
+.radio-calendar-presets .radio-calendar-chip.is-watch-party { background: #1f3a66; border-color: #8fc3ff; cursor: grab; }
 .radio-calendar-hint { color: #c3d0df; font-size: .85rem; line-height: 1.5; margin: 8px 0; }
 .radio-calendar-status { color: #c0e6cf; font-size: .88rem; min-height: 1.5em; margin: 8px 0; }
 .radio-calendar-status.error { color: #ffb5ae; }
@@ -345,3 +346,11 @@
 .promotion-inline-usd { display: block; margin-top: .2rem; font-size: .82rem; opacity: .8; }
 .promotion-manual-nft { margin: .35rem 0; }
 .promotion-manual-nft > summary { cursor: pointer; font-size: .85rem; opacity: .8; }
+
+/* 📺 Watch party preset */
+.radio-programming-calendar .radio-calendar-event.is-watch-party { background: #1f3a66; border-color: #8fc3ff; }
+.radio-calendar-video-blurb { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cfe4ff; font-size: .72rem; }
+.radio-calendar-video-preview { display: grid; grid-template-columns: 120px 1fr; gap: .2rem .7rem; align-items: center; }
+.radio-calendar-video-preview:empty { display: none; }
+.radio-calendar-video-preview img { grid-row: span 2; width: 120px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; }
+.radio-calendar-video-preview span { color: #cfe4ff; font-size: .82rem; }

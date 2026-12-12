@@ -1,0 +1,103 @@
+// Shared by the calendar, the worker and the website: a YouTube watch party that takes the radio aside.
+// Order on air: the current song finishes → one commercial → the video (radio quiet) → one commercial → radio.
+import { announcementLeadMinutes } from './radio-calendar.mjs?v=20261201-cal-announce';
+
+export const WATCH_PARTY_TYPE = 'watch_party';
+export const WATCH_PARTY_MAX_VIDEO_SECONDS = 4 * 60 * 60 - 15 * 60;
+export const WATCH_PARTY_SLACK_MS = 15 * 60_000;
+// How long a phase waits for a commercial before moving on without one.
+export const WATCH_PARTY_AD_WAIT_MS = 45_000;
+const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+
+export function youtubeVideoId(input) {
+  const text = String(input || '').trim();
+  if (YOUTUBE_ID.test(text)) return text;
+  let url;
+  try { url = new URL(text); } catch { return null; }
+  const host = url.hostname.replace(/^(www\.|m\.|music\.)/, '');
+  let id = null;
+  if (host === 'youtu.be') id = url.pathname.split('/')[1];
+  else if (['youtube.com', 'youtube-nocookie.com'].includes(host)) {
+    id = url.pathname === '/watch' ? url.searchParams.get('v')
+      : url.pathname.match(/^\/(?:embed|shorts|live|v)\/([^/?#]+)/)?.[1];
+  }
+  return YOUTUBE_ID.test(id || '') ? id : null;
+}
+
+export function watchPartyEndUtc(startUtc, videoSeconds) {
+  return new Date(Date.parse(startUtc) + Number(videoSeconds) * 1000 + WATCH_PARTY_SLACK_MS).toISOString();
+}
+
+export function normalizeWatchPartyFields(event) {
+  const youtubeId = youtubeVideoId(event.youtubeId);
+  const videoSeconds = Number(event.videoSeconds);
+  const videoTitle = String(event.videoTitle || '').trim();
+  if (!youtubeId || !Number.isInteger(videoSeconds) || videoSeconds < 1 || videoSeconds > WATCH_PARTY_MAX_VIDEO_SECONDS ||
+    !videoTitle || videoTitle.length > 200) throw new Error('Invalid watch party video');
+  return { youtubeId, videoTitle, videoSeconds };
+}
+
+const live = event => event?.type === WATCH_PARTY_TYPE && event.status !== 'cancelled';
+
+export function activeWatchPartyEvent(events, now = Date.now()) {
+  return (Array.isArray(events) ? events : []).filter(live)
+    .filter(event => Date.parse(event.startUtc) <= now && now < Date.parse(event.endUtc))
+    .sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc))[0] || null;
+}
+
+// The website's "coming up" card follows the Discord reminder: only announced parties, from the same lead time.
+export function upcomingWatchParty(events, now = Date.now()) {
+  const event = (Array.isArray(events) ? events : []).filter(live)
+    .filter(item => announcementLeadMinutes(item) !== null && Date.parse(item.startUtc) > now &&
+      now >= Date.parse(item.startUtc) - announcementLeadMinutes(item) * 60_000)
+    .sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc))[0];
+  return event ? { eventId: event.id, title: event.title, videoTitle: event.videoTitle, youtubeId: event.youtubeId,
+    videoSeconds: event.videoSeconds, startUtc: event.startUtc } : null;
+}
+
+export function watchPartyPublicState(state) {
+  if (!state || !['lead-in', 'video', 'outro'].includes(state.phase)) return null;
+  const { event } = state;
+  return { eventId: event.id, title: event.title, videoTitle: event.videoTitle, youtubeId: event.youtubeId,
+    videoSeconds: event.videoSeconds, phase: state.phase, videoStartedAt: state.videoStartedAt || null };
+}
+
+// Song shows yield to a party; live performances and the Top 10 hours keep the air.
+export function applyWatchPartyShow(show, state) {
+  const party = watchPartyPublicState(state);
+  if (!party || !['normal_rotation', 'playlist_show'].includes(show.type)) return show;
+  const id = `watch-party:${party.eventId}`;
+  if (party.phase === 'video') return { id, type: WATCH_PARTY_TYPE, label: `📺 Watch party · ${party.videoTitle}`, watchParty: party };
+  return { id: `${id}:${party.phase}`, type: 'live_audio_ads',
+    label: party.phase === 'lead-in' ? 'Watch party lead-in commercial' : 'Watch party outro commercial', watchParty: party };
+}
+
+/**
+ * Advance the server's party state from the calendar `events`. `playing` is true while a song or
+ * commercial is audible; `adEnded` is true on the tick where a commercial just finished.
+ */
+export function advanceWatchParty(state, { events, baseShowType, now = Date.now(), playing = false, adEnded = false }) {
+  if (state) {
+    const current = (Array.isArray(events) ? events : []).find(item => item.id === state.event.id);
+    // A party removed or cancelled in the calendar stops at once; one whose window passed finishes its sequence.
+    if (!live(current)) return advanceWatchParty(null, { events, baseShowType, now, playing });
+    if (state.phase === 'done') return now < Date.parse(current.endUtc) ? state : null;
+  } else {
+    const event = activeWatchPartyEvent(events, now);
+    if (!event || !['normal_rotation', 'playlist_show'].includes(baseShowType)) return null;
+    return { event, phase: 'lead-in', since: now, idleSince: playing ? null : now };
+  }
+  const idleSince = playing ? null : state.idleSince ?? now;
+  if (state.phase === 'lead-in') {
+    if (adEnded || (!playing && now - idleSince >= WATCH_PARTY_AD_WAIT_MS)) {
+      return { ...state, phase: 'video', since: now, videoStartedAt: now, idleSince: null };
+    }
+    return { ...state, idleSince };
+  }
+  if (state.phase === 'video') {
+    return now >= state.videoStartedAt + state.event.videoSeconds * 1000
+      ? { ...state, phase: 'outro', since: now, idleSince: now } : state;
+  }
+  if (adEnded || (!playing && now - idleSince >= WATCH_PARTY_AD_WAIT_MS)) return { ...state, phase: 'done', since: now };
+  return { ...state, idleSince };
+}
