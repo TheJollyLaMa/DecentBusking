@@ -203,6 +203,54 @@
       "contributorGithub": "withinthevacuum",
       "amount": "5",
       "role": "bug-catcher"
+    },
+    {
+      "issueRef": "TheJollyLaMa/DecentBusking#422",
+      "currency": "USDC",
+      "fund": "dbusk-repo-dev",
+      "queuedAt": "2026-12-12T20:00:49.215Z",
+      "queuedBy": "TheJollyLaMa",
+      "prNumber": 643,
+      "contributor": "0x807061DF657A7697c04045dA7d16D941861cAABc",
+      "contributorGithub": "TheJollyLaMa",
+      "amount": "2",
+      "role": "implementer"
+    },
+    {
+      "issueRef": "TheJollyLaMa/DecentBusking#422",
+      "currency": "USDC",
+      "fund": "dbusk-repo-dev",
+      "queuedAt": "2026-12-12T20:00:49.215Z",
+      "queuedBy": "TheJollyLaMa",
+      "prNumber": 643,
+      "contributor": "0x405Bb3Cdf23833bb27BAD6629b7cd4f01688235f",
+      "contributorGithub": "withinthevacuum",
+      "amount": "2",
+      "role": "bug-catcher"
+    },
+    {
+      "issueRef": "TheJollyLaMa/DecentBusking#426",
+      "currency": "USDC",
+      "fund": "dbusk-repo-dev",
+      "queuedAt": "2026-12-12T20:00:49.529Z",
+      "queuedBy": "TheJollyLaMa",
+      "prNumber": 643,
+      "contributor": "0x807061DF657A7697c04045dA7d16D941861cAABc",
+      "contributorGithub": "TheJollyLaMa",
+      "amount": "2",
+      "role": "implementer"
+    },
+    {
+      "issueRef": "TheJollyLaMa/DecentBusking#426",
+      "currency": "USDC",
+      "fund": "dbusk-repo-dev",
+      "queuedAt": "2026-12-12T20:00:49.529Z",
+      "queuedBy": "TheJollyLaMa",
+      "prNumber": 643,
+      "contributor": "0x405Bb3Cdf23833bb27BAD6629b7cd4f01688235f",
+      "contributorGithub": "withinthevacuum",
+      "amount": "2",
+      "role": "bug-catcher"
     }
   ],
   "settled": [
