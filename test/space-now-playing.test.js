@@ -60,6 +60,34 @@ test('audio stays connected to speakers across repeated audio/video advert hando
   assert.equal(sources.size, 2);
 });
 
+test('a muted broadcast picture video does not hide the radio audio spectrum', () => {
+  const audio = { paused: false, ended: false };
+  const video = { paused: false, ended: false, muted: true };
+  class AudioContext {
+    constructor() { this.destination = {}; this.state = 'running'; }
+    createMediaElementSource(media) {
+      return { media, connect(node) { node.bind?.(this); }, disconnect() {} };
+    }
+    createAnalyser() {
+      let source;
+      return { fftSize: 256, frequencyBinCount: 128, disconnect() {}, bind(node) { source = node; },
+        getByteFrequencyData(out) { out.fill(source?.media === audio ? 42 : 0); }, getByteTimeDomainData(out) { out.fill(128); } };
+    }
+    createChannelSplitter() { return { connect() {}, disconnect() {} }; }
+  }
+  const scope = vm.createContext({
+    console, AudioContext,
+    document: {
+      hidden: false, addEventListener() {},
+      getElementById: id => ({ 'audio-player': audio, 'radio-video-player': video, 'radio-video-stage': { hidden: false } })[id],
+    },
+  });
+  vm.runInContext(spaceSource, scope);
+  const out = new Uint8Array(128);
+  assert.equal(scope.readNowPlayingSpectrum(out), true);
+  assert.equal(out[0], 42);
+});
+
 test('returning home from an old timeline reloads the current archive without snapping the camera', () => {
   const flights = [], loads = [];
   const context = vm.createContext({

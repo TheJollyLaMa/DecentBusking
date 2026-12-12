@@ -1446,7 +1446,8 @@ function _focusNowPlaying(mesh) {
 function _activeMediaElement() {
   const videoStage = document.getElementById('radio-video-stage');
   const videoPlayer = document.getElementById('radio-video-player');
-  if (videoStage && !videoStage.hidden && videoPlayer) return videoPlayer;
+  // Broadcast mode shows a muted picture-only video while the audio player carries the sound.
+  if (videoStage && !videoStage.hidden && videoPlayer && !videoPlayer.muted) return videoPlayer;
   return document.getElementById('audio-player');
 }
 
