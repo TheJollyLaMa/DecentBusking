@@ -62,7 +62,7 @@ function studioDialog() {
       </section>
       <section class="ads-card" data-step="script">
         <h3>📜 Script <span class="ads-i" title="About 30 seconds when read calmly. Edit freely; saving a new script clears the old narration.">ⓘ</span></h3>
-        <textarea data-field="script" rows="6" maxlength="900" placeholder="Press ✨ Draft to have DBusker write it from the brief"></textarea>
+        <textarea data-field="script" rows="6" maxlength="900" placeholder="Edit this starting draft, or ask DBusker for a fresh version"></textarea>
         <p class="ads-meta" data-words></p>
         <label>Change for the next draft <input data-field="scriptNote" maxlength="300" placeholder="e.g. warmer, mention the Phone Booth"></label>
         <div class="ads-row"><button type="button" class="ads-btn" data-act="script">✨ Draft with DBusker</button>

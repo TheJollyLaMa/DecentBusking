@@ -39,6 +39,8 @@ test('the first ad starts from the Wonderful collaboration brief and DBusker dra
   assert.equal(draft.music.name, 'Wonderful');
   assert.deepEqual(draft.collaborators.map(c => c.name), ['TheJollyLaMa', 'withinthevacuum']);
   assert.equal(draft.seeds.length, 3);
+  assert.match(draft.script, /“Wonderful” by withinthevacuum/);
+  assert.ok(draft.script.trim().split(/\s+/).length <= 80);
   const scripted = await s.command({ action: 'script', id: draft.id,
     draft: { brief: 'Invite listeners into Decent Canopy.', seeds: [{ cid: draft.seeds[1].cid, images: true, audio: true }] } });
   assert.match(scripted.script, /Wonderful/);
@@ -52,6 +54,7 @@ test('narration uses only an owned cloned voice, checks quota, survives restarts
   const { s, dir, createAdStudio, fetchImpl } = await studio(t);
   assert.deepEqual((await s.voices()).map(v => v.voiceId), ['clonedvoice01']);
   const draft = await s.command({ action: 'new' });
+  await s.command({ action: 'save', id: draft.id, draft: { script: '' } });
   await assert.rejects(s.command({ action: 'voice', id: draft.id, voiceId: 'clonedvoice01' }), /script first/);
   await s.command({ action: 'script', id: draft.id });
   const voiced = await s.command({ action: 'voice', id: draft.id, voiceId: 'clonedvoice01' });
