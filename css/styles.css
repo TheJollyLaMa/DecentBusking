@@ -867,7 +867,7 @@ body:not(.top-ten-open) .top-ten-spy { animation-play-state: paused; }
 body.top-ten-festival-open { --top-ten-drawer-width: min(980px, var(--left-drawer-space)); }
 #top-ten-panel.is-hype-festival {
   top: max(8px, env(safe-area-inset-top));
-  bottom: max(8px, env(safe-area-inset-bottom));
+  bottom: calc(var(--radio-footer-height, 96px) + 8px);
   z-index: 201;
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr);
@@ -1032,7 +1032,7 @@ body.top-ten-festival-open.top-ten-open #top-ten-tab { z-index: 202; }
   #top-ten-panel { bottom: max(160px, calc(var(--radio-footer-height, 150px) + 28px)); padding: 12px 10px; }
   #top-ten-panel.is-hype-festival {
     display: flex;
-    bottom: max(8px, env(safe-area-inset-bottom));
+    bottom: calc(var(--radio-footer-height, 150px) + 8px);
     overflow-y: auto;
   }
   .is-hype-festival .hype-festival { align-self: stretch; }
