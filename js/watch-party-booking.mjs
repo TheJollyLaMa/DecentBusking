@@ -1,0 +1,81 @@
+// Public paid watch parties: rules shared by the DMTv scheduler and the worker that signs and settles bookings.
+import { WATCH_PARTY_TYPE, watchPartyEndUtc, youtubeVideoId } from './watch-party-plan.mjs';
+
+export const WATCH_PARTY_UNIT_SECONDS = 300;
+export const WATCH_PARTY_UNIT_PRICE_UNITS = 1_000_000;
+export const WATCH_PARTY_BOOKING_MAX_SECONDS = 2 * 60 * 60;
+// Videos this long must be booked well ahead, so a takeover never surprises the radio's regular listeners.
+export const WATCH_PARTY_LONG_VIDEO_SECONDS = 30 * 60;
+export const WATCH_PARTY_LONG_LEAD_MS = 12 * 60 * 60_000;
+// Short videos can take the next free slot; this leaves time for the wallet prompts to confirm.
+export const WATCH_PARTY_SHORT_LEAD_MS = 3 * 60_000;
+export const WATCH_PARTY_HORIZON_MS = 14 * 24 * 60 * 60_000;
+export const WATCH_PARTY_HOLD_MS = 10 * 60_000;
+export const WATCH_PARTY_BOOKING_EVENT_PREFIX = 'watch-party-booking:';
+
+export const WATCH_PARTY_ESCROW_ABI = [
+  'function paused() view returns(bool)',
+  'function worker() view returns(address)',
+  'function paymentToken() view returns(address)',
+  'function priceFor(uint256) pure returns(uint256)',
+  'function heldBookings() view returns(bytes32[])',
+  'function bookings(bytes32) view returns(address payer,uint64 startAt,uint32 videoSeconds,uint96 amount,bytes32 videoHash,uint8 status)',
+  'function book(bytes32,bytes32,uint64,uint32,uint256,bytes)',
+  'function settle(bytes32,uint32)',
+  'function refund(bytes32)',
+  'event WatchPartyBooked(bytes32 indexed bookingId,address indexed payer,bytes32 indexed videoHash,uint64 startAt,uint32 videoSeconds,uint256 amount)',
+  'event WatchPartySettled(bytes32 indexed bookingId,uint32 playedSeconds,uint256 playback,uint256 topTen,uint256 refunded)',
+  'event WatchPartyRefunded(bytes32 indexed bookingId,address indexed payer,address indexed by,uint256 amount)',
+];
+export const WATCH_PARTY_BOOKING_TYPES = { WatchPartyBooking: [
+  { name: 'payer', type: 'address' }, { name: 'bookingId', type: 'bytes32' }, { name: 'videoHash', type: 'bytes32' },
+  { name: 'startAt', type: 'uint64' }, { name: 'videoSeconds', type: 'uint32' }, { name: 'deadline', type: 'uint256' },
+] };
+export const watchPartyBookingDomain = verifyingContract => ({
+  name: 'DecentBuskingWatchParty', version: '1', chainId: 8453, verifyingContract,
+});
+/** Pass to `ethers.id` to get the on-chain video hash. */
+export const watchPartyVideoKey = youtubeId => `youtube:${youtubeId}`;
+
+export function watchPartyPriceUnits(videoSeconds) {
+  const seconds = Number(videoSeconds);
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > WATCH_PARTY_BOOKING_MAX_SECONDS) return null;
+  return Math.ceil(seconds / WATCH_PARTY_UNIT_SECONDS) * WATCH_PARTY_UNIT_PRICE_UNITS;
+}
+
+export function earliestWatchPartyStart(videoSeconds, now = Date.now()) {
+  return now + (Number(videoSeconds) >= WATCH_PARTY_LONG_VIDEO_SECONDS ? WATCH_PARTY_LONG_LEAD_MS : WATCH_PARTY_SHORT_LEAD_MS);
+}
+
+/** Returns why a slot cannot be sold, or null. Free-slot conflicts are checked separately against the calendar. */
+export function watchPartyBookingRuleError({ startUtc, videoSeconds }, now = Date.now()) {
+  if (watchPartyPriceUnits(videoSeconds) === null) return 'Watch parties can be up to 2 hours long.';
+  const start = Date.parse(startUtc);
+  if (!Number.isFinite(start)) return 'Pick a start time.';
+  if (start < earliestWatchPartyStart(videoSeconds, now)) {
+    return Number(videoSeconds) >= WATCH_PARTY_LONG_VIDEO_SECONDS
+      ? 'Videos of 30 minutes or more must be booked at least 12 hours ahead.'
+      : 'Pick a start at least 3 minutes from now.';
+  }
+  if (start > now + WATCH_PARTY_HORIZON_MS) return 'Watch parties can be booked up to 14 days ahead.';
+  return null;
+}
+
+export function watchPartyBookingEvent({ bookingId, youtubeId, videoTitle, videoSeconds, startUtc }) {
+  const id = youtubeVideoId(youtubeId);
+  const title = String(videoTitle || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (!/^0x[0-9a-f]{64}$/i.test(bookingId || '') || !id || !title) throw new Error('Invalid watch party booking');
+  const start = new Date(Date.parse(startUtc)).toISOString();
+  return { id: `${WATCH_PARTY_BOOKING_EVENT_PREFIX}${bookingId.slice(2, 18).toLowerCase()}`, type: WATCH_PARTY_TYPE,
+    title: `📺 ${title}`.slice(0, 100), startUtc: start, endUtc: watchPartyEndUtc(start, videoSeconds),
+    youtubeId: id, videoTitle: title, videoSeconds: Number(videoSeconds), priority: 200, announce: true, announceLeadMinutes: 60 };
+}
+
+/** Busy windows for the public scheduler: everything that already holds the air, without private details. */
+export function watchPartyBusyWindows(occurrences, now = Date.now()) {
+  return (Array.isArray(occurrences) ? occurrences : [])
+    .filter(item => item.status !== 'cancelled' && Date.parse(item.endUtc) > now && item.type !== 'normal_rotation')
+    .map(item => ({ startUtc: item.startUtc, endUtc: item.endUtc, label: String(item.title || item.label || 'Radio show').slice(0, 100),
+      type: item.type === WATCH_PARTY_TYPE ? WATCH_PARTY_TYPE : 'show' }))
+    .sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc));
+}
