@@ -28,5 +28,5 @@ export function normalizeAdCredits(value) {
 }
 
 export function rollingAdCreditText(value) {
-  return value.collaborators.map(person => `${person.role}: ${person.name}`).join('  •  ');
+  return value.collaborators.map(person => `${person.role}: ${person.name}${person.ens ? ` (${person.ens})` : ''}`).join('  •  ');
 }

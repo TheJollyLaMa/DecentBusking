@@ -190,13 +190,13 @@ export async function readRunwayUsage({ apiKey, startDate, beforeDate, fetchImpl
 }
 
 export async function generateRunwayArt({ apiKey, promptText, ratio = '1080:1440', fetchImpl = fetch, tags = [],
-  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeoutMs = 240_000, reserve = 150, onTask = () => {} }) {
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeoutMs = 240_000, reserve = 150, onTask = () => {}, referenceImages = [] }) {
   const headers = { authorization: `Bearer ${apiKey}`, 'x-runway-version': RUNWAY_VERSION, 'content-type': 'application/json' };
   const startHeaders = tags.length ? { ...headers, 'x-runway-tags': tags.join(',') } : headers;
   const balance = await readRunwayBalance({ apiKey, fetchImpl });
   if (balance < reserve + RUNWAY_CREDITS_PER_ART) throw new Error(`Runway credits (${balance}) are at the ${reserve}-credit reserve`);
   const start = await fetchImpl(`${RUNWAY_API}/text_to_image`, { method: 'POST', headers: startHeaders, signal: AbortSignal.timeout(30_000),
-    body: JSON.stringify({ model: 'gen4_image', promptText, ratio }) });
+    body: JSON.stringify({ model: 'gen4_image', promptText, ratio, ...(referenceImages.length ? { referenceImages } : {}) }) });
   if (!start.ok) throw new Error(`Runway rejected the poster art (${start.status}): ${clean(await start.text(), 200)}`);
   const { id } = await start.json();
   if (!id) throw new Error('Runway did not return a task id');

@@ -1642,13 +1642,28 @@ export function createWorkerRequestHandler({
       }
       if (requestUrl.pathname.startsWith('/api/ad-studio')) {
         if (!adStudio) throw new Error('The DVert ad studio is not configured');
-        const audioMatch = requestUrl.pathname.match(/^\/api\/ad-studio\/audio\/([0-9a-f]{12}-[0-9a-f]{8}\.mp3)$/);
-        if (request.method === 'GET' && audioMatch) {
-          const bytes = await adStudio.audio(audioMatch[1]);
-          if (!bytes) { sendJson(response, 404, { error: 'Clip not found' }, '*'); return; }
-          response.writeHead(200, { 'content-type': 'audio/mpeg', 'cache-control': 'private, max-age=31536000, immutable',
-            'access-control-allow-origin': '*', 'content-length': bytes.length });
-          response.end(bytes);
+        const mediaMatch = requestUrl.pathname.match(/^\/api\/ad-studio\/(?:audio|media)\/([0-9a-f]{12}-[0-9a-f]{8}\.(?:mp3|png|jpg|mp4))$/);
+        if (request.method === 'GET' && mediaMatch) {
+          const file = await adStudio.media(mediaMatch[1]);
+          if (!file) { sendJson(response, 404, { error: 'Clip not found' }, '*'); return; }
+          const headers = { 'content-type': file.type, 'cache-control': 'private, max-age=31536000, immutable',
+            'access-control-allow-origin': '*', 'accept-ranges': 'bytes' };
+          const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range || '');
+          const size = file.bytes.length;
+          if (range && (range[1] || range[2])) {
+            const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+            const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+            if (start > end || start >= size) {
+              response.writeHead(416, { ...headers, 'content-range': `bytes */${size}` });
+              response.end();
+              return;
+            }
+            response.writeHead(206, { ...headers, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 });
+            response.end(file.bytes.subarray(start, end + 1));
+            return;
+          }
+          response.writeHead(200, { ...headers, 'content-length': size });
+          response.end(file.bytes);
           return;
         }
         if (request.method === 'POST' && requestUrl.pathname === '/api/ad-studio') {
@@ -1658,7 +1673,7 @@ export function createWorkerRequestHandler({
           if (!session) return;
           const action = String(body.action || 'inbox');
           const result = action === 'inbox' ? {} : action === 'voices' ? { voices: await adStudio.voices() }
-            : { draft: await adStudio.command({ action, id: body.id, voiceId: body.voiceId,
+            : { draft: await adStudio.command({ action, id: body.id, voiceId: body.voiceId, sceneNote: body.sceneNote,
               draft: body.draft && typeof body.draft === 'object' ? body.draft : undefined }) };
           sendJson(response, 200, { session, ...result, inbox: await adStudio.inbox() }, corsOrigin);
           return;
