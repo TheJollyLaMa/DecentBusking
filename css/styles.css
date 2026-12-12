@@ -5061,7 +5061,7 @@ img.celebrate-particle { width: 28px; height: 28px; filter: drop-shadow(0 0 8px 
 
 /* Shared YouTube watch party (js/watch-party.mjs): hangs from the subheader, slides sideways, folds to its title bar. */
 .watch-party { position: fixed; z-index: 950; top: 72px; left: 50%; transform: translateX(-50%); width: min(720px, 94vw);
-  display: grid; gap: .45rem; padding: .55rem .7rem .7rem; border-radius: 0 0 16px 16px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: .45rem; padding: .55rem .7rem .7rem; border-radius: 0 0 16px 16px; box-sizing: border-box;
   background: var(--panel-bg); border: 1px solid var(--border-glow); border-top: 0; box-shadow: 0 10px 28px rgba(240, 192, 64, .22);
   color: var(--text-primary); --watch-party-opacity: .85; }
 .watch-party[hidden] { display: none; }
@@ -5069,8 +5069,9 @@ img.celebrate-particle { width: 28px; height: 28px; filter: drop-shadow(0 0 8px 
 .watch-party[data-phase="soon"] .watch-party-frame { display: none; }
 .watch-party.is-collapsed .watch-party-body { display: none; }
 .watch-party.is-dragging { user-select: none; }
-.watch-party-heading { display: flex; align-items: center; gap: .55rem; cursor: ew-resize; touch-action: none; }
-.watch-party-label { flex: 1; min-width: 0; color: var(--gold); font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.watch-party-heading { display: flex; align-items: center; gap: .55rem; min-width: 0; cursor: ew-resize; touch-action: none; }
+.watch-party-label { flex: 1; min-width: 0; color: var(--gold); font-size: .95rem; line-height: 1.25; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .watch-party-opacity { display: inline-flex; align-items: center; gap: .3rem; color: var(--gold); cursor: default; }
 .watch-party-opacity input { width: 72px; accent-color: var(--gold); }
 .watch-party[data-phase="soon"] .watch-party-opacity { display: none; }
@@ -5082,7 +5083,7 @@ img.celebrate-particle { width: 28px; height: 28px; filter: drop-shadow(0 0 8px 
   opacity: var(--watch-party-opacity); transition: opacity .2s; }
 .watch-party-frame iframe, .watch-party-thumb { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: cover; }
 .watch-party[data-phase="lead-in"] .watch-party-thumb { filter: saturate(.7) brightness(.7); }
-.watch-party-note { margin: 0; font-size: .8rem; color: var(--text-dim); }
+.watch-party-note { margin: 0; font-size: .8rem; color: var(--text-dim); overflow-wrap: anywhere; }
 @media (max-width: 560px) { .watch-party { padding: .45rem .5rem .55rem; } .watch-party-opacity input { width: 54px; } }
 
 /* 3D navigation drawer: a small 🧭 tab on top of the radio footer; the camera and timeline controls pull up from it. */

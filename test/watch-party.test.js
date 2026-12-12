@@ -75,3 +75,15 @@ test('watch party window collapses to its title bar and leaving returns that lis
   h.emit(live);
   assert.deepEqual(h.holds, [true, false]);
 });
+
+test('a dropped radio feed keeps the video playing until its own end', () => {
+  const h = harness();
+  h.emit({ serverTime: h.clock.now, activeShow: { type: 'watch_party', watchParty: { ...video, phase: 'video', videoStartedAt: h.clock.now } } });
+  h.emit({ mainRadioAdCountdown: { status: 'unavailable', reason: 'disconnected' } });
+  assert.equal(h.card.dataset.phase, 'video');
+  assert.deepEqual(h.holds, [true]);
+  h.clock.now += video.videoSeconds * 1000;
+  h.emit({ mainRadioAdCountdown: { status: 'unavailable', reason: 'disconnected' } });
+  assert.equal(h.card.hidden, true);
+  assert.deepEqual(h.holds, [true, false]);
+});

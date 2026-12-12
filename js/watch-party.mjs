@@ -157,7 +157,15 @@ export function mountWatchParty({ hold = setWatchPartyHold, now = () => Date.now
     if (view.party) write(session, dismissedKey(view.party, view.phase), '1');
     render();
   });
-  const update = state => { view = watchPartyView(state, now()); render(); };
+  const update = state => {
+    const next = watchPartyView(state, now());
+    // A dropped feed (worker restart or deploy) carries no show; keep the video going until its own end.
+    const videoEnd = view.phase === 'video' ? view.party.videoStartedAt + view.party.videoSeconds * 1000 - (view.skew || 0) : 0;
+    if (!state?.activeShow && view.phase === 'video' && now() < videoEnd) return;
+    view = next;
+    if (view.phase === 'video') view.skew = Number.isFinite(state?.serverTime) ? state.serverTime - now() : 0;
+    render();
+  };
   const onState = event => update(event.detail);
   document.addEventListener('dbusk-radio-state', onState);
   if (initialState) update(initialState);

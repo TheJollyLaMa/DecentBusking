@@ -85,3 +85,33 @@ test('jukeloop keeps the radio quiet during the video and publishes the shared s
   const state = buildRadioState({ playlist: [], ...shown });
   assert.equal(state.activeShow.watchParty.videoStartedAt, start + 2000);
 });
+
+test('a restarted worker resumes the watch party from its checkpoint instead of starting over', async t => {
+  const { restoreWatchParty } = await import('../js/watch-party-plan.mjs');
+  const { JukeLoopSession } = await import('../discord-bot/jukeloop.js');
+  const videoStartedAt = start + 120_000;
+  const record = { schemaVersion: 1, eventId: party.id, phase: 'video', videoStartedAt };
+  assert.equal(restoreWatchParty(record, { events: [party], now: start + 300_000 }).videoStartedAt, videoStartedAt);
+  assert.equal(restoreWatchParty(record, { events: [party], now: videoStartedAt + 601_000 }).phase, 'outro', 'video ended while down');
+  assert.equal(restoreWatchParty({ ...record, phase: 'outro' }, { events: [party], now: start + 900_000 }).phase, 'done');
+  assert.equal(restoreWatchParty(record, { events: [{ ...party, status: 'cancelled' }], now: start + 300_000 }), null);
+
+  const saved = [];
+  let release;
+  const store = { restore: () => new Promise(resolve => { release = () => resolve(record); }), save: async value => { saved.push(value); return 'ipfs://x'; } };
+  const player = new EventEmitter();
+  player.state = { status: 'idle' }; player.stop = () => {};
+  const session = new JukeLoopSession({ schedule: [], audioPlayer: player, client: {}, watchPartyStore: store });
+  t.after(() => session.destroy());
+  session.livePerformanceEvents = [party];
+  session._sendPlaybackNotice = () => {};
+  session._advanceWatchParty({ now: start + 300_000 });
+  assert.equal(session._watchParty, null, 'no fresh lead-in before the checkpoint is read');
+  const restoring = session._restoreWatchParty();
+  release();
+  await restoring;
+  assert.equal(session.getShowState(start + 300_000).activeShow.watchParty.videoStartedAt, videoStartedAt);
+  session._advanceWatchParty({ now: videoStartedAt + 600_000 });
+  await session._watchPartySave;
+  assert.deepEqual(saved.map(item => item.phase), ['outro']);
+});

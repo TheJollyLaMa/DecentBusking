@@ -62,7 +62,7 @@ import {
   rankWeeklyTopTenTracks,
   nextProtectedLiveStart,
 } from '../js/radio-schedule.mjs';
-import { advanceWatchParty, applyWatchPartyShow, upcomingWatchParty, WATCH_PARTY_TYPE } from '../js/watch-party-plan.mjs';
+import { advanceWatchParty, applyWatchPartyShow, restoreWatchParty, upcomingWatchParty, watchPartyRecord, WATCH_PARTY_TYPE } from '../js/watch-party-plan.mjs';
 import { mediaTypeFor, isDiscordAttachmentWithinLimit } from './media.js';
 import { createPlaylistShow } from './playlist-show.js';
 import { playlistTrackReason, radioPlaylistDefinition } from '../js/radio-playlists.mjs';
@@ -864,7 +864,7 @@ export class JukeLoopSession {
    */
     constructor({ voiceChannel, textChannel, client, ipfsGateway, onTerminalDisconnect, djuke, devertPlayback,
       schedule, livePerformanceEvents, getRadioSchedule, audioPlayer, createStream, mainRadioAdStateStore, restoreMainRadioAdState, saveMainRadioAdState,
-      topTenHype, topTenHypeStore, playlistShow, playlistShowStore, isContentAllowed = () => true,
+      topTenHype, topTenHypeStore, playlistShow, playlistShowStore, watchPartyStore, isContentAllowed = () => true,
       audioReadyTimeoutMs = NEXT_TRACK_READY_TIMEOUT_MS, websitePlayback = false, durationBackfill, publicBroadcast }) {
     this.websitePlayback = websitePlayback;
     this.publicBroadcast = publicBroadcast;
@@ -912,6 +912,10 @@ export class JukeLoopSession {
     this._unbookedLiveFallbackTask = null;
     this._activeShowKey = null;
     this._watchParty = null;
+    this._watchPartyStore = watchPartyStore || null;
+    // Until the checkpoint is read, a restart must not begin a fresh lead-in over a party already under way.
+    this._watchPartyRestored = !this._watchPartyStore;
+    this._watchPartySave = Promise.resolve();
     this._scheduleWatcher = null;
     this._started = false;
     this._currentPaid = null;
@@ -1133,6 +1137,7 @@ export class JukeLoopSession {
     if (this._destroyed) return;
     this._started = true;
     await this._ensureMainRadioAdState();
+    await this._restoreWatchParty();
     this._syncScheduledShow({ requestPlayback: false });
     this._scheduleWatcher = setInterval(() => {
       this._syncScheduledShow();
@@ -1258,13 +1263,35 @@ export class JukeLoopSession {
   }
 
   /** Step the watch party: song ends → commercial → video (radio quiet) → commercial → radio. */
+  async _restoreWatchParty() {
+    if (this._watchPartyRestored) return;
+    try {
+      const record = await Promise.race([this._watchPartyStore.restore(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timed out')), 15_000).unref?.())]);
+      this._watchParty = restoreWatchParty(record, { events: this.livePerformanceEvents, now: Date.now() });
+      if (this._watchParty) console.log(`[watch-party] Resumed ${this._watchParty.event.id} in the ${this._watchParty.phase} phase.`);
+    } catch (error) {
+      console.warn('[watch-party] Checkpoint unavailable; a party in progress restarts its lead-in:', error.message);
+    }
+    this._watchPartyRestored = true;
+  }
+
+  _checkpointWatchParty(state) {
+    if (!this._watchPartyStore) return;
+    const record = watchPartyRecord(state);
+    this._watchPartySave = this._watchPartySave.then(() => this._watchPartyStore.save(record))
+      .catch(error => console.warn('[watch-party] Checkpoint failed; a restart would restart this party:', error.message));
+  }
+
   _advanceWatchParty({ adEnded = false, now = Date.now() } = {}) {
+    if (!this._watchPartyRestored) return;
     const previous = this._watchParty;
     const baseShowType = this._resolveBaseShow(now).type;
     const next = advanceWatchParty(previous, { events: this.livePerformanceEvents, now, adEnded,
       baseShowType, playing: !!this._nowPlaying });
     this._watchParty = next;
     if (next?.phase === previous?.phase) return;
+    this._checkpointWatchParty(next);
     const title = (next || previous).event.videoTitle;
     if (next?.phase === 'lead-in') {
       this._sendPlaybackNotice(`📺 **Watch party: ${title}** begins after this song and one commercial.`);
