@@ -101,3 +101,26 @@ export function advanceWatchParty(state, { events, baseShowType, now = Date.now(
   if (adEnded || (!playing && now - idleSince >= WATCH_PARTY_AD_WAIT_MS)) return { ...state, phase: 'done', since: now };
   return { ...state, idleSince };
 }
+
+/** The small record the worker checkpoints at each phase change, so a restart or deploy resumes the party. */
+export function watchPartyRecord(state, now = Date.now()) {
+  if (!state) return { schemaVersion: 1, eventId: null, savedAt: new Date(now).toISOString() };
+  return { schemaVersion: 1, eventId: state.event.id, phase: state.phase,
+    ...(Number.isFinite(state.videoStartedAt) ? { videoStartedAt: state.videoStartedAt } : {}), savedAt: new Date(now).toISOString() };
+}
+
+/** Rebuilds the party after a worker restart. The video keeps its original start so viewers are not rewound. */
+export function restoreWatchParty(record, { events, now = Date.now() } = {}) {
+  if (record?.schemaVersion !== 1 || !record.eventId) return null;
+  const event = (Array.isArray(events) ? events : []).find(item => item.id === record.eventId);
+  if (!live(event) || now >= Date.parse(event.endUtc)) return null;
+  if (record.phase === 'lead-in') return { event, phase: 'lead-in', since: now, idleSince: now };
+  if (record.phase === 'video' && Number.isFinite(record.videoStartedAt)) {
+    return now < record.videoStartedAt + event.videoSeconds * 1000
+      ? { event, phase: 'video', since: now, videoStartedAt: record.videoStartedAt, idleSince: null }
+      : { event, phase: 'outro', since: now, idleSince: now, videoStartedAt: record.videoStartedAt };
+  }
+  // The closing commercial is not repeated after a restart; the radio just carries on.
+  if (['outro', 'done'].includes(record.phase)) return { event, phase: 'done', since: now };
+  return null;
+}

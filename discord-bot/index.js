@@ -900,6 +900,14 @@ async function main() {
     beforeUpload: checkpointMirror ? (bytes, options) => checkpointMirror.mirror(bytes, options) : undefined,
     serialize: value => value, deserialize: value => value,
   }) : null;
+  config.watchPartyStore = config.pinataJwt ? createPinataStateStore({
+    ...config.checkpointStorage, pinataJwt: config.pinataJwt, uploadUrl: config.pinataApiUrl,
+    filesApiUrl: config.pinataFilesApiUrl, gateway: config.ipfsGateway,
+    name: 'decentbusking-watch-party.json', restoreLatestOnly: true,
+    tags: { app: 'decentbusking', kind: 'watch-party', schema: '1' },
+    beforeUpload: checkpointMirror ? (bytes, options) => checkpointMirror.mirror(bytes, options) : undefined,
+    serialize: value => value, deserialize: value => value,
+  }) : null;
   const walletMigrationStore = process.env.WALLET_MIGRATION_ENABLED === 'true'
     ? (await import('./wallet-migration-store.js')).createWalletMigrationStore({
       file: process.env.WALLET_MIGRATION_STORAGE_PATH, deployment: process.env.WALLET_MIGRATION_DEPLOYMENT,
@@ -3743,6 +3751,7 @@ async function startWebsiteRadio(client, config) {
       mainRadioAdStateStore: config.jukeLoopMainRadioAdStore,
       topTenHypeStore: config.topTenHypeStore,
       playlistShowStore: config.playlistShowStore,
+      watchPartyStore: config.watchPartyStore,
       isContentAllowed: (track, advert) => !_contentReview || radioContentAllowed(_contentReview.apply(track), advert),
       onTerminalDisconnect: () => scheduleJukeLoopRestart(session.client, config, 'Website playback stalled'),
     });
