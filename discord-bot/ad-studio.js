@@ -24,6 +24,11 @@ export const STARTER_AD = {
   ],
   music: { tokenId: 201, name: 'Wonderful', artist: 'withinthevacuum',
     cid: 'bafybeigrd7kyxqvs3gw45xpzxt2wacchm5vxkgpc7g7d53223iqrbmwqry' },
+  script: '“Wonderful” by withinthevacuum carries us forward. Together with TheJollyLaMa, we’re building new ways to play, ' +
+    'listen, and support artists on DecentBusking—from DMTv watch parties and long-form DJuke sets to live performances ' +
+    'in the Phone Booth. Pin songs to IPFS or bring musicians and voters through referrals, and join campaigns supporting ' +
+    'artists and the platform. Then step into Decent Canopy to find a project, take part, and help it grow. Come make ' +
+    'something wonderful with us.',
   brief: 'A collaborative DVert from TheJollyLaMa and withinthevacuum, with withinthevacuum\'s song "Wonderful" ' +
     'playing underneath. Share our newest progress on DecentBusking: DMTv watch parties, long-form songs on DJuke, ' +
     'live sets from the Phone Booth, and campaigns that pay USDC, ETH and supporter tokens for pinning songs to IPFS ' +
@@ -147,7 +152,8 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       if (action === 'new') {
         id = randomBytes(6).toString('hex');
         draft = state.drafts[id] = { id, ...structuredClone(STARTER_AD), seeds: SEED_ADS.map(s => ({ cid: s.cid, images: true, audio: false })),
-          script: '', scriptNote: '', voice: null, status: 'draft', spend: { scriptTokens: 0, voiceCharacters: 0, runwayCredits: 0 },
+          script: STARTER_AD.script, scriptNote: '', voice: null, status: 'draft',
+          spend: { scriptTokens: 0, voiceCharacters: 0, runwayCredits: 0 },
           createdAt: new Date(now()).toISOString() };
       } else draft = draftOf(id);
       if (action === 'save' || action === 'script') {
