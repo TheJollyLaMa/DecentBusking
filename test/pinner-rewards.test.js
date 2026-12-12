@@ -149,10 +149,48 @@ test('local pinning imports a hash-verified gateway CAR when the DHT cannot find
   assert.ok(imported.requests.includes(`https://gateway.pinata.cloud/ipfs/${root}?format=car&dag-scope=all`));
   assert.ok(imported.requests.some(url => url === 'http://127.0.0.1:5001/api/v0/dag/import?pin-roots=true'));
   const wrongRoot = await run({ importedRoot: 'bafkreiafo5gq6gwkoyvpeg4omvgxvo2dcj3s3wbh2m4qtld5jk4mjhpv4u' });
-  assert.match(wrongRoot.result.failures[0].error, /timeout; verified gateway copy failed: gateway CAR root does not match/);
+  assert.match(wrongRoot.result.failures[0].error,
+    /timeout; verified gateway copy failed: gateway\.pinata\.cloud gateway CAR root does not match, ipfs\.filebase\.io /);
   const disabled = await run({ carGatewayUrl: '' });
   assert.equal(disabled.result.failures[0].error, 'The operation was aborted due to timeout');
   assert.ok(!disabled.requests.some(url => url.includes('gateway')));
+});
+
+test('an unadvertised CID races the gateways instead of holding the run for the pin timeout (#573)', async () => {
+  const { pinCommunityManifest } = await import(moduleUrl);
+  const held = 'bafkreiafo5gq6gwkoyvpeg4omvgxvo2dcj3s3wbh2m4qtld5jk4mjhpv4u';
+  const manifest = { schemaVersion: 1, entries: [{ cid: held }, { cid: root }] };
+  const pinned = new Set();
+  const requests = [];
+  const started = Date.now();
+  const result = await pinCommunityManifest({ manifest, provider: 'local', gatewayAfterMs: 20, pinTimeoutMs: 60_000,
+    fetchImpl: async (url, options = {}) => {
+      requests.push(url);
+      if (url.includes('/pin/add')) {
+        if (url.includes(held)) { pinned.add(held); return new Response('{}'); }
+        // Nobody advertises this CID: pin/add keeps searching until the race cancels it.
+        return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason)));
+      }
+      if (url.startsWith('https://gateway.pinata.cloud/')) return new Response('forbidden', { status: 403 });
+      if (url.startsWith('https://ipfs.filebase.io/')) {
+        return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'application/vnd.ipld.car' } });
+      }
+      if (url.includes('/dag/import')) {
+        await new Response(options.body).arrayBuffer();
+        pinned.add(root);
+        return new Response(`${JSON.stringify({ Root: { Cid: { '/': root }, PinErrorMsg: '' } })}\n`);
+      }
+      if (url.includes('/pin/ls')) {
+        const cid = new URL(url).searchParams.get('arg');
+        return new Response(JSON.stringify({ Keys: pinned.has(cid) ? { [cid]: { Type: 'recursive' } } : {} }));
+      }
+      throw new Error(`Unexpected request ${url}`);
+    } });
+  assert.deepEqual(result.successes, [held, root]);
+  assert.ok(Date.now() - started < 5000, 'the orphaned CID did not wait out the pin timeout');
+  assert.ok(!requests.some(url => url.startsWith('https://') && url.includes(held)), 'held CIDs never touch a gateway');
+  assert.ok(requests.includes(`https://gateway.pinata.cloud/ipfs/${root}?format=car&dag-scope=all`), 'Pinata tried first');
+  assert.ok(requests.includes(`https://ipfs.filebase.io/ipfs/${root}?format=car&dag-scope=all`), 'a 403 falls through to Filebase');
 });
 
 test('the community sync helper pins new manifest content and fails explicitly when the manifest is unavailable', async () => {

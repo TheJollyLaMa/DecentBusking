@@ -62,12 +62,16 @@ reward proofs never use any of those secrets and do not trust mirror acks.
    enrolls you, removes pins or claims a reward. For a different hosted worker,
    set `DBUSK_SERVICE_URL`; `IPFS_API_URL` must remain loopback. Keep the helper
    and IPFS Desktop running; arrange your own login/startup service if needed.
-   New Pinata uploads are often not advertised on the DHT. When `pin/add` does
-   not finish within 30 s, the helper (and the browser's local pin flow) fetches
-   a trustless CAR from `https://gateway.pinata.cloud/ipfs/<cid>?format=car`,
-   imports it with `dag/import?pin-roots=true` (Kubo hash-verifies every block)
-   and requires the CAR root to equal the manifest CID. Set
-   `PINNER_CAR_GATEWAY` to use another trustless gateway.
+   New Pinata uploads are often not advertised on the DHT. If `pin/add` has
+   not finished after 6 s (or fails), the helper and the browser's local pin
+   flow race it with a trustless CAR copy from `https://gateway.pinata.cloud`,
+   then `https://ipfs.filebase.io` (`/ipfs/<cid>?format=car`). A gateway that
+   doesn't answer within 20 s, or returns 403/429, falls through to the next.
+   The CAR is imported with `dag/import?pin-roots=true` (Kubo hash-verifies
+   every block) and its root must equal the manifest CID. The first path to
+   finish wins; errors name every source tried. CIDs already on your node pin
+   at once and never touch a gateway. Set `PINNER_CAR_GATEWAY` to a
+   comma-separated list to use other trustless gateways.
 
 ### Reachability and browser setup
 
