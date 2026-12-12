@@ -79,7 +79,8 @@ async function main() {
     return;
   }
   const poll = createCommunityPinnerClient({ serviceUrl: process.env.DBUSK_SERVICE_URL || undefined,
-    ipfsApiUrl: process.env.IPFS_API_URL || undefined, carGatewayUrl: process.env.PINNER_CAR_GATEWAY || undefined });
+    ipfsApiUrl: process.env.IPFS_API_URL || undefined, carGatewayUrl: process.env.PINNER_CAR_GATEWAY
+      ? process.env.PINNER_CAR_GATEWAY.split(',').map(value => value.trim()).filter(Boolean) : undefined });
   do {
     try {
       const result = await poll();
