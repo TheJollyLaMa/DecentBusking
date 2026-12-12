@@ -251,7 +251,21 @@ function readPaidSpots() {
   return records;
 }
 
+// The left ankh dropdown lives in the header's shadow DOM and opens via inline display; flag it so CSS can lift the header above the DMTv panel.
+function watchLeftAnkhMenu(tries = 20) {
+  const menu = globalThis.document?.querySelector?.('decent-header')?.shadowRoot
+    ?.querySelector('app-title')?.shadowRoot?.querySelector('.ankh-left .dropdown-menu');
+  if (!menu) {
+    if (tries > 0) setTimeout(() => watchLeftAnkhMenu(tries - 1), 500)?.unref?.();
+    return;
+  }
+  const sync = () => document.body.classList.toggle('ankh-menu-open', menu.style.display === 'block');
+  new MutationObserver(sync).observe(menu, { attributes: true, attributeFilter: ['style'] });
+  sync();
+}
+
 export function initDmtv() {
+  watchLeftAnkhMenu();
   const byId = id => document.getElementById(id);
   const tab = byId('dmtv-tab');
   const panel = byId('dmtv-panel');
