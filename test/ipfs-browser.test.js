@@ -134,7 +134,7 @@ test('browser uploader retries transient upload failures and reports progress', 
     assert.equal(await upload(new File(['abc'], 'song.mp3', { type: 'audio/mpeg' }), {
       onProgress: event => progress.push(Math.round(event.progress * 100)),
     }), 'ipfs://bafyretry');
-    assert.equal(signed.length, 2);
+    assert.equal(signed.length, 1, 'one wallet signature covers the retry');
     assert.equal(uploads, 2);
     assert.ok(progress.includes(50));
   } finally {
@@ -167,4 +167,42 @@ test('image uploads are relabelled to the type their bytes actually contain', as
   assert.equal(await normalizeImageFileType(correct), correct);
   const audio = new File([jpegBytes], 'song.mp3', { type: 'audio/mpeg' });
   assert.equal(await normalizeImageFileType(audio), audio);
+});
+
+test('a restarting upload service (#426) is retried patiently with one signature before any error', async () => {
+  const { createBrowserIpfsUploader } = await import(moduleUrl);
+  const setup = failures => {
+    const calls = { sign: 0, fetch: 0 };
+    const upload = createBrowserIpfsUploader({
+      provider: 'pinata', serviceUrl: 'https://worker.example', serviceWaitMs: [1, 1, 1],
+      signer: { signMessage: async () => { calls.sign++; return '0xsigned'; } },
+      address: '0x1111111111111111111111111111111111111111', origin: 'https://busking.example',
+      fetchImpl: async url => {
+        if (url.endsWith('/api/ipfs/upload-url')) {
+          if (calls.fetch++ < failures) {
+            if (calls.fetch === 2) return new Response('<html>Bad gateway</html>', { status: 502 });
+            throw new TypeError('Failed to fetch');
+          }
+          return new Response(JSON.stringify({ url: 'https://uploads.example/1' }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ data: { cid: 'bafywoke' } }), { status: 200 });
+      },
+    });
+    return { upload, calls };
+  };
+  const originalXHR = global.XMLHttpRequest;
+  global.XMLHttpRequest = undefined;
+  try {
+    const woke = setup(3);
+    const notes = [];
+    assert.equal(await woke.upload(new File(['abc'], 'song.mp3', { type: 'audio/mpeg' }), { onStatus: note => notes.push(note) }), 'ipfs://bafywoke');
+    assert.deepEqual(woke.calls, { sign: 1, fetch: 4 });
+    assert.deepEqual(notes, [1, 2, 3].map(n => `The upload service is waking up… retrying (${n}/3)`));
+    const down = setup(99);
+    await assert.rejects(down.upload(new File(['abc'], 'song.mp3', { type: 'audio/mpeg' })),
+      /Couldn’t reach the upload service \(step 1\/2\) — Failed to fetch\. The service may be restarting; wait a minute and retry/);
+    assert.deepEqual(down.calls, { sign: 1, fetch: 4 });
+  } finally {
+    global.XMLHttpRequest = originalXHR;
+  }
 });

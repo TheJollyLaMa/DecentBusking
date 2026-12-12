@@ -5,6 +5,7 @@ import { createAdStudio } from './ad-studio.js';
 import { createLiveBookings } from './live-bookings.js';
 import { createWatchPartyBookings } from './watch-party-bookings.js';
 import { createWatchPartyVotes } from './watch-party-votes.js';
+import { releaseWatchPartyWindow } from '../js/watch-party-plan.mjs';
 import { createLiveAudioService, createLiveAudioWatchdogTick } from './live-audio.js';
 import { createLiveFeedback, parseTrustedProxyHops } from './live-feedback.js';
 import { createListenerTelemetry } from './live-listener-telemetry.js';
@@ -3799,6 +3800,15 @@ async function startWebsiteRadio(client, config) {
       onWatchPartyPlayed: async report => {
         await config.watchPartyVotes?.recordAiring(report.eventId).catch(error => console.warn('[watch-party-votes] Airing not counted:', error.message));
         return config.watchPartyBookings?.reportPlayed(report);
+      },
+      onWatchPartyDone: async ({ eventId, now }) => {
+        if (!liveScheduleReady || !liveScheduleStore) return;
+        const events = releaseWatchPartyWindow(livePerformanceEvents, eventId, now);
+        if (!events) return;
+        const uri = await liveScheduleStore.save({ events, weeklySchedule: liveWeeklySchedule });
+        if (!/^ipfs:\/\//.test(uri || '')) throw new Error('Live schedule checkpoint did not confirm');
+        livePerformanceEvents = events;
+        updateJukeLoopRadioSchedule({ events, schedule: defaultRadioSchedule(liveWeeklySchedule) });
       },
       isContentAllowed: (track, advert) => !_contentReview || radioContentAllowed(_contentReview.apply(track), advert),
       onTerminalDisconnect: () => scheduleJukeLoopRestart(session.client, config, 'Website playback stalled'),

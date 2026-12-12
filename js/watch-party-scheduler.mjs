@@ -135,7 +135,12 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
     const position = Number(nowPlaying.positionMs);
     return Number.isFinite(position) ? Date.now() - position + length : Number(nowPlaying.startedAt) + length;
   };
-  document.addEventListener('dbusk-radio-state', event => { songEndsAt = songEnd(event.detail?.nowPlaying); });
+  document.addEventListener('dbusk-radio-state', event => {
+    const previous = songEndsAt;
+    songEndsAt = songEnd(event.detail?.nowPlaying);
+    // A new song changes "After this song"; small position drift does not.
+    if (dialog.open && !busy && Math.abs((songEndsAt ?? 0) - (previous ?? 0)) > 5_000) render();
+  });
 
   // Near now: one pill per full play of this video, back to back, plus jump buttons.
   function renderSoon() {
@@ -377,20 +382,34 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
     render();
   }
 
-  async function refresh() {
+  // `quiet` is the background refresh while the panel is open: no scroll jump, and a failed poll keeps the last calendar.
+  async function refresh({ quiet = false } = {}) {
     try {
       const response = await fetch(`${base}/api/watch-party/bookings`, { cache: 'no-store' });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'The scheduler is offline.');
       state = body;
-      scrollGrid = !chosen;
+      if (!quiet) scrollGrid = !chosen;
       if (!body.enabled) say('Watch party booking opens soon.');
     } catch (error) {
+      if (quiet && state) return;
       state = null;
       say(error.message, true);
     }
-    render();
+    if (!busy) render();
   }
+
+  // Keep the times moving while the panel is open: re-draw every 15 s, re-read the calendar every 30 s.
+  let ticks = 0;
+  let lastDragAt = 0;
+  let ticker = null;
+  const tick = () => {
+    if (!dialog.open) { clearInterval(ticker); ticker = null; return; }
+    if (busy || Date.now() - lastDragAt < 3_000) return;
+    if (++ticks % 2 === 0) void refresh({ quiet: true });
+    else render();
+  };
+  dialog.addEventListener('close', () => { clearInterval(ticker); ticker = null; });
 
   async function postJson(path, body) {
     const response = await fetch(`${base}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -477,7 +496,7 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
     render();
   });
   for (const target of [drop, dialog]) {
-    target.addEventListener('dragover', event => event.preventDefault());
+    target.addEventListener('dragover', event => { event.preventDefault(); lastDragAt = Date.now(); });
   }
   drop.addEventListener('drop', event => {
     event.preventDefault();
@@ -494,6 +513,9 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
     scrollGrid = true;
     render();
     void refresh();
+    clearInterval(ticker);
+    ticks = 0;
+    ticker = setInterval(tick, 15_000);
     if (localStorage.getItem(PENDING_KEY)) {
       say('Finishing your last booking…');
       confirmPending().then(booking => booking && announce(booking)).catch(error => say(error.message, true));

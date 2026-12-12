@@ -136,7 +136,8 @@ test('"Next" starts just before the song on air ends when there is time to pay',
   const late = watchPartyNextStart({ videoSeconds: 240, songEndsAt: now + 60_000, now });
   assert.deepEqual(late, { startUtc: new Date(now + 210_000).toISOString(), afterThisSong: false }, 'too close to pay: 3 min rule + margin');
   assert.equal(watchPartyNextStart({ videoSeconds: 240, now }).afterThisSong, false);
-  assert.equal(watchPartyNextStart({ videoSeconds: 240, songEndsAt: now + 5 * 60_000, now,
-    busy: [{ startUtc: new Date(now + 6 * 60_000).toISOString(), endUtc: new Date(now + 3600_000).toISOString() }] }), null);
+  assert.deepEqual(watchPartyNextStart({ videoSeconds: 240, songEndsAt: now + 5 * 60_000, now,
+    busy: [{ startUtc: new Date(now + 6 * 60_000).toISOString(), endUtc: new Date(now + 3600_000).toISOString() }] }),
+  { startUtc: new Date(now + 3600_000).toISOString(), afterThisSong: false }, 'a show in the way moves Next to when it ends');
   assert.equal(watchPartyNextStart({ videoSeconds: 40 * 60, now }), null, 'long videos need 12 hours notice');
 });
