@@ -6,7 +6,7 @@ import { formatVideoLength, parseVideoLength, youtubeDurationFromPlayer, dropped
   watchPartyVideoLink } from './youtube-video.mjs';
 import {
   WATCH_PARTY_ESCROW_ABI, WATCH_PARTY_BOOKING_MAX_SECONDS, WATCH_PARTY_HORIZON_MS, WATCH_PARTY_SLOT_STEP_MS, WATCH_PARTY_UNIT_SECONDS,
-  watchPartyPriceUnits, watchPartySlotStarts, watchPartyQuickStarts, watchPartyBookingRuleError,
+  watchPartyPriceUnits, watchPartySlotStarts, watchPartyQuickStarts, watchPartyBookingRuleError, watchPartyNextStart,
 } from './watch-party-booking.mjs';
 
 const USDC_ABI = ['function allowance(address,address) view returns(uint256)', 'function approve(address,uint256) returns(bool)',
@@ -17,7 +17,7 @@ const timeLabel = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: 
 const weekdayLabel = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
 const hourLabel = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });
 const DAY_MS = 86400_000;
-const QUICK_JUMPS = [['⚡ Next', 0], ['~15m', 15], ['~30m', 30], ['~1h', 60], ['~2h', 120]];
+const QUICK_JUMPS = [['~15m', 15], ['~30m', 30], ['~1h', 60], ['~2h', 120]];
 
 function node(tag, text, className) {
   const element = document.createElement(tag);
@@ -38,6 +38,9 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
   let video = null;
   let page = 0;
   let chosen = null;
+  // "Next" is re-timed at payment, so time spent in the dialog never pushes it past the song.
+  let chosenNext = false;
+  let songEndsAt = null;
   let busy = false;
   let lookupId = 0;
   let scrollGrid = true;
@@ -58,7 +61,7 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
   for (const [icon, text] of [
     ['💵', '$1 for every 5 minutes of video, up to 2 hours.'],
     ['🏛️', 'YouTube links, or public-domain films and clips from archive.org.'],
-    ['🎵', 'The song on air finishes, one commercial plays, then your video plays for everyone.'],
+    ['🎵', 'The song on air finishes, then your video plays for everyone. Videos over 10 minutes get one commercial before and after.'],
     ['↩️', 'If the party is cut short, you get back the part that did not play. Cancelled parties are refunded in full.'],
     ['🔟', 'After the party, half goes to the Top 10 fund and half to the Playback fund.'],
     ['🕛', 'Videos of 30 minutes or more need 12 hours notice. Book up to 14 days ahead.'],
@@ -124,7 +127,15 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
 
   const busyWindows = () => state?.busy || [];
   const pageCount = Math.floor(WATCH_PARTY_HORIZON_MS / DAY_MS / 7) + 1;
-  const choose = startUtc => { chosen = startUtc; render(); };
+  const choose = startUtc => { chosen = startUtc; chosenNext = false; render(); };
+  const nextStart = () => watchPartyNextStart({ videoSeconds: seconds(), songEndsAt, busy: busyWindows(), now: Date.now() });
+  const songEnd = nowPlaying => {
+    const length = Number(nowPlaying?.expectedMs);
+    if (!(length > 0)) return null;
+    const position = Number(nowPlaying.positionMs);
+    return Number.isFinite(position) ? Date.now() - position + length : Number(nowPlaying.startedAt) + length;
+  };
+  document.addEventListener('dbusk-radio-state', event => { songEndsAt = songEnd(event.detail?.nowPlaying); });
 
   // Near now: one pill per full play of this video, back to back, plus jump buttons.
   function renderSoon() {
@@ -134,6 +145,14 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
       : picks.length ? `⚡ Soonest · each pill is one ${formatVideoLength(length)} play` : '⚡ Soonest · nothing free soon, use the week below';
     jumps.replaceChildren();
     quick.replaceChildren();
+    const next = length ? nextStart() : null;
+    const nextJump = node('button', next?.afterThisSong ? '⚡ After this song' : '⚡ Next', 'wps-jump');
+    nextJump.type = 'button';
+    nextJump.disabled = !next;
+    if (next) nextJump.title = `${dayLabel.format(new Date(next.startUtc))} · ${timeLabel.format(new Date(next.startUtc))}`;
+    nextJump.setAttribute('aria-pressed', String(chosenNext));
+    nextJump.addEventListener('click', () => { chosen = next.startUtc; chosenNext = true; render(); });
+    jumps.append(nextJump);
     let previous = null;
     for (const [label, minutes] of QUICK_JUMPS) {
       const target = picks.find(pick => Date.parse(pick.startUtc) >= Date.now() + minutes * 60_000);
@@ -155,7 +174,7 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
       pill.addEventListener('click', () => choose(pick.startUtc));
       quick.append(pill);
     }
-    jumps.hidden = !picks.length;
+    jumps.hidden = !picks.length && !next;
   }
 
   function pageDates() {
@@ -270,7 +289,10 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
   }
 
   function render() {
-    if (!pickStillFree()) chosen = null;
+    if (chosenNext) {
+      chosen = nextStart()?.startUtc || null;
+      chosenNext = Boolean(chosen);
+    } else if (!pickStillFree()) chosen = null;
     renderSoon();
     renderWeek();
     const units = seconds() ? watchPartyPriceUnits(seconds()) : null;
@@ -279,7 +301,8 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
     const ready = Boolean(video && units && chosen && state?.enabled && !busy);
     pay.disabled = !ready;
     pay.textContent = busy ? 'Booking…' : !state?.enabled ? 'Booking opens soon'
-      : units && chosen ? `💵 Pay ${dollars(units)} USDC · ${dayLabel.format(new Date(chosen))} · ${timeLabel.format(new Date(chosen))}`
+      : units && chosen && chosenNext ? `💵 Pay ${dollars(units)} USDC · ${nextStart()?.afterThisSong ? 'after this song' : `next · ${timeLabel.format(new Date(chosen))}`}`
+        : units && chosen ? `💵 Pay ${dollars(units)} USDC · ${dayLabel.format(new Date(chosen))} · ${timeLabel.format(new Date(chosen))}`
         : units ? '🗓️ Pick a time' : 'Pick a video and a time';
   }
 
@@ -404,6 +427,7 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
 
   async function book() {
     if (busy || !video || !chosen) return;
+    if (chosenNext) chosen = nextStart()?.startUtc || chosen;
     busy = true;
     render();
     try {
@@ -433,6 +457,7 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
       say('Confirming your payment…');
       announce(await confirmPending());
       chosen = null;
+      chosenNext = false;
       await refresh();
     } catch (error) {
       say(error.shortMessage || error.reason || error.message, true);

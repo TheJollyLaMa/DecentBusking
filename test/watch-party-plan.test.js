@@ -4,8 +4,8 @@ const { EventEmitter } = require('node:events');
 
 const start = Date.parse('2026-12-20T02:00:00Z');
 const party = { id: 'wp-1', type: 'watch_party', title: 'Movie night', youtubeId: '7SYeW3I9psY',
-  videoTitle: 'Jimi Hendrix - 1969 - Live in Stockholm', videoSeconds: 600, announce: true, announceLeadMinutes: 30,
-  startUtc: new Date(start).toISOString(), endUtc: new Date(start + 600_000 + 15 * 60_000).toISOString() };
+  videoTitle: 'Jimi Hendrix - 1969 - Live in Stockholm', videoSeconds: 660, announce: true, announceLeadMinutes: 30,
+  startUtc: new Date(start).toISOString(), endUtc: new Date(start + 660_000 + 15 * 60_000).toISOString() };
 
 test('watch party waits for the song, airs a commercial, holds the radio for the video, then a commercial', async () => {
   const { advanceWatchParty, applyWatchPartyShow } = await import('../js/watch-party-plan.mjs');
@@ -22,9 +22,9 @@ test('watch party waits for the song, airs a commercial, holds the radio for the
   const show = applyWatchPartyShow(rotation, state);
   assert.equal(show.type, 'watch_party');
   assert.deepEqual([show.watchParty.youtubeId, show.watchParty.videoStartedAt], ['7SYeW3I9psY', start + 230_000]);
-  state = step(state, start + 230_000 + 600_000);
+  state = step(state, start + 230_000 + 660_000);
   assert.equal(state.phase, 'outro');
-  state = step(state, start + 230_000 + 650_000, { adEnded: true });
+  state = step(state, start + 230_000 + 710_000, { adEnded: true });
   assert.equal(state.phase, 'done');
   assert.equal(applyWatchPartyShow(rotation, state), rotation);
   assert.equal(step(state, Date.parse(party.endUtc)), null);
@@ -53,7 +53,7 @@ test('calendar accepts a watch party only with a valid video and no overlapping 
   const { upsertLivePerformanceEvent, validateRadioProgrammingConflicts } = await import('../js/radio-schedule.mjs');
   const now = start - 86_400_000;
   const [saved] = upsertLivePerformanceEvent([], party, { now });
-  assert.deepEqual([saved.type, saved.youtubeId, saved.videoSeconds], ['watch_party', '7SYeW3I9psY', 600]);
+  assert.deepEqual([saved.type, saved.youtubeId, saved.videoSeconds], ['watch_party', '7SYeW3I9psY', 660]);
   assert.throws(() => upsertLivePerformanceEvent([], { ...party, youtubeId: 'nope' }, { now }), /watch party video/);
   const show = { id: 'hour', type: 'playlist_show', playlistId: 'songs-awaiting-your-vote', title: 'Hour',
     startUtc: party.startUtc, endUtc: new Date(start + 3_600_000).toISOString() };
@@ -65,6 +65,22 @@ test('Discord reminder names the watch party video', async () => {
   const text = announcementContent({ event: party, reason: 'Come watch.', mentions: { everyone: false, roles: [] }, voiceUrl: 'v' });
   assert.match(text, /📺 \*\*Movie night\*\*/);
   assert.match(text, /Now showing: Jimi Hendrix - 1969 - Live in Stockholm/);
+});
+
+test('a party of 10 minutes or less skips both commercials', async () => {
+  const { advanceWatchParty, applyWatchPartyShow, restoreWatchParty } = await import('../js/watch-party-plan.mjs');
+  const short = { ...party, videoSeconds: 600 };
+  const step = (state, at, extra = {}) => advanceWatchParty(state, { events: [short], baseShowType: 'normal_rotation', now: at, ...extra });
+  let state = step(null, start + 1000, { playing: true });
+  assert.equal(state.phase, 'lead-in', 'the song on air still finishes');
+  assert.equal(applyWatchPartyShow({ type: 'normal_rotation' }, state).label, 'Watch party after this song');
+  state = step(state, start + 90_000, { playing: true, trackEnded: true });
+  assert.equal(state.phase, 'video', 'the video follows the song without a commercial');
+  assert.equal(state.videoStartedAt, start + 90_000);
+  assert.equal(step(state, start + 90_000 + 600_000).phase, 'done', 'the radio follows the video without a commercial');
+  assert.equal(step(null, start + 1000).phase, 'video', 'an idle radio hands over at once');
+  assert.equal(restoreWatchParty({ schemaVersion: 1, eventId: short.id, phase: 'video', videoStartedAt: start },
+    { events: [short], now: start + 601_000 }).phase, 'done');
 });
 
 test('jukeloop keeps the radio quiet during the video and publishes the shared start', async t => {
@@ -97,7 +113,7 @@ test('a restarted worker resumes the watch party from its checkpoint instead of 
   const videoStartedAt = start + 120_000;
   const record = { schemaVersion: 1, eventId: party.id, phase: 'video', videoStartedAt };
   assert.equal(restoreWatchParty(record, { events: [party], now: start + 300_000 }).videoStartedAt, videoStartedAt);
-  assert.equal(restoreWatchParty(record, { events: [party], now: videoStartedAt + 601_000 }).phase, 'outro', 'video ended while down');
+  assert.equal(restoreWatchParty(record, { events: [party], now: videoStartedAt + 661_000 }).phase, 'outro', 'video ended while down');
   assert.equal(restoreWatchParty({ ...record, phase: 'outro' }, { events: [party], now: start + 900_000 }).phase, 'done');
   assert.equal(restoreWatchParty(record, { events: [{ ...party, status: 'cancelled' }], now: start + 300_000 }), null);
 
@@ -116,7 +132,7 @@ test('a restarted worker resumes the watch party from its checkpoint instead of 
   release();
   await restoring;
   assert.equal(session.getShowState(start + 300_000).activeShow.watchParty.videoStartedAt, videoStartedAt);
-  session._advanceWatchParty({ now: videoStartedAt + 600_000 });
+  session._advanceWatchParty({ now: videoStartedAt + 660_000 });
   await session._watchPartySave;
   assert.deepEqual(saved.map(item => item.phase), ['outro']);
 });

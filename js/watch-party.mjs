@@ -1,6 +1,7 @@
 import { setWatchPartyHold, getRadioStateSnapshot } from './radio-sync.js?v=20261030-ad-cutoff';
 import { radioListenerId } from './radio-client.mjs?v=20261123-wallet-votes';
 import { archiveVideoUrl, watchPartyThumbnail } from './youtube-video.mjs';
+import { watchPartyHasAds } from './watch-party-plan.mjs';
 
 // Driven by the radio state: the worker decides when the song, commercials and video happen for everyone.
 const OPACITY_KEY = 'dbusk-watch-party-opacity';
