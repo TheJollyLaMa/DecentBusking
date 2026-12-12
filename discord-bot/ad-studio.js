@@ -1,9 +1,11 @@
-// Admin AI DVert studio: brief → script → narration in the admin's cloned voice. Later steps (visuals,
-// assembly, mint queue) are added as the first collaborative ad is walked through.
-import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+// Admin AI DVert studio: brief → script → narration in the admin's cloned voice → rainforest scenes →
+// an assembled MP4 (bird loop, voice, musical finale, rolling credits) → the owner mint queue.
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { normalizeAdCredits } from '../js/ad-credits.mjs';
+import { normalizeAdCredits, rollingAdCreditText } from '../js/ad-credits.mjs';
+import { canBurnCredits, renderAdVideo } from './ad-render.js';
+import { generateRunwayArt, RUNWAY_CREDITS_PER_ART } from './community-poster.js';
 import { normalizeMediaCid } from './media.js';
 
 export function buildAdStudioAdminMessage({ address, origin, issuedAt }) {
@@ -28,6 +30,8 @@ export const STARTER_AD = {
   music: { tokenId: 201, name: 'Wonderful', artist: 'withinthevacuum',
     cid: 'bafybeigrd7kyxqvs3gw45xpzxt2wacchm5vxkgpc7g7d53223iqrbmwqry' },
   rollingCredits: true,
+  scenes: [{ uri: 'ipfs://bafkreidnftk6k43uhi6cjlmjukgpqdswpuqpoj633g6ax4d6cmukp57lxq', file: '', kind: 'image',
+    label: 'DecentCanopy art' }],
   script: 'Listen closely... here in the Decent Canopy, ideas are taking root. The Creator Map reveals a living network: ' +
     'our projects, their repositories and contracts, and the creators and supporters helping them grow. ' +
     'In time, other agencies and DAOs may join this habitat. For now, you can nurture it: invite musicians and voters ' +
@@ -50,6 +54,25 @@ export const STARTER_AD = {
       'never ask Runway to invent UI text or buttons. End on a wide, joyful canopy as Wonderful swells with the birds.',
   },
 };
+
+/** Story beats for Runway stills, in order: Jolly walks into the canopy and out onto the wide finale. */
+export const SCENE_BEATS = [
+  'Entering the rainforest at dawn, a small llama explorer on a mossy path, birds in the mist',
+  'Deep canopy where giant trees are glowing project nodes joined by luminous vines',
+  'A sunlit clearing where creators and supporters gather around a glowing seed being planted',
+  'Wide joyful canopy panorama at golden hour, birds rising, everything in bloom',
+];
+export const MAX_SCENES = 8;
+const SCENE_FILE = /^[0-9a-f]{12}-[0-9a-f]{8}\.(png|jpg)$/;
+const MEDIA_TYPES = { mp3: 'audio/mpeg', png: 'image/png', jpg: 'image/jpeg', mp4: 'video/mp4' };
+
+export function scenePrompt(draft, nudge = '') {
+  const index = (draft.scenes || []).filter(s => s.file).length;
+  const beat = clean(nudge, 300) || SCENE_BEATS[index % SCENE_BEATS.length];
+  const tail = ` Scene: ${beat}. Cinematic 16:9 still, lush psychedelic rainforest in the colours and motifs of @canopy. ` +
+    'No text, letters, logos, user interface or screens.';
+  return `${clean(draft.production?.visualDirection, 1000 - tail.length)}${tail}`.slice(0, 1000);
+}
 
 export const SCRIPT_MAX_WORDS = 80;
 export const adScriptWordLimit = production => Math.floor(
@@ -101,10 +124,12 @@ export async function writeAdScript({ draft, apiKey, model = 'gpt-5.4-mini', fet
 }
 
 export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', elevenLabsApiKey = '',
-  model = 'gpt-5.4-mini', fetchImpl = fetch, now = () => Date.now() } = {}) {
+  runwayApiKey = '', runwayReserve = 150, model = 'gpt-5.4-mini', fetchImpl = fetch, now = () => Date.now(),
+  generateArt = generateRunwayArt, render = renderAdVideo, burnCredits = canBurnCredits } = {}) {
   const statePath = join(dir, 'state.json');
   let state = { schemaVersion: 1, drafts: {} };
   let busy = false;
+  let creditsBurn = null;
   const ready = (async () => {
     await mkdir(dir, { recursive: true });
     try { state = JSON.parse(await readFile(statePath, 'utf8')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -126,7 +151,49 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     if (!draft) throw new Error('Unknown ad draft');
     return draft;
   };
-  const view = draft => ({ ...draft, voice: draft.voice ? { ...draft.voice, url: `/api/ad-studio/audio/${draft.voice.file}` } : null });
+  const mediaUrl = file => `/api/ad-studio/media/${file}`;
+  const renderInputs = draft => createHash('sha256').update(JSON.stringify([draft.voice?.file, draft.music?.cid,
+    draft.production, draft.scenes, draft.collaborators, draft.rollingCredits])).digest('hex').slice(0, 16);
+  const view = draft => ({ ...draft,
+    voice: draft.voice ? { ...draft.voice, url: `/api/ad-studio/audio/${draft.voice.file}` } : null,
+    scenes: (draft.scenes || []).map(s => s.file ? { ...s, url: mediaUrl(s.file) } : s),
+    render: draft.render ? { ...draft.render, url: mediaUrl(draft.render.file), stale: draft.render.inputs !== renderInputs(draft) } : null });
+  const forget = async file => { if (file) await unlink(join(dir, file)).catch(() => {}); };
+
+  async function paintScene(draft, nudge) {
+    if (!runwayApiKey) throw new Error('Runway is not connected on the worker');
+    if ((draft.scenes || []).length >= MAX_SCENES) throw new Error(`Up to ${MAX_SCENES} scenes per ad; remove one first`);
+    const seed = draft.production?.visualSeedUri;
+    const art = await generateArt({ apiKey: runwayApiKey, promptText: scenePrompt(draft, nudge), ratio: '1920:1080',
+      fetchImpl, reserve: runwayReserve, tags: ['app:decentbusking', `dvert:${draft.id}`],
+      referenceImages: seed ? [{ uri: `https://gateway.pinata.cloud/ipfs/${normalizeMediaCid(seed)}`, tag: 'canopy' }] : [] });
+    const file = `${draft.id}-${randomBytes(4).toString('hex')}.${/jpe?g/.test(art.type) ? 'jpg' : 'png'}`;
+    await writeFile(join(dir, file), art.bytes);
+    const credits = Number(art.creditsSpent) || RUNWAY_CREDITS_PER_ART;
+    draft.scenes = [...(draft.scenes || []), { uri: '', file, kind: 'image',
+      label: clean(nudge, 60) || `Runway scene ${draft.scenes?.length + 1 || 1}`, credits }];
+    draft.spend.runwayCredits += credits;
+  }
+
+  async function assemble(draft) {
+    if (!draft.voice) throw new Error('Narrate the script first');
+    if (!draft.music?.cid) throw new Error('Choose the music bed first');
+    if (!draft.production) throw new Error('Save the sound and scene cues first');
+    const scenes = (draft.scenes || []).length ? draft.scenes
+      : draft.production.visualSeedUri ? [{ uri: draft.production.visualSeedUri, kind: 'image' }] : [];
+    if (!scenes.length) throw new Error('Add at least one scene');
+    const creditsText = draft.rollingCredits && draft.collaborators?.length ? rollingAdCreditText(draft) : '';
+    if (creditsText && !await (creditsBurn ??= burnCredits())) {
+      throw new Error("This worker's ffmpeg cannot draw text; turn off rolling credits or install ffmpeg with libfreetype");
+    }
+    const file = `${draft.id}-${randomBytes(4).toString('hex')}.mp4`;
+    const out = await render({ production: draft.production, musicCid: normalizeMediaCid(draft.music.cid),
+      narrationPath: join(dir, draft.voice.file), creditsText, out: join(dir, file), fetchImpl,
+      scenes: scenes.map(s => s.file ? { kind: s.kind, path: join(dir, s.file) } : { kind: s.kind, cid: normalizeMediaCid(s.uri) }) });
+    await forget(draft.render?.file);
+    draft.render = { file, bytes: out.bytes, voiceSeconds: out.voiceSeconds, seconds: draft.production.durationSeconds,
+      credits: !!creditsText, scenes: scenes.length, at: new Date(now()).toISOString(), inputs: renderInputs(draft) };
+  }
 
   async function voices() {
     const { voices: list = [] } = await (await eleven('voices')).json();
@@ -162,11 +229,12 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
   async function inbox() {
     await ready;
     return { seeds: SEED_ADS, starter: STARTER_AD, scriptMaxWords: SCRIPT_MAX_WORDS,
-      capabilities: { script: !!openaiApiKey, voice: !!elevenLabsApiKey, visuals: false, assemble: false },
+      capabilities: { script: !!openaiApiKey, voice: !!elevenLabsApiKey, visuals: !!runwayApiKey, assemble: true },
+      runway: { creditsPerScene: RUNWAY_CREDITS_PER_ART, reserve: runwayReserve }, sceneBeats: SCENE_BEATS,
       drafts: Object.values(state.drafts).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(view) };
   }
 
-  async function command({ action, id, draft: input = {}, voiceId } = {}) {
+  async function command({ action, id, draft: input = {}, voiceId, sceneNote } = {}) {
     await ready;
     if (busy) throw new Error('The studio is busy with another step');
     busy = true;
@@ -180,9 +248,11 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
           createdAt: new Date(now()).toISOString() };
       } else draft = structuredClone(draftOf(id));
       if (action === 'starter') {
-        Object.assign(draft, structuredClone(STARTER_AD), { voice: null });
+        const { scenes, ...starter } = structuredClone(STARTER_AD);
+        Object.assign(draft, starter, { voice: null });
+        if (!draft.scenes?.length) draft.scenes = scenes;
       }
-      if (['save', 'script', 'voice'].includes(action)) {
+      if (['save', 'script', 'voice', 'scene', 'render'].includes(action)) {
         let musicChanged = false;
         if (input.title !== undefined) draft.title = clean(input.title, 60);
         if (input.brief !== undefined) draft.brief = clean(input.brief, 1500);
@@ -225,6 +295,23 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         if (musicChanged && draft.production) {
           Object.assign(draft.production, { birdStart: 0, birdEnd: null, finaleStart: null });
         }
+        if (input.scenes !== undefined) {
+          if (!Array.isArray(input.scenes) || input.scenes.length > MAX_SCENES) throw new Error(`Up to ${MAX_SCENES} scenes per ad`);
+          const owned = new Map((draft.scenes || []).filter(s => s.file).map(s => [s.file, s]));
+          const scenes = input.scenes.map(scene => {
+            if (!scene || !['image', 'video'].includes(scene.kind)) throw new Error('Each scene is an image or a video');
+            const label = clean(scene.label, 60);
+            if (scene.file) {
+              const mine = SCENE_FILE.test(scene.file) && owned.get(scene.file);
+              if (!mine) throw new Error('Unknown studio scene');
+              return { ...mine, label: label || mine.label };
+            }
+            return { uri: `ipfs://${normalizeMediaCid(scene.uri)}`, file: '', kind: scene.kind, label };
+          });
+          const kept = new Set(scenes.map(s => s.file).filter(Boolean));
+          for (const file of owned.keys()) if (!kept.has(file)) await forget(file);
+          draft.scenes = scenes;
+        }
         if (Array.isArray(input.seeds)) draft.seeds = SEED_ADS.map(s => {
           const pick = input.seeds.find(p => p?.cid === s.cid) || {};
           return { cid: s.cid, images: !!pick.images, audio: !!pick.audio };
@@ -237,8 +324,12 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         draft.spend.scriptTokens += out.tokens;
         draft.voice = null;
       } else if (action === 'voice') await narrate(draft, voiceId);
-      else if (action === 'delete') { delete state.drafts[draft.id]; await save(); return null; }
-      else if (!['new', 'save', 'starter'].includes(action)) throw new Error('Unknown studio action');
+      else if (action === 'scene') await paintScene(draft, sceneNote);
+      else if (action === 'render') await assemble(draft);
+      else if (action === 'delete') {
+        for (const file of [draft.voice?.file, draft.render?.file, ...(draft.scenes || []).map(s => s.file)]) await forget(file);
+        delete state.drafts[draft.id]; await save(); return null;
+      } else if (!['new', 'save', 'starter'].includes(action)) throw new Error('Unknown studio action');
       draft.updatedAt = new Date(now()).toISOString();
       state.drafts[id] = draft;
       await save();
@@ -246,11 +337,13 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     } finally { busy = false; }
   }
 
-  async function audio(file) {
+  async function media(file) {
     await ready;
-    if (!/^[0-9a-f]{12}-[0-9a-f]{8}\.mp3$/.test(file)) return null;
-    try { return await readFile(join(dir, file)); } catch { return null; }
+    const match = /^[0-9a-f]{12}-[0-9a-f]{8}\.(mp3|png|jpg|mp4)$/.exec(file);
+    if (!match) return null;
+    try { return { bytes: await readFile(join(dir, file)), type: MEDIA_TYPES[match[1]] }; } catch { return null; }
   }
+  const audio = async file => /\.mp3$/.test(file) ? (await media(file))?.bytes ?? null : null;
 
-  return { ready, inbox, command, voices, audio };
+  return { ready, inbox, command, voices, audio, media };
 }

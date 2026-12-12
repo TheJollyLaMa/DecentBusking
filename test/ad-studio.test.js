@@ -87,7 +87,7 @@ test('collaborators, source files and credit-strip choice can be edited or remov
   assert.deepEqual(edited.collaborators, normalizeAdCredits({ collaborators: people, rolling: false }).collaborators);
   assert.equal(edited.rollingCredits, false);
   assert.equal(edited.creatorSplits, undefined);
-  assert.equal(rollingAdCreditText({ collaborators: people }), 'Rainforest visuals: Visual artist');
+  assert.equal(rollingAdCreditText({ collaborators: people }), 'Rainforest visuals: Visual artist (artist.eth)');
   const reopened = createAdStudio({ dir });
   assert.deepEqual((await reopened.inbox()).drafts[0].collaborators, edited.collaborators);
   await assert.rejects(s.command({ action: 'save', id: draft.id, draft: {
@@ -194,4 +194,89 @@ test('only the owner wallet can open the ad studio', async t => {
   assert.equal(opened.draft.music.name, 'Wonderful');
   const again = await (await send({ action: 'inbox', session: opened.session })).json();
   assert.equal(again.inbox.drafts.length, 1);
+});
+
+test('the render plan loops the birds under the voice, swells the finale and burns in rolling credits only when asked', async () => {
+  const { buildAdRenderArgs, renderCues } = await import('../discord-bot/ad-render.js');
+  const { STARTER_AD } = await import('../discord-bot/ad-studio.js');
+  const production = STARTER_AD.production;
+  assert.deepEqual(renderCues(production), { D: 60, I: 4, O: 12, birdStart: 0, birdEnd: 8, finaleStart: 48, narrationWindow: 44 });
+  const scenes = [{ kind: 'image', path: '/a.png' }, { kind: 'video', path: '/b.mp4' }, { kind: 'image', path: '/c.png' }];
+  const graph = args => args[args.indexOf('-filter_complex') + 1];
+  const plain = buildAdRenderArgs({ production, musicPath: '/m', narrationPath: '/v.mp3', scenes, out: '/o.mp4' });
+  assert.doesNotMatch(graph(plain), /drawtext/);
+  assert.match(graph(plain), /xfade=transition=fade:duration=1:offset=19\.667/);
+  assert.match(graph(plain), /aloop=loop=-1:size=352800/);
+  assert.match(graph(plain), /if\(lt\(t,4\),1,if\(lt\(t,48\),0\.22,0\.85\)\)/);
+  assert.match(graph(plain), /\[m2\]atrim=start=48:end=60.*adelay=48000/);
+  assert.match(graph(plain), /\[1:a\].*adelay=4000/);
+  assert.deepEqual(plain.slice(plain.indexOf('-t') + 1, plain.indexOf('-t') + 2), ['21.167']);
+  const credited = buildAdRenderArgs({ production: { ...production, birdStart: 2, birdEnd: 6.5, finaleStart: 95 },
+    musicPath: '/m', narrationPath: '/v.mp3', scenes, out: '/o.mp4', creditsTextPath: '/tmp/credits.txt', creditChars: 60 });
+  assert.match(graph(credited), /drawtext=fontfile='[^']+WorkSans\.ttf':textfile='\/tmp\/credits\.txt'.*x='w-mod\(t\*\d+,w\+tw\)'/);
+  assert.match(graph(credited), /atrim=start=2:end=6\.5.*size=198450/);
+  assert.match(graph(credited), /\[m2\]atrim=start=95:end=107/);
+});
+
+test('ffmpeg renders a playable cut with credits from the plan', async t => {
+  const { spawnSync } = require('node:child_process');
+  const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+  if (spawnSync(ffmpeg, ['-version']).status !== 0) { t.skip('ffmpeg is not installed'); return; }
+  const { renderAdVideo, canBurnCredits } = await import('../discord-bot/ad-render.js');
+  const dir = await mkdtemp(join(tmpdir(), 'ad-render-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const make = (...args) => assert.equal(spawnSync(ffmpeg, ['-loglevel', 'error', '-y', ...args]).status, 0);
+  make('-f', 'lavfi', '-i', 'sine=f=440:d=40', '-ac', '2', join(dir, 'music.wav'));
+  make('-f', 'lavfi', '-i', 'sine=f=220:d=10', join(dir, 'voice.wav'));
+  make('-f', 'lavfi', '-i', 'color=c=green:s=320x180', '-frames:v', '1', join(dir, 'art.png'));
+  make('-f', 'lavfi', '-i', 'testsrc=s=320x180:r=30:d=2', '-pix_fmt', 'yuv420p', join(dir, 'clip.mp4'));
+  const credits = await canBurnCredits();
+  const out = join(dir, 'cut.mp4');
+  const musicBytes = require('node:fs').readFileSync(join(dir, 'music.wav'));
+  const result = await renderAdVideo({ production: { durationSeconds: 30, introSeconds: 3, outroSeconds: 8,
+    birdStart: 0, birdEnd: null, finaleStart: null }, musicCid: 'bafytest', narrationPath: join(dir, 'voice.wav'),
+    scenes: [{ kind: 'image', path: join(dir, 'art.png') }, { kind: 'video', path: join(dir, 'clip.mp4') }],
+    creditsText: credits ? 'music: withinthevacuum' : '', out, fetchImpl: async () => new Response(musicBytes) });
+  assert.equal(result.voiceSeconds, 10);
+  assert.ok(result.bytes > 10_000);
+  const probe = spawnSync(ffmpeg, ['-i', out, '-f', 'null', '-'], { encoding: 'utf8' });
+  assert.match(probe.stderr, /Video: h264.*1280x720/);
+  assert.match(probe.stderr, /Audio: aac/);
+  assert.match(probe.stderr, /Duration: 00:00:30\.0/);
+});
+
+test('the studio paints Runway scenes from the Canopy art, renders the cut and flags edits since the render', async t => {
+  const { createAdStudio, STARTER_AD } = await import('../discord-bot/ad-studio.js');
+  const { fetchImpl, dir } = await studio(t);
+  const painted = [];
+  const rendered = [];
+  const s = createAdStudio({ dir, elevenLabsApiKey: 'el-test', runwayApiKey: 'rw-test', fetchImpl,
+    generateArt: async options => { painted.push(options); return { bytes: Buffer.from('png'), type: 'image/png', creditsSpent: 8 }; },
+    render: async options => { rendered.push(options); await require('node:fs/promises').writeFile(options.out, 'mp4');
+      return { bytes: 3, voiceSeconds: 41.2 }; },
+    burnCredits: async () => true });
+  let draft = await s.command({ action: 'new' });
+  assert.deepEqual(draft.scenes.map(x => x.label), ['DecentCanopy art']);
+  await assert.rejects(s.command({ action: 'render', id: draft.id }), /Narrate the script first/);
+  draft = await s.command({ action: 'scene', id: draft.id, sceneNote: '' });
+  assert.equal(draft.spend.runwayCredits, 8);
+  assert.match(painted[0].promptText, /Entering the rainforest/);
+  assert.deepEqual(painted[0].referenceImages, [{ uri: `https://gateway.pinata.cloud/ipfs/${STARTER_AD.scenes[0].uri.slice(7)}`, tag: 'canopy' }]);
+  const runway = draft.scenes[1];
+  assert.match(runway.url, /^\/api\/ad-studio\/media\/[0-9a-f]{12}-[0-9a-f]{8}\.png$/);
+  assert.equal((await s.media(runway.file)).type, 'image/png');
+  await assert.rejects(s.command({ action: 'save', id: draft.id, draft: { scenes: [{ file: '000000000000-00000000.png', kind: 'image' }] } }),
+    /Unknown studio scene/);
+  draft = await s.command({ action: 'voice', id: draft.id, voiceId: 'clonedvoice01' });
+  draft = await s.command({ action: 'render', id: draft.id });
+  assert.equal(rendered[0].creditsText, 'narration: TheJollyLaMa  •  music: withinthevacuum');
+  assert.deepEqual(rendered[0].scenes.map(x => x.cid || x.path.endsWith(runway.file)),
+    ['bafkreidnftk6k43uhi6cjlmjukgpqdswpuqpoj633g6ax4d6cmukp57lxq', true]);
+  assert.equal(rendered[0].musicCid, STARTER_AD.music.cid);
+  assert.equal(draft.render.stale, false);
+  assert.equal((await s.media(draft.render.file)).type, 'video/mp4');
+  draft = await s.command({ action: 'save', id: draft.id, draft: { scenes: [draft.scenes[1], draft.scenes[0]] } });
+  assert.equal(draft.render.stale, true);
+  draft = await s.command({ action: 'save', id: draft.id, draft: { scenes: [draft.scenes[1]] } });
+  assert.equal(await s.media(runway.file), null, 'a removed Runway still is deleted from disk');
 });

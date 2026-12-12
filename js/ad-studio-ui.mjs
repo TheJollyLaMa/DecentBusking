@@ -24,7 +24,8 @@ async function studioCommand(command) {
   if (!service()) throw new Error('The Render worker URL is not configured');
   const key = `${SESSION_KEY}:${wallet.address.toLowerCase()}`;
   const post = body => fetch(`${service()}/api/ad-studio`, { method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ ...command, ...body }), signal: AbortSignal.timeout(120_000) });
+    body: JSON.stringify({ ...command, ...body }),
+    signal: AbortSignal.timeout(['render', 'scene'].includes(command.action) ? 15 * 60_000 : 120_000) });
   let response = sessionStorage.getItem(key) ? await post({ session: sessionStorage.getItem(key) }) : null;
   if (!response || response.status === 401) {
     sessionStorage.removeItem(key);
@@ -92,7 +93,7 @@ function studioDialog() {
         <p class="ads-meta" data-voice-meta></p>
       </section>
       <section class="ads-card" data-step="production">
-        <h3>🌿 Sound &amp; scene cues <span class="ads-i" title="This saves the production recipe; it does not cut audio or generate video yet. Listen to the source, then select the bird loop and musical climax.">ⓘ</span></h3>
+        <h3>🌿 Sound &amp; scene cues <span class="ads-i" title="The renderer follows these cues: it loops the bird section under the narration and brings the finale in louder at the end. Blank loop/finale cues use the track's opening and its natural flow.">ⓘ</span></h3>
         <div class="ads-cues">
           <label>Ad length<select data-cue="durationSeconds"><option value="30">30 seconds</option><option value="45">45 seconds</option><option value="60">60 seconds</option></select></label>
           <label>Opening birds (seconds)<input data-cue="introSeconds" type="number" min="0" step=".1"></label>
@@ -109,15 +110,33 @@ function studioDialog() {
         <p class="ads-meta">Use Canopy art for the rainforest. Use real screen recordings for connect-wallet, profile and project steps; AI should not invent the interface.</p>
         <button type="button" class="ads-btn ads-ghost" data-act="save">💾 Save production cues</button>
       </section>
-      <section class="ads-card ads-next" data-step="later">
-        <h3>🎨 Visuals · 🎞️ Assemble · 🪙 Mint queue</h3>
-        <p>Next: a consistent rainforest storyboard, short Runway clips, real Canopy tutorial footage, and a mix of the bird loop, narration and Wonderful finale. Review before publishing.</p>
+      <section class="ads-card" data-step="visuals">
+        <h3>🎨 Rainforest scenes <span class="ads-i" title="Scenes play in order with slow drifts and crossfades. Mix Canopy art, real screen recordings of signing up, and Runway stills painted from the reference art.">ⓘ</span></h3>
+        <div class="ads-scenes" data-scenes></div>
+        <div class="ads-row">
+          <input data-scene-uri maxlength="170" placeholder="ipfs://CID of art or a screen recording" aria-label="Scene CID">
+          <select data-scene-kind aria-label="Scene type"><option value="image">🖼 image</option><option value="video">🎥 video</option></select>
+          <button type="button" class="ads-btn ads-ghost" data-scene-add>＋ Add</button>
+          <label class="ads-btn ads-ghost">📎 Upload<input type="file" data-scene-file accept="image/*,video/*" hidden></label>
+        </div>
+        <div class="ads-row">
+          <input data-scene-note maxlength="300" aria-label="What this Runway scene should show">
+          <button type="button" class="ads-btn" data-scene-paint>🌿 Paint with Runway</button>
+        </div>
+        <p class="ads-meta" data-scene-meta></p>
       </section>
-      <section class="ads-card">
-        <h3>🪙 Finished video → mint queue</h3>
-        <p class="ads-meta">Already have the final cut? Upload it here with the saved collaborator credits. This does not assemble or add credits to the video.</p>
-        <input type="file" data-final accept="video/mp4" aria-label="Finished advert MP4">
-        <button type="button" class="ads-btn" data-submit>📨 Submit finished MP4 for approval</button>
+      <section class="ads-card" data-step="assemble">
+        <h3>🎞️ Assemble <span class="ads-i" title="Mixes the bird loop under your narration, swells the finale, plays the scenes and burns in the rolling credits. Runs on the worker; no AI credits.">ⓘ</span></h3>
+        <button type="button" class="ads-btn" data-render>🎞️ Render the cut</button>
+        <video data-cut controls playsinline preload="metadata" hidden></video>
+        <p class="ads-meta" data-cut-meta></p>
+      </section>
+      <section class="ads-card" data-step="mint">
+        <h3>🪙 Mint queue</h3>
+        <button type="button" class="ads-btn" data-submit-render>📨 Submit this cut for approval</button>
+        <details><summary>Use a finished MP4 from elsewhere</summary>
+          <input type="file" data-final accept="video/mp4" aria-label="Finished advert MP4">
+          <button type="button" class="ads-btn ads-ghost" data-submit>📨 Submit that MP4</button></details>
       </section>
       <p class="ads-costs" data-costs></p>
     </div>
@@ -139,6 +158,11 @@ export function mountAdStudio(button) {
     if (!on && inbox) {
       $('[data-act="script"]').disabled = !inbox.capabilities?.script;
       $('[data-act="voice"]').disabled = !inbox.capabilities?.voice || !$('[data-field="script"]').value.trim();
+      $('[data-scene-paint]').disabled = !inbox.capabilities?.visuals;
+      if (current) {
+        $('[data-render]').disabled = !current.voice;
+        $('[data-submit-render]').disabled = !current.render || current.render.stale;
+      }
     }
   };
   const personRow = person => `<div class="ads-person">
@@ -178,7 +202,8 @@ export function mountAdStudio(button) {
     reference.hidden = !production.visualSeedUri;
     if (production.visualSeedUri) reference.src = `${GATEWAY}${production.visualSeedUri.replace(/^ipfs:\/\//, '')}`;
     const narrationSeconds = production.durationSeconds - production.introSeconds - production.outroSeconds;
-    $('[data-cue-summary]').textContent = `${production.introSeconds}s birds → ${narrationSeconds}s narration over the bird loop → ${production.outroSeconds}s Wonderful finale. Source cue points still need listening and selection.`;
+    $('[data-cue-summary]').textContent = `${production.introSeconds}s birds → ${narrationSeconds}s narration over the bird loop → ${production.outroSeconds}s ${current.music?.name || 'music'} finale.` +
+      (production.birdEnd == null || production.finaleStart == null ? ' Blank cues use the track opening and its natural flow; listen and set them for the final cut.' : '');
     const m = current.music;
     for (const field of ['name', 'artist', 'cid']) $(`[data-music-field="${field}"]`).value = m?.[field] || '';
     $('[data-music]').innerHTML = m ? `<span>🎵 Music bed: <b>${esc(m.name)}</b> · ${esc(m.artist)}</span>
@@ -202,7 +227,33 @@ export function mountAdStudio(button) {
     $('[data-act="script"]').disabled = !caps.script;
     $('[data-act="voice"]').disabled = !caps.voice || !current.script;
     if (!caps.voice) $('[data-voice-meta]').textContent = 'ElevenLabs is not connected on the worker yet.';
-    const done = { brief: !!current.brief, script: !!current.script, voice: !!current.voice };
+    const scenes = current.scenes || [];
+    $('[data-scenes]').innerHTML = scenes.map((scene, i) => {
+      const src = scene.url ? `${service()}${scene.url}` : `${GATEWAY}${esc(scene.uri.replace(/^ipfs:\/\//, ''))}`;
+      return `<figure class="ads-scene" data-index="${i}">${scene.kind === 'video'
+        ? `<video src="${src}#t=1" preload="metadata" muted playsinline></video>` : `<img src="${src}" alt="" loading="lazy">`}
+        <figcaption>${i + 1}. ${esc(scene.label || (scene.kind === 'video' ? 'Recording' : 'Art'))}</figcaption>
+        <button type="button" class="ads-btn ads-ghost" data-scene-up aria-label="Move scene earlier"${i ? '' : ' disabled'}>↑</button>
+        <button type="button" class="ads-btn ads-ghost" data-scene-remove aria-label="Remove scene">✕</button></figure>`;
+    }).join('') || '<p class="ads-meta">No scenes yet; the reference art is used on its own.</p>';
+    const beats = inbox.sceneBeats || [];
+    $('[data-scene-note]').placeholder = beats[scenes.filter(s => s.file).length % (beats.length || 1)] || 'What this scene shows';
+    $('[data-scene-paint]').disabled = !caps.visuals;
+    $('[data-scene-meta]').textContent = caps.visuals
+      ? `Runway: about ${inbox.runway?.creditsPerScene || 8} credits (~$${((inbox.runway?.creditsPerScene || 8) / 100).toFixed(2)}) per still; it stops at the ${inbox.runway?.reserve ?? 150}-credit reserve. Use real recordings for wallet and profile steps.`
+      : 'Runway is not connected on the worker; add art and recordings by CID or upload.';
+    const cut = current.render;
+    const video = $('[data-cut]');
+    video.hidden = !cut;
+    if (cut && video.getAttribute('src') !== `${service()}${cut.url}`) video.src = `${service()}${cut.url}`;
+    $('[data-render]').disabled = !current.voice;
+    $('[data-render]').textContent = cut ? '🎞️ Render again' : `🎞️ Render the ${production.durationSeconds}-second cut`;
+    $('[data-cut-meta]').textContent = !current.voice ? 'Narrate the script first.' : !cut ? 'Takes a minute or two on the worker.'
+      : `${cut.seconds}s · voice ${cut.voiceSeconds}s · ${cut.scenes} scene${cut.scenes === 1 ? '' : 's'} · credits ${cut.credits ? 'rolling' : 'off'} · ${(cut.bytes / 1048576).toFixed(1)} MB` +
+        (cut.stale ? ' · ⚠️ edited since this render; render again to include the changes' : '');
+    $('[data-submit-render]').disabled = !cut || cut.stale;
+    const done = { brief: !!current.brief, script: !!current.script, voice: !!current.voice, visuals: scenes.length > 0,
+      assemble: !!cut && !cut.stale };
     dialog.querySelectorAll('[data-road]').forEach(li => li.classList.toggle('done', !!done[li.dataset.road]));
     const s = current.spend || {};
     $('[data-costs]').textContent = `🧾 This ad so far: words ${s.scriptTokens ? '< $0.01' : '$0'} · voice ${s.voiceCharacters || 0} ElevenLabs characters · Runway ${s.runwayCredits || 0} credits`;
@@ -241,6 +292,7 @@ export function mountAdStudio(button) {
         outroSeconds: Number(cue('outroSeconds')), birdStart: Number(cue('birdStart')), birdEnd: optionalTime('birdEnd'),
         finaleStart: optionalTime('finaleStart'), narrationStyle: cue('narrationStyle'), visualDirection: cue('visualDirection'),
         visualSeedUri: cue('visualSeedUri') },
+      scenes: (current.scenes || []).map(({ uri, file, kind, label }) => ({ uri, file, kind, label })),
       seeds: [...dialog.querySelectorAll('.ads-seed')].map(el => ({ cid: el.dataset.cid,
         images: el.querySelector('[data-use="images"]').checked, audio: el.querySelector('[data-use="audio"]').checked })) };
   };
@@ -319,11 +371,43 @@ export function mountAdStudio(button) {
         void run({ action: 'voice', id: current.id, voiceId, collect: true }, 'Recording the narration…');
       } else void run({ action, id: current.id, collect: action !== 'starter' }, action === 'script' ? 'DBusker is writing…' : 'Saving…');
     }));
-    $('[data-submit]').addEventListener('click', async () => {
-      const file = $('[data-final]').files[0];
-      if (!file || !/\.mp4$/i.test(file.name) || file.size > 250 * 1024 * 1024) { say('Choose a finished MP4 no larger than 250 MB.'); return; }
-      const saved = await run({ action: 'save', id: current.id, collect: true }, 'Saving final credits…');
-      if (!saved) return;
+    const editScenes = (change, message) => {
+      current.scenes = change([...(current.scenes || [])]);
+      return run({ action: 'save', id: current.id, collect: true }, message);
+    };
+    $('[data-scenes]').addEventListener('click', event => {
+      const index = Number(event.target.closest('[data-index]')?.dataset.index);
+      if (event.target.closest('[data-scene-remove]')) {
+        if (current.scenes[index]?.file && !confirm('Remove this Runway scene? Its credits are already spent.')) return;
+        void editScenes(list => list.filter((_, i) => i !== index), 'Removing the scene…');
+      } else if (event.target.closest('[data-scene-up]') && index > 0) {
+        void editScenes(list => { [list[index - 1], list[index]] = [list[index], list[index - 1]]; return list; }, 'Reordering…');
+      }
+    });
+    $('[data-scene-add]').addEventListener('click', () => {
+      const uri = $('[data-scene-uri]').value.trim();
+      if (!uri) { say('Paste the CID of a picture or screen recording.'); return; }
+      void editScenes(list => [...list, { uri: uri.startsWith('ipfs://') ? uri : `ipfs://${uri}`, file: '',
+        kind: $('[data-scene-kind]').value, label: '' }], 'Adding the scene…').then(r => { if (r) $('[data-scene-uri]').value = ''; });
+    });
+    $('[data-scene-file]').addEventListener('change', async event => {
+      const file = event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+      if (file.size > 250 * 1024 * 1024) { say('Scenes must be no larger than 250 MB.'); return; }
+      busy(true);
+      let uri;
+      try { say(`Pinning ${file.name}…`); uri = await uploader()(file); } catch (error) { say(error.message); return; }
+      finally { busy(false); }
+      await editScenes(list => [...list, { uri, file: '', kind: file.type.startsWith('video/') ? 'video' : 'image',
+        label: file.name.replace(/\.[^.]+$/, '').slice(0, 60) }], 'Adding the scene…');
+    });
+    $('[data-scene-paint]').addEventListener('click', () => void run({ action: 'scene', id: current.id, collect: true,
+      sceneNote: $('[data-scene-note]').value.trim() }, 'Runway is painting the scene (about a minute)…')
+      .then(r => { if (r) $('[data-scene-note]').value = ''; }));
+    $('[data-render]').addEventListener('click', () => void run({ action: 'render', id: current.id, collect: true },
+      'Mixing the birds, voice and finale, and rendering the scenes…'));
+    const submitCut = async (file, label) => {
       busy(true);
       try {
         say('Pinning the finished advert…');
@@ -334,9 +418,28 @@ export function mountAdStudio(button) {
           media: { title: current.title, artist: current.collaborators.map(p => p.name).join(' & ').slice(0, 80) || 'DVert Studio',
             ipfsCid: uri.replace(/^ipfs:\/\//, ''), filename: file.name, mediaType: 'video/mp4',
             recipient: window._wallet.address, isDevertAd: true, adCredits } });
-        say(`Submitted to the owner mint queue (${result.status}). Contributor files and credits travel with its metadata.`);
+        say(`${label} submitted to the owner mint queue (${result.status}). Contributor files and credits travel with its metadata.`);
       } catch (error) { say(error.message); }
       finally { busy(false); }
+    };
+    $('[data-submit-render]').addEventListener('click', async () => {
+      if (!current.render || current.render.stale) { say('Render the latest cut first.'); return; }
+      busy(true);
+      let file;
+      try {
+        say('Fetching the rendered cut…');
+        const response = await fetch(`${service()}${current.render.url}`);
+        if (!response.ok) throw new Error(`The rendered cut is unavailable (${response.status})`);
+        file = new File([await response.blob()], `${current.title.replace(/[^\w-]+/g, '_').slice(0, 50) || 'dvert'}.mp4`, { type: 'video/mp4' });
+      } catch (error) { say(error.message); return; }
+      finally { busy(false); }
+      await submitCut(file, 'The rendered cut');
+    });
+    $('[data-submit]').addEventListener('click', async () => {
+      const file = $('[data-final]').files[0];
+      if (!file || !/\.mp4$/i.test(file.name) || file.size > 250 * 1024 * 1024) { say('Choose a finished MP4 no larger than 250 MB.'); return; }
+      const saved = await run({ action: 'save', id: current.id, collect: true }, 'Saving final credits…');
+      if (saved) await submitCut(file, 'Your MP4');
     });
     return dialog;
   }

@@ -78,3 +78,13 @@
 .ads-meta, .ads-costs { margin: 0; font-size: .8rem; color: #c7b98f; }
 .ads-costs { padding: 0 2px 4px; }
 .ads-status { min-height: 1.2em; margin: 0; padding: 4px 18px 14px; color: #ffe995; font-size: .85rem; }
+.ads-scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.ads-scene { position: relative; display: grid; gap: 4px; margin: 0; font-size: .75rem; color: #e8dcb8; }
+.ads-scene img, .ads-scene video { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #000; border-radius: 8px; }
+.ads-scene figcaption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ads-scene .ads-btn { position: absolute; top: 4px; padding: 2px 8px; background: rgba(20, 14, 4, .75); }
+.ads-scene [data-scene-up] { left: 4px; }
+.ads-scene [data-scene-remove] { right: 4px; }
+.ads-card [data-cut] { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; }
+.ads-card details summary { cursor: pointer; color: #ffe995; font-size: .82rem; }
+.ads-row [data-scene-uri], .ads-row [data-scene-note] { flex: 1 1 260px; min-width: 0; }

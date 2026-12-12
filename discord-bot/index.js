@@ -2154,7 +2154,8 @@ async function main() {
   communityPoster.ready.catch(error => console.error('[community-poster] Inbox unavailable:', error.message));
   setInterval(() => { void communityPoster.tick().catch(() => {}); }, 10 * 60_000).unref();
   const adStudio = createAdStudio({ openaiApiKey: process.env.OPENAI_API_KEY || '',
-    elevenLabsApiKey: process.env.ELEVENLABS_API_KEY || '' });
+    elevenLabsApiKey: process.env.ELEVENLABS_API_KEY || '', runwayApiKey: process.env.RUNWAYML_API_SECRET || '',
+    runwayReserve: Number(process.env.RUNWAY_CREDIT_RESERVE || 150) });
   adStudio.ready.catch(error => console.error('[ad-studio] Studio unavailable:', error.message));
   const communityReminder = createCommunityReminder({
     store: communityReminderStore, siteUrl: config.siteUrl,
