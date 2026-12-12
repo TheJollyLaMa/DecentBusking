@@ -90,6 +90,10 @@ async function uploadForm(endpoint, file, fetchImpl, includeNetwork = false, { o
   return `ipfs://${cid}`;
 }
 
+// About 45 seconds of patience for the worker, then the error is shown.
+const SERVICE_WAIT_MS = [1000, 2000, 4000, 8000, 15000, 15000];
+const UPLOAD_SIGNATURE_REUSE_MS = 10 * 60_000;
+
 function isRetryableError(error) {
   return Boolean(error?.retryable || /Failed to fetch|NetworkError|network|load failed|fetch failed|aborted|AbortError/i.test(error?.message || ''));
 }
@@ -150,9 +154,10 @@ export function createBrowserIpfsUploader({
   purpose,
   fetchImpl = globalThis.fetch,
   retries = 2,
+  serviceWaitMs = SERVICE_WAIT_MS,
 }) {
   const upload = async function upload(file, options = {}) {
-    const { onProgress } = options || {};
+    const { onProgress, onStatus } = options || {};
     if (provider === 'local') {
       const endpoint = `${ipfsApiUrl.replace(/\/$/, '')}/api/v0/add?cid-version=1&pin=true`;
       return withRetries('step 1/2', () => uploadForm(endpoint, file, fetchImpl, false, { onProgress }), {
@@ -167,39 +172,54 @@ export function createBrowserIpfsUploader({
     file = await normalizeImageFileType(file);
 
     const endpoint = purpose === 'submission' ? 'submission-upload-url' : 'upload-url';
+    // One wallet signature covers every retry; the worker accepts it for 15 minutes.
+    let signed = null;
+    const authorize = async () => {
+      if (signed && Date.now() - signed.at < UPLOAD_SIGNATURE_REUSE_MS) return signed.body;
+      const authorization = {
+        address,
+        origin,
+        name: file.name,
+        size: file.size,
+        type: file.type || 'application/octet-stream',
+        issuedAt: new Date().toISOString(),
+        ...(purpose === 'submission' ? { purpose } : {}),
+      };
+      const signature = await signer.signMessage(buildUploadAuthorizationMessage(authorization));
+      signed = { at: Date.now(), body: JSON.stringify({ ...authorization, signature }) };
+      return signed.body;
+    };
+    // A redeploy or cold start makes the worker unreachable for up to a minute ("Failed to fetch", issue #426).
+    const signedUploadUrl = async () => {
+      const body = await authorize();
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const signingResponse = await fetchImpl(`${serviceUrl.replace(/\/$/, '')}/api/ipfs/${endpoint}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body,
+          });
+          if (!signingResponse.ok) {
+            throw await readResponseError(signingResponse, `Pinata signing failed (${signingResponse.status})`);
+          }
+          const signingResult = await signingResponse.json();
+          if (!signingResult.url) throw new Error('Pinata signing response did not include a URL');
+          return signingResult.url;
+        } catch (error) {
+          const retryable = attempt < serviceWaitMs.length && isRetryableError(error);
+          console.warn('[ipfs-upload]', 'step 1/2', { attempt: attempt + 1, retryable, error });
+          if (!retryable) {
+            const detail = isRetryableError(error) ? `${error.message}. The service may be restarting; wait a minute and retry` : error.message;
+            throw stepError('Couldn’t reach the upload service', 'step 1/2', detail, 'please retry');
+          }
+          onStatus?.(`The upload service is waking up… retrying (${attempt + 1}/${serviceWaitMs.length})`);
+          await new Promise(resolve => setTimeout(resolve, serviceWaitMs[attempt]));
+        }
+      }
+    };
     let lastUploadError;
     for (let attempt = 0; attempt <= retries; attempt++) {
-      let url;
-      try {
-        const issuedAt = new Date().toISOString();
-        const authorization = {
-          address,
-          origin,
-          name: file.name,
-          size: file.size,
-          type: file.type || 'application/octet-stream',
-          issuedAt,
-          ...(purpose === 'submission' ? { purpose } : {}),
-        };
-        const signature = await signer.signMessage(buildUploadAuthorizationMessage(authorization));
-        const signingResponse = await fetchImpl(`${serviceUrl.replace(/\/$/, '')}/api/ipfs/${endpoint}`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ ...authorization, signature }),
-        });
-        if (!signingResponse.ok) {
-          throw await readResponseError(signingResponse, `Pinata signing failed (${signingResponse.status})`);
-        }
-        const signingResult = await signingResponse.json();
-        url = signingResult.url;
-        if (!url) throw new Error('Pinata signing response did not include a URL');
-      } catch (error) {
-        const retryable = attempt < retries && isRetryableError(error);
-        console.warn('[ipfs-upload]', 'step 1/2', { attempt: attempt + 1, retryable, error });
-        if (!retryable) throw stepError('Couldn’t reach the upload service', 'step 1/2', error.message, 'please retry');
-        await new Promise(resolve => setTimeout(resolve, 250 * (2 ** attempt)));
-        continue;
-      }
+      const url = await signedUploadUrl();
       try {
         return await uploadForm(url, file, fetchImpl, true, { onProgress });
       } catch (error) {

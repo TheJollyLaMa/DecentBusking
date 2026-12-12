@@ -150,3 +150,15 @@ test('an Internet Archive film is a watch party video with its own vote and book
   assert.equal(watchPartyVideoKey(event), 'archive:his_girl_friday');
   assert.equal(watchPartyVideoKey(party), 'youtube:7SYeW3I9psY');
 });
+
+test('a finished party gives back its leftover slack so the next party can start', async () => {
+  const { releaseWatchPartyWindow, advanceWatchParty } = await import('../js/watch-party-plan.mjs');
+  const doneAt = start + 700_500;
+  const other = { id: 'show', type: 'live_performance', title: 'Set', startUtc: party.endUtc, endUtc: new Date(start + 3 * 3600_000).toISOString() };
+  const events = releaseWatchPartyWindow([party, other], party.id, doneAt);
+  assert.equal(events[0].endUtc, new Date(start + 701_000).toISOString());
+  assert.equal(events[1], other);
+  assert.equal(advanceWatchParty({ event: party, phase: 'done', since: doneAt }, { events, baseShowType: 'normal_rotation', now: doneAt + 1000 }), null);
+  assert.equal(releaseWatchPartyWindow(events, party.id, doneAt + 60_000), null, 'nothing left to give back');
+  assert.equal(releaseWatchPartyWindow([{ ...party, status: 'cancelled', cancellationReason: 'x' }], party.id, doneAt), null);
+});

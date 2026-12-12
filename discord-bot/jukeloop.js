@@ -865,7 +865,7 @@ export class JukeLoopSession {
    */
     constructor({ voiceChannel, textChannel, client, ipfsGateway, onTerminalDisconnect, djuke, devertPlayback,
       schedule, livePerformanceEvents, getRadioSchedule, audioPlayer, createStream, mainRadioAdStateStore, restoreMainRadioAdState, saveMainRadioAdState,
-      topTenHype, topTenHypeStore, playlistShow, playlistShowStore, watchPartyStore, onWatchPartyPlayed, isContentAllowed = () => true,
+      topTenHype, topTenHypeStore, playlistShow, playlistShowStore, watchPartyStore, onWatchPartyPlayed, onWatchPartyDone, isContentAllowed = () => true,
       audioReadyTimeoutMs = NEXT_TRACK_READY_TIMEOUT_MS, websitePlayback = false, durationBackfill, publicBroadcast }) {
     this.websitePlayback = websitePlayback;
     this.publicBroadcast = publicBroadcast;
@@ -915,6 +915,7 @@ export class JukeLoopSession {
     this._watchParty = null;
     this._watchPartyStore = watchPartyStore || null;
     this._onWatchPartyPlayed = onWatchPartyPlayed || null;
+    this._onWatchPartyDone = onWatchPartyDone || null;
     // Until the checkpoint is read, a restart must not begin a fresh lead-in over a party already under way.
     this._watchPartyRestored = !this._watchPartyStore;
     this._watchPartySave = Promise.resolve();
@@ -1308,6 +1309,10 @@ export class JukeLoopSession {
     if (next?.phase === previous?.phase) return;
     this._checkpointWatchParty(next);
     if (previous && ['lead-in', 'video'].includes(previous.phase) && next?.phase !== 'video') this._reportWatchPartyPlayed(previous, now);
+    if (next?.phase === 'done' && this._onWatchPartyDone) {
+      Promise.resolve().then(() => this._onWatchPartyDone({ eventId: next.event.id, now }))
+        .catch(error => console.warn('[watch-party] Leftover calendar time not released:', error.message));
+    }
     const title = (next || previous).event.videoTitle;
     if (next?.phase === 'lead-in') {
       this._sendPlaybackNotice(`📺 **Watch party: ${title}** begins after this song${watchPartyHasAds(next.event) ? ' and one commercial' : ''}.`);

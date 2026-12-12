@@ -299,6 +299,7 @@ async function handleSubmission(event) {
         setStatus('Uploading media to IPFS...');
         ipfsCid = (await upload(new File([file], filename, { type: mediaType }), {
           onProgress: progressReporter('Uploading media to IPFS…'),
+          onStatus: setStatus,
         })).replace('ipfs://', '');
         rememberUploadCid(document.getElementById('mint-file'), file, ipfsCid);
       }
@@ -312,6 +313,7 @@ async function handleSubmission(event) {
         setStatus('Uploading artwork to IPFS...');
         artworkCid = (await upload(artwork, {
           onProgress: progressReporter('Uploading artwork to IPFS…'),
+          onStatus: setStatus,
         })).replace('ipfs://', '');
         rememberUploadCid(document.getElementById('mint-image'), artwork, artworkCid);
       }

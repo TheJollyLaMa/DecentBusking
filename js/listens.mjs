@@ -19,6 +19,7 @@ const USDC_ABI = [
   'function balanceOf(address) view returns (uint256)',
   'function allowance(address, address) view returns (uint256)',
   'function approve(address, uint256) returns (bool)',
+  'event Transfer(address indexed from, address indexed to, uint256 value)',
 ];
 
 export function formatUsdc(units) {
@@ -29,7 +30,39 @@ export function audioCid(value) {
   return String(value || '').match(/^ipfs:\/\/(?:ipfs\/)?([^/?#]+)/)?.[1] || String(value || '').match(/\/ipfs\/([^/?#]+)/)?.[1] || '';
 }
 
-export async function purchaseListens({ signer, djuke, usdc, songIds, contractVersion = '0.1', onStep = () => {}, onSubmitted = () => {} }) {
+// Some wallets relay transactions through their own service. When that relay times out the wallet reports an
+// error with no hash, but the payment can still land on Base a little later (issue #422).
+export function isWalletRelayTimeout(error) {
+  const codes = [error?.code, error?.info?.error?.code, error?.error?.code];
+  if (codes.includes('ACTION_REJECTED') || codes.includes(4001)) return false;
+  const text = [error?.message, error?.shortMessage, error?.info?.error?.message, error?.error?.message].filter(Boolean).join(' ');
+  return /relay|FAILED_TIMEOUT|time[d ]?\s?out/i.test(text);
+}
+
+/** Finds this listener's purchase of exactly these songs on Base after `fromBlock`, waiting up to about two minutes. */
+export async function findRelayedListenPurchase({ provider, usdc, djuke, payer, songIds, fromBlock, onStep = () => {},
+  attempts = 24, delayMs = 5000 }) {
+  const wanted = songIds.map(id => id.toLowerCase()).join();
+  const contract = String(djuke.target).toLowerCase();
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const logs = await usdc.queryFilter(usdc.filters.Transfer(payer, djuke.target), fromBlock ?? -150).catch(() => []);
+    for (const log of logs) {
+      const transaction = await provider.getTransaction(log.transactionHash).catch(() => null);
+      if (String(transaction?.to || '').toLowerCase() !== contract) continue;
+      let call = null;
+      try { call = djuke.interface.parseTransaction({ data: transaction.data }); } catch { /* not a DJuke call */ }
+      if (call?.name === 'purchaseListens' && [...call.args[0]].map(id => String(id).toLowerCase()).join() === wanted) return transaction;
+    }
+    if (attempt + 1 < attempts) {
+      onStep('Your wallet\u2019s relay is slow. Checking Base for your payment\u2026 please don\u2019t pay again.');
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+    }
+  }
+  return null;
+}
+
+export async function purchaseListens({ signer, djuke, usdc, songIds, contractVersion = '0.1', onStep = () => {}, onSubmitted = () => {},
+  relayCheck = {} }) {
   await ensureBaseNetwork(signer.provider);
   if (usdc.target.toLowerCase() !== BASE_USDC.toLowerCase() || Number(await usdc.decimals()) !== 6) throw new Error('Configured token is not native Base USDC');
   if (!Array.isArray(songIds) || !songIds.length || songIds.length > MAX_PLAYLIST || songIds.some(id => !/^0x[0-9a-fA-F]{64}$/.test(id))) {
@@ -42,9 +75,15 @@ export async function purchaseListens({ signer, djuke, usdc, songIds, contractVe
   if (await usdc.balanceOf(address) < total) throw new Error(`You need ${formatUsdc(total)} USDC on Base`);
   if (await usdc.allowance(address, djuke.target) < total) {
     onStep(approvalNotice(formatUsdc(total), { workerContribution: false }));
-    if ((await (await usdc.approve(djuke.target, total)).wait())?.status !== 1) throw new Error('USDC approval did not confirm');
+    let approval = null;
+    try { approval = await usdc.approve(djuke.target, total); } catch (error) {
+      if (!isWalletRelayTimeout(error)) throw error;
+      onStep('Your wallet\u2019s relay is slow. Waiting for the approval on Base\u2026');
+    }
+    if (approval && (await approval.wait())?.status !== 1) throw new Error('USDC approval did not confirm');
     onStep('Confirming approval…');
-    await waitForAllowance(usdc, address, djuke.target, total);
+    await waitForAllowance(usdc, address, djuke.target, total, approval ? undefined : { retries: 24, delayMs: 5000 })
+      .catch(error => { throw approval ? error : new Error('Your wallet\u2019s relay timed out before the approval reached Base. Nothing was charged; please try again.'); });
   }
   onStep('Creating request…');
   await retryMissingRevertData(
@@ -55,7 +94,17 @@ export async function purchaseListens({ signer, djuke, usdc, songIds, contractVe
     },
   );
   onStep('Confirm your listen purchase');
-  const transaction = await djuke.purchaseListens(songIds, total);
+  const fromBlock = await Promise.resolve(signer.provider.getBlockNumber?.()).catch(() => undefined);
+  let transaction;
+  try {
+    transaction = await djuke.purchaseListens(songIds, total);
+  } catch (error) {
+    if (!isWalletRelayTimeout(error)) throw error;
+    onStep('Your wallet\u2019s relay timed out. Checking Base for your payment\u2026');
+    transaction = await findRelayedListenPurchase({ provider: signer.provider, usdc, djuke, payer: address, songIds,
+      fromBlock: Number.isInteger(fromBlock) ? Math.max(0, fromBlock - 2) : undefined, onStep, ...relayCheck });
+    if (!transaction) throw new Error('Your wallet\u2019s relay timed out and no payment reached Base, so you were not charged. Please try again.');
+  }
   await onSubmitted({ payer: address, contract: djuke.target, txHash: transaction.hash });
   onStep('Waiting for Base confirmation\u2026');
   if ((await transaction.wait())?.status !== 1) throw new Error('Listen purchase did not confirm');

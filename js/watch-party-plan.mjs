@@ -95,6 +95,19 @@ export function activeWatchPartyEvent(events, now = Date.now()) {
     .sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc))[0] || null;
 }
 
+/**
+ * A finished party gives back the rest of its slack, so the next party can be booked (and start) right away.
+ * Returns the updated calendar, or null when there is nothing to release.
+ */
+export function releaseWatchPartyWindow(events, eventId, now = Date.now()) {
+  const list = Array.isArray(events) ? events : [];
+  const event = list.find(item => item.id === eventId);
+  if (!live(event)) return null;
+  const end = Math.max(Date.parse(event.startUtc) + 1000, Math.ceil(now / 1000) * 1000);
+  if (end >= Date.parse(event.endUtc)) return null;
+  return list.map(item => item.id === eventId ? { ...item, endUtc: new Date(end).toISOString() } : item);
+}
+
 // The website's "coming up" card follows the Discord reminder: only announced parties, from the same lead time.
 export function upcomingWatchParty(events, now = Date.now()) {
   const event = (Array.isArray(events) ? events : []).filter(live)

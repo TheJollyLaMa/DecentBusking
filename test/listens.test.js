@@ -29,7 +29,7 @@ async function load(overrides = {}) {
     createPersonalPlayRecovery: () => createPersonalPlayRecovery(overrides.localStorage), verifyPersonalPlaySession,
     supportsDjukeAlbumsAndGas, approvalNotice, ensureBaseNetwork, waitForAllowance, retryMissingRevertData,
     announcePaymentCelebration: detail => { celebrationCalls.push(detail); return { accepted: true }; }, ...overrides });
-  vm.runInContext(`${source}\nglobalThis.api = { createListenController, createListenPlaylist, purchaseListens, audioCid, formatUsdc, initListens };`, context);
+  vm.runInContext(`${source}\nglobalThis.api = { createListenController, createListenPlaylist, purchaseListens, audioCid, formatUsdc, initListens, isWalletRelayTimeout };`, context);
   return { ...context.api, context, celebrationCalls };
 }
 
@@ -382,4 +382,38 @@ test('confirmed Wonderful-style listens use the catalog artist name when NFT met
   ui.nft.creator = `0x${'2'.repeat(40)}`;
   assert.equal(await ui.dispatch('dbusk-buy-listen'), 'purchased');
   assert.equal(ui.plays[0].artist, 'Withinthevacuum');
+});
+
+test('a wallet relay timeout (#422) checks Base before saying anything failed, so a landed payment still plays', async () => {
+  const { celebrationCalls, ...api } = await load();
+  const relayError = Object.assign(new Error('could not coalesce error'), { code: 'UNKNOWN_ERROR',
+    info: { error: { code: -32603, message: 'Transaction relay error - FAILED_TIMEOUT' } } });
+  assert.equal(api.isWalletRelayTimeout(relayError), true);
+  assert.equal(api.isWalletRelayTimeout(Object.assign(new Error('user rejected; relay timed out'), { code: 'ACTION_REJECTED' })), false);
+  assert.equal(api.isWalletRelayTimeout(new Error('insufficient funds')), false);
+
+  const relayed = (logs, steps) => {
+    const fixture = purchaseFixture({ allowance: 10_000_000n });
+    fixture.djuke.purchaseListens = Object.assign(async () => { throw relayError; }, { staticCall: async () => {} });
+    fixture.djuke.interface = { parseTransaction: ({ data }) => data === '0xother' ? { name: 'approve', args: [] }
+      : { name: 'purchaseListens', args: [[data === '0xmine' ? songId : `0x${'b'.repeat(64)}`]] } };
+    fixture.usdc.filters = { Transfer: (from, to) => ({ from, to }) };
+    fixture.usdc.queryFilter = async (filter, fromBlock) => { steps.push(fromBlock); return logs.shift() || []; };
+    fixture.signer.provider.getBlockNumber = async () => 100;
+    fixture.signer.provider.getTransaction = async hash => ({ hash, to: fixture.djuke.target,
+      data: { '0xlanded': '0xmine', '0xwrong': '0xtheirs', '0xapproval': '0xother' }[hash], wait: async () => ({ status: 1 }) });
+    return fixture;
+  };
+  const searches = [];
+  const late = relayed([[], [{ transactionHash: '0xapproval' }, { transactionHash: '0xwrong' }, { transactionHash: '0xlanded' }]], searches);
+  const steps = [];
+  const result = await api.purchaseListens({ ...late, songIds: [songId], onStep: text => steps.push(text), relayCheck: { delayMs: 1 } });
+  assert.equal(result.txHash, '0xlanded');
+  assert.deepEqual(searches, [98, 98]);
+  assert.ok(steps.some(text => /relay timed out/.test(text)));
+  assert.equal(celebrationCalls.length, 1);
+
+  const never = relayed([], []);
+  await assert.rejects(api.purchaseListens({ ...never, songIds: [songId], relayCheck: { attempts: 2, delayMs: 1 } }),
+    /no payment reached Base, so you were not charged/);
 });
