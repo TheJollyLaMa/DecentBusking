@@ -1,8 +1,9 @@
-// Public watchParty scheduler: drop a YouTube link on a free slot, pay $1 per 5 minutes, and the radio hands over.
+// Public watchParty scheduler: drop a YouTube or Internet Archive link on a free slot, pay $1 per 5 minutes, and the radio hands over.
 import { ensureBaseNetwork, approvalNotice, waitForAllowance } from './base-chain.mjs';
 import { BASE_USDC_ADDRESS } from './settlement-funds.mjs';
-import { youtubeVideoId } from './watch-party-plan.mjs';
-import { formatVideoLength, parseVideoLength, youtubeDurationFromPlayer, droppedYoutubeLink } from './youtube-video.mjs';
+import { watchPartyVideo, watchPartyVideoKey } from './watch-party-plan.mjs';
+import { formatVideoLength, parseVideoLength, youtubeDurationFromPlayer, droppedYoutubeLink, archiveVideoInfo, watchPartyThumbnail,
+  watchPartyVideoLink } from './youtube-video.mjs';
 import {
   WATCH_PARTY_ESCROW_ABI, WATCH_PARTY_BOOKING_MAX_SECONDS, WATCH_PARTY_HORIZON_MS, watchPartyPriceUnits, watchPartySlotStarts,
 } from './watch-party-booking.mjs';
@@ -51,6 +52,7 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
   info.hidden = true;
   for (const [icon, text] of [
     ['💵', '$1 for every 5 minutes of video, up to 2 hours.'],
+    ['🏛️', 'YouTube links, or public-domain films and clips from archive.org.'],
     ['🎵', 'The song on air finishes, one commercial plays, then your video plays for everyone.'],
     ['↩️', 'If the party is cut short, you get back the part that did not play. Cancelled parties are refunded in full.'],
     ['🔟', 'After the party, half goes to the Top 10 fund and half to the Playback fund.'],
@@ -63,8 +65,8 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
   const drop = node('label', undefined, 'wps-drop');
   const link = node('input');
   link.type = 'url';
-  link.placeholder = 'Paste or drop a YouTube link';
-  link.setAttribute('aria-label', 'YouTube link');
+  link.placeholder = 'Paste or drop a YouTube or archive.org link';
+  link.setAttribute('aria-label', 'YouTube or Internet Archive link');
   drop.append(node('span', '▶', 'wps-drop-icon'), link);
 
   const card = node('div', undefined, 'wps-card');
@@ -76,11 +78,13 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
   const cardText = node('div');
   const cardTitle = node('strong');
   const cardMeta = node('span');
+  const cardHistory = node('span', '', 'wps-history');
+  cardHistory.hidden = true;
   const lengthInput = node('input');
   lengthInput.placeholder = 'h:mm:ss';
   lengthInput.setAttribute('aria-label', 'Video length');
   lengthInput.hidden = true;
-  cardText.append(cardTitle, cardMeta, lengthInput);
+  cardText.append(cardTitle, cardMeta, cardHistory, lengthInput);
   card.append(thumb, cardText);
 
   const days = node('div', undefined, 'wps-days');
@@ -165,22 +169,53 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
   function showVideo() {
     card.hidden = !video;
     if (!video) return;
-    thumb.src = `https://i.ytimg.com/vi/${video.youtubeId}/mqdefault.jpg`;
-    cardTitle.textContent = video.title || 'YouTube video';
+    thumb.src = watchPartyThumbnail(video);
+    cardTitle.textContent = video.title || (video.archiveId ? 'Internet Archive video' : 'YouTube video');
     const units = seconds() ? watchPartyPriceUnits(seconds()) : null;
-    cardMeta.textContent = video.embeddable === false ? '⛔ This video cannot play on other sites'
+    cardMeta.textContent = video.embeddable === false
+      ? (video.archiveId ? '⛔ No playable video file in this item' : '⛔ This video cannot play on other sites')
       : seconds() ? `⏱ ${formatVideoLength(seconds())} · ${units ? dollars(units) : 'over 2 hours'}` : '⏱ Enter the length';
     lengthInput.hidden = Boolean(seconds()) && !video.manualLength;
   }
 
+  // How the community took this video at earlier parties, so a booker can see what lands.
+  async function showHistory(request) {
+    cardHistory.hidden = true;
+    try {
+      const response = await fetch(`${base}/api/watch-party/votes?video=${encodeURIComponent(watchPartyVideoKey(video))}`, { cache: 'no-store' });
+      const body = response.ok ? await response.json() : null;
+      if (request !== lookupId || !body?.allTime) return;
+      const { up, down, plays } = body.allTime;
+      cardHistory.textContent = plays || up || down
+        ? `📈 ${plays} ${plays === 1 ? 'airing' : 'airings'} · 👍 ${up} · 👎 ${down}` : '✨ Never aired here yet';
+      cardHistory.hidden = false;
+    } catch { /* history is optional */ }
+  }
+
   async function look() {
-    const id = youtubeVideoId(link.value);
-    if (!id) { if (link.value.trim()) say('That is not a YouTube video link.', true); return; }
-    if (video?.youtubeId === id) return;
+    const parsed = watchPartyVideo(link.value);
+    if (!parsed) { if (link.value.trim()) say('Drop a YouTube or archive.org video link.', true); return; }
+    const current = video && watchPartyVideo(video);
+    if (current?.source === parsed.source && current.id === parsed.id) return;
     const request = ++lookupId;
-    video = { youtubeId: id, title: '', lengthSeconds: null };
+    video = parsed.source === 'archive' ? { archiveId: parsed.id, title: '', lengthSeconds: null }
+      : { youtubeId: parsed.id, title: '', lengthSeconds: null };
     showVideo();
+    void showHistory(request);
     say('Looking up the video…');
+    if (parsed.source === 'archive') {
+      const info = await archiveVideoInfo(parsed.id);
+      if (request !== lookupId) return;
+      video = info ? { ...video, ...info } : { ...video, embeddable: false };
+      if (video.embeddable === false) say(info ? 'This archive.org item has no video file we can play.' : 'That archive.org item is not available.', true);
+      else if (video.lengthSeconds > WATCH_PARTY_BOOKING_MAX_SECONDS) say('Watch parties can be up to 2 hours long.', true);
+      else say('');
+      if (video.embeddable === false) video.lengthSeconds = null;
+      showVideo();
+      render();
+      return;
+    }
+    const id = parsed.id;
     try {
       const response = await fetch(`${base}/api/watch-party/youtube?url=${encodeURIComponent(link.value.trim())}`);
       const body = await response.json().catch(() => ({}));
@@ -263,7 +298,7 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
       const payer = await signer.getAddress();
       say('Holding your slot…');
       const quote = await postJson('/api/watch-party/quote', { payer, youtubeId: video.youtubeId,
-        videoTitle: video.title || 'YouTube watch party', videoSeconds: seconds(), startUtc: chosen });
+        archiveId: video.archiveId, archiveFile: video.archiveFile, videoTitle: video.title || 'Watch party', videoSeconds: seconds(), startUtc: chosen });
       const amount = BigInt(quote.amountUnits);
       const usdc = new ethers.Contract(BASE_USDC_ADDRESS, USDC_ABI, signer);
       if (await usdc.balanceOf(payer) < amount) throw new Error(`You need ${dollars(amount)} USDC on Base.`);
@@ -276,7 +311,8 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
       say(`2/2 · Pay ${dollars(amount)} USDC to book.`);
       const escrow = new ethers.Contract(escrowAddress, WATCH_PARTY_ESCROW_ABI, signer);
       const tx = await escrow.book(quote.bookingId, quote.videoHash, quote.startAt, quote.videoSeconds, quote.deadline, quote.signature);
-      localStorage.setItem(PENDING_KEY, JSON.stringify({ txHash: tx.hash, youtubeId: quote.youtubeId, videoTitle: quote.videoTitle }));
+      localStorage.setItem(PENDING_KEY, JSON.stringify({ txHash: tx.hash, youtubeId: quote.youtubeId,
+        archiveId: quote.archiveId, archiveFile: quote.archiveFile, videoTitle: quote.videoTitle }));
       say('Confirming your payment…');
       announce(await confirmPending());
       chosen = null;
@@ -306,7 +342,7 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
     const dropped = droppedYoutubeLink(event.dataTransfer);
     if (dropped) { link.value = dropped; void look(); }
   });
-  card.addEventListener('dragstart', event => event.dataTransfer.setData('text/plain', `https://youtu.be/${video?.youtubeId || ''}`));
+  card.addEventListener('dragstart', event => event.dataTransfer.setData('text/plain', watchPartyVideoLink(video)));
   pay.addEventListener('click', book);
   infoButton.addEventListener('click', () => { info.hidden = !info.hidden; });
   close.addEventListener('click', () => dialog.close());

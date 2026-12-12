@@ -3,6 +3,7 @@ import { createCommunityReminder, deserializeCommunityReminders } from './commun
 import { createCommunityPoster } from './community-poster.js';
 import { createLiveBookings } from './live-bookings.js';
 import { createWatchPartyBookings } from './watch-party-bookings.js';
+import { createWatchPartyVotes } from './watch-party-votes.js';
 import { createLiveAudioService, createLiveAudioWatchdogTick } from './live-audio.js';
 import { createLiveFeedback, parseTrustedProxyHops } from './live-feedback.js';
 import { createListenerTelemetry } from './live-listener-telemetry.js';
@@ -2209,6 +2210,15 @@ async function main() {
       } });
   })() : null;
   config.watchPartyBookings = watchPartyBookings;
+  const watchPartyVoteStore = config.pinataJwt ? createPinataStateStore({
+    ...config.checkpointStorage, pinataJwt: config.pinataJwt, uploadUrl: config.pinataApiUrl, filesApiUrl: config.pinataFilesApiUrl,
+    gateway: config.ipfsGateway, name: 'decentbusking-watch-party-votes.json',
+    tags: { app: 'decentbusking', kind: 'watch-party-votes', schema: '1' }, restoreLatestOnly: true,
+    serialize: value => value, deserialize: value => value,
+    beforeUpload: checkpointMirror ? (bytes, options) => checkpointMirror.mirror(bytes, options) : undefined }) : null;
+  const watchPartyVotes = createWatchPartyVotes({ restore: watchPartyVoteStore?.restore, save: watchPartyVoteStore?.save,
+    getEvents: () => livePerformanceEvents });
+  config.watchPartyVotes = watchPartyVotes;
   if (watchPartyBookings) setInterval(() => { void watchPartyBookings.reconcile(); }, 5 * 60_000).unref();
   const publicBroadcast = createPublicBroadcastWorker({
     enabled: broadcastMode !== 'direct',
@@ -2512,6 +2522,7 @@ async function main() {
     radioAnnouncements,
     liveBookings,
     watchPartyBookings,
+    watchPartyVotes,
     liveAudio,
     liveFeedback,
     listenerTelemetry,
@@ -3246,6 +3257,7 @@ async function main() {
       radioResources.stop();
       await publicBroadcast.stop();
       await recorder.flush();
+      await watchPartyVotes.flush();
       await Promise.all([waitForRemotePersistence(), fundStore?.flush(), earningsStore?.flush(),
         Promise.race([flushRpcUsage(), new Promise(resolve => setTimeout(resolve, 5000))]),
         discordDiagnostics.flush()]);
@@ -3779,7 +3791,10 @@ async function startWebsiteRadio(client, config) {
       topTenHypeStore: config.topTenHypeStore,
       playlistShowStore: config.playlistShowStore,
       watchPartyStore: config.watchPartyStore,
-      onWatchPartyPlayed: report => config.watchPartyBookings?.reportPlayed(report),
+      onWatchPartyPlayed: async report => {
+        await config.watchPartyVotes?.recordAiring(report.eventId).catch(error => console.warn('[watch-party-votes] Airing not counted:', error.message));
+        return config.watchPartyBookings?.reportPlayed(report);
+      },
       isContentAllowed: (track, advert) => !_contentReview || radioContentAllowed(_contentReview.apply(track), advert),
       onTerminalDisconnect: () => scheduleJukeLoopRestart(session.client, config, 'Website playback stalled'),
     });

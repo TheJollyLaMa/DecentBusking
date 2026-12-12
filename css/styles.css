@@ -5106,3 +5106,12 @@ img.celebrate-particle { width: 28px; height: 28px; filter: drop-shadow(0 0 8px 
 #nav-drawer.is-open .nav-drawer-caret { transform: rotate(180deg); }
 @keyframes nav-drawer-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @media (max-width: 600px) { #nav-drawer #camera-tools button { width: 32px; height: 32px; font-size: 17px; } }
+.watch-party-votes { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-size: .8rem; color: var(--text-dim); }
+.watch-party-votes[hidden], .watch-party-vote[hidden], .watch-party-votes-label[hidden] { display: none; }
+.watch-party-votes-label { color: #fff1b8; font-weight: 700; }
+.watch-party-vote { display: inline-flex; align-items: center; gap: .3rem; padding: .25rem .65rem; border-radius: 999px;
+  border: 1px solid rgba(255, 214, 120, .45); background: rgba(10, 13, 31, .75); color: #fff6dc; font: inherit; cursor: pointer; }
+.watch-party-vote[aria-pressed="true"] { background: #ffd678; color: #1a1430; border-color: #ffd678; }
+.watch-party-vote:disabled { opacity: .6; cursor: wait; }
+.watch-party-history { margin-left: auto; color: #d8cdf5; }
+.watch-party-frame video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: contain; background: #000; }

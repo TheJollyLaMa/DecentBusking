@@ -120,3 +120,17 @@ test('a restarted worker resumes the watch party from its checkpoint instead of 
   await session._watchPartySave;
   assert.deepEqual(saved.map(item => item.phase), ['outro']);
 });
+
+test('an Internet Archive film is a watch party video with its own vote and booking key', async () => {
+  const { watchPartyVideo, normalizeWatchPartyFields } = await import('../js/watch-party-plan.mjs');
+  const { watchPartyBookingEvent, watchPartyVideoKey } = await import('../js/watch-party-booking.mjs');
+  assert.deepEqual(watchPartyVideo('https://archive.org/details/his_girl_friday'), { source: 'archive', id: 'his_girl_friday' });
+  assert.equal(watchPartyVideo('https://ww9.123moviesfree.net/movie/the-wizard-of-oz-4621/'), null);
+  const fields = { archiveId: 'his_girl_friday', archiveFile: 'his_girl_friday.mp4', videoTitle: 'His Girl Friday', videoSeconds: 5505 };
+  assert.deepEqual(normalizeWatchPartyFields(fields), fields);
+  assert.throws(() => normalizeWatchPartyFields({ ...fields, archiveFile: '../evil.html' }), /Invalid watch party video/);
+  const event = watchPartyBookingEvent({ bookingId: `0x${'ab'.repeat(32)}`, ...fields, startUtc: party.startUtc });
+  assert.equal(event.archiveId, 'his_girl_friday');
+  assert.equal(watchPartyVideoKey(event), 'archive:his_girl_friday');
+  assert.equal(watchPartyVideoKey(party), 'youtube:7SYeW3I9psY');
+});

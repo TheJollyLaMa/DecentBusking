@@ -1,4 +1,4 @@
-// Shared by the calendar, the worker and the website: a YouTube watch party that takes the radio aside.
+// Shared by the calendar, the worker and the website: a video watch party (YouTube or Internet Archive) that takes the radio aside.
 // Order on air: the current song finishes → one commercial → the video (radio quiet) → one commercial → radio.
 import { announcementLeadMinutes } from './radio-calendar.mjs?v=20261201-cal-announce';
 
@@ -24,17 +24,64 @@ export function youtubeVideoId(input) {
   return YOUTUBE_ID.test(id || '') ? id : null;
 }
 
+const ARCHIVE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+const ARCHIVE_FILE = /^[^/\\?#]{1,200}\.(?:mp4|m4v|webm|ogv)$/i;
+
+/** An Internet Archive item from its details or embed page link (or `archive:<id>`). */
+export function archiveItemId(input) {
+  const text = String(input || '').trim();
+  const prefixed = text.match(/^archive:(.+)$/)?.[1];
+  if (prefixed) return ARCHIVE_ID.test(prefixed) ? prefixed : null;
+  let url;
+  try { url = new URL(text); } catch { return null; }
+  if (url.hostname.replace(/^www\./, '') !== 'archive.org') return null;
+  const id = decodeURIComponent(url.pathname.match(/^\/(?:details|embed)\/([^/?#]+)/)?.[1] || '');
+  return ARCHIVE_ID.test(id) ? id : null;
+}
+
+export const archiveVideoFile = input => (ARCHIVE_FILE.test(String(input || '')) ? String(input) : null);
+
+/** Any supported link or event-shaped object, as `{ source, id }`. */
+export function watchPartyVideo(input) {
+  if (input && typeof input === 'object') {
+    if (input.archiveId) {
+      const id = archiveItemId(`archive:${input.archiveId}`);
+      return id ? { source: 'archive', id } : null;
+    }
+    input = input.youtubeId;
+  }
+  const youtube = youtubeVideoId(input);
+  if (youtube) return { source: 'youtube', id: youtube };
+  const archive = archiveItemId(input);
+  return archive ? { source: 'archive', id: archive } : null;
+}
+
+/** The stable key a video's votes and on-chain booking hash follow. */
+export const watchPartyVideoKey = video => {
+  const parsed = typeof video === 'string' ? watchPartyVideo(video) : watchPartyVideo(video?.source
+    ? { [video.source === 'archive' ? 'archiveId' : 'youtubeId']: video.id } : video);
+  return parsed ? `${parsed.source}:${parsed.id}` : null;
+};
+
+/** Event fields for a video: `youtubeId`, or `archiveId` plus the file that plays. */
+export function watchPartyVideoFields(event) {
+  const video = watchPartyVideo(event);
+  if (video?.source === 'youtube') return { youtubeId: video.id };
+  const archiveFile = archiveVideoFile(event?.archiveFile);
+  return video && archiveFile ? { archiveId: video.id, archiveFile } : null;
+}
+
 export function watchPartyEndUtc(startUtc, videoSeconds) {
   return new Date(Date.parse(startUtc) + Number(videoSeconds) * 1000 + WATCH_PARTY_SLACK_MS).toISOString();
 }
 
 export function normalizeWatchPartyFields(event) {
-  const youtubeId = youtubeVideoId(event.youtubeId);
+  const video = watchPartyVideoFields(event);
   const videoSeconds = Number(event.videoSeconds);
   const videoTitle = String(event.videoTitle || '').trim();
-  if (!youtubeId || !Number.isInteger(videoSeconds) || videoSeconds < 1 || videoSeconds > WATCH_PARTY_MAX_VIDEO_SECONDS ||
+  if (!video || !Number.isInteger(videoSeconds) || videoSeconds < 1 || videoSeconds > WATCH_PARTY_MAX_VIDEO_SECONDS ||
     !videoTitle || videoTitle.length > 200) throw new Error('Invalid watch party video');
-  return { youtubeId, videoTitle, videoSeconds };
+  return { ...video, videoTitle, videoSeconds };
 }
 
 const live = event => event?.type === WATCH_PARTY_TYPE && event.status !== 'cancelled';
@@ -51,14 +98,14 @@ export function upcomingWatchParty(events, now = Date.now()) {
     .filter(item => announcementLeadMinutes(item) !== null && Date.parse(item.startUtc) > now &&
       now >= Date.parse(item.startUtc) - announcementLeadMinutes(item) * 60_000)
     .sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc))[0];
-  return event ? { eventId: event.id, title: event.title, videoTitle: event.videoTitle, youtubeId: event.youtubeId,
+  return event ? { eventId: event.id, title: event.title, videoTitle: event.videoTitle, ...watchPartyVideoFields(event),
     videoSeconds: event.videoSeconds, startUtc: event.startUtc } : null;
 }
 
 export function watchPartyPublicState(state) {
   if (!state || !['lead-in', 'video', 'outro'].includes(state.phase)) return null;
   const { event } = state;
-  return { eventId: event.id, title: event.title, videoTitle: event.videoTitle, youtubeId: event.youtubeId,
+  return { eventId: event.id, title: event.title, videoTitle: event.videoTitle, ...watchPartyVideoFields(event),
     videoSeconds: event.videoSeconds, phase: state.phase, videoStartedAt: state.videoStartedAt || null };
 }
 

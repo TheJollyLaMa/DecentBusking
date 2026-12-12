@@ -1,4 +1,4 @@
-import { youtubeVideoId } from './watch-party-plan.mjs';
+import { watchPartyVideo } from './watch-party-plan.mjs';
 
 export function formatVideoLength(seconds) {
   if (!Number.isInteger(seconds) || seconds < 1) return '';
@@ -44,11 +44,45 @@ export function youtubeDurationFromPlayer(youtubeId, { timeoutMs = 12000 } = {})
   })).catch(() => null);
 }
 
-// A YouTube link dragged in from another tab arrives as text/uri-list or plain text.
+const ARCHIVE_PLAYABLE = /\.(?:mp4|m4v|webm|ogv)$/i;
+const archiveSeconds = length => {
+  const text = String(length || '');
+  return text.includes(':') ? parseVideoLength(text.split('.')[0]) : Math.round(Number(text)) || null;
+};
+
+/** Title, length and a browser-playable file for an Internet Archive item, read straight from archive.org. */
+export async function archiveVideoInfo(archiveId, { fetchImpl = (...args) => fetch(...args) } = {}) {
+  try {
+    const response = await fetchImpl(`https://archive.org/metadata/${encodeURIComponent(archiveId)}`);
+    const item = response.ok ? await response.json() : null;
+    if (!item?.metadata || item.is_dark) return null;
+    const files = (item.files || []).filter(file => ARCHIVE_PLAYABLE.test(file.name || '') && archiveSeconds(file.length))
+      .sort((a, b) => Number(/\.mp4$/i.test(b.name)) - Number(/\.mp4$/i.test(a.name)) || Number(b.size || 0) - Number(a.size || 0));
+    const title = [item.metadata.title].flat()[0];
+    return { archiveId, title: String(title || archiveId).trim(), lengthSeconds: files[0] ? archiveSeconds(files[0].length) : null,
+      archiveFile: files[0]?.name || null, embeddable: Boolean(files[0]), licenseUrl: item.metadata.licenseurl || '' };
+  } catch {
+    return null;
+  }
+}
+
+export const archiveVideoUrl = (archiveId, archiveFile) =>
+  `https://archive.org/download/${encodeURIComponent(archiveId)}/${archiveFile.split('/').map(encodeURIComponent).join('/')}`;
+
+/** A still for the video card: YouTube's thumbnail or the Archive item image. */
+export const watchPartyThumbnail = video => (video?.archiveId
+  ? `https://archive.org/services/img/${encodeURIComponent(video.archiveId)}`
+  : `https://i.ytimg.com/vi/${video?.youtubeId}/mqdefault.jpg`);
+
+/** The link to show or drag for a video. */
+export const watchPartyVideoLink = video => (video?.archiveId
+  ? `https://archive.org/details/${encodeURIComponent(video.archiveId)}` : `https://youtu.be/${video?.youtubeId || ''}`);
+
+// A video link dragged in from another tab arrives as text/uri-list or plain text.
 export function droppedYoutubeLink(dataTransfer) {
   for (const kind of ['text/uri-list', 'text/plain']) {
     const value = String(dataTransfer?.getData?.(kind) || '').split(/\r?\n/).find(line => line && !line.startsWith('#'));
-    if (value && youtubeVideoId(value)) return value.trim();
+    if (value && watchPartyVideo(value)) return value.trim();
   }
   return null;
 }
