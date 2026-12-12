@@ -208,6 +208,14 @@ test('mobile uses a single-row timeline, shorter tabs and tighter drawer clearan
   assert.match(css, /#djuke-panel, #devert-panel \{ bottom: calc\(var\(--radio-footer-height, 96px\) \+ 8px\)/);
 });
 
+test('Friday Hype festival panel stops above the radio footer so 👍/👎 stay reachable (#600)', () => {
+  const css = fs.readFileSync('css/styles.css', 'utf8');
+  const rules = [...css.matchAll(/#top-ten-panel\.is-hype-festival \{([^}]*)\}/g)].map(match => match[1]);
+  const bottoms = rules.map(rule => rule.match(/bottom:\s*([^;]+);/)?.[1]).filter(Boolean);
+  assert.equal(bottoms.length, 2, 'desktop and mobile festival rules set a bottom');
+  for (const bottom of bottoms) assert.match(bottom, /^calc\(var\(--radio-footer-height, \d+px\) \+ 8px\)$/);
+});
+
 test('all local consumers share one space, stage and radio module instance', () => {
   const versions = new Map();
   for (const directory of ['js', 'js/components']) {
