@@ -67,6 +67,12 @@ export function setArchiveMuted(muted) {
   _notifyArchiveMute();
 }
 
+/** Silences the website radio while a shared watch party plays; the stream stays connected at the live edge. */
+export function setWatchPartyHold(on) {
+  _watchPartyHold = Boolean(on);
+  _applyRadioVolume();
+}
+
 export function archiveMuted() {
   return _archiveMuted;
 }
@@ -212,11 +218,14 @@ let _endedRadioAdPlayId = null;
 let _adTransition = null;
 let _adExitTransition = null;
 
+let _watchPartyHold = false;
+
 function _applyRadioVolume() {
-  if (_radioMuted) _liveFaultSlate?.stop();
-  _adTransition?.setVolume(_mode === 'radio' && !_radioMuted ? _radioVolume : 0);
+  const radioSilent = _radioMuted || _watchPartyHold;
+  if (radioSilent) _liveFaultSlate?.stop();
+  _adTransition?.setVolume(_mode === 'radio' && !radioSilent ? _radioVolume : 0);
   if (!_audio) return;
-  _audio.muted = _mode === 'archive' ? _archiveMuted : _radioMuted;
+  _audio.muted = _mode === 'archive' ? _archiveMuted : radioSilent;
   _audio.volume = _fadeLevel * (_mode === 'archive' ? 1 : _radioVolume * _longFormFade);
 }
 
@@ -974,7 +983,7 @@ function _applyLiveAudioState(state) {
       _liveFaultSlate ||= createLiveAudioFaultSlate();
       _liveFaultSlate.play({ message: state.reason || 'Live performance cancelled',
         remainingMs: _liveAudioPolicy.slateEndsAt - state.serverTime,
-        volume: _radioMuted ? 0 : _radioVolume });
+        volume: _radioMuted || _watchPartyHold ? 0 : _radioVolume });
     }
   } else {
     _setTrack(_liveAudioPolicy.title, 'Live audio');
@@ -1231,7 +1240,7 @@ function _clearRadioAd() {
 
 function _playAdTransition() {
   _adTransition ||= createRadioAdTransition();
-  _adTransition.setVolume(_mode === 'radio' && !_radioMuted ? _radioVolume : 0);
+  _adTransition.setVolume(_mode === 'radio' && !_radioMuted && !_watchPartyHold ? _radioVolume : 0);
   return _adTransition.play();
 }
 
