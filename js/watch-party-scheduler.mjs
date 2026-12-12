@@ -1,11 +1,12 @@
 // Public watchParty scheduler: drop a YouTube or Internet Archive link on a free slot, pay $1 per 5 minutes, and the radio hands over.
 import { ensureBaseNetwork, approvalNotice, waitForAllowance } from './base-chain.mjs';
 import { BASE_USDC_ADDRESS } from './settlement-funds.mjs';
-import { watchPartyVideo, watchPartyVideoKey } from './watch-party-plan.mjs';
+import { watchPartyVideo, watchPartyVideoKey, watchPartyEndUtc } from './watch-party-plan.mjs';
 import { formatVideoLength, parseVideoLength, youtubeDurationFromPlayer, droppedYoutubeLink, archiveVideoInfo, watchPartyThumbnail,
   watchPartyVideoLink } from './youtube-video.mjs';
 import {
-  WATCH_PARTY_ESCROW_ABI, WATCH_PARTY_BOOKING_MAX_SECONDS, WATCH_PARTY_HORIZON_MS, watchPartyPriceUnits, watchPartySlotStarts,
+  WATCH_PARTY_ESCROW_ABI, WATCH_PARTY_BOOKING_MAX_SECONDS, WATCH_PARTY_HORIZON_MS, WATCH_PARTY_SLOT_STEP_MS, WATCH_PARTY_UNIT_SECONDS,
+  watchPartyPriceUnits, watchPartySlotStarts, watchPartyQuickStarts, watchPartyBookingRuleError,
 } from './watch-party-booking.mjs';
 
 const USDC_ABI = ['function allowance(address,address) view returns(uint256)', 'function approve(address,uint256) returns(bool)',
@@ -13,6 +14,10 @@ const USDC_ABI = ['function allowance(address,address) view returns(uint256)', '
 const PENDING_KEY = 'decentbusking:watch-party-booking';
 const dayLabel = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 const timeLabel = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const weekdayLabel = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+const hourLabel = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });
+const DAY_MS = 86400_000;
+const QUICK_JUMPS = [['⚡ Next', 0], ['~15m', 15], ['~30m', 30], ['~1h', 60], ['~2h', 120]];
 
 function node(tag, text, className) {
   const element = document.createElement(tag);
@@ -31,11 +36,11 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
 
   let state = null;
   let video = null;
-  let day = new Date();
+  let page = 0;
   let chosen = null;
   let busy = false;
   let lookupId = 0;
-  let scrollSlots = true;
+  let scrollGrid = true;
 
   const head = node('header', undefined, 'wps-head');
   const title = node('h3', '📺 watchParty');
@@ -72,7 +77,7 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
   const card = node('div', undefined, 'wps-card');
   card.hidden = true;
   card.draggable = true;
-  card.title = 'Drag onto a free time, or tap a time below';
+  card.title = 'Drag onto a free time in the week, or tap a time';
   const thumb = node('img');
   thumb.alt = '';
   const cardText = node('div');
@@ -87,83 +92,195 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
   cardText.append(cardTitle, cardMeta, cardHistory, lengthInput);
   card.append(thumb, cardText);
 
-  const days = node('div', undefined, 'wps-days');
-  days.setAttribute('role', 'tablist');
-  const slots = node('div', undefined, 'wps-slots');
+  const soon = node('section', undefined, 'wps-soon');
+  const soonTitle = node('h4', '', 'wps-section-title');
+  const jumps = node('div', undefined, 'wps-jumps');
+  const quick = node('div', undefined, 'wps-quick');
+  soon.append(soonTitle, jumps, quick);
+  const week = node('section', undefined, 'wps-week');
+  const weekNav = node('div', undefined, 'wps-week-nav');
+  const prevWeek = node('button', '‹', 'wps-week-step');
+  prevWeek.type = 'button';
+  prevWeek.setAttribute('aria-label', 'Earlier week');
+  const weekTitle = node('h4', '', 'wps-section-title');
+  const nextWeek = node('button', '›', 'wps-week-step');
+  nextWeek.type = 'button';
+  nextWeek.setAttribute('aria-label', 'Later week');
+  weekNav.append(prevWeek, weekTitle, nextWeek);
+  const grid = node('div', undefined, 'wps-grid');
+  grid.setAttribute('role', 'grid');
+  grid.setAttribute('aria-label', 'Week calendar of watch party start times');
+  week.append(weekNav, grid);
   const pay = node('button', 'Pick a video and a time', 'wps-pay');
   pay.type = 'button';
   pay.disabled = true;
   const message = node('p', '', 'wps-message');
   message.setAttribute('role', 'status');
   message.setAttribute('aria-live', 'polite');
-  dialog.append(head, info, steps, drop, card, days, slots, pay, message);
+  dialog.append(head, info, steps, drop, card, soon, week, pay, message);
 
   const say = (text, error = false) => { message.textContent = text; message.classList.toggle('error', error); };
   const seconds = () => video?.lengthSeconds || null;
 
-  function renderDays() {
-    days.replaceChildren();
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    for (let offset = 0; offset * 86400_000 <= WATCH_PARTY_HORIZON_MS; offset++) {
-      const date = new Date(today);
-      date.setDate(date.getDate() + offset);
-      const chip = node('button', offset ? dayLabel.format(date) : 'Today', 'wps-day');
-      chip.type = 'button';
-      chip.setAttribute('role', 'tab');
-      const selected = date.toDateString() === day.toDateString();
-      chip.setAttribute('aria-selected', String(selected));
-      chip.addEventListener('click', () => { day = date; chosen = null; scrollSlots = true; render(); });
-      days.append(chip);
+  const busyWindows = () => state?.busy || [];
+  const pageCount = Math.floor(WATCH_PARTY_HORIZON_MS / DAY_MS / 7) + 1;
+  const choose = startUtc => { chosen = startUtc; render(); };
+
+  // Near now: one pill per full play of this video, back to back, plus jump buttons.
+  function renderSoon() {
+    const length = seconds();
+    const picks = length ? watchPartyQuickStarts({ videoSeconds: length, busy: busyWindows(), now: Date.now() }) : [];
+    soonTitle.textContent = !length ? '⚡ Soonest · drop a link first'
+      : picks.length ? `⚡ Soonest · each pill is one ${formatVideoLength(length)} play` : '⚡ Soonest · nothing free soon, use the week below';
+    jumps.replaceChildren();
+    quick.replaceChildren();
+    let previous = null;
+    for (const [label, minutes] of QUICK_JUMPS) {
+      const target = picks.find(pick => Date.parse(pick.startUtc) >= Date.now() + minutes * 60_000);
+      const jump = node('button', label, 'wps-jump');
+      jump.type = 'button';
+      jump.disabled = !target || target === previous;
+      if (target) jump.title = `${dayLabel.format(new Date(target.startUtc))} · ${timeLabel.format(new Date(target.startUtc))}`;
+      jump.setAttribute('aria-pressed', String(Boolean(target) && chosen === target.startUtc));
+      jump.addEventListener('click', () => choose(target.startUtc));
+      jumps.append(jump);
+      previous = target || previous;
     }
+    for (const pick of picks) {
+      const from = new Date(pick.startUtc);
+      const pill = node('button', timeLabel.format(from), 'wps-pill');
+      pill.type = 'button';
+      pill.title = `${dayLabel.format(from)} · ${timeLabel.format(from)} – ${timeLabel.format(new Date(pick.endUtc))}`;
+      pill.setAttribute('aria-pressed', String(chosen === pick.startUtc));
+      pill.addEventListener('click', () => choose(pick.startUtc));
+      quick.append(pill);
+    }
+    jumps.hidden = !picks.length;
   }
 
-  function renderSlots() {
-    slots.replaceChildren();
-    const list = watchPartySlotStarts(day, { videoSeconds: seconds(), busy: state?.busy || [], now: Date.now() });
-    let hour = null;
-    let row;
-    for (const slot of list) {
-      const at = new Date(slot.startUtc);
-      if (at.getHours() !== hour) {
-        hour = at.getHours();
-        row = slots.appendChild(node('div', undefined, 'wps-hour'));
-      }
-      const chip = node('button', timeLabel.format(at), 'wps-slot');
-      chip.type = 'button';
-      chip.disabled = !slot.free;
-      chip.title = slot.free ? 'Free' : slot.reason || 'Taken';
-      if (slot.taken) chip.classList.add('taken');
-      chip.setAttribute('aria-pressed', String(chosen === slot.startUtc));
-      chip.addEventListener('click', () => { chosen = slot.startUtc; render(); });
-      chip.addEventListener('dragover', event => { if (slot.free || !video) { event.preventDefault(); chip.classList.add('over'); } });
-      chip.addEventListener('dragleave', () => chip.classList.remove('over'));
-      chip.addEventListener('drop', async event => {
-        event.preventDefault();
-        chip.classList.remove('over');
-        const dropped = droppedYoutubeLink(event.dataTransfer);
-        if (dropped) { link.value = dropped; await look(); }
-        const fresh = watchPartySlotStarts(day, { videoSeconds: seconds(), busy: state?.busy || [], now: Date.now() })
-          .find(item => item.startUtc === slot.startUtc);
-        if (fresh?.free) { chosen = slot.startUtc; render(); } else say(fresh?.reason || 'That time is not free.', true);
-      });
-      row.append(chip);
+  function pageDates() {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const dates = [];
+    for (let offset = page * 7; offset < page * 7 + 7 && offset * DAY_MS <= WATCH_PARTY_HORIZON_MS; offset++) {
+      const date = new Date(today);
+      date.setDate(date.getDate() + offset);
+      dates.push(date);
     }
-    const target = slots.querySelector('.wps-slot[aria-pressed="true"]') || slots.querySelector('.wps-slot:not([disabled])');
-    if (target && scrollSlots) slots.scrollTop = target.parentElement.offsetTop - slots.offsetTop - 4;
-    scrollSlots = false;
+    return dates;
+  }
+
+  async function dropOnCell(event, date, startUtc) {
+    event.preventDefault();
+    const dropped = droppedYoutubeLink(event.dataTransfer);
+    if (dropped) { link.value = dropped; await look(); }
+    const fresh = watchPartySlotStarts(date, { videoSeconds: seconds(), busy: busyWindows(), now: Date.now() })
+      .find(item => item.startUtc === startUtc);
+    if (fresh?.free) choose(startUtc); else say(fresh?.reason || 'That time is not free.', true);
+  }
+
+  // Later: days side by side, 15-minute rows; shows and too-soon times are barred, a video-long ghost follows the pointer.
+  function renderWeek() {
+    const keep = grid.scrollTop;
+    grid.replaceChildren();
+    const dates = pageDates();
+    const now = Date.now();
+    weekTitle.textContent = `🗓️ ${dayLabel.format(dates[0])} – ${dayLabel.format(dates.at(-1))}`;
+    prevWeek.disabled = page === 0;
+    nextWeek.disabled = page >= pageCount - 1;
+    grid.style.setProperty('--wps-cols', String(dates.length));
+    grid.append(node('span', '', 'wps-corner'));
+    dates.forEach((date, column) => {
+      const head = node('span', undefined, 'wps-dayhead');
+      head.style.gridColumn = String(column + 2);
+      head.append(node('b', column + page * 7 === 0 ? 'Today' : weekdayLabel.format(date)), node('small', String(date.getDate())));
+      grid.append(head);
+    });
+    const span = Math.max(1, Math.ceil((seconds() || WATCH_PARTY_UNIT_SECONDS) * 1000 / WATCH_PARTY_SLOT_STEP_MS));
+    const length = (seconds() || WATCH_PARTY_UNIT_SECONDS) * 1000;
+    const chosenAt = chosen ? Date.parse(chosen) : null;
+    let firstRow = null;
+    let pickedRow = null;
+    const columns = dates.map((date, column) => {
+      const slots = watchPartySlotStarts(date, { videoSeconds: seconds(), busy: busyWindows(), now });
+      const cells = slots.map((slot, row) => {
+        const at = Date.parse(slot.startUtc);
+        const cell = node('button', undefined, 'wps-cell');
+        cell.type = 'button';
+        cell.style.gridColumn = String(column + 2);
+        cell.style.gridRow = String(row + 2);
+        if (new Date(at).getMinutes() === 0) cell.classList.add('hour');
+        cell.classList.add(slot.free ? 'free' : slot.taken ? 'taken' : 'blocked');
+        cell.disabled = !slot.free;
+        const when = `${dayLabel.format(new Date(at))} · ${timeLabel.format(new Date(at))}`;
+        cell.title = slot.free ? `${when} · free` : `${when} · ${slot.reason || 'Taken'}`;
+        cell.setAttribute('aria-label', cell.title);
+        if (chosenAt !== null && at < chosenAt + length && at + WATCH_PARTY_SLOT_STEP_MS > chosenAt) {
+          cell.classList.add('picked');
+          pickedRow ??= row;
+        }
+        if (slot.free && firstRow === null) firstRow = row;
+        cell.addEventListener('click', () => choose(slot.startUtc));
+        cell.addEventListener('mouseenter', () => ghost(column, row, true));
+        cell.addEventListener('mouseleave', () => ghost(column, row, false));
+        cell.addEventListener('dragenter', () => ghost(column, row, true));
+        cell.addEventListener('dragover', event => { if (slot.free || !video) event.preventDefault(); });
+        cell.addEventListener('dragleave', () => ghost(column, row, false));
+        cell.addEventListener('drop', event => { ghost(column, row, false); void dropOnCell(event, date, slot.startUtc); });
+        grid.append(cell);
+        return cell;
+      });
+      return cells;
+    });
+    function ghost(column, row, on) {
+      const cells = columns[column];
+      if (on && cells[row].disabled && video) return;
+      for (let index = row; index < Math.min(cells.length, row + span); index++) cells[index].classList.toggle('ghost', on);
+    }
+    const rows = Math.max(...columns.map(cells => cells.length));
+    const reference = dates[columns.findIndex(cells => cells.length === rows)];
+    for (let row = 0; row < rows; row += 4) {
+      const at = new Date(reference.getTime());
+      at.setMinutes(row * 15);
+      const label = node('span', hourLabel.format(at), 'wps-hour-label');
+      label.style.gridRow = `${row + 2} / span 4`;
+      grid.append(label);
+    }
+    const target = pickedRow ?? firstRow;
+    if (scrollGrid && target !== null) {
+      const cell = columns.map(cells => cells[target]).find(Boolean);
+      const header = grid.querySelector('.wps-dayhead');
+      grid.scrollTop = Math.max(0, (cell?.offsetTop || 0) - (header?.offsetHeight || 0) - 22);
+    } else {
+      grid.scrollTop = keep;
+    }
+    scrollGrid = false;
+  }
+
+  prevWeek.addEventListener('click', () => { page = Math.max(0, page - 1); scrollGrid = true; render(); });
+  nextWeek.addEventListener('click', () => { page = Math.min(pageCount - 1, page + 1); scrollGrid = true; render(); });
+
+  // A pick made for another video (or before a show was booked) drops away instead of failing at payment.
+  function pickStillFree() {
+    if (!chosen || !seconds()) return true;
+    if (watchPartyBookingRuleError({ startUtc: chosen, videoSeconds: seconds() })) return false;
+    const start = Date.parse(chosen);
+    const end = Date.parse(watchPartyEndUtc(chosen, seconds()));
+    return !busyWindows().some(item => Date.parse(item.startUtc) < end && Date.parse(item.endUtc) > start);
   }
 
   function render() {
-    renderDays();
-    renderSlots();
+    if (!pickStillFree()) chosen = null;
+    renderSoon();
+    renderWeek();
     const units = seconds() ? watchPartyPriceUnits(seconds()) : null;
     stepItems[0].classList.toggle('done', Boolean(video && seconds()));
     stepItems[1].classList.toggle('done', Boolean(chosen));
     const ready = Boolean(video && units && chosen && state?.enabled && !busy);
     pay.disabled = !ready;
     pay.textContent = busy ? 'Booking…' : !state?.enabled ? 'Booking opens soon'
-      : units && chosen ? `💵 Pay ${dollars(units)} USDC · ${timeLabel.format(new Date(chosen))}` : 'Pick a video and a time';
+      : units && chosen ? `💵 Pay ${dollars(units)} USDC · ${dayLabel.format(new Date(chosen))} · ${timeLabel.format(new Date(chosen))}`
+        : units ? '🗓️ Pick a time' : 'Pick a video and a time';
   }
 
   function showVideo() {
@@ -243,7 +360,7 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'The scheduler is offline.');
       state = body;
-      scrollSlots = !chosen;
+      scrollGrid = !chosen;
       if (!body.enabled) say('Watch party booking opens soon.');
     } catch (error) {
       state = null;
@@ -349,7 +466,7 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
   dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
   button.addEventListener('click', () => {
     dialog.showModal();
-    scrollSlots = true;
+    scrollGrid = true;
     render();
     void refresh();
     if (localStorage.getItem(PENDING_KEY)) {
