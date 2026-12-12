@@ -425,6 +425,12 @@ function _renderRadioScheduleEvents() {
       getSchedule: () => _radioSchedule,
       save: _saveRadioSchedule,
       isCurrent: () => !!_adminSigner && !!_adminAddress,
+      lookupYoutube: async link => {
+        const response = await fetch(`${window.DecentConfig.ipfsUploadServiceUrl}/api/watch-party/youtube?url=${encodeURIComponent(link)}`);
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.error || 'YouTube lookup is unavailable');
+        return body;
+      },
       announceNow: event => {
         if (!_openRadioAnnouncement) throw new Error('Discord announcements are unavailable; refresh the calendar.');
         return _openRadioAnnouncement(event);

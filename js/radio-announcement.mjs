@@ -16,6 +16,7 @@ export function defaultAnnouncementReason(event, show = {}) {
   const type = event.type || show.type;
   if (type === 'promotion_campaign') return 'Explore this campaign and check the offer page for participation steps and rewards.';
   if (type === 'weekly_top10') return 'Tune in to the community Top 10, discover your favorites, and get your votes in before the weekly turnover!';
+  if (type === 'watch_party') return 'The radio steps aside for a shared video. Everyone on the website watches together, then the radio comes back.';
   if (type === 'live_performance') return 'Join the community for a live performance and support our independent artists!';
   if (type === 'playlist_show' && (event.playlistId || show.playlistId) === 'songs-awaiting-your-vote') return 'These songs have never received a single vote. Tune in and give each one a 👍 or 👎 — every honest vote helps shape regular rotation!';
   return 'Discover independent music together — join this radio hour and help choose what plays next!';
@@ -32,6 +33,11 @@ export function announcementContent({ event, reason, mentions, voiceUrl, listenU
     const end = new Intl.DateTimeFormat('en-US', { timeZone: RADIO_TIME_ZONE, dateStyle: 'full' }).format(new Date(event.endUtc));
     return [targets, `🎪 **${plain(event.title)}**`, `Runs through ${end} (${RADIO_TIME_ZONE}).`,
       `<t:${unix}:F> · <t:${unix}:R>`, plain(reason), `Campaign details: ${event.campaignLink || listenUrl}`]
+      .filter(Boolean).join('\n\n');
+  }
+  if (event.type === 'watch_party') {
+    return [targets, `📺 **${plain(event.title)}**`, `Now showing: ${plain(event.videoTitle || 'a YouTube video')}`,
+      `${date} (${RADIO_TIME_ZONE})`, `<t:${unix}:F> · <t:${unix}:R>`, plain(reason), `Watch on the website: ${listenUrl}`]
       .filter(Boolean).join('\n\n');
   }
   return [targets, `📻 **${plain(event.title)}**`, `${date} (${RADIO_TIME_ZONE})`, `<t:${unix}:F> · <t:${unix}:R>`,

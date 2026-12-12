@@ -62,6 +62,7 @@ import {
   rankWeeklyTopTenTracks,
   nextProtectedLiveStart,
 } from '../js/radio-schedule.mjs';
+import { advanceWatchParty, applyWatchPartyShow, upcomingWatchParty, WATCH_PARTY_TYPE } from '../js/watch-party-plan.mjs';
 import { mediaTypeFor, isDiscordAttachmentWithinLimit } from './media.js';
 import { createPlaylistShow } from './playlist-show.js';
 import { playlistTrackReason, radioPlaylistDefinition } from '../js/radio-playlists.mjs';
@@ -249,8 +250,11 @@ export function selectFreshMint(playlist, now = Date.now()) {
     .sort((first, second) => Date.parse(second.mintedAt) - Date.parse(first.mintedAt))[0] || null;
 }
 
+// Shows that hold the radio quiet: no songs, no commercials, no gongs.
+const holdsRadio = show => show?.type === 'live_performance' || show?.type === WATCH_PARTY_TYPE;
+
 export function buildRadioState({ nowPlaying, upNext = null, playlist, now = Date.now(), recentLimit = 10, mainRadioAdCountdown = null, playback = null,
-  activeShow = null, topTenHype = null, playlistShow = null, adVotes = null }) {
+  activeShow = null, topTenHype = null, playlistShow = null, adVotes = null, watchPartyUpcoming = null }) {
   const mediaTypeForTrack = (track) => (track.videoUrl || track.mediaType === 'video/mp4')
     ? 'video/mp4'
     : mediaTypeFor(track.filename, track.mediaType) || '';
@@ -278,6 +282,7 @@ export function buildRadioState({ nowPlaying, upNext = null, playlist, now = Dat
     activeShow,
     topTenHype,
     playlistShow,
+    watchPartyUpcoming,
     nowPlaying: nowPlaying && nowPlaying.audible !== false
       ? (() => {
           const videoUrl = nowPlaying.videoUrl || (mediaTypeFor(nowPlaying.filename, nowPlaying.mediaType) === 'video/mp4'
@@ -407,7 +412,7 @@ export async function buildMainRadioAdCountdown({ session, now = Date.now(), son
     return { ...summary, status: 'unavailable', reason: 'worker gas check unavailable' };
   }
 
-  if (activeShow.type === 'live_performance' || activeShow.type === 'weekly_top10') {
+  if (holdsRadio(activeShow) || activeShow.type === 'weekly_top10') {
     return {
       ...summary,
       status: 'paused',
@@ -906,6 +911,7 @@ export class JukeLoopSession {
     this._unbookedLiveOccurrenceId = null;
     this._unbookedLiveFallbackTask = null;
     this._activeShowKey = null;
+    this._watchParty = null;
     this._scheduleWatcher = null;
     this._started = false;
     this._currentPaid = null;
@@ -1044,6 +1050,7 @@ export class JukeLoopSession {
         }
       }
       const hadPaid = !!this._currentPaid;
+      if (this._watchParty) this._advanceWatchParty({ adEnded: !!this._currentDevertAd || this._currentPaid?.kind === 'devert' });
       const bookkeeping = this._collectReactions()
         .catch(error => console.warn('[jukeloop] Previous-track bookkeeping deferred:', error.message))
         .finally(() => { if (this._paidBookkeepingTask === bookkeeping) this._paidBookkeepingTask = null; });
@@ -1053,7 +1060,7 @@ export class JukeLoopSession {
       this._currentDevertAd = null;
       this._nowPlaying = null;
       const activeShow = this._resolveShow();
-      if (!this._destroyed && activeShow.type !== 'live_performance') {
+      if (!this._destroyed && !holdsRadio(activeShow)) {
         if (gapAllowed) this._startChangeoverGap();
         this._playNext().catch((err) =>
           console.error('[jukeloop] Unhandled error in _playNext:', err),
@@ -1139,7 +1146,7 @@ export class JukeLoopSession {
 
   getPlaybackStatus(now = Date.now()) {
     const show = this.getShowState().activeShow;
-    if (show.type === 'live_performance') return { status: 'paused', ready: false, reason: show.label || 'Live performance' };
+    if (holdsRadio(show)) return { status: 'paused', ready: false, reason: show.label || 'Live performance' };
     if (show.type === 'live_audio_ads' && !this._nowPlaying?.audible) {
       return { status: 'paused', ready: false, reason: `${show.label}: waiting for an eligible advert; no delivery is being claimed` };
     }
@@ -1209,7 +1216,7 @@ export class JukeLoopSession {
     this._liveAudioPolicyKey = key;
     const nextShow = this._resolveShow();
     if (policy?.controlled && previousShow.type === nextShow.type && previousShow.id === nextShow.id &&
-        nextShow.type !== 'live_performance') {
+        !holdsRadio(nextShow)) {
       this._syncScheduledShow();
       return;
     }
@@ -1236,7 +1243,7 @@ export class JukeLoopSession {
     }
   }
 
-  _resolveShow(now = Date.now()) {
+  _resolveBaseShow(now = Date.now()) {
     const current = this.getRadioSchedule?.();
     if (current) {
       this.schedule = current.schedule;
@@ -1244,6 +1251,33 @@ export class JukeLoopSession {
     }
     return applyLiveAudioShow(resolveActiveShow({ now, schedule: this.schedule,
       livePerformanceEvents: this.livePerformanceEvents }), this.liveAudioPolicy);
+  }
+
+  _resolveShow(now = Date.now()) {
+    return applyWatchPartyShow(this._resolveBaseShow(now), this._watchParty);
+  }
+
+  /** Step the watch party: song ends → commercial → video (radio quiet) → commercial → radio. */
+  _advanceWatchParty({ adEnded = false, now = Date.now() } = {}) {
+    const previous = this._watchParty;
+    const baseShowType = this._resolveBaseShow(now).type;
+    const next = advanceWatchParty(previous, { events: this.livePerformanceEvents, now, adEnded,
+      baseShowType, playing: !!this._nowPlaying });
+    this._watchParty = next;
+    if (next?.phase === previous?.phase) return;
+    const title = (next || previous).event.videoTitle;
+    if (next?.phase === 'lead-in') {
+      this._sendPlaybackNotice(`📺 **Watch party: ${title}** begins after this song and one commercial.`);
+    } else if (next?.phase === 'video') {
+      this._sendPlaybackNotice(`📺 **Watch party: ${title}** is playing on the website. The radio is quiet until it ends: ${buildSiteVotingLink()}`);
+    } else if (next?.phase === 'done' || (previous && !next)) {
+      this._sendPlaybackNotice('📻 **Watch party ended.** Regular radio is back.');
+    }
+    if (this._started && !this._destroyed && (['outro', 'done'].includes(next?.phase) || (previous && !next))) {
+      if (this.player.state.status === AudioPlayerStatus.Idle || this._changeoverGapPlaying) {
+        this._playNext().catch(error => console.warn('[watch-party] Radio return deferred:', error.message));
+      }
+    }
   }
 
   setSchedule(schedule) {
@@ -1283,6 +1317,7 @@ export class JukeLoopSession {
 
   _syncScheduledShow({ requestPlayback = true } = {}) {
     if (this._destroyed) return;
+    this._advanceWatchParty();
     const show = this._resolveShow();
     const event = show.type === 'live_performance' ? show.event : null;
     const eventId = event?.id || null;
@@ -1402,7 +1437,7 @@ export class JukeLoopSession {
 
   getShowState(now = Date.now()) {
     const activeShow = this._resolveShow(now);
-    return { activeShow, topTenHype: this._topTenHype.publicState(activeShow), playlistShow: this._playlistShow.publicState(activeShow) };
+    return { activeShow, watchPartyUpcoming: upcomingWatchParty(this.livePerformanceEvents, now), topTenHype: this._topTenHype.publicState(activeShow), playlistShow: this._playlistShow.publicState(activeShow) };
   }
 
   async _skipHype(selection, reason, options) {
@@ -1506,7 +1541,7 @@ export class JukeLoopSession {
       this._preparedDevertAd = null;
     }
     const activeShow = this._resolveShow();
-    if (activeShow.type === 'live_performance') return;
+    if (holdsRadio(activeShow)) return;
     const cancellationAds = activeShow.type === 'live_audio_ads';
     if (cancellationAds && forcedPaid?.record.kind !== 'devert' && forcedPaid) {
       await this.djuke.release(forcedPaid.record, new Error('DJuke songs deferred during live cancellation recovery'));
@@ -1760,7 +1795,7 @@ export class JukeLoopSession {
     }
 
     const showAfterMediaLookup = this._resolveShow();
-    if (showAfterMediaLookup.type === 'live_performance') {
+    if (holdsRadio(showAfterMediaLookup)) {
       if (paid && this.djuke) await this.djuke.release(paid.record, new Error('Live performance block began before playback')).catch(() => {});
       return null;
     }
@@ -1863,7 +1898,7 @@ export class JukeLoopSession {
     if (!this.djuke || this._deploymentDraining() || this.djuke.hasActivePlaylist?.() ||
       !this._preparedNext || (this._preparedNext.paid && this._preparedNext.paid.record.tier !== 0) ||
       (activeShow.unbookedLiveOccurrenceId && (this._preparedDevertAd || this._pendingDevertAds.length)) ||
-      activeShow.type === 'playlist_show' || activeShow.type === 'weekly_top10' || activeShow.type === 'live_performance' ||
+      activeShow.type === 'playlist_show' || activeShow.type === 'weekly_top10' || holdsRadio(activeShow) ||
       this.player.state.status !== AudioPlayerStatus.Playing) return;
     this._paidPollTimer = setTimeout(() => {
       this._paidPollTimer = null;
@@ -2039,7 +2074,7 @@ export class JukeLoopSession {
       this._disposePrepared(prepared, 'Recording replay waits for a safe normal-radio boundary');
       return false;
     }
-    if (show.type === 'live_performance' || (show.type === 'live_audio_ads' && !prepared.devertAd)) {
+    if (holdsRadio(show) || (show.type === 'live_audio_ads' && !prepared.devertAd)) {
       this._disposePrepared(prepared, 'Live audio handoff excludes this prepared recording');
       return false;
     }
@@ -2269,7 +2304,7 @@ export class JukeLoopSession {
       this._broadcastRequestedUntil = 0;
       if (this._preparedNext) this._schedulePaidPriorityCheck();
       if (this._started && this.player.state.status === AudioPlayerStatus.Idle &&
-          this._resolveShow().type !== 'live_performance') {
+          !holdsRadio(this._resolveShow())) {
         void this._playNext().catch(() => {});
       }
     }
@@ -2376,7 +2411,7 @@ export class JukeLoopSession {
             (prepared.playlistShow && show.instanceId !== prepared.playlistShow.instanceId) ||
             (show.type === 'playlist_show' && !prepared.playlistShow && !prepared.paid && !prepared.devertAd &&
               this._playlistShow.publicState(show)?.status === 'ready') ||
-            show.type === 'live_performance' || (show.type === 'live_audio_ads' && !prepared.devertAd) ||
+            holdsRadio(show) || (show.type === 'live_audio_ads' && !prepared.devertAd) ||
             (prepared.paid && ['weekly_top10', 'playlist_show'].includes(show.type)) || (prepared.hype
             ? show.instanceId !== prepared.hype.instanceId
             : show.id === 'friday-top10-hype')) {

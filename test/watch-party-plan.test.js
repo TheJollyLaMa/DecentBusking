@@ -1,0 +1,87 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+
+const start = Date.parse('2026-12-20T02:00:00Z');
+const party = { id: 'wp-1', type: 'watch_party', title: 'Movie night', youtubeId: '7SYeW3I9psY',
+  videoTitle: 'Jimi Hendrix - 1969 - Live in Stockholm', videoSeconds: 600, announce: true, announceLeadMinutes: 30,
+  startUtc: new Date(start).toISOString(), endUtc: new Date(start + 600_000 + 15 * 60_000).toISOString() };
+
+test('watch party waits for the song, airs a commercial, holds the radio for the video, then a commercial', async () => {
+  const { advanceWatchParty, applyWatchPartyShow } = await import('../js/watch-party-plan.mjs');
+  const rotation = { id: 'normal-rotation', type: 'normal_rotation' };
+  const step = (state, at, extra = {}) => advanceWatchParty(state, { events: [party], baseShowType: 'normal_rotation', now: at, ...extra });
+  let state = step(null, start + 1000, { playing: true });
+  assert.equal(state.phase, 'lead-in');
+  assert.equal(applyWatchPartyShow(rotation, state).type, 'live_audio_ads');
+  state = step(state, start + 200_000, { playing: true });
+  assert.equal(state.phase, 'lead-in', 'the song keeps playing to its end');
+  state = step(state, start + 230_000, { adEnded: true });
+  assert.equal(state.phase, 'video');
+  assert.equal(state.videoStartedAt, start + 230_000);
+  const show = applyWatchPartyShow(rotation, state);
+  assert.equal(show.type, 'watch_party');
+  assert.deepEqual([show.watchParty.youtubeId, show.watchParty.videoStartedAt], ['7SYeW3I9psY', start + 230_000]);
+  state = step(state, start + 230_000 + 600_000);
+  assert.equal(state.phase, 'outro');
+  state = step(state, start + 230_000 + 650_000, { adEnded: true });
+  assert.equal(state.phase, 'done');
+  assert.equal(applyWatchPartyShow(rotation, state), rotation);
+  assert.equal(step(state, Date.parse(party.endUtc)), null);
+});
+
+test('watch party skips a missing commercial, stops when removed, and yields to live shows', async () => {
+  const { advanceWatchParty, applyWatchPartyShow, upcomingWatchParty, youtubeVideoId } = await import('../js/watch-party-plan.mjs');
+  let state = advanceWatchParty(null, { events: [party], baseShowType: 'normal_rotation', now: start });
+  state = advanceWatchParty(state, { events: [party], baseShowType: 'normal_rotation', now: start + 44_000 });
+  assert.equal(state.phase, 'lead-in');
+  state = advanceWatchParty(state, { events: [party], baseShowType: 'normal_rotation', now: start + 45_000 });
+  assert.equal(state.phase, 'video', 'no commercial within 45 s starts the video anyway');
+  assert.equal(advanceWatchParty(state, { events: [], baseShowType: 'normal_rotation', now: start + 50_000 }), null);
+  assert.equal(advanceWatchParty(null, { events: [party], baseShowType: 'live_performance', now: start }), null);
+  const live = { id: 'live', type: 'live_performance' };
+  assert.equal(applyWatchPartyShow(live, state), live);
+  assert.equal(upcomingWatchParty([party], start - 31 * 60_000), null);
+  assert.equal(upcomingWatchParty([party], start - 29 * 60_000).videoTitle, party.videoTitle);
+  assert.equal(upcomingWatchParty([{ ...party, announce: false }], start - 60_000), null);
+  for (const link of ['https://youtu.be/7SYeW3I9psY?si=x', 'https://www.youtube.com/watch?v=7SYeW3I9psY&t=3',
+    'https://m.youtube.com/shorts/7SYeW3I9psY', '7SYeW3I9psY']) assert.equal(youtubeVideoId(link), '7SYeW3I9psY');
+  assert.equal(youtubeVideoId('https://example.com/watch?v=7SYeW3I9psY'), null);
+});
+
+test('calendar accepts a watch party only with a valid video and no overlapping show', async () => {
+  const { upsertLivePerformanceEvent, validateRadioProgrammingConflicts } = await import('../js/radio-schedule.mjs');
+  const now = start - 86_400_000;
+  const [saved] = upsertLivePerformanceEvent([], party, { now });
+  assert.deepEqual([saved.type, saved.youtubeId, saved.videoSeconds], ['watch_party', '7SYeW3I9psY', 600]);
+  assert.throws(() => upsertLivePerformanceEvent([], { ...party, youtubeId: 'nope' }, { now }), /watch party video/);
+  const show = { id: 'hour', type: 'playlist_show', playlistId: 'songs-awaiting-your-vote', title: 'Hour',
+    startUtc: party.startUtc, endUtc: new Date(start + 3_600_000).toISOString() };
+  assert.throws(() => validateRadioProgrammingConflicts([saved, show], {}, { now }), /overlaps/);
+});
+
+test('Discord reminder names the watch party video', async () => {
+  const { announcementContent } = await import('../js/radio-announcement.mjs');
+  const text = announcementContent({ event: party, reason: 'Come watch.', mentions: { everyone: false, roles: [] }, voiceUrl: 'v' });
+  assert.match(text, /📺 \*\*Movie night\*\*/);
+  assert.match(text, /Now showing: Jimi Hendrix - 1969 - Live in Stockholm/);
+});
+
+test('jukeloop keeps the radio quiet during the video and publishes the shared start', async t => {
+  const { JukeLoopSession, buildRadioState } = await import('../discord-bot/jukeloop.js');
+  const player = new EventEmitter();
+  player.state = { status: 'idle' }; player.stop = () => {};
+  const session = new JukeLoopSession({ schedule: [], audioPlayer: player, client: {} });
+  t.after(() => session.destroy());
+  session.livePerformanceEvents = [party];
+  session._sendPlaybackNotice = () => {};
+  session._advanceWatchParty({ now: start + 1000 });
+  assert.equal(session._resolveShow(start + 1000).type, 'live_audio_ads');
+  session._advanceWatchParty({ now: start + 2000, adEnded: true });
+  const shown = session.getShowState(start + 3000);
+  assert.equal(shown.activeShow.type, 'watch_party');
+  assert.equal(session.getPlaybackStatus(start + 3000).status, 'paused');
+  assert.equal(await session._prepareNextPlayback(), undefined, 'no song or commercial is selected during the video');
+  const state = buildRadioState({ playlist: [], ...shown });
+  assert.equal(state.activeShow.watchParty.videoStartedAt, start + 2000);
+});
