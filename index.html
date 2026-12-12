@@ -24,7 +24,7 @@
   <title>Decent🦚Busking</title>
   <link rel="icon" type="image/svg+xml" href="./img/hat.svg" />
   <link href="https://fonts.googleapis.com/css2?family=Bungee&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=20261212-watch-party-preset" />
+  <link rel="stylesheet" href="css/styles.css?v=20261213-nav-drawer" />
   <link rel="stylesheet" href="css/dmtv.css?v=20261118-dmtv-escrow" />
   <link rel="stylesheet" href="css/live-audio.css?v=20261116-booth" />
   <link rel="stylesheet" href="css/live-feedback.css?v=20261115-listener-feedback" />
@@ -831,7 +831,9 @@
     </div>
   </aside>
 
-  <!-- Timeline Navigation Controls -->
+  <!-- 3D navigation drawer: stashed by default, pulls up from the top of the radio footer -->
+  <div id="nav-drawer">
+  <div id="nav-drawer-panel" hidden>
   <div id="camera-tools" role="toolbar" aria-label="Camera controls">
     <button type="button" data-camera-action="up" title="Orbit up" aria-label="Orbit up">↑</button>
     <button type="button" data-camera-action="left" title="Orbit left" aria-label="Orbit left">↺</button>
@@ -848,6 +850,9 @@
       <span id="timeline-label">🕐 Now</span>
     </div>
     <button id="timeline-forward-btn" title="Go forward (toward now)" aria-label="Go forward in time">▶</button>
+  </div>
+  </div>
+  <button id="nav-drawer-tab" type="button" aria-expanded="false" aria-controls="nav-drawer-panel" title="Move around the 3D space">🧭<span class="nav-drawer-caret" aria-hidden="true">▴</span></button>
   </div>
 
   <a id="mobile-discord-link" href="https://discord.gg/SCtcBggHPa" target="_blank" rel="noopener noreferrer" aria-label="Join the DecentBusking Discord">
@@ -1505,7 +1510,7 @@
 
   <!-- Main app entry point -->
   <script type="module" src="js/submission-policy.js?v=20261007-rights-notice"></script>
-  <script type="module" src="js/main.js?v=20261123-dmtv-no-refund-form"></script>
+  <script type="module" src="js/main.js?v=20261213-nav-drawer"></script>
 
   <!-- Admin role-grant panel -->
   <link rel="stylesheet" href="css/live-performance.css?v=20261121-action-status">

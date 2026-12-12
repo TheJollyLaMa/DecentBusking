@@ -25,6 +25,23 @@ document.addEventListener('DOMContentLoaded', () => {
     }).observe(footer);
   }
 
+  const navPanel = document.getElementById('nav-drawer-panel');
+  const navTab = document.getElementById('nav-drawer-tab');
+  if (navPanel && navTab) {
+    const setNavOpen = open => {
+      navPanel.hidden = !open;
+      navTab.setAttribute('aria-expanded', String(open));
+      navTab.title = open ? 'Tuck away the 3D controls' : 'Move around the 3D space';
+      document.getElementById('nav-drawer')?.classList.toggle('is-open', open);
+    };
+    try { setNavOpen(localStorage.getItem('dbusk-nav-drawer') === 'open'); } catch { setNavOpen(false); }
+    navTab.addEventListener('click', () => {
+      const open = navPanel.hidden;
+      setNavOpen(open);
+      try { localStorage.setItem('dbusk-nav-drawer', open ? 'open' : 'stashed'); } catch { /* private mode */ }
+    });
+  }
+
   // Initialise the 3-D asteroid space field
   initSpace();
 
