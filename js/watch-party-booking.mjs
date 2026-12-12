@@ -79,3 +79,23 @@ export function watchPartyBusyWindows(occurrences, now = Date.now()) {
       type: item.type === WATCH_PARTY_TYPE ? WATCH_PARTY_TYPE : 'show' }))
     .sort((a, b) => Date.parse(a.startUtc) - Date.parse(b.startUtc));
 }
+
+export const WATCH_PARTY_SLOT_STEP_MS = 15 * 60_000;
+
+/** Start times for one local day, each marked free or with the reason it is not (listener's own time zone). */
+export function watchPartySlotStarts(dayStart, { videoSeconds, busy = [], now = Date.now() } = {}) {
+  const day = new Date(dayStart);
+  day.setHours(0, 0, 0, 0);
+  const next = new Date(day);
+  next.setDate(next.getDate() + 1);
+  const windows = busy.map(item => [Date.parse(item.startUtc), Date.parse(item.endUtc), item.label]);
+  const slots = [];
+  for (let at = day.getTime(); at < next.getTime(); at += WATCH_PARTY_SLOT_STEP_MS) {
+    const startUtc = new Date(at).toISOString();
+    const end = Date.parse(watchPartyEndUtc(startUtc, videoSeconds || WATCH_PARTY_UNIT_SECONDS));
+    const clash = windows.find(([start, stop]) => start < end && stop > at);
+    const rule = videoSeconds ? watchPartyBookingRuleError({ startUtc, videoSeconds }, now) : null;
+    slots.push({ startUtc, free: !clash && !rule && at > now, taken: Boolean(clash), reason: clash ? clash[2] : rule || (at <= now ? 'Past' : null) });
+  }
+  return slots;
+}

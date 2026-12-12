@@ -99,3 +99,16 @@ test('a slot taken by a faster payer is refunded; a party removed before it star
   assert.deepEqual(h.settled.map(([, played]) => played), [0, 0]);
   assert.equal(h.onchain.get(first.bookingId).status, 3n);
 });
+
+test('scheduler marks slots whose party would run into a show as taken', async () => {
+  const { watchPartySlotStarts } = await import('../js/watch-party-booking.mjs');
+  const day = new Date(NOW + 86400_000);
+  day.setHours(0, 0, 0, 0);
+  const at = hours => new Date(day.getTime() + hours * 3600_000).toISOString();
+  const slots = watchPartySlotStarts(day, { videoSeconds: 1200, now: NOW, busy: [{ startUtc: at(14), endUtc: at(16), label: 'Hype' }] });
+  const slot = hours => slots.find(item => item.startUtc === at(hours));
+  assert.equal(slot(13).free, true, '20 min + 15 min slack ends 13:35');
+  assert.equal(slot(13.5).taken, true, 'would end 14:05, inside the show');
+  assert.equal(slot(16).free, true);
+  assert.equal(slot(13.5).reason, 'Hype');
+});
