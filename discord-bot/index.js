@@ -2,6 +2,7 @@ import { createRadioAnnouncements, deserializeAnnouncements } from './radio-anno
 import { createCommunityReminder, deserializeCommunityReminders } from './community-reminder.js';
 import { createCommunityPoster } from './community-poster.js';
 import { createLiveBookings } from './live-bookings.js';
+import { createWatchPartyBookings } from './watch-party-bookings.js';
 import { createLiveAudioService, createLiveAudioWatchdogTick } from './live-audio.js';
 import { createLiveFeedback, parseTrustedProxyHops } from './live-feedback.js';
 import { createListenerTelemetry } from './live-listener-telemetry.js';
@@ -2184,6 +2185,31 @@ async function main() {
       updateJukeLoopRadioSchedule({ events, schedule: defaultRadioSchedule(weeklySchedule) });
     },
   });
+  const watchPartyEscrowAddress = process.env.WATCH_PARTY_ESCROW_ADDRESS || '';
+  const watchPartyBookingStore = config.pinataJwt && /^0x[0-9a-f]{40}$/i.test(watchPartyEscrowAddress) ? createPinataStateStore({
+    ...config.checkpointStorage, pinataJwt: config.pinataJwt, uploadUrl: config.pinataApiUrl, filesApiUrl: config.pinataFilesApiUrl,
+    gateway: config.ipfsGateway, name: `decentbusking-watch-party-bookings-${watchPartyEscrowAddress.toLowerCase()}.json`,
+    tags: { app: 'decentbusking', kind: 'watch-party-bookings', schema: '1' }, restoreLatestOnly: true,
+    serialize: value => value, deserialize: value => value,
+    beforeUpload: checkpointMirror ? (bytes, options) => checkpointMirror.mirror(bytes, options) : undefined }) : null;
+  const watchPartyBookings = watchPartyBookingStore ? (() => {
+    const provider = getRpcRouter().provider('critical', 'watch-party-escrow');
+    return createWatchPartyBookings({ escrowAddress: watchPartyEscrowAddress, provider,
+      signer: process.env.WATCH_PARTY_BOOKINGS_ENABLED === 'true' && process.env.DJUKE_FULFILLER_PRIVATE_KEY
+        ? workerSigning.wallet(process.env.DJUKE_FULFILLER_PRIVATE_KEY, provider) : null,
+      restore: watchPartyBookingStore.restore, save: watchPartyBookingStore.save,
+      getSchedule: () => ({ events: livePerformanceEvents, weeklySchedule: liveWeeklySchedule, ready: liveScheduleReady }),
+      saveSchedule: async ({ events, weeklySchedule }) => {
+        if (!liveScheduleReady || !liveScheduleStore) throw new Error('Durable schedule unavailable');
+        const uri = await liveScheduleStore.save({ events, weeklySchedule });
+        if (!/^ipfs:\/\//.test(uri || '')) throw new Error('Live schedule checkpoint did not confirm');
+        livePerformanceEvents = events;
+        liveWeeklySchedule = weeklySchedule;
+        updateJukeLoopRadioSchedule({ events, schedule: defaultRadioSchedule(weeklySchedule) });
+      } });
+  })() : null;
+  config.watchPartyBookings = watchPartyBookings;
+  if (watchPartyBookings) setInterval(() => { void watchPartyBookings.reconcile(); }, 5 * 60_000).unref();
   const publicBroadcast = createPublicBroadcastWorker({
     enabled: broadcastMode !== 'direct',
     edgeUrl: process.env.PUBLIC_BROADCAST_EDGE_URL,
@@ -2485,6 +2511,7 @@ async function main() {
     getMediaGateways: async () => [await discoverDedicatedGateway(config) || config.ipfsGateway],
     radioAnnouncements,
     liveBookings,
+    watchPartyBookings,
     liveAudio,
     liveFeedback,
     listenerTelemetry,
@@ -3752,6 +3779,7 @@ async function startWebsiteRadio(client, config) {
       topTenHypeStore: config.topTenHypeStore,
       playlistShowStore: config.playlistShowStore,
       watchPartyStore: config.watchPartyStore,
+      onWatchPartyPlayed: report => config.watchPartyBookings?.reportPlayed(report),
       isContentAllowed: (track, advert) => !_contentReview || radioContentAllowed(_contentReview.apply(track), advert),
       onTerminalDisconnect: () => scheduleJukeLoopRestart(session.client, config, 'Website playback stalled'),
     });

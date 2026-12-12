@@ -1,0 +1,114 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const NOW = Date.parse('2026-12-14T15:00:00Z');
+const ESCROW = '0x1000000000000000000000000000000000000001';
+const PAYER = '0x2000000000000000000000000000000000000002';
+const VIDEO = '7SYeW3I9psY';
+
+test('watch party price and booking rules', async () => {
+  const { watchPartyPriceUnits, watchPartyBookingRuleError } = await import('../js/watch-party-booking.mjs');
+  assert.equal(watchPartyPriceUnits(300), 1_000_000);
+  assert.equal(watchPartyPriceUnits(301), 2_000_000, 'every started 5 minutes costs $1');
+  assert.equal(watchPartyPriceUnits(7201), null);
+  const at = offset => new Date(NOW + offset).toISOString();
+  assert.equal(watchPartyBookingRuleError({ startUtc: at(10 * 60_000), videoSeconds: 600 }, NOW), null);
+  assert.match(watchPartyBookingRuleError({ startUtc: at(60 * 60_000), videoSeconds: 1800 }, NOW), /12 hours/);
+  assert.equal(watchPartyBookingRuleError({ startUtc: at(13 * 3600_000), videoSeconds: 1800 }, NOW), null);
+  assert.match(watchPartyBookingRuleError({ startUtc: at(15 * 86400_000), videoSeconds: 600 }, NOW), /14 days/);
+});
+
+async function harness({ events = [] } = {}) {
+  const { ethers } = require('../discord-bot/node_modules/ethers');
+  const { WATCH_PARTY_ESCROW_ABI, watchPartyVideoKey } = await import('../js/watch-party-booking.mjs');
+  const { createWatchPartyBookings } = await import('../discord-bot/watch-party-bookings.js');
+  const iface = new ethers.Interface(WATCH_PARTY_ESCROW_ABI);
+  const signer = ethers.Wallet.createRandom();
+  const onchain = new Map();
+  const settled = [];
+  const escrow = {
+    paused: async () => false,
+    heldBookings: async () => [...onchain].filter(([, b]) => b.status === 1n).map(([id]) => id),
+    bookings: async id => onchain.get(id.toLowerCase()) || { payer: ethers.ZeroAddress, startAt: 0n, videoSeconds: 0n,
+      amount: 0n, videoHash: ethers.ZeroHash, status: 0n },
+    settle: async (id, played) => { settled.push([id, played]); onchain.get(id).status = played > 0 ? 2n : 3n;
+      return { hash: `0x${'ab'.repeat(32)}`, wait: async () => ({ status: 1 }) }; },
+  };
+  const receipts = new Map();
+  const pay = (quote, txHash) => {
+    const videoHash = ethers.id(watchPartyVideoKey(quote.youtubeId));
+    onchain.set(quote.bookingId, { payer: quote.payer, startAt: BigInt(quote.startAt), videoSeconds: BigInt(quote.videoSeconds),
+      amount: BigInt(quote.amountUnits), videoHash, status: 1n });
+    const log = iface.encodeEventLog('WatchPartyBooked', [quote.bookingId, quote.payer, videoHash, quote.startAt,
+      quote.videoSeconds, quote.amountUnits]);
+    receipts.set(txHash, { status: 1, logs: [{ address: ESCROW, ...log }] });
+  };
+  const schedule = { events: [...events], weeklySchedule: {}, ready: true };
+  let stored = null;
+  let clock = NOW;
+  const service = createWatchPartyBookings({ escrowAddress: ESCROW, signer, escrow, confirmations: 1, now: () => clock,
+    provider: { waitForTransaction: async hash => receipts.get(hash) },
+    restore: async () => stored, save: async value => { stored = JSON.parse(JSON.stringify(value)); return 'ipfs://state'; },
+    getSchedule: () => schedule, saveSchedule: async ({ events: next }) => { schedule.events = next; },
+    log: { warn() {} } });
+  return { service, signer, schedule, settled, pay, onchain, setClock: value => { clock = value; } };
+}
+
+test('paid watch party is signed, booked onto the calendar and settled for the seconds that aired', async () => {
+  const { ethers } = require('../discord-bot/node_modules/ethers');
+  const { WATCH_PARTY_BOOKING_TYPES, watchPartyBookingDomain } = await import('../js/watch-party-booking.mjs');
+  const h = await harness();
+  const startUtc = new Date(NOW + 20 * 60_000).toISOString();
+  const quote = await h.service.quote({ payer: PAYER, youtubeId: `https://youtu.be/${VIDEO}`, videoTitle: 'Live in Stockholm',
+    videoSeconds: 600, startUtc });
+  assert.equal(quote.amountUnits, '2000000');
+  const { signature, escrowAddress, amountUnits, youtubeId, videoTitle, startUtc: s, endUtc, ...message } = quote;
+  assert.equal(ethers.verifyTypedData(watchPartyBookingDomain(ESCROW), WATCH_PARTY_BOOKING_TYPES, message, signature), h.signer.address);
+
+  h.pay(quote, `0x${'11'.repeat(32)}`);
+  const booking = await h.service.confirm({ txHash: `0x${'11'.repeat(32)}`, youtubeId: VIDEO, videoTitle: 'Live in Stockholm' });
+  assert.equal(booking.status, 'booked');
+  const event = h.schedule.events.find(item => item.id === booking.eventId);
+  assert.equal(event.youtubeId, VIDEO);
+  assert.equal(event.videoSeconds, 600);
+  assert.equal((await h.service.confirm({ txHash: `0x${'11'.repeat(32)}`, youtubeId: VIDEO })).bookingId, booking.bookingId,
+    'confirming twice is harmless');
+
+  h.setClock(NOW + 30 * 60_000);
+  const result = await h.service.reportPlayed({ eventId: event.id, playedSeconds: 450 });
+  assert.equal(result.status, 'settled');
+  assert.deepEqual(h.settled, [[quote.bookingId, 450]]);
+});
+
+test('a slot taken by a faster payer is refunded; a party removed before it starts is refunded', async () => {
+  const h = await harness();
+  const startUtc = new Date(NOW + 20 * 60_000).toISOString();
+  const ask = () => h.service.quote({ payer: PAYER, youtubeId: VIDEO, videoTitle: 'Same slot', videoSeconds: 600, startUtc });
+  const first = await ask();
+  const second = await ask();
+  h.pay(first, `0x${'21'.repeat(32)}`);
+  h.pay(second, `0x${'22'.repeat(32)}`);
+  assert.equal((await h.service.confirm({ txHash: `0x${'21'.repeat(32)}`, youtubeId: VIDEO })).status, 'booked');
+  const lost = await h.service.confirm({ txHash: `0x${'22'.repeat(32)}`, youtubeId: VIDEO });
+  assert.equal(lost.status, 'refunded');
+  assert.match(lost.error, /booked that slot first/);
+  await assert.rejects(ask(), /overlaps another show/);
+
+  h.schedule.events = [];
+  await h.service.reconcile();
+  assert.deepEqual(h.settled.map(([, played]) => played), [0, 0]);
+  assert.equal(h.onchain.get(first.bookingId).status, 3n);
+});
+
+test('scheduler marks slots whose party would run into a show as taken', async () => {
+  const { watchPartySlotStarts } = await import('../js/watch-party-booking.mjs');
+  const day = new Date(NOW + 86400_000);
+  day.setHours(0, 0, 0, 0);
+  const at = hours => new Date(day.getTime() + hours * 3600_000).toISOString();
+  const slots = watchPartySlotStarts(day, { videoSeconds: 1200, now: NOW, busy: [{ startUtc: at(14), endUtc: at(16), label: 'Hype' }] });
+  const slot = hours => slots.find(item => item.startUtc === at(hours));
+  assert.equal(slot(13).free, true, '20 min + 15 min slack ends 13:35');
+  assert.equal(slot(13.5).taken, true, 'would end 14:05, inside the show');
+  assert.equal(slot(16).free, true);
+  assert.equal(slot(13.5).reason, 'Hype');
+});

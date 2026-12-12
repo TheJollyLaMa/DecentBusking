@@ -25,7 +25,7 @@
   <link rel="icon" type="image/svg+xml" href="./img/hat.svg" />
   <link href="https://fonts.googleapis.com/css2?family=Bungee&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css?v=20261214-watch-party-persist" />
-  <link rel="stylesheet" href="css/dmtv.css?v=20261118-dmtv-escrow" />
+  <link rel="stylesheet" href="css/dmtv.css?v=20261214-watch-party-booking" />
   <link rel="stylesheet" href="css/live-audio.css?v=20261116-booth" />
   <link rel="stylesheet" href="css/live-feedback.css?v=20261115-listener-feedback" />
   <link rel="stylesheet" href="css/live-afterparty.css?v=20261117-release-party" />
@@ -76,11 +76,15 @@
       "./js/live-bookings.mjs":"./js/live-bookings.mjs?v=20261117-booking-assets",
       "./js/live-bookings.mjs?v=20261108-live-audio-pilot":"./js/live-bookings.mjs?v=20261117-booking-assets",
       "./js/live-bookings.mjs?v=20261114-tip-provenance":"./js/live-bookings.mjs?v=20261117-booking-assets",
-      "./js/radio-programming-calendar.mjs":"./js/radio-programming-calendar.mjs?v=20261213-video-length",
-      "./js/radio-programming-calendar.mjs?v=20261212-watch-party":"./js/radio-programming-calendar.mjs?v=20261213-video-length",
-      "./js/radio-programming-calendar.mjs?v=20261203-busking-calendar":"./js/radio-programming-calendar.mjs?v=20261213-video-length",
-      "./js/radio-programming-calendar.mjs?v=20261201-cal-announce":"./js/radio-programming-calendar.mjs?v=20261213-video-length",
-      "./js/radio-programming-calendar.mjs?v=20261202-referral-next-steps":"./js/radio-programming-calendar.mjs?v=20261213-video-length",
+      "./js/radio-programming-calendar.mjs":"./js/radio-programming-calendar.mjs?v=20261214-youtube-video",
+      "./js/radio-programming-calendar.mjs?v=20261213-video-length":"./js/radio-programming-calendar.mjs?v=20261214-youtube-video",
+      "./js/youtube-video.mjs":"./js/youtube-video.mjs?v=20261214-watch-party-booking",
+      "./js/watch-party-booking.mjs":"./js/watch-party-booking.mjs?v=20261214-watch-party-booking",
+      "./js/watch-party-scheduler.mjs":"./js/watch-party-scheduler.mjs?v=20261214-watch-party-booking",
+      "./js/radio-programming-calendar.mjs?v=20261212-watch-party":"./js/radio-programming-calendar.mjs?v=20261214-youtube-video",
+      "./js/radio-programming-calendar.mjs?v=20261203-busking-calendar":"./js/radio-programming-calendar.mjs?v=20261214-youtube-video",
+      "./js/radio-programming-calendar.mjs?v=20261201-cal-announce":"./js/radio-programming-calendar.mjs?v=20261214-youtube-video",
+      "./js/radio-programming-calendar.mjs?v=20261202-referral-next-steps":"./js/radio-programming-calendar.mjs?v=20261214-youtube-video",
       "./js/live-booking-notifications.mjs?v=20261113-one-action-release":"./js/live-booking-notifications.mjs?v=20261202-notification-trail",
       "./js/performer-room.mjs?v=20261110-wallet-practice":"./js/performer-room.mjs?v=20261117-booking-assets",
       "./js/performer-room.mjs?v=20261114-allocated-stage":"./js/performer-room.mjs?v=20261117-booking-assets",
@@ -193,7 +197,7 @@
   <script src="https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 
   <!-- App config — must load before modules -->
-  <script src="decent.config.js?v=20261130-dmtv-token"></script>
+  <script src="decent.config.js?v=20261214-watch-party-booking"></script>
 </head>
 <body>
 
@@ -240,6 +244,10 @@
   </button>
   <aside id="dmtv-panel" aria-label="DMTv video play queue" aria-hidden="true" inert>
     <div class="dmtv-heading">
+      <button id="dmtv-watch-party" class="dmtv-watch-party" type="button" hidden aria-label="Book a watchParty" title="Book a watchParty">
+        <span class="wp-icon-tv" aria-hidden="true"><i class="wp-emblem wp-play">▶</i><i class="wp-emblem wp-lion">🦁</i><i class="wp-emblem wp-peak">⛰</i></span>
+        <span class="wp-icon-crowd" aria-hidden="true"><i></i><i></i><i></i></span>
+      </button>
       <div class="dmtv-brand"><img src="img/dmtv-subvertisement-logo.png" alt="DMTv" /><h2>DMTv</h2></div>
       <button id="dmtv-info" type="button" aria-label="About DMTv" aria-haspopup="dialog" aria-controls="dmtv-instructions">i</button>
       <button id="dmtv-close" type="button" aria-label="Close DMTv" title="Close DMTv">×</button>
@@ -1510,7 +1518,7 @@
 
   <!-- Main app entry point -->
   <script type="module" src="js/submission-policy.js?v=20261007-rights-notice"></script>
-  <script type="module" src="js/main.js?v=20261213-nav-drawer"></script>
+  <script type="module" src="js/main.js?v=20261214-watch-party-booking"></script>
 
   <!-- Admin role-grant panel -->
   <link rel="stylesheet" href="css/live-performance.css?v=20261121-action-status">

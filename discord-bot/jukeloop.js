@@ -864,7 +864,7 @@ export class JukeLoopSession {
    */
     constructor({ voiceChannel, textChannel, client, ipfsGateway, onTerminalDisconnect, djuke, devertPlayback,
       schedule, livePerformanceEvents, getRadioSchedule, audioPlayer, createStream, mainRadioAdStateStore, restoreMainRadioAdState, saveMainRadioAdState,
-      topTenHype, topTenHypeStore, playlistShow, playlistShowStore, watchPartyStore, isContentAllowed = () => true,
+      topTenHype, topTenHypeStore, playlistShow, playlistShowStore, watchPartyStore, onWatchPartyPlayed, isContentAllowed = () => true,
       audioReadyTimeoutMs = NEXT_TRACK_READY_TIMEOUT_MS, websitePlayback = false, durationBackfill, publicBroadcast }) {
     this.websitePlayback = websitePlayback;
     this.publicBroadcast = publicBroadcast;
@@ -913,6 +913,7 @@ export class JukeLoopSession {
     this._activeShowKey = null;
     this._watchParty = null;
     this._watchPartyStore = watchPartyStore || null;
+    this._onWatchPartyPlayed = onWatchPartyPlayed || null;
     // Until the checkpoint is read, a restart must not begin a fresh lead-in over a party already under way.
     this._watchPartyRestored = !this._watchPartyStore;
     this._watchPartySave = Promise.resolve();
@@ -1269,6 +1270,10 @@ export class JukeLoopSession {
       const record = await Promise.race([this._watchPartyStore.restore(),
         new Promise((_, reject) => setTimeout(() => reject(new Error('timed out')), 15_000).unref?.())]);
       this._watchParty = restoreWatchParty(record, { events: this.livePerformanceEvents, now: Date.now() });
+      if (record?.phase === 'video' && this._watchParty?.phase !== 'video') {
+        const event = this._watchParty?.event || (this.livePerformanceEvents || []).find(item => item.id === record.eventId);
+        if (event) this._reportWatchPartyPlayed({ event, videoStartedAt: record.videoStartedAt }, Date.now());
+      }
       if (this._watchParty) console.log(`[watch-party] Resumed ${this._watchParty.event.id} in the ${this._watchParty.phase} phase.`);
     } catch (error) {
       console.warn('[watch-party] Checkpoint unavailable; a party in progress restarts its lead-in:', error.message);
@@ -1283,6 +1288,15 @@ export class JukeLoopSession {
       .catch(error => console.warn('[watch-party] Checkpoint failed; a restart would restart this party:', error.message));
   }
 
+  // Paid parties are charged for the seconds that aired; a party cancelled before its video reports 0.
+  _reportWatchPartyPlayed(state, now) {
+    if (!this._onWatchPartyPlayed) return;
+    const playedSeconds = Number.isFinite(state.videoStartedAt)
+      ? Math.max(0, Math.min(state.event.videoSeconds, Math.floor((now - state.videoStartedAt) / 1000))) : 0;
+    Promise.resolve().then(() => this._onWatchPartyPlayed({ eventId: state.event.id, playedSeconds }))
+      .catch(error => console.warn('[watch-party] Played report deferred:', error.message));
+  }
+
   _advanceWatchParty({ adEnded = false, now = Date.now() } = {}) {
     if (!this._watchPartyRestored) return;
     const previous = this._watchParty;
@@ -1292,6 +1306,7 @@ export class JukeLoopSession {
     this._watchParty = next;
     if (next?.phase === previous?.phase) return;
     this._checkpointWatchParty(next);
+    if (previous && ['lead-in', 'video'].includes(previous.phase) && next?.phase !== 'video') this._reportWatchPartyPlayed(previous, now);
     const title = (next || previous).event.videoTitle;
     if (next?.phase === 'lead-in') {
       this._sendPlaybackNotice(`📺 **Watch party: ${title}** begins after this song and one commercial.`);

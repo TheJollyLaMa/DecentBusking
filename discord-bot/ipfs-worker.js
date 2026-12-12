@@ -324,6 +324,7 @@ export function createWorkerRequestHandler({
   getFunds,
   getFundHistory,
   liveBookings,
+  watchPartyBookings,
   liveAudio,
   liveFeedback,
   listenerTelemetry,
@@ -835,6 +836,24 @@ export function createWorkerRequestHandler({
           sendJson(response, 200, await lookupYoutubeVideo(requestUrl.searchParams.get('url') || ''), corsOrigin);
         } catch (error) {
           sendJson(response, error.statusCode || 502, { error: error.message }, corsOrigin);
+        }
+        return;
+      }
+      if (requestUrl.pathname === '/api/watch-party/bookings' || requestUrl.pathname === '/api/watch-party/quote') {
+        if (!watchPartyBookings) { sendJson(response, 503, { error: 'Watch party booking is not open yet.' }, '*'); return; }
+        if (request.method === 'GET' && requestUrl.pathname === '/api/watch-party/bookings') {
+          sendJson(response, 200, await watchPartyBookings.publicState(), '*', 'no-store');
+          return;
+        }
+        if (request.method !== 'POST') { sendJson(response, 405, { error: 'Method not allowed' }, '*'); return; }
+        if (!corsOrigin) throw new Error('Origin is not allowed');
+        const body = await readJson(request);
+        try {
+          const result = requestUrl.pathname === '/api/watch-party/quote'
+            ? await watchPartyBookings.quote(body) : await watchPartyBookings.confirm(body);
+          sendJson(response, 200, result, corsOrigin, 'no-store');
+        } catch (error) {
+          sendJson(response, error.statusCode || 502, { error: error.message }, corsOrigin, 'no-store');
         }
         return;
       }

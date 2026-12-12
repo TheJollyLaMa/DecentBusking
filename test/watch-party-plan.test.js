@@ -71,7 +71,8 @@ test('jukeloop keeps the radio quiet during the video and publishes the shared s
   const { JukeLoopSession, buildRadioState } = await import('../discord-bot/jukeloop.js');
   const player = new EventEmitter();
   player.state = { status: 'idle' }; player.stop = () => {};
-  const session = new JukeLoopSession({ schedule: [], audioPlayer: player, client: {} });
+  const played = [];
+  const session = new JukeLoopSession({ schedule: [], audioPlayer: player, client: {}, onWatchPartyPlayed: report => played.push(report) });
   t.after(() => session.destroy());
   session.livePerformanceEvents = [party];
   session._sendPlaybackNotice = () => {};
@@ -84,6 +85,10 @@ test('jukeloop keeps the radio quiet during the video and publishes the shared s
   assert.equal(await session._prepareNextPlayback(), undefined, 'no song or commercial is selected during the video');
   const state = buildRadioState({ playlist: [], ...shown });
   assert.equal(state.activeShow.watchParty.videoStartedAt, start + 2000);
+  session.livePerformanceEvents = [];
+  session._advanceWatchParty({ now: start + 302_000 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(played, [{ eventId: 'wp-1', playedSeconds: 300 }], 'a party cut short is charged for what aired');
 });
 
 test('a restarted worker resumes the watch party from its checkpoint instead of starting over', async t => {

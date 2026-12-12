@@ -7,6 +7,7 @@ import { workerEnsProvider } from './ens-client.mjs';
 import { dmtvRadioAuthorization } from './dmtv-radio.mjs';
 import { DMTV_ESCROW_ABI, reserveDmtvVideo } from './dmtv-escrow.mjs';
 import { songSplitOwners, songSplitPayeeResolver } from './song-split-wallet.mjs';
+import { initWatchPartyScheduler } from './watch-party-scheduler.mjs';
 
 export const DMTV_PRICE_UNITS = 2000000n;
 export const DMTV_CREATOR_UNITS = 1000000n;
@@ -284,6 +285,7 @@ export function initDmtv() {
   let hlsLoader;
   let sharedTimer;
   const unsettledReservations = new Set();
+  initWatchPartyScheduler({ button: byId('dmtv-watch-party'), base, escrowAddress: cfg.watchPartyEscrowAddress });
   const escrowAddress = () => cfg.dmtvEscrowAddress || '';
   const isEscrow = () => ADDRESS.test(escrowAddress());
   const splitPayee = songSplitPayeeResolver({ factory: cfg.songSplitWalletFactory,
