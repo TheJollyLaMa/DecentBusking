@@ -85,6 +85,8 @@ window.DecentConfig = {
   ipfsUploadProvider: "pinata",
   ipfsUploadServiceUrl: "https://decentbusking.onrender.com",
   dmtvEscrowAddress: "0x82a21D2039C239d141a26Fa82999bFC2b295aba6",
+  // Paid public watch parties: $1 per 5 minutes, aired share split 50/50 Playback/Top10 (DecentMarket WatchPartyEscrow).
+  watchPartyEscrowAddress: "0x0B8D553157cCe9cCc596f9433d72Eb09C23F092A",
   // DMTv pays split songs to a deterministic split wallet from this factory; empty disables paid split videos.
   songSplitWalletFactory: "0x05D1151d75b4369343f983F5F0233bdcEc5ba84A",
   songSplitWalletImplementation: "0xC42D8aAE0EF078cAe573824CA784Da2e9743Da6D",
