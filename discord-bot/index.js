@@ -2721,6 +2721,7 @@ async function main() {
         ...(track.releaseAlbums?.length ? { releaseAlbums: track.releaseAlbums } : {}),
         ...(track.creatorSplits ? { creatorSplits: track.creatorSplits } : {}),
         requestedAt: track.mintRequestedAt,
+        ...(track.adCredits ? { adCredits: track.adCredits } : {}),
         requestType: 'mint',
       }));
       return mintRequests.concat(

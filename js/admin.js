@@ -829,6 +829,7 @@ function _setRadioScheduleStatus(message, isError = false) {
       ...(track.mediaType === 'video/mp4' ? { videoUrl: `ipfs://${track.ipfsCid}` } : {}),
       ...(track.isDevertAd === true ? { isDevertAd: true } : {}),
       ...(track.creatorSplits ? { creatorSplits: track.creatorSplits } : {}),
+      ...(track.adCredits ? { adCredits: track.adCredits } : {}),
       ...(image ? { image } : {}),
       artist: track.recipient,
       creator: track.recipient,

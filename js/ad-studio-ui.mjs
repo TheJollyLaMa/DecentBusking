@@ -1,4 +1,7 @@
 import { isAdminWallet } from './admin-access.mjs';
+import { normalizeAdCredits, rollingAdCreditText, MAX_AD_COLLABORATORS } from './ad-credits.mjs';
+import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
+import { submitMediaForApproval } from './mint-submission.js?v=20261017-mercury-release';
 
 const GATEWAY = 'https://gateway.pinata.cloud/ipfs/';
 const SESSION_KEY = 'decent-ad-studio-session';
@@ -52,16 +55,29 @@ function studioDialog() {
       <section class="ads-card" data-step="brief">
         <h3>✍️ Brief <span class="ads-i" title="What the ad is about, who made it and what plays underneath. DBusker writes the script from this.">ⓘ</span></h3>
         <label>Title<input data-field="title" maxlength="60"></label>
+        <div class="ads-row"><h4>🤝 Collaborators</h4>
+          <button type="button" class="ads-btn ads-ghost" data-add-person>＋ Person</button>
+          <span class="ads-i" title="Name, wallet or ENS, contribution and source file are kept in the minted ad's metadata. Credits are attribution, not a payment split; ENS names are recorded, not verified.">ⓘ</span></div>
         <div class="ads-people" data-people></div>
+        <label class="ads-check"><input type="checkbox" data-rolling> Scrolling credits along the bottom</label>
+        <div class="ads-credit-preview" data-credit-preview aria-label="Credit strip preview" hidden><span></span></div>
+        <p class="ads-meta">Credit-strip preview only; burning it into the final video is part of the upcoming renderer.</p>
         <div class="ads-music" data-music></div>
+        <div class="ads-cues">
+          <label>Music / ambience title<input data-music-field="name" maxlength="120"></label>
+          <label>Music artist<input data-music-field="artist" maxlength="80"></label>
+          <label>Music source CID<input data-music-field="cid" maxlength="170" placeholder="ipfs://CID"></label>
+          <label>Or upload a source track<input type="file" data-music-file accept="audio/*,video/*"></label>
+        </div>
         <label><span>What are we advertising? <span class="ads-i" title="Plain facts and the invite. DBusker only uses what you write here.">ⓘ</span></span>
           <textarea data-field="brief" rows="5" maxlength="1500"></textarea></label>
         <fieldset class="ads-seeds"><legend>Seed ads <span class="ads-i" title="Pick which old ads lend their look (🖼) or sound (🔊) to the new one.">ⓘ</span></legend>
           <div data-seeds></div></fieldset>
         <button type="button" class="ads-btn ads-ghost" data-act="save">💾 Save brief</button>
+        <button type="button" class="ads-btn ads-ghost" data-act="starter">🌿 Load the Canopy example</button>
       </section>
       <section class="ads-card" data-step="script">
-        <h3>📜 Script <span class="ads-i" title="About 30 seconds when read calmly. Edit freely; saving a new script clears the old narration.">ⓘ</span></h3>
+        <h3>📜 Script <span class="ads-i" title="The narration window leaves room for opening ambience and the musical finale. Edit freely; saving a new script clears old narration.">ⓘ</span></h3>
         <textarea data-field="script" rows="6" maxlength="900" placeholder="Edit this starting draft, or ask DBusker for a fresh version"></textarea>
         <p class="ads-meta" data-words></p>
         <label>Change for the next draft <input data-field="scriptNote" maxlength="300" placeholder="e.g. warmer, mention the Phone Booth"></label>
@@ -75,9 +91,33 @@ function studioDialog() {
         <audio data-narration controls hidden></audio>
         <p class="ads-meta" data-voice-meta></p>
       </section>
+      <section class="ads-card" data-step="production">
+        <h3>🌿 Sound &amp; scene cues <span class="ads-i" title="This saves the production recipe; it does not cut audio or generate video yet. Listen to the source, then select the bird loop and musical climax.">ⓘ</span></h3>
+        <div class="ads-cues">
+          <label>Ad length<select data-cue="durationSeconds"><option value="30">30 seconds</option><option value="45">45 seconds</option><option value="60">60 seconds</option></select></label>
+          <label>Opening birds (seconds)<input data-cue="introSeconds" type="number" min="0" step=".1"></label>
+          <label>Musical finale (seconds)<input data-cue="outroSeconds" type="number" min="0" step=".1"></label>
+          <label>Bird loop: source start<input data-cue="birdStart" type="number" min="0" step=".1"></label>
+          <label>Bird loop: source end<input data-cue="birdEnd" type="number" min="0" step=".1" placeholder="Choose after listening"></label>
+          <label>Wonderful finale: source start<input data-cue="finaleStart" type="number" min="0" step=".1" placeholder="Choose after listening"></label>
+          <label>Jolly's delivery<select data-cue="narrationStyle"><option value="documentary">Observant wildlife documentary</option><option value="calm">Calm invitation</option></select></label>
+        </div>
+        <p class="ads-meta" data-cue-summary></p>
+        <label>Visual reference art CID<input data-cue="visualSeedUri" maxlength="170" placeholder="ipfs://CID"></label>
+        <img data-visual-reference class="ads-reference" alt="Reference artwork for the rainforest scenes" hidden>
+        <label>Rainforest / visual direction<textarea data-cue="visualDirection" rows="4" maxlength="1500"></textarea></label>
+        <p class="ads-meta">Use Canopy art for the rainforest. Use real screen recordings for connect-wallet, profile and project steps; AI should not invent the interface.</p>
+        <button type="button" class="ads-btn ads-ghost" data-act="save">💾 Save production cues</button>
+      </section>
       <section class="ads-card ads-next" data-step="later">
         <h3>🎨 Visuals · 🎞️ Assemble · 🪙 Mint queue</h3>
-        <p>Next, together: Runway scenes from the seeds, cut to the narration over the song, then into the mint queue like any DVert.</p>
+        <p>Next: a consistent rainforest storyboard, short Runway clips, real Canopy tutorial footage, and a mix of the bird loop, narration and Wonderful finale. Review before publishing.</p>
+      </section>
+      <section class="ads-card">
+        <h3>🪙 Finished video → mint queue</h3>
+        <p class="ads-meta">Already have the final cut? Upload it here with the saved collaborator credits. This does not assemble or add credits to the video.</p>
+        <input type="file" data-final accept="video/mp4" aria-label="Finished advert MP4">
+        <button type="button" class="ads-btn" data-submit>📨 Submit finished MP4 for approval</button>
       </section>
       <p class="ads-costs" data-costs></p>
     </div>
@@ -94,7 +134,33 @@ export function mountAdStudio(button) {
   let voicesLoaded = false;
   const $ = selector => dialog.querySelector(selector);
   const say = text => { $('[data-status]').textContent = text; };
-  const busy = on => dialog.querySelectorAll('button, select').forEach(el => { if (!el.matches('[data-close]')) el.disabled = on; });
+  const busy = on => {
+    dialog.querySelectorAll('button, select, input, textarea').forEach(el => { if (!el.matches('[data-close]')) el.disabled = on; });
+    if (!on && inbox) {
+      $('[data-act="script"]').disabled = !inbox.capabilities?.script;
+      $('[data-act="voice"]').disabled = !inbox.capabilities?.voice || !$('[data-field="script"]').value.trim();
+    }
+  };
+  const personRow = person => `<div class="ads-person">
+    <input data-person="name" maxlength="80" placeholder="Name" aria-label="Collaborator name" value="${esc(person.name)}">
+    <input data-person="identity" maxlength="255" placeholder="Wallet or ENS (optional)" aria-label="Collaborator wallet or ENS" value="${esc(person.wallet || person.ens)}">
+    <input data-person="role" maxlength="60" placeholder="Voice, music, visuals, editing…" aria-label="Contribution" value="${esc(person.role)}">
+    <input data-person="fileUri" maxlength="170" placeholder="ipfs://CID (optional)" aria-label="Contributed file CID" value="${esc(person.fileUri)}">
+    <label>📎 Source file<input type="file" data-person-file accept="audio/*,video/*,image/*"></label>
+    <button type="button" class="ads-btn ads-ghost" data-remove-person aria-label="Remove collaborator">✕</button>
+  </div>`;
+  const readPeople = () => [...dialog.querySelectorAll('.ads-person')].map(row => {
+    const get = field => row.querySelector(`[data-person="${field}"]`).value.trim();
+    const identity = get('identity');
+    const uri = get('fileUri');
+    return { name: get('name'), role: get('role'), wallet: /^0x/i.test(identity) ? identity : '',
+      ens: /^0x/i.test(identity) ? '' : identity, fileUri: uri && !uri.startsWith('ipfs://') ? `ipfs://${uri}` : uri };
+  });
+  const updateCredits = () => {
+    const preview = $('[data-credit-preview]');
+    preview.hidden = !$('[data-rolling]').checked;
+    preview.querySelector('span').textContent = rollingAdCreditText({ collaborators: readPeople().filter(p => p.name && p.role) });
+  };
 
   const fill = () => {
     $('[data-draft]').innerHTML = (inbox?.drafts || []).map(d => `<option value="${d.id}">${esc(d.title)}</option>`).join('');
@@ -102,9 +168,19 @@ export function mountAdStudio(button) {
     $('[data-body]').hidden = !current;
     if (!current) return;
     for (const field of ['title', 'brief', 'script', 'scriptNote']) $(`[data-field="${field}"]`).value = current[field] || '';
-    $('[data-people]').innerHTML = (current.collaborators || []).map(p =>
-      `<span class="ads-chip">${p.role === 'music' ? '🎸' : '🎙️'} ${esc(p.name)}</span>`).join('');
+    $('[data-people]').innerHTML = (current.collaborators || []).map(personRow).join('');
+    $('[data-rolling]').checked = current.rollingCredits === true;
+    updateCredits();
+    const production = current.production || { durationSeconds: 30, introSeconds: 0, outroSeconds: 0,
+      birdStart: 0, birdEnd: null, finaleStart: null, narrationStyle: 'calm', visualDirection: '', visualSeedUri: '' };
+    for (const [field, value] of Object.entries(production)) $(`[data-cue="${field}"]`).value = value ?? '';
+    const reference = $('[data-visual-reference]');
+    reference.hidden = !production.visualSeedUri;
+    if (production.visualSeedUri) reference.src = `${GATEWAY}${production.visualSeedUri.replace(/^ipfs:\/\//, '')}`;
+    const narrationSeconds = production.durationSeconds - production.introSeconds - production.outroSeconds;
+    $('[data-cue-summary]').textContent = `${production.introSeconds}s birds → ${narrationSeconds}s narration over the bird loop → ${production.outroSeconds}s Wonderful finale. Source cue points still need listening and selection.`;
     const m = current.music;
+    for (const field of ['name', 'artist', 'cid']) $(`[data-music-field="${field}"]`).value = m?.[field] || '';
     $('[data-music]').innerHTML = m ? `<span>🎵 Music bed: <b>${esc(m.name)}</b> · ${esc(m.artist)}</span>
       <audio controls preload="none" src="${GATEWAY}${esc(m.cid)}"></audio>` : '';
     const names = Object.fromEntries((inbox.seeds || []).map(s => [s.cid, s.name]));
@@ -114,7 +190,7 @@ export function mountAdStudio(button) {
       <label><input type="checkbox" data-use="images"${s.images ? ' checked' : ''}> 🖼 look</label>
       <label><input type="checkbox" data-use="audio"${s.audio ? ' checked' : ''}> 🔊 sound</label></div>`).join('');
     const count = words(current.script);
-    $('[data-words]').textContent = current.script ? `${count} / ${inbox.scriptMaxWords} words · about ${Math.round(count / 2.5)} s` : '';
+    $('[data-words]').textContent = current.script ? `${count} / ${Math.floor(narrationSeconds * 2.4)} suggested words · roughly ${Math.round(count / 2.4)} s; measure the recorded voice before assembly` : '';
     const audio = $('[data-narration]');
     audio.hidden = !current.voice;
     if (current.voice) {
@@ -132,27 +208,66 @@ export function mountAdStudio(button) {
     $('[data-costs]').textContent = `🧾 This ad so far: words ${s.scriptTokens ? '< $0.01' : '$0'} · voice ${s.voiceCharacters || 0} ElevenLabs characters · Runway ${s.runwayCredits || 0} credits`;
   };
 
-  const brief = () => ({ title: $('[data-field="title"]').value, brief: $('[data-field="brief"]').value,
-    script: $('[data-field="script"]').value, scriptNote: $('[data-field="scriptNote"]').value,
-    seeds: [...dialog.querySelectorAll('.ads-seed')].map(el => ({ cid: el.dataset.cid,
-      images: el.querySelector('[data-use="images"]').checked, audio: el.querySelector('[data-use="audio"]').checked })) });
+  const uploader = () => createBrowserIpfsUploader({ provider: window.DecentConfig?.ipfsUploadProvider || 'pinata',
+    serviceUrl: service(), signer: window._wallet?.signer, address: window._wallet?.address, origin: location.origin });
+  const brief = async () => {
+    const credits = normalizeAdCredits({ collaborators: readPeople(), rolling: $('[data-rolling]').checked });
+    const rows = [...dialog.querySelectorAll('.ads-person')];
+    for (const [index, row] of rows.entries()) {
+      const file = row.querySelector('[data-person-file]').files[0];
+      if (!file) continue;
+      if (file.size > 250 * 1024 * 1024) throw new Error('Each contributed file must be no larger than 250 MB');
+      say(`Pinning ${file.name} for ${credits.collaborators[index].name}…`);
+      credits.collaborators[index].fileUri = await uploader()(file);
+      row.querySelector('[data-person="fileUri"]').value = credits.collaborators[index].fileUri;
+      row.querySelector('[data-person-file]').value = '';
+    }
+    const cue = field => $(`[data-cue="${field}"]`).value;
+    const optionalTime = field => cue(field) === '' ? null : Number(cue(field));
+    let musicCid = $('[data-music-field="cid"]').value.trim();
+    const musicFile = $('[data-music-file]').files[0];
+    if (musicFile) {
+      if (musicFile.size > 250 * 1024 * 1024) throw new Error('The source track must be no larger than 250 MB');
+      say(`Pinning source track ${musicFile.name}…`);
+      musicCid = await uploader()(musicFile);
+      $('[data-music-field="cid"]').value = musicCid;
+      $('[data-music-file]').value = '';
+    }
+    return { title: $('[data-field="title"]').value, brief: $('[data-field="brief"]').value,
+      script: $('[data-field="script"]').value, scriptNote: $('[data-field="scriptNote"]').value,
+      collaborators: credits.collaborators, rollingCredits: credits.rolling,
+      music: { name: $('[data-music-field="name"]').value, artist: $('[data-music-field="artist"]').value, cid: musicCid },
+      production: { durationSeconds: Number(cue('durationSeconds')), introSeconds: Number(cue('introSeconds')),
+        outroSeconds: Number(cue('outroSeconds')), birdStart: Number(cue('birdStart')), birdEnd: optionalTime('birdEnd'),
+        finaleStart: optionalTime('finaleStart'), narrationStyle: cue('narrationStyle'), visualDirection: cue('visualDirection'),
+        visualSeedUri: cue('visualSeedUri') },
+      seeds: [...dialog.querySelectorAll('.ads-seed')].map(el => ({ cid: el.dataset.cid,
+        images: el.querySelector('[data-use="images"]').checked, audio: el.querySelector('[data-use="audio"]').checked })) };
+  };
 
   const run = async (command, message) => {
     busy(true);
     say(message);
+    let succeeded = false;
     try {
+      if (command.collect) {
+        delete command.collect;
+        command.draft = await brief();
+      }
       const result = await studioCommand(command);
+      if (command.action === 'voices') { say(''); return result; }
       inbox = result.inbox;
       if (result.draft) current = result.draft;
       else if (current) current = inbox.drafts.find(d => d.id === current.id) || null;
       if (!current) current = inbox.drafts[0] || null;
       say('');
+      succeeded = true;
       return result;
     } catch (error) {
       say(error.message);
     } finally {
       busy(false);
-      fill();
+      if (succeeded) fill();
     }
   };
 
@@ -179,6 +294,16 @@ export function mountAdStudio(button) {
     dialog = el;
     $('[data-close]').addEventListener('click', () => dialog.close());
     $('[data-new]').addEventListener('click', () => void run({ action: 'new' }, 'Starting a new ad…'));
+    $('[data-add-person]').addEventListener('click', () => {
+      if (dialog.querySelectorAll('.ads-person').length >= MAX_AD_COLLABORATORS) { say('Up to 20 collaborators per ad.'); return; }
+      $('[data-people]').insertAdjacentHTML('beforeend', personRow({ name: '', role: '', wallet: '', ens: '', fileUri: '' }));
+    });
+    $('[data-people]').addEventListener('click', event => {
+      const remove = event.target.closest('[data-remove-person]');
+      if (remove) { remove.closest('.ads-person').remove(); updateCredits(); }
+    });
+    $('[data-people]').addEventListener('input', updateCredits);
+    $('[data-rolling]').addEventListener('change', updateCredits);
     $('[data-draft]').addEventListener('change', event => {
       current = inbox.drafts.find(d => d.id === event.target.value) || current;
       fill();
@@ -187,12 +312,32 @@ export function mountAdStudio(button) {
     $('[data-voice]').addEventListener('pointerdown', () => void loadVoices());
     dialog.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
       const action = b.dataset.act;
+      if (action === 'starter' && !confirm('Replace this draft’s brief, script, collaborators and production cues with the 60-second Canopy example?')) return;
       if (action === 'voice') {
         const voiceId = $('[data-voice]').value;
         if (!voiceId) { void loadVoices(); say('Choose your cloned voice first.'); return; }
-        void run({ action: 'voice', id: current.id, voiceId }, 'Recording the narration…');
-      } else void run({ action, id: current.id, draft: brief() }, action === 'script' ? 'DBusker is writing…' : 'Saving…');
+        void run({ action: 'voice', id: current.id, voiceId, collect: true }, 'Recording the narration…');
+      } else void run({ action, id: current.id, collect: action !== 'starter' }, action === 'script' ? 'DBusker is writing…' : 'Saving…');
     }));
+    $('[data-submit]').addEventListener('click', async () => {
+      const file = $('[data-final]').files[0];
+      if (!file || !/\.mp4$/i.test(file.name) || file.size > 250 * 1024 * 1024) { say('Choose a finished MP4 no larger than 250 MB.'); return; }
+      const saved = await run({ action: 'save', id: current.id, collect: true }, 'Saving final credits…');
+      if (!saved) return;
+      busy(true);
+      try {
+        say('Pinning the finished advert…');
+        const uri = await uploader()(file);
+        const adCredits = normalizeAdCredits({ collaborators: current.collaborators, rolling: current.rollingCredits });
+        const result = await submitMediaForApproval({ serviceUrl: service(), signer: window._wallet.signer,
+          address: window._wallet.address, origin: location.origin,
+          media: { title: current.title, artist: current.collaborators.map(p => p.name).join(' & ').slice(0, 80) || 'DVert Studio',
+            ipfsCid: uri.replace(/^ipfs:\/\//, ''), filename: file.name, mediaType: 'video/mp4',
+            recipient: window._wallet.address, isDevertAd: true, adCredits } });
+        say(`Submitted to the owner mint queue (${result.status}). Contributor files and credits travel with its metadata.`);
+      } catch (error) { say(error.message); }
+      finally { busy(false); }
+    });
     return dialog;
   }
 

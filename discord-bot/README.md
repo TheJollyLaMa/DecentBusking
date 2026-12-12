@@ -12,6 +12,30 @@ The bot holds **no on-chain private key**. An authorized owner reviews the queue
 
 The website named-playlist library is separate from Discord `/radio` and `/jukebox`; saved copies pin a revision and attribution. Named radio checkout is not enabled until a compatible DJuke deployment and batch-aware worker are configured. See the [playlist rollout and settlement rules](../docs/DJUKE-PLAYLISTS.md).
 
+## DVert Ad Studio
+
+The owner-only Studio button in DVert opens saved ad drafts. Add or remove collaborators,
+record a name, wallet/ENS, contribution and IPFS source file, and preview an optional
+scrolling credit strip. Uploaded source files and credits are public attribution, not
+verified identities, permission to reuse someone else's work, or royalty/payment splits.
+Saving a source file uses the existing signed IPFS upload flow.
+
+The first example is a 60-second Canopy invitation: opening birds from *Wonderful*,
+Jolly's own cloned voice with wildlife-documentary delivery, and a musical finale.
+Production controls save the intro/outro durations, source cue points and visual direction.
+Choose exact bird-loop and climax cue points after listening; the studio does not guess them.
+For later ads, replace the music/ambience title, artist and CID or upload another source
+track. Changing its source clears the old source cue points, rather than cutting another song
+at *Wonderful*'s timings.
+Use real Canopy screen recordings for the participation steps, not generated interface text.
+**Load the Canopy example** explicitly replaces a draft; deployments never overwrite existing drafts.
+
+Scripts and narration work now. Runway scene generation, soundtrack cutting/mixing and
+burning credits into video are subsequent renderer work, not enabled by saving the cue sheet.
+An already-finished MP4 can be uploaded from the Studio into the normal owner mint queue.
+Its signed `adCredits` snapshot survives the playlist, admin queue and both mint paths,
+including contributed IPFS file links and the chosen rolling-credit setting.
+
 ## Bug reports go to GitHub
 
 There is no Discord `/bug-report` command or `BUG_REPORT_GITHUB_TOKEN` setup.

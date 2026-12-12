@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
 import { buildPosterAdminMessage } from './community-poster.js';
 import { buildAdStudioAdminMessage } from './ad-studio.js';
+import { normalizeAdCredits } from '../js/ad-credits.mjs';
 import { readFile } from 'node:fs/promises';
 import { finished, pipeline } from 'node:stream/promises';
 import { createRepeatLog } from './repeat-log.js';
@@ -1883,6 +1884,13 @@ export function createWorkerRequestHandler({
           !Number.isSafeInteger(parentTokenId) || parentTokenId < 0 || typeof isDevertAd !== 'boolean') throw new Error('Invalid tip wallet or parent token');
         const ipfsCid = normalizeMediaCid(body.ipfsCid);
         const creatorSplits = validateCreatorSplits(body.creatorSplits, recipient);
+        const adCredits = body.adCredits !== undefined ? normalizeAdCredits(body.adCredits) : undefined;
+        if (adCredits) {
+          if (!isDevertAd) throw new Error('Collaborative ad credits require a DVert submission');
+          for (const person of adCredits.collaborators) {
+            if (person.fileUri) person.fileUri = `ipfs://${normalizeMediaCid(person.fileUri)}`;
+          }
+        }
         if (artworkCid) normalizeMediaCid(artworkCid);
         const recovered = verifyMessage(buildSubmissionAuthorizationMessage({ ...body, origin }), signature).toLowerCase();
         if (recovered !== address.toLowerCase()) throw new Error('Submission signature does not match the artist wallet');
@@ -1891,7 +1899,8 @@ export function createWorkerRequestHandler({
         consumedSignatures.set(signature, now() + MAX_SIGNATURE_AGE_MS);
         try {
           const track = await onMediaSubmission({ address, title: title.trim(), artist: artist.trim(), ipfsCid,
-            mediaType, filename, recipient, artworkCid: artworkCid ? normalizeMediaCid(artworkCid) : '', tipWallet, parentTokenId, isDevertAd, creatorSplits });
+            mediaType, filename, recipient, artworkCid: artworkCid ? normalizeMediaCid(artworkCid) : '', tipWallet, parentTokenId,
+            isDevertAd, creatorSplits, ...(adCredits ? { adCredits } : {}) });
           sendJson(response, 200, { trackId: track.trackId, status: track.mintStatus }, corsOrigin);
         } catch (error) {
           consumedSignatures.delete(signature);
