@@ -1,6 +1,7 @@
 import { createRadioAnnouncements, deserializeAnnouncements } from './radio-announcements.js';
 import { createCommunityReminder, deserializeCommunityReminders } from './community-reminder.js';
 import { createCommunityPoster } from './community-poster.js';
+import { createAdStudio } from './ad-studio.js';
 import { createLiveBookings } from './live-bookings.js';
 import { createWatchPartyBookings } from './watch-party-bookings.js';
 import { createWatchPartyVotes } from './watch-party-votes.js';
@@ -2151,6 +2152,9 @@ async function main() {
     editPosted: (date, approved) => communityReminder.editPosted(date, approved) });
   communityPoster.ready.catch(error => console.error('[community-poster] Inbox unavailable:', error.message));
   setInterval(() => { void communityPoster.tick().catch(() => {}); }, 10 * 60_000).unref();
+  const adStudio = createAdStudio({ openaiApiKey: process.env.OPENAI_API_KEY || '',
+    elevenLabsApiKey: process.env.ELEVENLABS_API_KEY || '' });
+  adStudio.ready.catch(error => console.error('[ad-studio] Studio unavailable:', error.message));
   const communityReminder = createCommunityReminder({
     store: communityReminderStore, siteUrl: config.siteUrl,
     getPoster: date => communityPoster.approvedFor(date),
@@ -2518,6 +2522,7 @@ async function main() {
     contentReview: _contentReview,
     promotions,
     communityPoster,
+    adStudio,
     getMediaGateways: async () => [await discoverDedicatedGateway(config) || config.ipfsGateway],
     radioAnnouncements,
     liveBookings,
