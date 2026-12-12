@@ -6,6 +6,7 @@ import { Readable } from 'node:stream';
 import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
 import { buildPosterAdminMessage } from './community-poster.js';
+import { buildAdStudioAdminMessage } from './ad-studio.js';
 import { readFile } from 'node:fs/promises';
 import { finished, pipeline } from 'node:stream/promises';
 import { createRepeatLog } from './repeat-log.js';
@@ -337,6 +338,7 @@ export function createWorkerRequestHandler({
   onRadioVote,
   promotions,
   communityPoster,
+  adStudio,
   onMediaSubmission,
   onReleaseBatch,
   artworkUpdateQueue,
@@ -526,6 +528,22 @@ export function createWorkerRequestHandler({
     const requestUrl = new URL(request.url, 'http://localhost');
     const origin = String(request.headers.origin || '');
     const corsOrigin = origins.has(origin) ? origin : '';
+    // Owner-only admin tools share 2-hour sessions; a fresh session needs a signature over the tool's own message.
+    const ownerSession = (body, buildMessage, label) => {
+      for (const [token, expires] of posterSessions) if (expires <= now()) posterSessions.delete(token);
+      if (typeof body.session === 'string' && posterSessions.has(body.session)) return body.session;
+      const issuedAtMs = Date.parse(body.issuedAt);
+      if (!/^0x[0-9a-fA-F]{40}$/.test(body.address || '') || typeof body.signature !== 'string' ||
+          !Number.isFinite(issuedAtMs) || Math.abs(now() - issuedAtMs) > MAX_SIGNATURE_AGE_MS) {
+        sendJson(response, 401, { error: `Sign in to ${label}`, sessionExpired: true }, corsOrigin);
+        return '';
+      }
+      const recovered = verifyMessage(buildMessage({ address: body.address, origin, issuedAt: body.issuedAt }), body.signature).toLowerCase();
+      if (recovered !== expectedOwner) throw new Error(`Only the owner wallet can use ${label}`);
+      const session = randomBytes(24).toString('hex');
+      posterSessions.set(session, now() + 2 * 60 * 60_000);
+      return session;
+    };
     const radioCorsOrigin = radioOrigins.has(origin) ? origin : '';
 
     try {
@@ -1608,21 +1626,8 @@ export function createWorkerRequestHandler({
         if (request.method === 'POST' && requestUrl.pathname === '/api/community-poster') {
           if (!corsOrigin) throw new Error('Origin is not allowed');
           const body = await readJson(request);
-          for (const [token, expires] of posterSessions) if (expires <= now()) posterSessions.delete(token);
-          let session = typeof body.session === 'string' && posterSessions.has(body.session) ? body.session : '';
-          if (!session) {
-            const issuedAtMs = Date.parse(body.issuedAt);
-            if (!/^0x[0-9a-fA-F]{40}$/.test(body.address || '') || typeof body.signature !== 'string' ||
-                !Number.isFinite(issuedAtMs) || Math.abs(now() - issuedAtMs) > MAX_SIGNATURE_AGE_MS) {
-              sendJson(response, 401, { error: 'Sign in to the poster inbox', sessionExpired: true }, corsOrigin);
-              return;
-            }
-            const recovered = verifyMessage(buildPosterAdminMessage({ address: body.address, origin, issuedAt: body.issuedAt }),
-              body.signature).toLowerCase();
-            if (recovered !== expectedOwner) throw new Error('Only the owner wallet can manage the weekly poster');
-            session = randomBytes(24).toString('hex');
-            posterSessions.set(session, now() + 2 * 60 * 60_000);
-          }
+          const session = ownerSession(body, buildPosterAdminMessage, 'the poster inbox');
+          if (!session) return;
           const action = String(body.action || 'inbox');
           const date = typeof body.date === 'string' ? body.date : undefined;
           const result = action === 'inbox' ? await communityPoster.inbox(date)
@@ -1631,6 +1636,30 @@ export function createWorkerRequestHandler({
               text: body.text && typeof body.text === 'object' ? body.text : undefined }),
               inbox: await communityPoster.inbox(date) };
           sendJson(response, 200, { session, ...(action === 'inbox' ? { inbox: result } : result) }, corsOrigin);
+          return;
+        }
+      }
+      if (requestUrl.pathname.startsWith('/api/ad-studio')) {
+        if (!adStudio) throw new Error('The DVert ad studio is not configured');
+        const audioMatch = requestUrl.pathname.match(/^\/api\/ad-studio\/audio\/([0-9a-f]{12}-[0-9a-f]{8}\.mp3)$/);
+        if (request.method === 'GET' && audioMatch) {
+          const bytes = await adStudio.audio(audioMatch[1]);
+          if (!bytes) { sendJson(response, 404, { error: 'Clip not found' }, '*'); return; }
+          response.writeHead(200, { 'content-type': 'audio/mpeg', 'cache-control': 'private, max-age=31536000, immutable',
+            'access-control-allow-origin': '*', 'content-length': bytes.length });
+          response.end(bytes);
+          return;
+        }
+        if (request.method === 'POST' && requestUrl.pathname === '/api/ad-studio') {
+          if (!corsOrigin) throw new Error('Origin is not allowed');
+          const body = await readJson(request);
+          const session = ownerSession(body, buildAdStudioAdminMessage, 'the DVert ad studio');
+          if (!session) return;
+          const action = String(body.action || 'inbox');
+          const result = action === 'inbox' ? {} : action === 'voices' ? { voices: await adStudio.voices() }
+            : { draft: await adStudio.command({ action, id: body.id, voiceId: body.voiceId,
+              draft: body.draft && typeof body.draft === 'object' ? body.draft : undefined }) };
+          sendJson(response, 200, { session, ...result, inbox: await adStudio.inbox() }, corsOrigin);
           return;
         }
       }
