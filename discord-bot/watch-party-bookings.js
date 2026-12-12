@@ -5,7 +5,7 @@ import {
   watchPartyBookingDomain, watchPartyBookingEvent, watchPartyBookingRuleError, watchPartyBusyWindows,
   watchPartyPriceUnits, watchPartyVideoKey,
 } from '../js/watch-party-booking.mjs';
-import { youtubeVideoId } from '../js/watch-party-plan.mjs';
+import { watchPartyVideoFields } from '../js/watch-party-plan.mjs';
 import { defaultRadioSchedule, upsertLivePerformanceEvent, validateRadioProgrammingConflicts } from '../js/radio-schedule.mjs';
 import { radioCalendarOccurrences } from '../js/radio-calendar.mjs';
 
@@ -73,20 +73,20 @@ export function createWatchPartyBookings({ escrowAddress, provider, signer, rest
         ...(item.settlementTx ? { settlementTx: item.settlementTx } : {}) })) };
   }
 
-  async function quote({ payer, youtubeId, videoTitle, videoSeconds, startUtc }) {
+  async function quote({ payer, youtubeId, archiveId, archiveFile, videoTitle, videoSeconds, startUtc }) {
     if (!writer) throw Object.assign(new Error('Watch party booking is not open yet.'), { statusCode: 503 });
     if (!isAddress(payer || '') || /^0x0{40}$/i.test(payer)) throw badRequest('Connect a wallet first.');
-    const video = youtubeVideoId(youtubeId);
+    const video = watchPartyVideoFields({ youtubeId, archiveId, archiveFile });
     const title = cleanTitle(videoTitle);
     const seconds = Number(videoSeconds);
-    if (!video) throw badRequest('Drop a YouTube link.');
+    if (!video) throw badRequest('Drop a YouTube or Internet Archive link.');
     if (!title) throw badRequest('The video needs a title.');
     const at = now();
     const ruleError = watchPartyBookingRuleError({ startUtc, videoSeconds: seconds }, at);
     if (ruleError) throw badRequest(ruleError);
     if (await reader.paused()) throw Object.assign(new Error('Watch party booking is paused.'), { statusCode: 503 });
     const bookingId = `0x${randomBytes(32).toString('hex')}`;
-    const event = watchPartyBookingEvent({ bookingId, youtubeId: video, videoTitle: title, videoSeconds: seconds, startUtc });
+    const event = watchPartyBookingEvent({ bookingId, ...video, videoTitle: title, videoSeconds: seconds, startUtc });
     const conflict = slotError(await readySchedule(), event, at);
     if (conflict) throw badRequest(conflict);
     const authorization = { payer: getAddress(payer), bookingId, videoHash: hashText(watchPartyVideoKey(video)),
@@ -95,7 +95,7 @@ export function createWatchPartyBookings({ escrowAddress, provider, signer, rest
       deadline: Math.floor(Math.min(at + WATCH_PARTY_HOLD_MS, Date.parse(event.startUtc) - 60_000) / 1000) };
     const signature = await signer.signTypedData(watchPartyBookingDomain(escrowAddress), WATCH_PARTY_BOOKING_TYPES, authorization);
     return { ...authorization, signature, escrowAddress, amountUnits: String(watchPartyPriceUnits(seconds)),
-      youtubeId: video, videoTitle: title, startUtc: event.startUtc, endUtc: event.endUtc };
+      ...video, videoTitle: title, startUtc: event.startUtc, endUtc: event.endUtc };
   }
 
   async function onchainBooking(bookingId) {
@@ -105,7 +105,7 @@ export function createWatchPartyBookings({ escrowAddress, provider, signer, rest
   }
 
   /** Called by the listener after paying. Idempotent; a slot lost to someone faster is refunded at once. */
-  function confirm({ txHash, youtubeId, videoTitle }) {
+  function confirm({ txHash, youtubeId, archiveId, archiveFile, videoTitle }) {
     if (!/^0x[0-9a-fA-F]{64}$/.test(txHash || '')) throw badRequest('Invalid transaction');
     return run(async () => {
       await initialize();
@@ -119,14 +119,14 @@ export function createWatchPartyBookings({ escrowAddress, provider, signer, rest
       const bookingId = lower(booked.args.bookingId);
       const known = find(bookingId);
       if (known) return clone(known);
-      const video = youtubeVideoId(youtubeId);
+      const video = watchPartyVideoFields({ youtubeId, archiveId, archiveFile });
       if (!video || hashText(watchPartyVideoKey(video)) !== booked.args.videoHash) throw badRequest('The video does not match the payment.');
       const onchain = await onchainBooking(bookingId);
       if (onchain.status !== HELD) throw badRequest('This booking is no longer held.');
       const startUtc = new Date(onchain.startAt * 1000).toISOString();
-      const event = watchPartyBookingEvent({ bookingId, youtubeId: video, videoTitle: cleanTitle(videoTitle) || 'Watch party',
+      const event = watchPartyBookingEvent({ bookingId, ...video, videoTitle: cleanTitle(videoTitle) || 'Watch party',
         videoSeconds: onchain.videoSeconds, startUtc });
-      const record = { bookingId, eventId: event.id, payer: lower(onchain.payer), youtubeId: video, videoTitle: event.videoTitle,
+      const record = { bookingId, eventId: event.id, payer: lower(onchain.payer), ...video, videoTitle: event.videoTitle,
         videoSeconds: onchain.videoSeconds, startUtc, endUtc: event.endUtc, amountUnits: onchain.amount.toString(),
         bookingTx: txHash, status: 'booked', createdAt: new Date(now()).toISOString() };
       const schedule = await readySchedule();

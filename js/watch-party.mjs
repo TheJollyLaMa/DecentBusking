@@ -1,4 +1,6 @@
 import { setWatchPartyHold, getRadioStateSnapshot } from './radio-sync.js?v=20261030-ad-cutoff';
+import { radioListenerId } from './radio-client.mjs?v=20261123-wallet-votes';
+import { archiveVideoUrl, watchPartyThumbnail } from './youtube-video.mjs';
 
 // Driven by the radio state: the worker decides when the song, commercials and video happen for everyone.
 const OPACITY_KEY = 'dbusk-watch-party-opacity';
@@ -13,7 +15,7 @@ export function watchPartyView(state, receivedAt = Date.now()) {
   }
   if (party?.phase === 'lead-in') return { phase: 'lead-in', party };
   const upcoming = state?.watchPartyUpcoming;
-  if (!party && upcoming?.youtubeId) return { phase: 'soon', party: upcoming };
+  if (!party && (upcoming?.youtubeId || upcoming?.archiveId)) return { phase: 'soon', party: upcoming };
   return { phase: 'none', party: null };
 }
 
@@ -30,7 +32,9 @@ function el(tag, className, text) {
 }
 
 export function mountWatchParty({ hold = setWatchPartyHold, now = () => Date.now(), storage = globalThis.localStorage,
-  session = globalThis.sessionStorage, anchor = () => document.getElementById('artist-filter-bar'), initialState = null } = {}) {
+  session = globalThis.sessionStorage, anchor = () => document.getElementById('artist-filter-bar'), initialState = null,
+  votesBase = () => String(globalThis.DecentConfig?.ipfsUploadServiceUrl || '').replace(/\/$/, ''), fetchImpl = (...args) => fetch(...args),
+  voteRefreshMs = 15_000 } = {}) {
   let view = { phase: 'none', party: null };
   let shownKey = null;
   let held = false;
@@ -56,7 +60,23 @@ export function mountWatchParty({ hold = setWatchPartyHold, now = () => Date.now
   const body = el('div', 'watch-party-body');
   const frameBox = el('div', 'watch-party-frame');
   const note = el('p', 'watch-party-note');
-  body.append(frameBox, note);
+  // Our own community thumbs: this airing's count next to the video's running all-time tally.
+  const votes = el('div', 'watch-party-votes');
+  votes.hidden = true;
+  const voteButton = (value, icon, text) => {
+    const button = el('button', 'watch-party-vote');
+    button.type = 'button';
+    button.dataset.vote = String(value);
+    button.setAttribute('aria-label', text);
+    button.setAttribute('aria-pressed', 'false');
+    button.append(el('span', undefined, icon), el('b', undefined, '0'));
+    return button;
+  };
+  const upVote = voteButton(1, '👍', 'Thumbs up for this video');
+  const downVote = voteButton(-1, '👎', 'Thumbs down for this video');
+  const history = el('span', 'watch-party-history');
+  votes.append(el('span', 'watch-party-votes-label', 'This time'), upVote, downVote, history);
+  body.append(frameBox, votes, note);
   card.append(heading, body);
   document.body.append(card);
 
@@ -113,7 +133,7 @@ export function mountWatchParty({ hold = setWatchPartyHold, now = () => Date.now
   const setHold = on => { if (held !== on) { held = on; hold(on); } };
   const clearFrame = () => { frameBox.replaceChildren(); shownKey = null; };
 
-  const render = () => {
+  let render = () => {
     const { party } = view;
     const phase = party && read(session, dismissedKey(party, view.phase)) === '1' ? 'none' : view.phase;
     card.dataset.phase = phase;
@@ -127,18 +147,34 @@ export function mountWatchParty({ hold = setWatchPartyHold, now = () => Date.now
     } else if (phase === 'lead-in') {
       label.textContent = `📺 Up next · ${party.videoTitle}`;
       note.textContent = 'Getting the video ready. It starts for everyone after this song and one commercial.';
-      if (shownKey !== `thumb:${party.youtubeId}`) {
+      const thumbKey = `thumb:${party.eventId}`;
+      if (shownKey !== thumbKey) {
         const thumb = el('img', 'watch-party-thumb');
-        thumb.src = `https://i.ytimg.com/vi/${party.youtubeId}/hqdefault.jpg`;
+        thumb.src = party.archiveId ? watchPartyThumbnail(party) : `https://i.ytimg.com/vi/${party.youtubeId}/hqdefault.jpg`;
         thumb.alt = '';
         frameBox.replaceChildren(thumb);
-        shownKey = `thumb:${party.youtubeId}`;
+        shownKey = thumbKey;
       }
     } else {
       label.textContent = `📺 Watch party · ${party.videoTitle}`;
       note.textContent = 'The radio is quiet while everyone watches. A commercial, then the radio returns when it ends. ✕ leaves the party.';
       const key = `video:${party.eventId}:${party.videoStartedAt}`;
-      if (shownKey !== key) {
+      if (shownKey !== key && party.archiveId) {
+        // Archive items play as a plain file, seeked to where everyone else is.
+        const video = el('video');
+        video.src = `${archiveVideoUrl(party.archiveId, party.archiveFile)}#t=${Math.max(0, view.offsetSeconds)}`;
+        video.title = party.videoTitle;
+        video.autoplay = true;
+        video.playsInline = true;
+        video.controls = true;
+        video.preload = 'auto';
+        video.addEventListener('loadedmetadata', () => {
+          if (Math.abs(video.currentTime - view.offsetSeconds) > 2) video.currentTime = view.offsetSeconds;
+        }, { once: true });
+        video.play?.()?.catch(() => { video.muted = true; return video.play(); })?.catch(() => {});
+        frameBox.replaceChildren(video);
+        shownKey = key;
+      } else if (shownKey !== key) {
         const frame = el('iframe');
         frame.src = watchPartyEmbedUrl(party.youtubeId, view.offsetSeconds);
         frame.title = party.videoTitle;
@@ -152,6 +188,75 @@ export function mountWatchParty({ hold = setWatchPartyHold, now = () => Date.now
     }
     place();
   };
+
+  let tally = null;
+  let tallyEvent = null;
+  let tallyTimer = null;
+  let voting = false;
+  const voterId = () => radioListenerId(storage);
+  const renderVotes = () => {
+    const phase = card.dataset.phase;
+    const party = view.party;
+    votes.hidden = !party || !tally || tally.eventId !== party.eventId || !['soon', 'lead-in', 'video'].includes(phase);
+    if (votes.hidden) return;
+    const live = phase === 'video';
+    votes.classList.toggle('is-live', live);
+    for (const button of [upVote, downVote]) {
+      const value = Number(button.dataset.vote);
+      button.hidden = !live;
+      button.disabled = voting;
+      button.lastChild.textContent = String(value === 1 ? tally.thisTime.up : tally.thisTime.down);
+      button.setAttribute('aria-pressed', String(tally.yourVote === value));
+    }
+    votes.firstChild.hidden = !live;
+    const before = tally.before;
+    history.textContent = before.plays || before.up || before.down
+      ? `Past ${before.plays === 1 ? 'airing' : `${before.plays} airings`} 👍 ${before.up} · 👎 ${before.down}`
+      : '✨ First airing here';
+  };
+  const loadTally = async eventId => {
+    const base = votesBase();
+    if (!base) return;
+    try {
+      const response = await fetchImpl(`${base}/api/watch-party/votes?eventId=${encodeURIComponent(eventId)}&voterId=${encodeURIComponent(voterId())}`,
+        { cache: 'no-store' });
+      if (response.ok && view.party?.eventId === eventId) { tally = await response.json(); renderVotes(); }
+    } catch { /* The tally is a nicety; the party plays without it. */ }
+  };
+  const followTally = () => {
+    const eventId = ['soon', 'lead-in', 'video'].includes(card.dataset.phase) ? view.party?.eventId : null;
+    const live = card.dataset.phase === 'video';
+    if (votesBase() && (eventId !== tallyEvent || Boolean(tallyTimer) !== live)) {
+      if (tallyTimer) clearInterval(tallyTimer);
+      tallyTimer = null;
+      if (eventId !== tallyEvent) tally = null;
+      tallyEvent = eventId;
+      if (eventId) {
+        void loadTally(eventId);
+        if (live) tallyTimer = setInterval(() => loadTally(eventId), voteRefreshMs);
+      }
+    }
+    renderVotes();
+  };
+  const castVote = async value => {
+    const party = view.party;
+    const base = votesBase();
+    if (!party || !base || voting) return;
+    voting = true;
+    renderVotes();
+    try {
+      const response = await fetchImpl(`${base}/api/watch-party/vote`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ eventId: party.eventId, voterId: voterId(), vote: tally?.yourVote === value ? 0 : value }) });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok) tally = result;
+    } catch { /* Try again on the next tap. */ }
+    voting = false;
+    renderVotes();
+  };
+  upVote.addEventListener('click', () => castVote(1));
+  downVote.addEventListener('click', () => castVote(-1));
+  const baseRender = render;
+  render = () => { baseRender(); followTally(); };
 
   close.addEventListener('click', () => {
     if (view.party) write(session, dismissedKey(view.party, view.phase), '1');
@@ -174,6 +279,7 @@ export function mountWatchParty({ hold = setWatchPartyHold, now = () => Date.now
     destroy() {
       document.removeEventListener('dbusk-radio-state', onState);
       window.removeEventListener('resize', place);
+      if (tallyTimer) clearInterval(tallyTimer);
       setHold(false); card.remove();
     },
   };

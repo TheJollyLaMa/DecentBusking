@@ -24,8 +24,8 @@
   <title>Decent🦚Busking</title>
   <link rel="icon" type="image/svg+xml" href="./img/hat.svg" />
   <link href="https://fonts.googleapis.com/css2?family=Bungee&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=20261214-watch-party-persist" />
-  <link rel="stylesheet" href="css/dmtv.css?v=20261214-watch-party-booking" />
+  <link rel="stylesheet" href="css/styles.css?v=20261215-watch-party-votes" />
+  <link rel="stylesheet" href="css/dmtv.css?v=20261215-watch-party-votes" />
   <link rel="stylesheet" href="css/live-audio.css?v=20261116-booth" />
   <link rel="stylesheet" href="css/live-feedback.css?v=20261115-listener-feedback" />
   <link rel="stylesheet" href="css/live-afterparty.css?v=20261117-release-party" />
@@ -76,15 +76,16 @@
       "./js/live-bookings.mjs":"./js/live-bookings.mjs?v=20261117-booking-assets",
       "./js/live-bookings.mjs?v=20261108-live-audio-pilot":"./js/live-bookings.mjs?v=20261117-booking-assets",
       "./js/live-bookings.mjs?v=20261114-tip-provenance":"./js/live-bookings.mjs?v=20261117-booking-assets",
-      "./js/radio-programming-calendar.mjs":"./js/radio-programming-calendar.mjs?v=20261214-youtube-video",
-      "./js/radio-programming-calendar.mjs?v=20261213-video-length":"./js/radio-programming-calendar.mjs?v=20261214-youtube-video",
-      "./js/youtube-video.mjs":"./js/youtube-video.mjs?v=20261214-watch-party-booking",
-      "./js/watch-party-booking.mjs":"./js/watch-party-booking.mjs?v=20261214-watch-party-booking",
-      "./js/watch-party-scheduler.mjs":"./js/watch-party-scheduler.mjs?v=20261214-watch-party-booking",
-      "./js/radio-programming-calendar.mjs?v=20261212-watch-party":"./js/radio-programming-calendar.mjs?v=20261214-youtube-video",
-      "./js/radio-programming-calendar.mjs?v=20261203-busking-calendar":"./js/radio-programming-calendar.mjs?v=20261214-youtube-video",
-      "./js/radio-programming-calendar.mjs?v=20261201-cal-announce":"./js/radio-programming-calendar.mjs?v=20261214-youtube-video",
-      "./js/radio-programming-calendar.mjs?v=20261202-referral-next-steps":"./js/radio-programming-calendar.mjs?v=20261214-youtube-video",
+      "./js/radio-programming-calendar.mjs":"./js/radio-programming-calendar.mjs?v=20261215-watch-party-votes",
+      "./js/radio-programming-calendar.mjs?v=20261213-video-length":"./js/radio-programming-calendar.mjs?v=20261215-watch-party-votes",
+      "./js/watch-party-plan.mjs":"./js/watch-party-plan.mjs?v=20261215-watch-party-votes",
+      "./js/youtube-video.mjs":"./js/youtube-video.mjs?v=20261215-watch-party-votes",
+      "./js/watch-party-booking.mjs":"./js/watch-party-booking.mjs?v=20261215-watch-party-votes",
+      "./js/watch-party-scheduler.mjs":"./js/watch-party-scheduler.mjs?v=20261215-watch-party-votes",
+      "./js/radio-programming-calendar.mjs?v=20261212-watch-party":"./js/radio-programming-calendar.mjs?v=20261215-watch-party-votes",
+      "./js/radio-programming-calendar.mjs?v=20261203-busking-calendar":"./js/radio-programming-calendar.mjs?v=20261215-watch-party-votes",
+      "./js/radio-programming-calendar.mjs?v=20261201-cal-announce":"./js/radio-programming-calendar.mjs?v=20261215-watch-party-votes",
+      "./js/radio-programming-calendar.mjs?v=20261202-referral-next-steps":"./js/radio-programming-calendar.mjs?v=20261215-watch-party-votes",
       "./js/live-booking-notifications.mjs?v=20261113-one-action-release":"./js/live-booking-notifications.mjs?v=20261202-notification-trail",
       "./js/performer-room.mjs?v=20261110-wallet-practice":"./js/performer-room.mjs?v=20261117-booking-assets",
       "./js/performer-room.mjs?v=20261114-allocated-stage":"./js/performer-room.mjs?v=20261117-booking-assets",
@@ -197,7 +198,7 @@
   <script src="https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 
   <!-- App config — must load before modules -->
-  <script src="decent.config.js?v=20261214-watch-party-booking"></script>
+  <script src="decent.config.js?v=20261215-watch-party-votes"></script>
 </head>
 <body>
 
@@ -1518,7 +1519,7 @@
 
   <!-- Main app entry point -->
   <script type="module" src="js/submission-policy.js?v=20261007-rights-notice"></script>
-  <script type="module" src="js/main.js?v=20261214-watch-party-booking"></script>
+  <script type="module" src="js/main.js?v=20261215-watch-party-votes"></script>
 
   <!-- Admin role-grant panel -->
   <link rel="stylesheet" href="css/live-performance.css?v=20261121-action-status">
@@ -1553,7 +1554,7 @@
   <script type="module" src="js/worker-gas.mjs?v=20261126-pinner-dashboard"></script>
   <script type="module" src="js/panel-equalizers.mjs?v=20261025-seamless-handoff"></script>
   <script type="module" src="js/top-ten-live-meter.mjs?v=20261025-seamless-handoff"></script>
-  <script type="module" src="js/watch-party.mjs?v=20261214-watch-party-persist"></script>
+  <script type="module" src="js/watch-party.mjs?v=20261215-watch-party-votes"></script>
   <script type="module">
     import { initPayroll } from './js/payroll.js?v=20261207-action-trail';
     document.addEventListener('DOMContentLoaded', initPayroll);

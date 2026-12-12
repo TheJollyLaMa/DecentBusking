@@ -325,6 +325,7 @@ export function createWorkerRequestHandler({
   getFundHistory,
   liveBookings,
   watchPartyBookings,
+  watchPartyVotes,
   liveAudio,
   liveFeedback,
   listenerTelemetry,
@@ -836,6 +837,27 @@ export function createWorkerRequestHandler({
           sendJson(response, 200, await lookupYoutubeVideo(requestUrl.searchParams.get('url') || ''), corsOrigin);
         } catch (error) {
           sendJson(response, error.statusCode || 502, { error: error.message }, corsOrigin);
+        }
+        return;
+      }
+      if (requestUrl.pathname === '/api/watch-party/votes' || requestUrl.pathname === '/api/watch-party/vote') {
+        if (!watchPartyVotes) { sendJson(response, 503, { error: 'Watch party votes are unavailable.' }, '*'); return; }
+        try {
+          if (request.method === 'GET' && requestUrl.pathname === '/api/watch-party/votes') {
+            const query = requestUrl.searchParams;
+            const result = query.get('eventId') || query.get('video')
+              ? await watchPartyVotes.tally({ eventId: query.get('eventId'), videoKey: query.get('video'), voterId: query.get('voterId') })
+              : { videos: await watchPartyVotes.leaderboard() };
+            sendJson(response, 200, result, '*', 'no-store');
+          } else if (request.method === 'POST' && requestUrl.pathname === '/api/watch-party/vote') {
+            if (!corsOrigin) throw new Error('Origin is not allowed');
+            sendJson(response, 200, await watchPartyVotes.vote(await readJson(request)), corsOrigin, 'no-store');
+          } else {
+            sendJson(response, 405, { error: 'Method not allowed' }, '*');
+          }
+        } catch (error) {
+          if (!error.statusCode) throw error;
+          sendJson(response, error.statusCode, { error: error.message }, corsOrigin || '*', 'no-store');
         }
         return;
       }

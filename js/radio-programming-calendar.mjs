@@ -1,7 +1,8 @@
 import { radioCalendarOccurrences, promotionCalendarOccurrences, utcToNewYorkInput, newYorkInputToUtc, ANNOUNCE_LEAD_OPTIONS, DEFAULT_ANNOUNCE_LEAD_MINUTES, RADIO_ANNOUNCEMENTS_VERSION, announcementLeadLabel, announcementLeadMinutes } from './radio-calendar.mjs?v=20261201-cal-announce';
 import { RADIO_PLAYLISTS } from './radio-playlists.mjs?v=20261116-longform';
-import { youtubeVideoId, watchPartyEndUtc, WATCH_PARTY_MAX_VIDEO_SECONDS } from './watch-party-plan.mjs';
-import { formatVideoLength, parseVideoLength, youtubeDurationFromPlayer, droppedYoutubeLink } from './youtube-video.mjs';
+import { watchPartyVideo, watchPartyVideoFields, watchPartyEndUtc, WATCH_PARTY_MAX_VIDEO_SECONDS } from './watch-party-plan.mjs';
+import { formatVideoLength, parseVideoLength, youtubeDurationFromPlayer, droppedYoutubeLink, archiveVideoInfo, watchPartyThumbnail,
+  watchPartyVideoLink } from './youtube-video.mjs';
 import { upsertLivePerformanceEvent, removeLivePerformanceEvent, cancelLivePerformanceEvent, validateWeeklyScheduleOverrides, validateRadioProgrammingConflicts } from './radio-schedule.mjs?v=20261116-longform';
 import { openReferralCampaignEditor, referralTemplateFrom } from './referral-campaign-editor.mjs?v=20261126-eth-gifts';
 import { openPromotionCalendarEditor } from './promotions-ui.mjs?v=20261126-pinner-dashboard';
@@ -148,9 +149,9 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
     const form = node('form', undefined, 'radio-calendar-editor is-watch-party');
     form.append(node('h4', event ? '📺 Edit watch party' : '📺 Schedule a watch party'));
     form.append(node('p', '🎵 Song ends → 📢 commercial → 📺 video for everyone → 📢 commercial → 📻 radio', 'radio-calendar-hint'));
-    const url = field(form, 'YouTube link', input('url', link || (event ? `https://youtu.be/${event.youtubeId}` : '')));
+    const url = field(form, 'YouTube or archive.org link', input('url', link || (event ? watchPartyVideoLink(event) : '')));
     url.required = true;
-    url.placeholder = 'https://youtu.be/…';
+    url.placeholder = 'https://youtu.be/… or https://archive.org/details/…';
     const preview = node('div', undefined, 'radio-calendar-video-preview');
     form.append(preview);
     const length = field(form, 'Video length (h:mm:ss)', input('text', formatVideoLength(event?.videoSeconds)));
@@ -169,23 +170,34 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
       String(Number.isInteger(event?.announceLeadMinutes) ? event.announceLeadMinutes : 30)));
     announceLead.disabled = !announce.checked || !timingReady;
     announce.addEventListener('change', () => { announceLead.disabled = !announce.checked || !timingReady; });
-    let video = event ? { youtubeId: event.youtubeId, title: event.videoTitle, lengthSeconds: event.videoSeconds, embeddable: true } : null;
+    let video = event ? { ...watchPartyVideoFields(event), title: event.videoTitle, lengthSeconds: event.videoSeconds, embeddable: true } : null;
     let lookupId = 0;
     const showVideo = () => {
       preview.replaceChildren();
       if (!video) return;
       const thumb = node('img');
-      thumb.src = `https://i.ytimg.com/vi/${video.youtubeId}/mqdefault.jpg`;
+      thumb.src = watchPartyThumbnail(video);
       thumb.alt = '';
       preview.append(thumb, node('strong', video.title || 'Untitled video'),
         node('span', video.embeddable === false ? '⛔ This video does not allow embedding' : `✅ Plays on the site${video.lengthSeconds ? ` · ${formatVideoLength(video.lengthSeconds)}` : ''}`));
     };
     const look = async () => {
-      const id = youtubeVideoId(url.value);
-      if (!id) { video = null; showVideo(); if (url.value.trim()) say('That is not a YouTube video link.', true); return; }
-      if (video?.youtubeId === id) return;
+      const parsed = watchPartyVideo(url.value);
+      if (!parsed) { video = null; showVideo(); if (url.value.trim()) say('That is not a YouTube or archive.org video link.', true); return; }
+      const current = video && watchPartyVideo(video);
+      if (current?.source === parsed.source && current.id === parsed.id) return;
+      const id = parsed.id;
       const request = ++lookupId;
       say('Looking up the video…');
+      if (parsed.source === 'archive') {
+        const found = await archiveVideoInfo(id);
+        if (request !== lookupId) return;
+        video = found || { archiveId: id, title: '', lengthSeconds: null, embeddable: false };
+        if (video.lengthSeconds) length.value = formatVideoLength(video.lengthSeconds);
+        showVideo();
+        say(video.embeddable === false ? 'That archive.org item has no video file we can play.' : '', video.embeddable === false);
+        return;
+      }
       try {
         const found = await lookupYoutube(url.value.trim());
         if (request !== lookupId) return;
@@ -228,14 +240,14 @@ export function mountRadioProgrammingCalendar(root, { getSchedule, save, isCurre
       try {
         if (busy) return;
         await look();
-        if (!video) throw new Error('Paste a YouTube video link.');
+        if (!video) throw new Error('Paste a YouTube or archive.org video link.');
         if (video.embeddable === false) throw new Error('This video does not allow embedding on other sites.');
         const videoSeconds = parseVideoLength(length.value);
         if (!videoSeconds || videoSeconds > WATCH_PARTY_MAX_VIDEO_SECONDS) throw new Error('Enter the video length as h:mm:ss (up to 3:45:00).');
         const startUtc = newYorkInputToUtc(start.value);
         if (Date.parse(startUtc) <= Date.now()) throw new Error('Choose a future start time');
         const eventData = { id: event?.id || crypto.randomUUID(), type: 'watch_party', title: title.value.trim(),
-          youtubeId: video.youtubeId, videoTitle: (video.title || title.value).trim().slice(0, 200), videoSeconds,
+          ...watchPartyVideoFields(video), videoTitle: (video.title || title.value).trim().slice(0, 200), videoSeconds,
           announce: announce.checked, ...(announce.checked && timingReady ? { announceLeadMinutes: Number(announceLead.value) } : {}),
           startUtc, endUtc: watchPartyEndUtc(startUtc, videoSeconds) };
         await persist(upsertLivePerformanceEvent(data().events.filter(item => item.id !== event?.id), eventData), data().weeklySchedule || {});

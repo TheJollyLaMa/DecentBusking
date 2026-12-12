@@ -231,3 +231,5 @@ body.dmtv-open :is(#top-ten-tab, #djuke-tab, #devert-tab, #dmtv-tab) { left: var
   .dmtv-watch-party, .wp-icon-crowd i { animation:none; }
   .wp-emblem { animation-duration:30s; }
 }
+.wps-card .wps-history { display:block; color:#fff1b8; }
+.wps-card .wps-history[hidden] { display:none; }

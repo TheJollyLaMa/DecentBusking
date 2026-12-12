@@ -1,5 +1,7 @@
 // Public paid watch parties: rules shared by the DMTv scheduler and the worker that signs and settles bookings.
-import { WATCH_PARTY_TYPE, watchPartyEndUtc, youtubeVideoId } from './watch-party-plan.mjs';
+import { WATCH_PARTY_TYPE, watchPartyEndUtc, watchPartyVideoFields, watchPartyVideoKey } from './watch-party-plan.mjs';
+
+export { watchPartyVideoKey };
 
 export const WATCH_PARTY_UNIT_SECONDS = 300;
 export const WATCH_PARTY_UNIT_PRICE_UNITS = 1_000_000;
@@ -34,8 +36,6 @@ export const WATCH_PARTY_BOOKING_TYPES = { WatchPartyBooking: [
 export const watchPartyBookingDomain = verifyingContract => ({
   name: 'DecentBuskingWatchParty', version: '1', chainId: 8453, verifyingContract,
 });
-/** Pass to `ethers.id` to get the on-chain video hash. */
-export const watchPartyVideoKey = youtubeId => `youtube:${youtubeId}`;
 
 export function watchPartyPriceUnits(videoSeconds) {
   const seconds = Number(videoSeconds);
@@ -61,14 +61,15 @@ export function watchPartyBookingRuleError({ startUtc, videoSeconds }, now = Dat
   return null;
 }
 
-export function watchPartyBookingEvent({ bookingId, youtubeId, videoTitle, videoSeconds, startUtc }) {
-  const id = youtubeVideoId(youtubeId);
+/** `video` carries `youtubeId`, or `archiveId` plus `archiveFile`; `watchPartyVideoKey` of it is hashed on chain. */
+export function watchPartyBookingEvent({ bookingId, videoTitle, videoSeconds, startUtc, ...video }) {
+  const fields = watchPartyVideoFields(video);
   const title = String(videoTitle || '').replace(/\s+/g, ' ').trim().slice(0, 200);
-  if (!/^0x[0-9a-f]{64}$/i.test(bookingId || '') || !id || !title) throw new Error('Invalid watch party booking');
+  if (!/^0x[0-9a-f]{64}$/i.test(bookingId || '') || !fields || !title) throw new Error('Invalid watch party booking');
   const start = new Date(Date.parse(startUtc)).toISOString();
   return { id: `${WATCH_PARTY_BOOKING_EVENT_PREFIX}${bookingId.slice(2, 18).toLowerCase()}`, type: WATCH_PARTY_TYPE,
     title: `📺 ${title}`.slice(0, 100), startUtc: start, endUtc: watchPartyEndUtc(start, videoSeconds),
-    youtubeId: id, videoTitle: title, videoSeconds: Number(videoSeconds), priority: 200, announce: true, announceLeadMinutes: 60 };
+    ...fields, videoTitle: title, videoSeconds: Number(videoSeconds), priority: 200, announce: true, announceLeadMinutes: 60 };
 }
 
 /** Busy windows for the public scheduler: everything that already holds the air, without private details. */
