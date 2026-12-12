@@ -1957,8 +1957,55 @@ test('scheduled live performance blocks paid picks and resumes the queue when ca
   session.setLivePerformanceEvents([]);
   assert.equal(session._liveEventId, null);
   assert.equal(resumeCalls, 1);
-  assert.match(notices[0].content, /Live performance block: Live Test Set/);
-  assert.equal(notices[0].flags, 4096);
+  assert.deepEqual(notices.map(n => n.content), [], 'a calendar block without a ready performer is never announced (#445)');
+});
+
+test('live block is announced once, only after the performer is live and ready (#445)', async (t) => {
+  const { JukeLoopSession } = await import(pathToFileURL(path.join(__dirname, '..', 'discord-bot', 'jukeloop.js')).href);
+  const notices = [];
+  const saved = [];
+  const session = new JukeLoopSession({
+    voiceChannel: { guild: { id: 'live-announce-test' } },
+    textChannel: { send: async message => notices.push(message) },
+    client: {},
+    saveMainRadioAdState: async state => { saved.push(state); return `ipfs://state-${saved.length}`; },
+  });
+  t.after(() => session.destroy());
+  session._playNext = async () => {};
+  const now = Date.now();
+  const window = { startUtc: new Date(now - 1000).toISOString(), endUtc: new Date(now + 60_000).toISOString() };
+  session.setLivePerformanceEvents([{ id: 'evt-445', title: 'Jose Goats', ...window }]);
+  const live = { bookingId: 'booking-445', eventId: 'evt-445', title: 'Jose Goats', ...window, mode: 'live' };
+
+  session.setLiveAudioPolicy({ ...live, mode: 'adverts', controlled: true, breakKind: 'waiting' });
+  session.setLiveAudioPolicy({ ...live, armed: false });
+  session._syncScheduledShow();
+  assert.equal(notices.length, 0, 'unaccepted, waiting or unarmed performers are not announced');
+
+  session.setLiveAudioPolicy({ ...live, armed: true });
+  session._syncScheduledShow();
+  session._syncScheduledShow();
+  assert.equal(notices.length, 1);
+  assert.match(notices[0].content, /Live performance block: Jose Goats\*\* starts now/);
+  await session._mainRadioAdStateSaveTask;
+  assert.equal(saved.at(-1).liveAnnouncedEventId, 'evt-445', 'announcement survives a restart');
+
+  const restarted = new JukeLoopSession({
+    voiceChannel: { guild: { id: 'live-announce-restart' } },
+    textChannel: { send: async message => notices.push(message) },
+    client: {},
+  });
+  t.after(() => restarted.destroy());
+  restarted._applyMainRadioAdState(saved.at(-1));
+  restarted._playNext = async () => {};
+  restarted.setLivePerformanceEvents([{ id: 'evt-445', title: 'Jose Goats', ...window }]);
+  restarted.setLiveAudioPolicy({ ...live, armed: true });
+  restarted._syncScheduledShow();
+  assert.equal(notices.length, 1, 'a restart does not resend the announcement');
+
+  session.setLiveAudioPolicy(null);
+  session.setLivePerformanceEvents([]);
+  assert.match(notices.at(-1).content, /Live performance block ended/);
 });
 
 test('JukeLoop prepares the next paid request and starts it before prior-play bookkeeping finishes', async (t) => {

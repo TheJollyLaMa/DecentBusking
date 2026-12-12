@@ -179,6 +179,7 @@ function validateMainRadioAdState(value) {
     breakAwaitingUnlock: value.breakAwaitingUnlock === true,
     longFormBreakDue: value.longFormBreakDue === true,
     unbookedLiveOccurrenceId: typeof value.unbookedLiveOccurrenceId === 'string' ? value.unbookedLiveOccurrenceId : null,
+    liveAnnouncedEventId: typeof value.liveAnnouncedEventId === 'string' ? value.liveAnnouncedEventId.slice(0, 300) : null,
     failedDevertCampaigns: value.failedDevertCampaigns.map(entry => {
       if (!entry || !/^\d+$/.test(String(entry.campaignId)) ||
         !Number.isSafeInteger(entry.failedAt) || entry.failedAt < 0 ||
@@ -910,6 +911,7 @@ export class JukeLoopSession {
     this.livePerformanceEvents = Array.isArray(livePerformanceEvents) ? livePerformanceEvents : [];
     this._liveEventId = null;
     this._unbookedLiveOccurrenceId = null;
+    this._liveAnnouncedEventId = null;
     this._unbookedLiveFallbackTask = null;
     this._activeShowKey = null;
     this._watchParty = null;
@@ -1363,6 +1365,13 @@ export class JukeLoopSession {
     return true;
   }
 
+  _liveAnnouncementReady(event) {
+    const policy = this.liveAudioPolicy;
+    // Controlled shows reach 'live' only after accepted booking, passed checks and the producer's Take live.
+    return policy?.mode === 'live' && event.id === (policy.eventId || policy.bookingId) &&
+      (policy.controlled === true || policy.armed === true);
+  }
+
   _syncScheduledShow({ requestPlayback = true } = {}) {
     if (this._destroyed) return;
     this._advanceWatchParty();
@@ -1379,13 +1388,16 @@ export class JukeLoopSession {
           this._activeAudio?.completion.interrupt('scheduled_handoff');
           this.player.stop(true);
         }
-        if (this.liveAudioPolicy?.mode !== 'fault' ||
-            event.id !== `${this.liveAudioPolicy.eventId || this.liveAudioPolicy.bookingId}:fault`) {
-          this._sendPlaybackNotice(`🔴 **Live performance block: ${event.title}** starts now.`);
-        }
-      } else if (previousEventId && !this.liveAudioPolicy?.cancelledAt) {
+      } else if (previousEventId && !this.liveAudioPolicy?.cancelledAt &&
+          this._liveAnnouncedEventId === previousEventId) {
         this._sendPlaybackNotice('📻 **Live performance block ended.** JukeLoop is resuming.');
       }
+    }
+    // #445: a calendar block alone is not a show. Announce once, only when the performer is actually live and ready.
+    if (event && this._liveAnnouncedEventId !== event.id && this._liveAnnouncementReady(event)) {
+      this._liveAnnouncedEventId = event.id;
+      this._persistMainRadioAdState().catch(error => console.warn('[jukeloop] Live announcement checkpoint failed:', error.message));
+      this._sendPlaybackNotice(`🔴 **Live performance block: ${event.title}** starts now.`);
     }
 
     if (showKey !== this._activeShowKey) {
@@ -2745,6 +2757,7 @@ export class JukeLoopSession {
     }]));
     this._lastMainRadioAdSkip = state.lastSkip || null;
     this._unbookedLiveOccurrenceId = state.unbookedLiveOccurrenceId;
+    this._liveAnnouncedEventId = state.liveAnnouncedEventId || null;
     this._pruneExpiredFailedDevertCampaigns();
   }
 
@@ -2758,6 +2771,7 @@ export class JukeLoopSession {
       breakAwaitingUnlock: this._breakAwaitingUnlock,
       longFormBreakDue: this._longFormBreakDue,
       unbookedLiveOccurrenceId: this._unbookedLiveOccurrenceId,
+      liveAnnouncedEventId: this._liveAnnouncedEventId,
       failedDevertCampaigns: [...this._failedDevertCampaigns.entries()].map(([campaignId, entry]) => ({
         campaignId,
         failedAt: entry.failedAt,
