@@ -18,7 +18,7 @@ test('cached radio importers resolve to one cache-busted live-audio controller',
     assert.ok(references.length, file);
     for (const [, reference] of references) {
       const url = new URL(reference, `https://radio.example/js/${file}`).href;
-      assert.equal(imports.get(url) || url, 'https://radio.example/js/radio-sync.js?v=20261207-longform');
+      assert.equal(imports.get(url) || url, 'https://radio.example/js/radio-sync.js?v=20261211-watch-party');
     }
   }
 });
@@ -1770,4 +1770,21 @@ test('radio cancels an in-flight preload when the listener stops being eligible'
     assert.equal(fetches[0].signal.aborted, true, change);
     assert.equal(vm.runInContext('_preload', context), null, change);
   }
+});
+
+test('watch party hold silences the website radio and restores the listener mute choice afterwards', () => {
+  const context = vm.createContext({ URL, console, setTimeout() { return 1; }, clearTimeout() {}, performance: { now: () => 0 } });
+  vm.runInContext(radioSyncSource(), context);
+  vm.runInContext(`globalThis.adVolume = null;
+    _audio = { muted: false, volume: 1 }; _mode = 'radio'; _radioVolume = 0.8; _fadeLevel = 1;
+    _adTransition = { setVolume(value) { globalThis.adVolume = value; } };`, context);
+  const read = () => vm.runInContext('({ muted: _audio.muted, ad: globalThis.adVolume })', context);
+  context.setWatchPartyHold(true);
+  assert.deepEqual({ ...read() }, { muted: true, ad: 0 });
+  context.setWatchPartyHold(false);
+  assert.deepEqual({ ...read() }, { muted: false, ad: 0.8 });
+  vm.runInContext('_radioMuted = true;', context);
+  context.setWatchPartyHold(true);
+  context.setWatchPartyHold(false);
+  assert.equal(read().muted, true);
 });
