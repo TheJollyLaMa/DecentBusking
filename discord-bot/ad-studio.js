@@ -3,6 +3,8 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { normalizeAdCredits } from '../js/ad-credits.mjs';
+import { normalizeMediaCid } from './media.js';
 
 export function buildAdStudioAdminMessage({ address, origin, issuedAt }) {
   return ['DecentBusking DVert ad studio', `Wallet: ${address.toLowerCase()}`,
@@ -19,24 +21,39 @@ export const SEED_ADS = [
 export const STARTER_AD = {
   title: 'Wonderful · Decent Canopy invite',
   collaborators: [
-    { name: 'TheJollyLaMa', role: 'narration' },
-    { name: 'withinthevacuum', wallet: '0x405bb3cdf23833bb27bad6629b7cd4f01688235f', role: 'music' },
+    { name: 'TheJollyLaMa', role: 'narration', wallet: '', ens: '', fileUri: '' },
+    { name: 'withinthevacuum', wallet: '0x405bb3cdf23833bb27bad6629b7cd4f01688235f', role: 'music', ens: '',
+      fileUri: 'ipfs://bafybeigrd7kyxqvs3gw45xpzxt2wacchm5vxkgpc7g7d53223iqrbmwqry' },
   ],
   music: { tokenId: 201, name: 'Wonderful', artist: 'withinthevacuum',
     cid: 'bafybeigrd7kyxqvs3gw45xpzxt2wacchm5vxkgpc7g7d53223iqrbmwqry' },
-  script: '“Wonderful” by withinthevacuum carries us forward. Together with TheJollyLaMa, we’re building new ways to play, ' +
-    'listen, and support artists on DecentBusking—from DMTv watch parties and long-form DJuke sets to live performances ' +
-    'in the Phone Booth. Pin songs to IPFS or bring musicians and voters through referrals, and join campaigns supporting ' +
-    'artists and the platform. Then step into Decent Canopy to find a project, take part, and help it grow. Come make ' +
-    'something wonderful with us.',
-  brief: 'A collaborative DVert from TheJollyLaMa and withinthevacuum, with withinthevacuum\'s song "Wonderful" ' +
-    'playing underneath. Share our newest progress on DecentBusking: DMTv watch parties, long-form songs on DJuke, ' +
-    'live sets from the Phone Booth, and campaigns that pay USDC, ETH and supporter tokens for pinning songs to IPFS ' +
-    'and bringing musicians and voters. Invite listeners to step into Decent Canopy ' +
-    '(thejollylama.github.io/DecentCanopy) to find a campaign, help a project and get credited for it.',
+  rollingCredits: true,
+  script: 'Listen closely... here in the Decent Canopy, ideas are taking root. The Creator Map reveals a living network: ' +
+    'our projects, their repositories and contracts, and the creators and supporters helping them grow. ' +
+    'In time, other agencies and DAOs may join this habitat. For now, you can nurture it: invite musicians and voters ' +
+    'through our Referral Campaign, or help preserve songs through our Data Pinning Campaign. Visit Decent Canopy, ' +
+    'connect your wallet, introduce yourself, and share your project. Explore the connections... find your place in the ' +
+    'forest. With TheJollyLaMa and withinthevacuum... it is all Wonderful.',
+  brief: 'A 60-second wildlife-documentary-style DVert for Decent Canopy and its Creator Map. Jolly narrates in his own ' +
+    'cloned voice. Wonderful by withinthevacuum supplies its opening birds, a bird loop beneath narration, and a louder ' +
+    'musical finale. Show projects connected through repositories, creators, supporters and contracts; other agencies ' +
+    'and DAOs are future plans, not live features. Invite participation through Referral and Data Pinning Campaigns. ' +
+    'Use real Canopy imagery and real screen recordings for the wallet/profile/project steps, inside a continuous ' +
+    'psychedelic rainforest journey. Link: https://thejollylama.github.io/DecentCanopy/?canopy=creators',
+  production: {
+    durationSeconds: 60, introSeconds: 4, outroSeconds: 12, birdStart: 0, birdEnd: null, finaleStart: null,
+    narrationStyle: 'documentary',
+    visualSeedUri: 'ipfs://bafkreidnftk6k43uhi6cjlmjukgpqdswpuqpoj633g6ax4d6cmukp57lxq',
+    visualDirection: 'Follow Jolly through one lush psychedelic rainforest, using DecentCanopy artwork as visual seeds. ' +
+      'Project nodes become trees; repository and contract links become luminous vines. Keep the canopy and camera journey ' +
+      'consistent between shots. Composite real Creator Map footage and real connect-wallet, profile and project steps; ' +
+      'never ask Runway to invent UI text or buttons. End on a wide, joyful canopy as Wonderful swells with the birds.',
+  },
 };
 
 export const SCRIPT_MAX_WORDS = 80;
+export const adScriptWordLimit = production => Math.floor(
+  (production.durationSeconds - production.introSeconds - production.outroSeconds) * 2.4);
 const VOICE_MODEL = 'eleven_multilingual_v2';
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
 const clean = (value, max) => String(value ?? '').replace(/[\u0000-\u0009\u000b-\u001f<>]/g, ' ').replace(/[ \t]+/g, ' ').trim().slice(0, max);
@@ -58,13 +75,15 @@ export async function writeAdScript({ draft, apiKey, model = 'gpt-5.4-mini', fet
     headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
     body: JSON.stringify({
       model, store: false, max_output_tokens: 600, reasoning: { effort: 'none' },
-      instructions: 'You write the spoken narration for a 30-second DVert, a video advert on DecentBusking, a Base-chain ' +
-        `busking radio by A Decent Agency. Voice: calm, warm and inviting, spoken by the narrator. At most ${SCRIPT_MAX_WORDS} words, ` +
+      instructions: `You write the spoken narration for a ${draft.production?.durationSeconds || 30}-second DVert, ` +
+        'a video advert on DecentBusking, a Base-chain busking radio by A Decent Agency. ' +
+        `Voice: calm, warm and inviting, spoken by the narrator. At most ${draft.production ? adScriptWordLimit(draft.production) : SCRIPT_MAX_WORDS} words, ` +
         'short sentences, no stage directions, no emojis, no hashtags. Credit the collaborators naturally and name the ' +
-        'background song once. Use only facts from the brief; never invent prices, dates or numbers. End with one clear ' +
+        'background song once. For documentary delivery, use an observant, playful nature-narrator tone in Jolly’s own voice, ' +
+        'not an imitation of any real person. Use only facts from the brief; never invent prices, dates or numbers. End with one clear ' +
         'call to action. title: max 6 words.',
       input: JSON.stringify({ brief: draft.brief, collaborators: draft.collaborators, backgroundSong: draft.music,
-        previousScript: draft.script || undefined, change: draft.scriptNote || undefined }),
+        production: draft.production, previousScript: draft.script || undefined, change: draft.scriptNote || undefined }),
       text: { format: { type: 'json_schema', name: 'dvert_script', strict: true, schema: scriptSchema } },
     }),
   });
@@ -75,6 +94,9 @@ export async function writeAdScript({ draft, apiKey, model = 'gpt-5.4-mini', fet
   const out = JSON.parse(text);
   const script = clean(out.script, 900);
   if (!script) throw new Error('The script came back empty');
+  if (script.split(/\s+/).length > (draft.production ? adScriptWordLimit(draft.production) : SCRIPT_MAX_WORDS)) {
+    throw new Error('The drafted script is too long for the narration window; shorten the brief and retry');
+  }
   return { title: clean(out.title, 60), script, tokens: Number(result.usage?.total_tokens) || 0 };
 }
 
@@ -126,7 +148,8 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     const response = await eleven(`text-to-speech/${voiceId}?output_format=mp3_44100_128`, { method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'audio/mpeg' },
       body: JSON.stringify({ model_id: VOICE_MODEL, text: draft.script,
-        voice_settings: { stability: 0.6, similarity_boost: 0.8, style: 0.15 } }) });
+        voice_settings: { stability: draft.production?.narrationStyle === 'documentary' ? 0.7 : 0.6,
+          similarity_boost: 0.8, style: 0.15 } }) });
     const bytes = Buffer.from(await response.arrayBuffer());
     if (!bytes.length || bytes.length > MAX_AUDIO_BYTES) throw new Error('ElevenLabs returned an unusable clip');
     const file = `${draft.id}-${randomBytes(4).toString('hex')}.mp3`;
@@ -151,16 +174,57 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       let draft;
       if (action === 'new') {
         id = randomBytes(6).toString('hex');
-        draft = state.drafts[id] = { id, ...structuredClone(STARTER_AD), seeds: SEED_ADS.map(s => ({ cid: s.cid, images: true, audio: false })),
+        draft = { id, ...structuredClone(STARTER_AD), seeds: SEED_ADS.map(s => ({ cid: s.cid, images: true, audio: false })),
           script: STARTER_AD.script, scriptNote: '', voice: null, status: 'draft',
           spend: { scriptTokens: 0, voiceCharacters: 0, runwayCredits: 0 },
           createdAt: new Date(now()).toISOString() };
-      } else draft = draftOf(id);
-      if (action === 'save' || action === 'script') {
+      } else draft = structuredClone(draftOf(id));
+      if (action === 'starter') {
+        Object.assign(draft, structuredClone(STARTER_AD), { voice: null });
+      }
+      if (['save', 'script', 'voice'].includes(action)) {
+        let musicChanged = false;
         if (input.title !== undefined) draft.title = clean(input.title, 60);
         if (input.brief !== undefined) draft.brief = clean(input.brief, 1500);
         if (input.script !== undefined && input.script !== draft.script) { draft.script = clean(input.script, 900); draft.voice = null; }
         if (input.scriptNote !== undefined) draft.scriptNote = clean(input.scriptNote, 300);
+        if (input.music !== undefined) {
+          const music = input.music;
+          if (!music || typeof music.name !== 'string' || !music.name.trim() || music.name.length > 120 ||
+              typeof music.artist !== 'string' || !music.artist.trim() || music.artist.length > 80) throw new Error('Name the music source and artist');
+          const cid = normalizeMediaCid(music.cid);
+          musicChanged = draft.music?.cid !== cid;
+          draft.music = { name: clean(music.name, 120), artist: clean(music.artist, 80), cid,
+            ...(!musicChanged && draft.music?.tokenId ? { tokenId: draft.music.tokenId } : {}) };
+        }
+        if (input.collaborators !== undefined || input.rollingCredits !== undefined) {
+          const credits = normalizeAdCredits({ collaborators: input.collaborators ?? draft.collaborators,
+            rolling: input.rollingCredits ?? draft.rollingCredits ?? false });
+          for (const person of credits.collaborators) {
+            if (person.fileUri) person.fileUri = `ipfs://${normalizeMediaCid(person.fileUri)}`;
+          }
+          draft.collaborators = credits.collaborators;
+          draft.rollingCredits = credits.rolling;
+        }
+        if (input.production !== undefined) {
+          const p = input.production;
+          if (!p || ![30, 45, 60].includes(p.durationSeconds) ||
+              !['calm', 'documentary'].includes(p.narrationStyle) ||
+              ![p.introSeconds, p.outroSeconds].every(n => Number.isFinite(n) && n >= 0) ||
+              p.introSeconds + p.outroSeconds >= p.durationSeconds ||
+              ![p.birdStart, p.birdEnd, p.finaleStart].every(n => n === null || Number.isFinite(n) && n >= 0) ||
+              p.birdStart === null || p.birdEnd !== null && p.birdEnd <= p.birdStart ||
+              p.visualSeedUri !== undefined && typeof p.visualSeedUri !== 'string' ||
+              typeof p.visualDirection !== 'string' || p.visualDirection.length > 1500) throw new Error('Invalid production timings or direction');
+          if (draft.production?.narrationStyle !== p.narrationStyle) draft.voice = null;
+          draft.production = { durationSeconds: p.durationSeconds, introSeconds: p.introSeconds, outroSeconds: p.outroSeconds,
+            birdStart: p.birdStart, birdEnd: p.birdEnd, finaleStart: p.finaleStart,
+            narrationStyle: p.narrationStyle, visualDirection: clean(p.visualDirection, 1500),
+            visualSeedUri: p.visualSeedUri ? `ipfs://${normalizeMediaCid(p.visualSeedUri)}` : '' };
+        }
+        if (musicChanged && draft.production) {
+          Object.assign(draft.production, { birdStart: 0, birdEnd: null, finaleStart: null });
+        }
         if (Array.isArray(input.seeds)) draft.seeds = SEED_ADS.map(s => {
           const pick = input.seeds.find(p => p?.cid === s.cid) || {};
           return { cid: s.cid, images: !!pick.images, audio: !!pick.audio };
@@ -174,8 +238,9 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         draft.voice = null;
       } else if (action === 'voice') await narrate(draft, voiceId);
       else if (action === 'delete') { delete state.drafts[draft.id]; await save(); return null; }
-      else if (!['new', 'save'].includes(action)) throw new Error('Unknown studio action');
+      else if (!['new', 'save', 'starter'].includes(action)) throw new Error('Unknown studio action');
       draft.updatedAt = new Date(now()).toISOString();
+      state.drafts[id] = draft;
       await save();
       return view(draft);
     } finally { busy = false; }

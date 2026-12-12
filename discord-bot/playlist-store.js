@@ -14,6 +14,7 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { randomUUID } from 'node:crypto';
 import { isEligibleRadioMusic } from '../js/radio-playlists.mjs';
+import { normalizeAdCredits } from '../js/ad-credits.mjs';
 import { recordingDurationProof, recordingSampleRangeProof, recordingMediaIdentity, recordingDurationReason,
   expectedRecordingMs, radioCompletionDiagnostics } from '../js/radio-duration.mjs';
 import { currentPayrollPeriod, newYorkDay, payrollPeriodFromKey, payrollPeriods } from '../js/payroll-week.mjs';
@@ -229,10 +230,17 @@ export async function submitReleaseBatch(tracks, actor) {
   return results;
 }
 
-export function submitMediaTrack({ address, title, artist, ipfsCid, mediaType, filename, recipient, artworkCid, tipWallet, parentTokenId, isDevertAd = false, creatorSplits }) {
+export function submitMediaTrack({ address, title, artist, ipfsCid, mediaType, filename, recipient, artworkCid, tipWallet, parentTokenId, isDevertAd = false, creatorSplits, adCredits }) {
+  if (adCredits !== undefined) {
+    if (!isDevertAd) throw new Error('Collaborative ad credits require a DVert submission');
+    adCredits = normalizeAdCredits(adCredits);
+  }
   const trackId = `site:${address.toLowerCase()}:${ipfsCid}`;
   const existing = _playlist.find(track => track.trackId === trackId);
   if (existing) {
+    if (adCredits && JSON.stringify(existing.adCredits) !== JSON.stringify(adCredits)) {
+      throw new Error('This advert already has different collaborator credits. Ask the owner to review it; existing credits were not changed.');
+    }
     if ((existing.isDevertAd === true) !== (isDevertAd === true) ||
       (creatorSplits && JSON.stringify(existing.creatorSplits || [{ wallet: existing.mintRecipient, shareBps: 10000 }]) !== JSON.stringify(creatorSplits))) {
       throw new Error('This recording was already submitted with a different advert classification or DJuke split. Contact the owner to review it; existing payout settings were not changed.');
@@ -244,6 +252,7 @@ export function submitMediaTrack({ address, title, artist, ipfsCid, mediaType, f
   addTrack({ attachmentId: trackId, source: 'site', uploaderId: `wallet:${address.toLowerCase()}`,
     uploader: artist, title, ipfsCid, mediaType, filename, pinStatus: 'pinned', artworkCid, videoUrl,
     tipWallet: tipWallet || recipient, parentTokenId, isDevertAd, ...(creatorSplits ? { creatorSplits } : {}),
+    ...(adCredits ? { adCredits } : {}),
     mintStatus: 'requested', mintRecipient: recipient, mintRequestedAt: new Date().toISOString() });
   return _playlist.find(track => track.trackId === trackId);
 }
