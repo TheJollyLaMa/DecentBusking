@@ -72,7 +72,7 @@ body.dmtv-open :is(#top-ten-tab, #djuke-tab, #devert-tab, #dmtv-tab) { left: var
   position: fixed;
   z-index: 180;
   left: 0;
-  top: 112px;
+  top: var(--left-tab-top, 154px);
   bottom: calc(var(--radio-footer-height,96px) + 8px);
   width: var(--dmtv-width);
   box-sizing: border-box;
@@ -91,9 +91,11 @@ body.dmtv-open :is(#top-ten-tab, #djuke-tab, #devert-tab, #dmtv-tab) { left: var
   scrollbar-color: rgba(140,190,220,.5) rgba(10,12,30,.72);
 }
 #dmtv-panel.dmtv-open { transform: translateX(0); }
-.dmtv-heading { min-height:70px; display:flex; align-items:flex-start; gap:8px; margin-bottom:5px; }
-.dmtv-brand { display:flex; align-items:center; gap:8px; margin-right:auto; height:62px; min-width:0; }
-.dmtv-brand img { width:min(240px,55vw); max-width:100%; height:62px; object-fit:cover; object-position:center 17%; border-radius:5px; filter:saturate(.86) brightness(.86) contrast(1.05); mix-blend-mode:screen; }
+/* The dmtv.decentagency.eth ENS header, softened behind the controls. */
+.dmtv-heading { position:relative; isolation:isolate; min-height:134px; display:flex; align-items:flex-start; gap:8px; margin:-12px -12px 8px; padding:10px 10px 10px 12px; overflow:hidden; border-bottom:1px solid rgba(255,214,120,.22); }
+.dmtv-heading::before { content:""; position:absolute; inset:0; z-index:-1; background:url('../img/dmtv-header-banner.jpg') center 38%/cover no-repeat; opacity:.62; }
+.dmtv-heading::after { content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(180deg, rgba(7,9,28,.1) 45%, rgba(7,9,28,.7)); }
+.dmtv-brand { margin-right:auto; }
 .dmtv-brand h2 { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
 #dmtv-close { position:relative; z-index:4; width:36px; height:36px; border:1px solid rgba(225,239,246,.28); border-radius:50%; background:rgba(8,11,28,.66); color:#f6efdd; font-size:1.15rem; cursor:pointer; }
 
@@ -147,7 +149,9 @@ body.dmtv-open :is(#top-ten-tab, #djuke-tab, #devert-tab, #dmtv-tab) { left: var
 }
 
 @media (max-width:600px) {
-  #dmtv-panel { top:112px; bottom:112px; }
+  #dmtv-panel { bottom:112px; }
+  .dmtv-heading { min-height:96px; }
+  .dmtv-heading .dmtv-watch-party { width:76px; height:74px; }
   #dmtv-tab { top:calc(var(--left-tab-top) + 202px); width:44px; height:62px; min-height:62px; gap:2px; padding:2px 2px 3px; }
   .dmtv-tab-tv { height:26px; }
   .dmtv-tab-tv-emoji { left:5px; font-size:24px; }
@@ -155,11 +159,9 @@ body.dmtv-open :is(#top-ten-tab, #djuke-tab, #devert-tab, #dmtv-tab) { left: var
   .dmtv-tab-coin { left:26px; top:19px; font-size:7px; }
   .dmtv-tab-antenna { display:none; }
   .dmtv-tab-cash-left, .dmtv-tab-cash-right { top:-6px; }
-  .dmtv-brand img { width:210px; }
   .dmtv-television { height:210px; }
   .dmtv-screen-bezel { height:170px; }
 }
-.dmtv-brand img { filter:none; mix-blend-mode:normal; background:#141735; width:min(240px,55vw); }
 #dmtv-info, #dmtv-close { flex:none; width:36px; height:36px; border:1px solid #8794ab; border-radius:50%; background:#151b34; color:#f6efdd; font-size:1.15rem; cursor:pointer; }
 #dmtv-instructions { width:min(360px,calc(100vw - 32px)); padding:20px; border:1px solid #aeb9c7; border-radius:12px; background:#151b34; color:#edf7ff; line-height:1.5; }
 #dmtv-instructions::backdrop { background:#080b1caa; }
@@ -176,24 +178,48 @@ body.dmtv-open :is(#top-ten-tab, #djuke-tab, #devert-tab, #dmtv-tab) { left: var
 .dmtv-queue li button { background:none; border:0; padding:0; color:inherit; text-align:left; font:inherit; cursor:pointer; }
 .dmtv-queue small .fund-wallet-address { color:inherit; text-transform:none; white-space:nowrap; }
 
-/* watchParty: a tiny crowd around a TV whose screen flips between homages to the studio idents. */
-.dmtv-watch-party { position:relative; z-index:4; flex:0 0 auto; width:50px; height:50px; padding:0; border:1px solid rgba(255,214,120,.42); border-radius:12px; background:radial-gradient(circle at 50% 35%, rgba(70,48,110,.9), rgba(8,11,28,.86)); cursor:pointer; box-shadow:0 0 0 0 rgba(255,214,120,.4); animation:wp-glow 4s ease-in-out infinite; }
+/* watchParty: full-colour badge over the banner; Decent glyphs crowd a TV that flips between studio-ident homages. */
+.dmtv-watch-party { position:relative; z-index:4; flex:0 0 auto; width:104px; height:100px; padding:0; border:1.5px solid #ffd678; border-radius:14px; background:radial-gradient(circle at 50% 30%, #6a3fb8, #241550 62%, #0c0a24); cursor:pointer; box-shadow:0 6px 18px rgba(0,0,0,.55), 0 0 0 0 rgba(255,214,120,.4); animation:wp-glow 4s ease-in-out infinite; }
 .dmtv-watch-party:hover, .dmtv-watch-party:focus-visible { outline:2px solid #ffd678; outline-offset:2px; }
-.wp-icon-tv { position:absolute; left:9px; top:7px; width:30px; height:21px; border:2px solid #f2e6c9; border-radius:4px; background:#050713; overflow:hidden; }
+.wp-icon-tv { position:absolute; left:50%; top:8px; width:48px; height:32px; margin-left:-26px; border:2px solid #f2e6c9; border-radius:5px; background:#050713; overflow:hidden; box-shadow:0 0 10px rgba(159,198,255,.55); animation:wp-flicker 3s steps(1) infinite; }
 .wp-icon-tv::after { content:""; position:absolute; left:50%; bottom:-6px; width:12px; height:3px; margin-left:-6px; background:#f2e6c9; border-radius:2px; }
-.wp-emblem { position:absolute; inset:0; display:grid; place-items:center; font-style:normal; font-size:11px; line-height:1; opacity:0; animation:wp-channel 9s infinite; }
-.wp-play { color:#fff; background:#e3262b; font-size:8px; border-radius:3px; inset:3px 5px; }
+.wp-emblem { position:absolute; inset:0; display:grid; place-items:center; font-style:normal; font-size:17px; line-height:1; opacity:0; animation:wp-channel 9s infinite; }
+.wp-play { color:#fff; background:#e3262b; font-size:10px; border-radius:3px; inset:4px 7px; }
 .wp-lion { animation-delay:3s; background:#3a2a0c; }
 .wp-peak { animation-delay:6s; color:#9fc6ff; background:radial-gradient(circle at 50% 120%, #1b3c88, #050713 70%); }
-.wp-peak::before { content:"✦ ✦ ✦"; position:absolute; top:1px; font-size:4px; letter-spacing:1px; color:#fff6c2; }
-.wp-icon-crowd { position:absolute; left:5px; right:5px; bottom:4px; display:flex; justify-content:space-between; align-items:flex-end; }
-.wp-icon-crowd i { position:relative; width:10px; height:8px; border-radius:6px 6px 2px 2px; background:#c8a6ff; animation:wp-bob 1.8s ease-in-out infinite; }
-.wp-icon-crowd i::before { content:""; position:absolute; left:2px; top:-6px; width:6px; height:6px; border-radius:50%; background:inherit; }
-.wp-icon-crowd i:nth-child(2) { height:10px; background:#ffd678; animation-delay:.3s; }
-.wp-icon-crowd i:nth-child(3) { background:#7fe0c8; animation-delay:.6s; }
+.wp-peak::before { content:"✦ ✦ ✦"; position:absolute; top:1px; font-size:5px; letter-spacing:1px; color:#fff6c2; }
+.wp-icon-crowd { position:absolute; left:3px; right:3px; display:flex; justify-content:space-between; align-items:flex-end; pointer-events:none; }
+.wp-icon-crowd i { display:block; font-style:normal; line-height:1; transform-origin:50% 100%; animation:wp-watch 3s ease-in-out var(--d,0s) infinite; }
+.wp-back { bottom:27px; padding:0 7px; }
+.wp-back i { font-size:14px; font-weight:700; color:#ffd678; text-shadow:0 0 5px rgba(255,214,120,.8), 0 1px 1px #000; }
+.wp-back i:nth-child(even) { color:#c8a6ff; text-shadow:0 0 5px rgba(200,166,255,.85), 0 1px 1px #000; }
+.wp-back i:nth-child(3) { color:#7fe0c8; text-shadow:0 0 5px rgba(127,224,200,.85), 0 1px 1px #000; }
+.wp-front { bottom:4px; }
+.wp-front i { font-size:18px; filter:drop-shadow(0 1px 2px rgba(0,0,0,.7)); }
+.wp-front i:nth-child(3) { font-size:19px; font-weight:800; color:#ff9fd0; text-shadow:0 0 6px rgba(255,159,208,.9); }
+.dmtv-watch-party:hover .wp-icon-crowd i, .dmtv-watch-party:focus-visible .wp-icon-crowd i { animation-duration:1s; }
 @keyframes wp-channel { 0%, 30% { opacity:1; } 34%, 100% { opacity:0; } }
-@keyframes wp-bob { 0%, 100% { transform:translateY(0); } 50% { transform:translateY(-1.5px); } }
-@keyframes wp-glow { 0%, 100% { box-shadow:0 0 0 0 rgba(255,214,120,0); } 50% { box-shadow:0 0 12px 2px rgba(255,214,120,.35); } }
+/* Each watcher leans toward the screen, sways and hops when the channel flips (every 3s). */
+@keyframes wp-watch {
+  0%, 100% { transform:rotate(var(--lean,0deg)) translateY(0); }
+  8% { transform:rotate(calc(var(--lean,0deg) * -.4)) translateY(-4px); }
+  14% { transform:rotate(var(--lean,0deg)) translateY(0); }
+  45% { transform:rotate(calc(var(--lean,0deg) * 1.4)) translateY(-1px); }
+  70% { transform:rotate(calc(var(--lean,0deg) * .6)) translateY(0); }
+}
+@keyframes wp-flicker { 0%, 96% { filter:none; } 97% { filter:brightness(1.8); } 99% { filter:brightness(.6); } }
+@keyframes wp-glow { 0%, 100% { box-shadow:0 6px 18px rgba(0,0,0,.55), 0 0 0 0 rgba(255,214,120,0); } 50% { box-shadow:0 6px 18px rgba(0,0,0,.55), 0 0 16px 3px rgba(255,214,120,.45); } }
+/* Keep the left ankh dropdown above the open panel. */
+body.ankh-menu-open decent-header { z-index:190; }
+@media (max-width:600px) {
+  .dmtv-watch-party { width:76px; height:74px; }
+  .wp-icon-tv { width:36px; height:24px; margin-left:-20px; }
+  .wp-back { bottom:19px; padding:0 4px; }
+  .wp-back { bottom:21px; }
+  .wp-back i { font-size:11px; }
+  .wp-front i, .wp-front i:nth-child(3) { font-size:14px; }
+  .wp-emblem { font-size:13px; }
+}
 
 .watch-party-scheduler { position:fixed; inset:0; margin:auto; height:fit-content; width:min(560px, calc(100vw - 20px)); max-height:calc(100dvh - 24px); padding:16px; border:1px solid rgba(255,214,120,.4); border-radius:16px; background:linear-gradient(160deg, #141a3a, #0a0d1f 70%); color:#edf3ff; box-shadow:0 22px 60px rgba(0,0,0,.6); overflow:auto; box-sizing:border-box; }
 .watch-party-scheduler::backdrop { background:rgba(4,6,16,.72); backdrop-filter:blur(3px); }
@@ -228,7 +254,8 @@ body.dmtv-open :is(#top-ten-tab, #djuke-tab, #devert-tab, #dmtv-tab) { left: var
 .wps-message { min-height:18px; margin:8px 2px 0; font-size:.8rem; line-height:1.4; color:#dceaf1; }
 .wps-message.error { color:#ffb3c4; }
 @media (prefers-reduced-motion: reduce) {
-  .dmtv-watch-party, .wp-icon-crowd i { animation:none; }
+  .dmtv-watch-party, .wp-icon-crowd i, .wp-icon-tv { animation:none; }
+  .wp-icon-crowd i { transform:rotate(var(--lean,0deg)); }
   .wp-emblem { animation-duration:30s; }
 }
 .wps-card .wps-history { display:block; color:#fff1b8; }
