@@ -82,6 +82,22 @@ export function watchPartyBusyWindows(occurrences, now = Date.now()) {
 }
 
 export const WATCH_PARTY_SLOT_STEP_MS = 15 * 60_000;
+// Margin over the 3-minute rule for the quote round trip and clock drift.
+const NEXT_MARGIN_MS = 30_000;
+// Starting a little before the song ends lets the worker hand over the moment it does.
+const NEXT_BEFORE_SONG_END_MS = 20_000;
+
+/** "Next": right after the song on air when there is time to pay for it, otherwise as soon as the rules allow. */
+export function watchPartyNextStart({ videoSeconds, songEndsAt = null, busy = [], now = Date.now() } = {}) {
+  if (watchPartyPriceUnits(videoSeconds) === null || Number(videoSeconds) >= WATCH_PARTY_LONG_VIDEO_SECONDS) return null;
+  const soonest = now + WATCH_PARTY_SHORT_LEAD_MS + NEXT_MARGIN_MS;
+  const ends = Number(songEndsAt);
+  const target = Math.ceil(Math.max(soonest, Number.isFinite(ends) ? ends - NEXT_BEFORE_SONG_END_MS : 0) / 1000) * 1000;
+  const startUtc = new Date(target).toISOString();
+  const end = Date.parse(watchPartyEndUtc(startUtc, videoSeconds));
+  if (busy.some(item => Date.parse(item.startUtc) < end && Date.parse(item.endUtc) > target)) return null;
+  return { startUtc, afterThisSong: Number.isFinite(ends) && target < ends };
+}
 const QUICK_ROUND_MS = 5 * 60_000;
 // Room to connect a wallet and pay before the soonest start passes its lead time.
 const QUICK_PAY_BUFFER_MS = 2 * 60_000;

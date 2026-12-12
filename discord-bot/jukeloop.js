@@ -62,7 +62,7 @@ import {
   rankWeeklyTopTenTracks,
   nextProtectedLiveStart,
 } from '../js/radio-schedule.mjs';
-import { advanceWatchParty, applyWatchPartyShow, restoreWatchParty, upcomingWatchParty, watchPartyRecord, WATCH_PARTY_TYPE } from '../js/watch-party-plan.mjs';
+import { advanceWatchParty, applyWatchPartyShow, restoreWatchParty, upcomingWatchParty, watchPartyHasAds, watchPartyRecord, WATCH_PARTY_TYPE } from '../js/watch-party-plan.mjs';
 import { mediaTypeFor, isDiscordAttachmentWithinLimit } from './media.js';
 import { createPlaylistShow } from './playlist-show.js';
 import { playlistTrackReason, radioPlaylistDefinition } from '../js/radio-playlists.mjs';
@@ -307,6 +307,7 @@ export function buildRadioState({ nowPlaying, upNext = null, playlist, now = Dat
             ...(sponsor ? { sponsor } : {}),
             startedAt: nowPlaying.startedAt,
             positionMs: Math.max(0, now - nowPlaying.startedAt),
+            ...(nowPlaying.expectedMs > 0 ? { expectedMs: Math.round(nowPlaying.expectedMs) } : {}),
           };
         })()
       : null,
@@ -1055,7 +1056,7 @@ export class JukeLoopSession {
         }
       }
       const hadPaid = !!this._currentPaid;
-      if (this._watchParty) this._advanceWatchParty({ adEnded: !!this._currentDevertAd || this._currentPaid?.kind === 'devert' });
+      if (this._watchParty) this._advanceWatchParty({ adEnded: !!this._currentDevertAd || this._currentPaid?.kind === 'devert', trackEnded: true });
       const bookkeeping = this._collectReactions()
         .catch(error => console.warn('[jukeloop] Previous-track bookkeeping deferred:', error.message))
         .finally(() => { if (this._paidBookkeepingTask === bookkeeping) this._paidBookkeepingTask = null; });
@@ -1297,11 +1298,11 @@ export class JukeLoopSession {
       .catch(error => console.warn('[watch-party] Played report deferred:', error.message));
   }
 
-  _advanceWatchParty({ adEnded = false, now = Date.now() } = {}) {
+  _advanceWatchParty({ adEnded = false, trackEnded = false, now = Date.now() } = {}) {
     if (!this._watchPartyRestored) return;
     const previous = this._watchParty;
     const baseShowType = this._resolveBaseShow(now).type;
-    const next = advanceWatchParty(previous, { events: this.livePerformanceEvents, now, adEnded,
+    const next = advanceWatchParty(previous, { events: this.livePerformanceEvents, now, adEnded, trackEnded,
       baseShowType, playing: !!this._nowPlaying });
     this._watchParty = next;
     if (next?.phase === previous?.phase) return;
@@ -1309,7 +1310,7 @@ export class JukeLoopSession {
     if (previous && ['lead-in', 'video'].includes(previous.phase) && next?.phase !== 'video') this._reportWatchPartyPlayed(previous, now);
     const title = (next || previous).event.videoTitle;
     if (next?.phase === 'lead-in') {
-      this._sendPlaybackNotice(`📺 **Watch party: ${title}** begins after this song and one commercial.`);
+      this._sendPlaybackNotice(`📺 **Watch party: ${title}** begins after this song${watchPartyHasAds(next.event) ? ' and one commercial' : ''}.`);
     } else if (next?.phase === 'video') {
       this._sendPlaybackNotice(`📺 **Watch party: ${title}** is playing on the website. The radio is quiet until it ends: ${buildSiteVotingLink()}`);
     } else if (next?.phase === 'done' || (previous && !next)) {

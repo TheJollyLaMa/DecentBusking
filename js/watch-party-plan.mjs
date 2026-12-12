@@ -1,5 +1,6 @@
 // Shared by the calendar, the worker and the website: a video watch party (YouTube or Internet Archive) that takes the radio aside.
 // Order on air: the current song finishes → one commercial → the video (radio quiet) → one commercial → radio.
+// Parties of 10 minutes or less skip both commercials: the video follows the song, and the radio follows the video.
 import { announcementLeadMinutes } from './radio-calendar.mjs?v=20261201-cal-announce';
 
 export const WATCH_PARTY_TYPE = 'watch_party';
@@ -7,6 +8,8 @@ export const WATCH_PARTY_MAX_VIDEO_SECONDS = 4 * 60 * 60 - 15 * 60;
 export const WATCH_PARTY_SLACK_MS = 15 * 60_000;
 // How long a phase waits for a commercial before moving on without one.
 export const WATCH_PARTY_AD_WAIT_MS = 45_000;
+export const WATCH_PARTY_AD_MIN_SECONDS = 10 * 60;
+export const watchPartyHasAds = event => Number(event?.videoSeconds) > WATCH_PARTY_AD_MIN_SECONDS;
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 
 export function youtubeVideoId(input) {
@@ -116,14 +119,15 @@ export function applyWatchPartyShow(show, state) {
   const id = `watch-party:${party.eventId}`;
   if (party.phase === 'video') return { id, type: WATCH_PARTY_TYPE, label: `📺 Watch party · ${party.videoTitle}`, watchParty: party };
   return { id: `${id}:${party.phase}`, type: 'live_audio_ads',
-    label: party.phase === 'lead-in' ? 'Watch party lead-in commercial' : 'Watch party outro commercial', watchParty: party };
+    label: party.phase === 'outro' ? 'Watch party outro commercial'
+      : watchPartyHasAds(state.event) ? 'Watch party lead-in commercial' : 'Watch party after this song', watchParty: party };
 }
 
 /**
  * Advance the server's party state from the calendar `events`. `playing` is true while a song or
- * commercial is audible; `adEnded` is true on the tick where a commercial just finished.
+ * commercial is audible; `adEnded` is true on the tick where a commercial just finished, `trackEnded` on the tick any track did.
  */
-export function advanceWatchParty(state, { events, baseShowType, now = Date.now(), playing = false, adEnded = false }) {
+export function advanceWatchParty(state, { events, baseShowType, now = Date.now(), playing = false, adEnded = false, trackEnded = false }) {
   if (state) {
     const current = (Array.isArray(events) ? events : []).find(item => item.id === state.event.id);
     // A party removed or cancelled in the calendar stops at once; one whose window passed finishes its sequence.
@@ -132,18 +136,21 @@ export function advanceWatchParty(state, { events, baseShowType, now = Date.now(
   } else {
     const event = activeWatchPartyEvent(events, now);
     if (!event || !['normal_rotation', 'playlist_show'].includes(baseShowType)) return null;
-    return { event, phase: 'lead-in', since: now, idleSince: playing ? null : now };
+    state = { event, phase: 'lead-in', since: now, idleSince: playing ? null : now };
+    if (watchPartyHasAds(event)) return state;
   }
+  const ads = watchPartyHasAds(state.event);
   const idleSince = playing ? null : state.idleSince ?? now;
   if (state.phase === 'lead-in') {
-    if (adEnded || (!playing && now - idleSince >= WATCH_PARTY_AD_WAIT_MS)) {
+    const ready = ads ? adEnded || (!playing && now - idleSince >= WATCH_PARTY_AD_WAIT_MS) : trackEnded || !playing;
+    if (ready) {
       return { ...state, phase: 'video', since: now, videoStartedAt: now, idleSince: null };
     }
     return { ...state, idleSince };
   }
   if (state.phase === 'video') {
     return now >= state.videoStartedAt + state.event.videoSeconds * 1000
-      ? { ...state, phase: 'outro', since: now, idleSince: now } : state;
+      ? ads ? { ...state, phase: 'outro', since: now, idleSince: now } : { ...state, phase: 'done', since: now } : state;
   }
   if (adEnded || (!playing && now - idleSince >= WATCH_PARTY_AD_WAIT_MS)) return { ...state, phase: 'done', since: now };
   return { ...state, idleSince };
@@ -165,7 +172,8 @@ export function restoreWatchParty(record, { events, now = Date.now() } = {}) {
   if (record.phase === 'video' && Number.isFinite(record.videoStartedAt)) {
     return now < record.videoStartedAt + event.videoSeconds * 1000
       ? { event, phase: 'video', since: now, videoStartedAt: record.videoStartedAt, idleSince: null }
-      : { event, phase: 'outro', since: now, idleSince: now, videoStartedAt: record.videoStartedAt };
+      : watchPartyHasAds(event) ? { event, phase: 'outro', since: now, idleSince: now, videoStartedAt: record.videoStartedAt }
+        : { event, phase: 'done', since: now };
   }
   // The closing commercial is not repeated after a restart; the radio just carries on.
   if (['outro', 'done'].includes(record.phase)) return { event, phase: 'done', since: now };
