@@ -50,6 +50,11 @@ test('the Canopy example is a storyboard DBusker can redraft whole or redirect l
   assert.equal(draft.music.by, 'withinthevacuum');
   assert.deepEqual(draft.collaborators[1].files, [{ uri: `ipfs://${draft.music.cid}`, role: 'Wonderful (song)' }]);
   assert.deepEqual(draft.beats.map(b => b.music), ['birds', 'bed', 'bed', 'bed', 'bed', 'finale', 'outro']);
+  assert.equal(draft.beats.reduce((total, beat) => total + beat.seconds, 0), 88);
+  assert.equal(draft.beats.slice(2, 5).reduce((total, beat) => total + beat.seconds, 0), 43,
+    'the screen-recording section fits the verified 42.72 s walkthrough');
+  assert.match(draft.beats[4].line, /stops before purchase/);
+  assert.match(draft.prompt, /Do not imply that sign-up or purchase completed unless the footage shows it/);
   assert.ok(draft.beats.every(b => b.words <= b.budget), 'every starter line fits its beat at the starter pace');
   assert.equal(draft.scenes[0].beat, draft.beats[0].id);
   const ids = draft.beats.map(b => b.id);

@@ -33,11 +33,12 @@ const ADMIN_WALLET = '0x807061DF657A7697c04045dA7d16D941861cAABc';
 /** The first ad, as a reusable example: withinthevacuum's "Wonderful" under Jolly's invitation into Decent Canopy. */
 export const STARTER_AD = {
   title: 'Wonderful · Decent Canopy invite',
-  prompt: 'An 80-second DVert inviting listeners into Decent Canopy, made by TheJollyLaMa and withinthevacuum. ' +
+  prompt: 'An 88-second DVert inviting listeners into Decent Canopy, made by TheJollyLaMa and withinthevacuum. ' +
     'Fade in from black into a misty rainforest as the birds from the start of withinthevacuum\'s "Wonderful" come up. ' +
     'Jolly, in his own cloned voice, narrates like a hushed, playful nature-documentary host observing the Decent Canopy ' +
-    'in the wild. He reads the invitation, then narrates a real screen recording: a newcomer follows a friend\'s referral ' +
-    'link, connects a wallet, introduces herself, supports a project and explores the Creator Map, where projects connect ' +
+    'in the wild. He reads the invitation, then narrates a real screen recording: a newcomer reviews the referral-campaign ' +
+    'terms, sees the wallet-gated creator-profile flow, then explores the Creator Map and a Base supporter listing. Do not ' +
+    'imply that sign-up or purchase completed unless the footage shows it. The map shows where projects connect ' +
     'through repositories, creators, supporters and contracts (other agencies and DAOs are coming soon, not live yet). ' +
     'She may become a creator one day... or may already be one. Then the forest comes alive: a wild, flowing Costa Rican ' +
     'rainforest while this week\'s posters for ways to earn (USDC, ETH, Supporter tokens and gifts through the Referral ' +
@@ -63,12 +64,15 @@ export const STARTER_AD = {
     { label: 'Fade in', seconds: 6, music: 'birds', line: '', visual: 'Dawn mist in a rainforest, light through giant trees, birds waking' },
     { label: 'The invitation', seconds: 9, music: 'bed', visual: 'Deep canopy where giant trees are glowing project nodes joined by luminous vines',
       line: 'Listen... [pause 1] Deep in the Decent Canopy, a new kind of forest is taking root.' },
-    { label: 'A newcomer arrives', seconds: 14, music: 'bed', visual: 'Screen recording: arriving by referral link, connecting a wallet, introducing herself',
-      line: 'And here... a newcomer. Following a friend\'s referral link, she steps carefully into the clearing, connects her wallet... and introduces herself.' },
-    { label: 'Supporting a project', seconds: 12, music: 'bed', visual: 'Screen recording: supporting a project',
-      line: 'A remarkable moment. She supports a project she believes in. Perhaps she\'ll plant her own one day... or already has.' },
-    { label: 'The Creator Map', seconds: 10, music: 'bed', visual: 'Screen recording: exploring the Creator Map',
-      line: 'From above, the Creator Map reveals it all: projects, repositories, contracts, and the people who tend them.' },
+    { label: 'The referral invitation', seconds: 14, music: 'bed',
+      visual: 'Screen recording: reviewing the Seed Referral Campaign terms; joining waits for a Base wallet',
+      line: 'And here... a newcomer finds the Seed Referral Campaign. Its terms welcome referrer and creator; joining waits for a Base wallet.' },
+    { label: 'A creator profile', seconds: 12, music: 'bed',
+      visual: 'Screen recording: the creator profile editor shows its wallet-required publish step',
+      line: 'To begin a profile, connect the wallet that will sign. Connecting alone publishes nothing... and no payment is needed.' },
+    { label: 'Explore and support', seconds: 17, music: 'bed',
+      visual: 'Screen recording: exploring the Creator Map and viewing a Base supporter listing; stop before purchase',
+      line: 'The map traces projects and people through the canopy. Here, a Base supporter listing offers another way to help; this recording stops before purchase.' },
     { label: 'The forest comes alive', seconds: 24, music: 'finale', visual: 'Wild flowing Costa Rican rainforest, waterfalls, macaws, everything in bloom; this week\'s posters',
       line: 'Come and see what\'s growing. Invite a friend, pin a song... and watch USDC, ETH and Supporter tokens rain down on everyone who helps the canopy grow.' },
     { label: 'Birdsong, fade to dark', seconds: 6, music: 'outro', line: '', visual: 'Quiet canopy at dusk, fading to dark' },
