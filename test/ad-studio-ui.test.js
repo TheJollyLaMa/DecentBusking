@@ -25,6 +25,7 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j8i8AAAAASUVORK5CYII=', 'base64');
   const uploads = [];
   let pins = 0;
+  let failNextStudioSave = false;
   const pinnedCids = [artRoot.slice(7), STARTER_AD.music.cid,
     'bafkreidnftk6k43uhi6cjlmjukgpqdswpuqpoj633g6ax4d6cmukp57lxq', 'QmS3cQE9PmfXR6aW7hovbomEic3qb57S8iK2jrF6uCWQki'];
   const server = http.createServer(async (req, res) => {
@@ -61,6 +62,12 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
         let raw = '';
         for await (const chunk of req) raw += chunk;
         const input = JSON.parse(raw);
+        if (input.action === 'save' && failNextStudioSave) {
+          failNextStudioSave = false;
+          res.statusCode = 503;
+          res.setHeader('content-type', 'application/json');
+          res.end(JSON.stringify({ error: 'Fixture save temporarily unavailable' })); return;
+        }
         const draft = input.action === 'inbox' ? undefined : await studio.command(input);
         res.setHeader('content-type', 'application/json');
         res.end(JSON.stringify({ session: 'local-fixture-only', draft, inbox: await studio.inbox() }));
@@ -219,6 +226,11 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   assert.equal(uploads.filter(input => input.files).length, 1, 'one image-batch authorization, not a signature per image');
   await page.locator('[data-project-place]').click();
   await waitForArt(page.locator('[data-project-status]').filter({ hasText: /Selected images placed/ }));
+  failNextStudioSave = true;
+  await page.locator('[data-project-style-use]').click();
+  await waitForArt(page.locator('[data-project-status]').filter({ hasText: /Fixture save temporarily unavailable/ }));
+  assert.equal(await page.locator('[data-status]').innerText(), 'Fixture save temporarily unavailable');
+  assert.equal(await page.locator('[data-project-style-use]').isEnabled(), true, 'style save can be retried after failure');
   await page.locator('[data-project-style-use]').click();
   await waitForArt(page.locator('[data-project-status]').filter({ hasText: /Project style applied/ }));
   const withLibrary = (await studio.inbox()).drafts.find(d => d.id === currentId);
