@@ -2,6 +2,7 @@ import { isAdminWallet } from './admin-access.mjs';
 import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261213-reusable';
 import { VOICE_DELIVERIES, VOICE_READING } from './ad-voice-guide.mjs';
 import { loadAdArtLibrary, matchAdArt } from './ad-art-library.mjs';
+import { mountProjectArt, pinProjectImage } from './ad-project-art-ui.mjs';
 import { MAX_AD_LINKS, normalizeAdLinks } from './ad-links.mjs';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
 import { submitMediaForApproval } from './mint-submission.js?v=20261213-ad-links';
@@ -81,12 +82,13 @@ function studioDialog() {
         <h4>Website buttons ${i('These links appear beside the minted token image during playback in DBusk and DMTv. They are clickable player controls, not part of the MP4. The token opens DecentMarket; a purchase requires an active listing. Website icons use the site favicon, or your optional icon URL.')}</h4>
         <div data-ad-links></div>
         <button type="button" class="ads-btn ads-ghost" data-add-link>＋ Website</button>
+        <section data-project-art></section>
         <label><span>Look &amp; feel for painted scenes ${i('Runway uses this direction. An image on the beat is its reference; otherwise it uses the palette below. This does not restyle existing videos.')}</span>
           <textarea data-cue="visualDirection" rows="3" maxlength="1500"></textarea></label>
         <div class="ads-row"><label>Default palette CID<input data-cue="visualSeedUri" maxlength="170" placeholder="ipfs://CID"></label>
           <img data-visual-reference class="ads-reference" alt="Reference art" hidden></div>
         <p class="ads-meta">Credit palette art in People, art &amp; music too. Use a beat’s image for a different reference later in the ad.</p>
-        <details><summary>🌐 Project imagery library ${i('Matches prompt words to public Base Supporter artwork and project tags. Suggestions are not a copyright license. Nothing is generated or charged until you choose a scene action.')}</summary>
+        <details><summary>🌐 More public Supporter art ${i('Matches prompt words to public Base Supporter artwork and project tags. Suggestions are not a copyright license. Nothing is generated or charged until you choose a scene action.')}</summary>
           <button type="button" class="ads-btn ads-ghost" data-find-art>Find matching project art</button>
           <label>Place selected artwork on<select data-art-beat></select></label>
           <p class="ads-meta" data-art-status></p><div class="ads-scenes" data-art-results></div>
@@ -208,6 +210,7 @@ export function mountAdStudio(button) {
   let artLibrary = null;
   let matchedArt = [];
   let dirty = false;
+  let projectArtPanel = null;
   const $ = selector => dialog.querySelector(selector);
   const say = text => { $('[data-status]').textContent = text; };
   const linkRow = link => `<div class="ads-link-row" data-ad-link>
@@ -293,7 +296,7 @@ export function mountAdStudio(button) {
     }
     const credits = normalizeAdCredits({ collaborators: readPeople(), rolling: $('[data-rolling]').checked });
     return { title: $('[data-field="title"]').value, prompt: $('[data-field="prompt"]').value, note: $('[data-field="note"]').value,
-      weeklyNote: $('[data-weekly-note]').value,
+      weeklyNote: $('[data-weekly-note]').value, projectArt: current.projectArt || null,
       adLinks: normalizeAdLinks([...dialog.querySelectorAll('[data-ad-link]')].map(row => ({
         url: row.querySelector('[data-link-url]').value, label: row.querySelector('[data-link-label]').value,
         icon: row.querySelector('[data-link-icon]').value,
@@ -449,6 +452,7 @@ export function mountAdStudio(button) {
     const b = inbox.balances || {};
     $('[data-costs]').textContent = `🧾 This ad: DBusker ${s.scriptTokens || 0} tokens (< $0.01) · ElevenLabs ${s.voiceCharacters || 0} characters · Runway ${s.runwayCredits || 0} credits (~$${((s.runwayCredits || 0) / 100).toFixed(2)})` +
       ` · Left: ${b.voiceCharacters ?? '?'} characters, ${b.runwayCredits ?? '?'} Runway credits`;
+    projectArtPanel?.sync();
     gate();
   };
   const gate = () => {
@@ -555,6 +559,44 @@ export function mountAdStudio(button) {
 
   function wire(el) {
     dialog = el;
+    projectArtPanel = mountProjectArt(dialog, { people: readPeople, draft: () => current, upload: uploader, busy, say,
+      saveLibrary: async library => {
+        current.projectArt = library;
+        return act('save', 'Saving this project art library…');
+      },
+      applyStyle: async style => {
+        $('[data-cue="visualDirection"]').value = style;
+        if (!await act('save', 'Saving project style…')) throw new Error('Project style was not saved');
+      },
+      place: async (assets, palette, manifestUri) => {
+        const empty = current.beats.filter(beat => !current.scenes.some(scene => scene.beat === beat.id && scene.role !== 'poster'));
+        if (!palette && (assets.length > empty.length || current.scenes.length + assets.length > 16)) {
+          throw new Error(`Select up to ${Math.min(empty.length, 16 - current.scenes.length)} images for empty beats. Existing scenes are not replaced.`);
+        }
+        const people = readPeople();
+        for (const name of new Set(assets.map(asset => asset.name))) {
+          const person = people.find(p => p.name === name);
+          const needed = assets.filter(asset => asset.name === name).length + (manifestUri ? 1 : 0);
+          if ((person?.files.length || 0) + needed > MAX_COLLABORATOR_FILES) {
+            throw new Error(`${name} needs ${needed} free source-file slots in People, art & music. Remove unused sources or select fewer images.`);
+          }
+        }
+        for (const [index, asset] of assets.entries()) {
+          const uri = await pinProjectImage(asset, uploader());
+          const by = addContributor(asset, { uri, role: asset.label.slice(0, 60) });
+          if (manifestUri) addContributor(asset, { uri: manifestUri, role: 'Project art library (source manifest)' });
+          if (palette) {
+            const before = asUri($('[data-cue="visualSeedUri"]').value);
+            $('[data-cue="visualSeedUri"]').value = uri;
+            for (const scene of current.scenes) if (before && scene.uri === before && scene.kind === 'image' && scene.role !== 'poster') {
+              Object.assign(scene, { uri, label: asset.label.slice(0, 60), by });
+            }
+          } else current.scenes.push({ uri, file: '', label: asset.label.slice(0, 60), kind: 'image', by,
+            role: 'scene', beat: empty[index].id, from: 0 });
+        }
+        if (!await act('save', 'Saving project artwork and contributor credits…')) throw new Error('Artwork changes were not saved; keep the Studio open and retry Save');
+      },
+    });
     dialog.addEventListener('input', () => { dirty = true; });
     dialog.addEventListener('change', () => { dirty = true; });
     dialog.addEventListener('click', event => {

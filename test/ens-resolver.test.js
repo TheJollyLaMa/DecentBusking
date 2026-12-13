@@ -54,6 +54,26 @@ test('ENS resolver fails over to the next provider, forward-verifies, and caches
   await assert.rejects(resolver.resolveName('not a name'), /Invalid ENS name/);
 });
 
+test('ENS project artwork reads surface errors and refresh changed manifest pointers after a minute', async () => {
+  const { createEnsResolver } = await import(resolverUrl);
+  let time = 0, broken = true, pointer = 'ipfs://first';
+  const resolver = createEnsResolver({ urls: ['x'], now: () => time, createProvider: () => ({
+    async getResolver() { return {
+      getAvatar: async () => null,
+      getText: async key => {
+        if (key !== 'eth.decentagency.assets') return '';
+        if (broken) throw new Error('RPC unavailable');
+        return pointer;
+      },
+    }; },
+  }) });
+  assert.equal((await resolver.records('garden.eth', { projectArt: true })).errors['eth.decentagency.assets'], 'unavailable');
+  broken = false; time = 60_001;
+  assert.equal((await resolver.records('garden.eth', { projectArt: true })).texts['eth.decentagency.assets'], pointer);
+  pointer = 'ipfs://second'; time += 60_001;
+  assert.equal((await resolver.records('garden.eth', { projectArt: true })).texts['eth.decentagency.assets'], pointer);
+});
+
 test('ENS resolver rejects names whose forward record points elsewhere', async () => {
   const { createEnsResolver } = await import(resolverUrl);
   const other = `0x${'2'.repeat(40)}`;

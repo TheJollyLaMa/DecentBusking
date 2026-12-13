@@ -242,6 +242,7 @@ export function createBrowserIpfsUploader({
     if (provider !== 'pinata') throw new Error(`Unsupported IPFS upload provider: ${provider}`);
     if (!serviceUrl) throw new Error('The Render IPFS worker URL is not configured');
     if (!signer || !address) throw new Error('Connect your wallet before uploading');
+    files = await Promise.all(files.map(normalizeImageFileType));
     const issuedAt = new Date().toISOString();
     const descriptors = files.map(file => ({ name: file.name, size: file.size,
       type: file.type || 'application/octet-stream' }));

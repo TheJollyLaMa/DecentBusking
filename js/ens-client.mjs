@@ -1,5 +1,6 @@
 // ENS lookups go through the worker (paid mainnet RPC, server-side cache) and
 // fall back to the public ENS RPC in the browser when the worker is unreachable.
+import { PROJECT_ART_KEYS } from './project-art.mjs';
 const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
 const TIMEOUT_MS = 6000;
 const cache = new Map();
@@ -108,22 +109,28 @@ export function resolveEnsName(name) {
   });
 }
 
-/** Returns raw avatar/banner/header records for an ENS name. */
-export function fetchEnsRecords(name) {
+/** Returns artwork and project-library records, retaining per-record read errors. */
+export function fetchEnsRecords(name, { refresh = false, projectArt = false } = {}) {
   const key = String(name || '').trim().toLowerCase();
-  return memo(`records:${key}`, async () => {
+  const cacheKey = `records:${key}${projectArt ? ':art' : ''}`;
+  const keys = projectArt ? PROJECT_ART_KEYS : ['avatar', 'banner', 'header'];
+  if (refresh) cache.delete(cacheKey);
+  return memo(cacheKey, async () => {
     try {
-      return await fetchWorker(`/api/ens/records?name=${encodeURIComponent(key)}`);
+      return await fetchWorker(`/api/ens/records?name=${encodeURIComponent(key)}${projectArt ? '&art=1' : ''}`);
     } catch {
       return withFallbackProvider(async provider => {
         const resolver = await provider.getResolver(key);
         if (!resolver) return { name: key, avatar: '', texts: {} };
-        const [avatar, banner, header] = await Promise.all([
-          resolver.getAvatar().catch(() => null),
-          resolver.getText('banner').catch(() => ''),
-          resolver.getText('header').catch(() => ''),
+        const [avatar, ...values] = await Promise.allSettled([
+          resolver.getAvatar(),
+          ...keys.map(record => resolver.getText(record)),
         ]);
-        return { name: key, avatar: typeof avatar === 'string' ? avatar : avatar?.url || '', texts: { banner, header } };
+        const errors = Object.fromEntries(values.flatMap((value, index) => value.status === 'rejected' ? [[keys[index], 'unavailable']] : []));
+        if (avatar.status === 'rejected') errors.resolvedAvatar = 'unavailable';
+        return { name: key, avatar: avatar.status === 'fulfilled' ? (typeof avatar.value === 'string' ? avatar.value : avatar.value?.url || '') : '',
+          texts: Object.fromEntries(keys.map((record, index) => [record, values[index].status === 'fulfilled' ? values[index].value || '' : ''])),
+          ...(Object.keys(errors).length ? { errors } : {}) };
       });
     }
   });

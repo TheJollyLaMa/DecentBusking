@@ -34,7 +34,7 @@ test('browser uploader signs a request then uploads through the returned Pinata 
   assert.equal(calls[1].options.body.get('network'), 'public');
 });
 
-test('browser batch uploader requests all metadata URLs with one owner signature', async () => {
+test('browser batch uploader normalizes artwork and requests all URLs with one owner signature', async () => {
   const { createBrowserIpfsUploader, buildUploadBatchAuthorizationMessage } = await import(moduleUrl);
   const calls = [];
   const signed = [];
@@ -49,7 +49,7 @@ test('browser batch uploader requests all metadata URLs with one owner signature
       return new Response(JSON.stringify({ data: { cid: new URL(url).pathname.endsWith('first') ? 'bafyfirst' : 'bafysecond' } }));
     } });
   const files = [new File(['{}'], 'first.json', { type: 'application/json' }),
-    new File(['{}'], 'second.json', { type: 'application/json' })];
+    new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'logo.png', { type: 'image/png' })];
 
   assert.deepEqual(await upload.batch(files), ['ipfs://bafyfirst', 'ipfs://bafysecond']);
   assert.equal(signed.length, 1);
@@ -57,7 +57,7 @@ test('browser batch uploader requests all metadata URLs with one owner signature
   assert.equal(calls[0].url, 'https://worker.example/api/ipfs/upload-batch-urls');
   assert.equal(authorization.signature, '0xbatch-signed');
   assert.deepEqual(authorization.files.map(({ name, size, type }) => ({ name, size, type })),
-    files.map(file => ({ name: file.name, size: file.size, type: file.type })));
+    [{ name: 'first.json', size: 2, type: 'application/json' }, { name: 'logo.jpg', size: 4, type: 'image/jpeg' }]);
   assert.equal(signed[0], buildUploadBatchAuthorizationMessage(authorization));
   assert.equal(calls.length, 3);
 });
