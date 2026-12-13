@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { normalizeAdCredits, rollingAdCreditText } from '../js/ad-credits.mjs';
+import { adCreditText, CREDIT_STYLES, creditArtPrompt, normalizeAdCredits } from '../js/ad-credits.mjs';
 import { DEVERT_MAX_AD_SECONDS } from '../js/devert-scheduler.mjs';
 import { audioSeconds, canBurnCredits, renderAdVideo, stillToJpeg } from './ad-render.js';
 import { generateRunwayArt, generateRunwayVideo, readRunwayBalance, RUNWAY_CREDITS_PER_ART,
@@ -59,6 +59,7 @@ export const STARTER_AD = {
   production: {
     birdStart: 0, birdEnd: null, finaleStart: null, narrationStyle: 'documentary', narratorBy: 'TheJollyLaMa',
     voice: { voiceId: '', speed: 0.9, stability: 0.7 }, posterSeconds: 5.5, visualSeedUri: CANOPY_ART,
+    creditStyle: 'flourish', creditText: '',
     visualDirection: 'One continuous lush, psychedelic rainforest journey seeded by DecentCanopy artwork. Project nodes ' +
       'become glowing trees; repository and contract links become luminous vines. Keep the light, palette and camera ' +
       'path consistent between shots. Real screen recordings carry every interface step; never invent UI text.',
@@ -125,8 +126,9 @@ export function defaultAdStudioDir(env = process.env) {
 
 export function scenePrompt(draft, beat, nudge = '') {
   const shot = clean(nudge, 300) || clean(beat?.visual, 300) || 'Lush rainforest canopy, birds in the light';
+  const credits = creditArtPrompt(draft);
   const tail = ` Scene: ${shot}. Cinematic 16:9 still${draft.production?.visualSeedUri ? ' in the colours and motifs of @seed' : ''}. ` +
-    'No text, letters, logos, user interface or screens.';
+    (credits ? `${credits} No other text, no logos, user interface or screens.` : 'No text, letters, logos, user interface or screens.');
   return `${clean(draft.production?.visualDirection, 1000 - tail.length)}${tail}`.slice(0, 1000);
 }
 
@@ -322,7 +324,9 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
           !(Number.isFinite(v.speed) && v.speed >= 0.7 && v.speed <= 1.2) ||
           !(Number.isFinite(v.stability) && v.stability >= 0 && v.stability <= 1) ||
           !(Number.isFinite(p.posterSeconds) && p.posterSeconds >= 3 && p.posterSeconds <= 12) ||
-          typeof p.visualDirection !== 'string' || p.visualDirection.length > 1500) throw new Error('Invalid sound cues, voice or direction');
+          typeof p.visualDirection !== 'string' || p.visualDirection.length > 1500 ||
+          p.creditStyle !== undefined && !Object.hasOwn(CREDIT_STYLES, p.creditStyle) ||
+          p.creditText !== undefined && (typeof p.creditText !== 'string' || p.creditText.length > 600)) throw new Error('Invalid sound cues, voice, direction or credits');
       const voiceId = clean(v.voiceId, 64);
       if (voiceId && !/^[a-zA-Z0-9]{10,64}$/.test(voiceId)) throw new Error('Choose a cloned voice');
       // A new voice or pace only affects lines voiced from now on; existing takes stay until re-voiced.
@@ -330,7 +334,8 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         narrationStyle: p.narrationStyle, narratorBy: clean(p.narratorBy, 80),
         voice: { voiceId, speed: Number(v.speed.toFixed(2)), stability: Number(v.stability.toFixed(2)) },
         posterSeconds: p.posterSeconds, visualDirection: clean(p.visualDirection, 1500),
-        visualSeedUri: p.visualSeedUri ? `ipfs://${normalizeMediaCid(p.visualSeedUri)}` : '' };
+        visualSeedUri: p.visualSeedUri ? `ipfs://${normalizeMediaCid(p.visualSeedUri)}` : '',
+        creditStyle: p.creditStyle || 'readable', creditText: clean(p.creditText, 600) };
     }
     const dropped = [];
     if (input.beats !== undefined) {
@@ -451,8 +456,10 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     try {
       await toJpeg(join(dir, file), work);
       const jpeg = await readFile(work);
+      const wild = ['wild', 'untamed'].includes(draft.production.creditStyle);
       const motion = `${scene.label || beat?.visual || 'Rainforest'}. Slow, steady camera drift; leaves and mist moving gently, ` +
-        'birds crossing the light. Calm, continuous motion, no cuts, no text.';
+        'birds crossing the light. Calm, continuous motion, no cuts, ' + (!creditArtPrompt(draft) ? 'no text.'
+          : wild ? 'and any credit lettering in the image breathes, grows and drifts with the forest.' : 'and keep any credit lettering steady and legible.');
       const out = await generateVideo({ apiKey: runwayApiKey, promptImage: `data:image/jpeg;base64,${jpeg.toString('base64')}`,
         promptText: motion, seconds: Number(seconds) || Math.min(10, beat?.seconds || 5), fetchImpl, reserve: runwayReserve,
         tags: ['app:decentbusking', `dvert:${draft.id}`] });
@@ -479,7 +486,8 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
 
   async function renderCut(draft, { preview = false, beatId = null } = {}) {
     if (!draft.music?.cid) throw new Error('Choose the song first');
-    const creditsText = !preview && draft.rollingCredits && draft.collaborators.length ? rollingAdCreditText(draft) : '';
+    const ticker = (CREDIT_STYLES[draft.production.creditStyle] || CREDIT_STYLES.readable).ticker;
+    const creditsText = !preview && draft.rollingCredits && ticker ? adCreditText(draft) : '';
     if (creditsText && !await (creditsBurn ??= burnCredits())) {
       throw new Error("This worker's ffmpeg cannot draw text; turn off rolling credits or install ffmpeg with libfreetype");
     }

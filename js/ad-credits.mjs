@@ -38,3 +38,34 @@ export function normalizeAdCredits(value) {
 export function rollingAdCreditText(value) {
   return value.collaborators.map(person => `${person.role}: ${person.name}${person.ens ? ` (${person.ens})` : ''}`).join('  •  ');
 }
+
+/** How far the credits may go wild in Runway's art; the clean burned-in ticker stays on except when untamed. */
+export const CREDIT_STYLES = Object.freeze({
+  readable: { label: 'Readable', ticker: true, art: '' },
+  flourish: { label: 'Flourish', ticker: true,
+    art: text => `Along the bottom edge, a hand-lettered ribbon woven from the scenery itself reads "${text}"; keep it legible.` },
+  wild: { label: 'Wild', ticker: true,
+    art: text => `Let the words "${text}" grow wild through the scene as vines, fireflies and glowing letters; partly legible is fine.` },
+  untamed: { label: 'Untamed', ticker: false,
+    art: text => `The words "${text}" are alive in this world: carved, bloomed and flown by the scenery itself, legibility optional.` },
+});
+
+const usedRobots = ({ beats = [], scenes = [] }) => [
+  beats.some(b => b.take && !b.take.uri) && 'voice: ElevenLabs',
+  scenes.some(s => /^Runway\b/.test(s.by || '')) && 'visuals: Runway',
+].filter(Boolean);
+
+/** The credits line: the admin's own words if set, otherwise every person plus the AI tools this ad actually used. */
+export function adCreditText(draft) {
+  const own = String(draft.production?.creditText || '').trim();
+  if (own) return own;
+  return [rollingAdCreditText({ collaborators: draft.collaborators || [] }), ...usedRobots(draft)].filter(Boolean).join('  •  ');
+}
+
+/** The prompt sentence that brings the credits into Runway art for this style ('' keeps the art text-free). */
+export function creditArtPrompt(draft, max = 220) {
+  const style = CREDIT_STYLES[draft.production?.creditStyle] || CREDIT_STYLES.readable;
+  if (!style.art || draft.rollingCredits === false) return '';
+  const text = adCreditText(draft).replace(/"/g, "'").slice(0, max);
+  return text ? style.art(text) : '';
+}

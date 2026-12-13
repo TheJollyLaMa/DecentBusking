@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { mkdtemp, rm } = require('node:fs/promises');
+const { mkdtemp, rm, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { Wallet } = require('../discord-bot/node_modules/ethers');
@@ -292,7 +292,6 @@ test('ffmpeg renders a playable cut, a narration stem and a single-beat preview'
 
 test('the studio paints, animates, imports the poster, previews and renders, and cleans up its files', async t => {
   const { STARTER_AD } = await import('../discord-bot/ad-studio.js');
-  const writeFile = require('node:fs/promises').writeFile;
   const painted = [], animated = [], rendered = [];
   const { s } = await studio(t, { runwayApiKey: 'rw-test', burnCredits: async () => true,
     generateArt: async options => { painted.push(options); return { bytes: Buffer.from('png'), type: 'image/png', creditsSpent: 8 }; },
@@ -323,7 +322,10 @@ test('the studio paints, animates, imports the poster, previews and renders, and
   assert.deepEqual([rendered[0].preview, rendered[0].window, rendered[0].creditsText], [true, { beat: draft.beats[2].id }, '']);
   assert.equal(draft.preview.beat, draft.beats[2].id);
   draft = await s.command({ action: 'render', id: draft.id });
-  assert.equal(rendered[1].creditsText, 'narration, direction & visuals: TheJollyLaMa  •  music: withinthevacuum');
+  assert.equal(rendered[1].creditsText, 'narration, direction & visuals: TheJollyLaMa  •  music: withinthevacuum  •  visuals: Runway',
+    'Runway is credited once it has painted a scene');
+  assert.match(painted[0].promptText, /hand-lettered ribbon .*reads "narration, direction & visuals: TheJollyLaMa/, 'the starter flourishes its credits into the art');
+  assert.match(animated[0].promptText, /keep any credit lettering steady and legible/);
   assert.deepEqual(rendered[1].scenes.map(x => x.role), [...Array(8).fill('scene'), 'poster']);
   assert.equal(rendered[1].fallbackScene.cid, STARTER_AD.production.visualSeedUri.slice(7));
   assert.match(draft.render.stemUrl, /\.m4a$/);
@@ -336,4 +338,29 @@ test('the studio paints, animates, imports the poster, previews and renders, and
   const files = [draft.render.file, draft.render.stem, draft.preview.file];
   await s.command({ action: 'delete', id: draft.id });
   for (const file of files) assert.equal(await s.media(file), null);
+});
+
+test('credits are editable, name the AI tools actually used, and their style decides the art and the ticker', async t => {
+  const { adCreditText, creditArtPrompt } = await import('../js/ad-credits.mjs');
+  const { scenePrompt } = await import('../discord-bot/ad-studio.js');
+  const people = [{ name: 'Vac', role: 'music' }];
+  const voiced = { beats: [{ take: { file: 'a.mp3' } }, { take: { uri: 'ipfs://own' } }], scenes: [{ by: 'Runway for Jolly' }] };
+  assert.equal(adCreditText({ collaborators: people }), 'music: Vac');
+  assert.equal(adCreditText({ collaborators: people, ...voiced }), 'music: Vac  •  voice: ElevenLabs  •  visuals: Runway');
+  assert.equal(adCreditText({ collaborators: people, beats: [{ take: { uri: 'ipfs://own' } }] }), 'music: Vac', 'an own recording is not ElevenLabs');
+  assert.equal(adCreditText({ collaborators: people, production: { creditText: ' Made by the forest ' } }), 'Made by the forest');
+  const draft = style => ({ collaborators: people, rollingCredits: true, production: { creditStyle: style, visualDirection: '' } });
+  assert.match(scenePrompt(draft('readable'), null), /No text, letters/);
+  assert.match(scenePrompt(draft('wild'), null), /"music: Vac" grow wild .* No other text/);
+  assert.equal(creditArtPrompt({ ...draft('wild'), rollingCredits: false }), '', 'credits off keeps the art text-free');
+
+  const rendered = [];
+  const { s } = await studio(t, { render: async options => { rendered.push(options); await writeFile(options.out, 'mp4');
+    return { bytes: 3, seconds: 9, takeSeconds: {}, stem: false, plan: { D: 9, beats: [] } }; } });
+  let ad = await s.command({ action: 'new' });
+  ad = await s.command({ action: 'save', id: ad.id, draft: { production: { ...ad.production, creditStyle: 'untamed', creditText: 'Wild thanks' } } });
+  assert.deepEqual([ad.production.creditStyle, ad.production.creditText], ['untamed', 'Wild thanks']);
+  await s.command({ action: 'render', id: ad.id });
+  assert.equal(rendered[0].creditsText, '', 'untamed credits live only in the art, not the ticker');
+  await assert.rejects(s.command({ action: 'save', id: ad.id, draft: { production: { ...ad.production, creditStyle: 'chaos' } } }), /credits/);
 });

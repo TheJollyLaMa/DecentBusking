@@ -1,5 +1,5 @@
 import { isAdminWallet } from './admin-access.mjs';
-import { normalizeAdCredits, rollingAdCreditText, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs';
+import { adCreditText, CREDIT_STYLES, normalizeAdCredits, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261213-credits';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
 import { submitMediaForApproval } from './mint-submission.js?v=20261017-mercury-release';
 
@@ -76,6 +76,12 @@ function studioDialog() {
         <div class="ads-people" data-people></div>
         <div class="ads-row"><button type="button" class="ads-btn ads-ghost" data-add-person>＋ Person</button>
           <label class="ads-check"><input type="checkbox" data-rolling> Rolling credits along the bottom</label></div>
+        <div class="ads-cues" data-credit-tools hidden>
+          <label>Credits text ${i('Leave empty for automatic credits: everyone above, plus ElevenLabs and Runway once they have voiced or painted something. Type here to write your own.')}
+            <textarea data-cue="creditText" rows="2" maxlength="600"></textarea></label>
+          <label>Credits style ${i('How wild the credits may go inside the Runway art, separate from the scene direction. Readable: clean ticker, no lettering in the art. Flourish: a legible lettered ribbon painted into each scene. Wild: the words grow through the forest. Untamed: credits live only in the art; the minted DVert still lists everyone. Applies to scenes painted from now on.')}
+            <select data-cue="creditStyle">${Object.entries(CREDIT_STYLES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select></label>
+        </div>
         <div class="ads-credit-preview" data-credit-preview aria-label="Credit strip preview" hidden><span></span></div>
         <h4>🎵 Song</h4>
         <div class="ads-cues">
@@ -202,9 +208,13 @@ export function mountAdStudio(button) {
     select.innerHTML = peopleOptions(value);
   });
   const updateCredits = () => {
-    const preview = $('[data-credit-preview]');
-    preview.hidden = !$('[data-rolling]').checked;
-    preview.querySelector('span').textContent = rollingAdCreditText({ collaborators: readPeople().filter(p => p.name && p.role) });
+    const preview = $('[data-credit-preview]'), on = $('[data-rolling]').checked;
+    const style = CREDIT_STYLES[$('[data-cue="creditStyle"]').value] || CREDIT_STYLES.readable;
+    const auto = adCreditText({ collaborators: readPeople().filter(p => p.name && p.role), beats: current?.beats, scenes: current?.scenes });
+    $('[data-credit-tools]').hidden = !on;
+    $('[data-cue="creditText"]').placeholder = auto;
+    preview.hidden = !on || !style.ticker;
+    preview.querySelector('span').textContent = $('[data-cue="creditText"]').value.trim() || auto;
   };
 
   const readProduction = () => {
@@ -213,7 +223,8 @@ export function mountAdStudio(button) {
     return { birdStart: Number(cue('birdStart')) || 0, birdEnd: time('birdEnd'), finaleStart: time('finaleStart'),
       narrationStyle: cue('narrationStyle'), narratorBy: cue('narratorBy'), posterSeconds: current.production.posterSeconds || 5.5,
       voice: { voiceId: $('[data-voice]').value || current.production.voice.voiceId || '', speed: speed(), stability: Number(cue('stability')) },
-      visualDirection: cue('visualDirection'), visualSeedUri: asUri(cue('visualSeedUri')) };
+      visualDirection: cue('visualDirection'), visualSeedUri: asUri(cue('visualSeedUri')),
+      creditStyle: cue('creditStyle') || 'readable', creditText: cue('creditText').trim() };
   };
   const collect = async () => {
     const music = { name: $('[data-music-field="name"]').value, artist: $('[data-music-field="artist"]').value,
@@ -285,10 +296,11 @@ export function mountAdStudio(button) {
     for (const field of ['title', 'prompt', 'note']) $(`[data-field="${field}"]`).value = current[field] || '';
     $('[data-people]').innerHTML = (current.collaborators || []).map(personRow).join('');
     $('[data-rolling]').checked = current.rollingCredits === true;
-    updateCredits();
-    for (const field of ['birdStart', 'birdEnd', 'finaleStart', 'narrationStyle', 'visualDirection', 'visualSeedUri']) {
+    $('[data-cue="creditStyle"]').value = p.creditStyle || 'readable';
+    for (const field of ['birdStart', 'birdEnd', 'finaleStart', 'narrationStyle', 'visualDirection', 'visualSeedUri', 'creditText']) {
       $(`[data-cue="${field}"]`).value = p[field] ?? '';
     }
+    updateCredits();
     $('[data-cue="speed"]').value = p.voice.speed;
     $('[data-cue="stability"]').value = p.voice.stability;
     $('[data-out="speed"]').textContent = `${p.voice.speed}×`;
@@ -331,7 +343,7 @@ export function mountAdStudio(button) {
     video.hidden = !cut;
     if (cut && video.getAttribute('src') !== `${service()}${cut.url}`) video.src = `${service()}${cut.url}`;
     $('[data-cut-meta]').innerHTML = !cut ? 'The final cut renders on the worker in a few minutes; no AI credits.'
-      : `${cut.seconds}s · credits ${cut.credits ? 'rolling' : 'off'} · ${(cut.bytes / 1048576).toFixed(1)} MB` +
+      : `${cut.seconds}s · credits ${cut.credits ? 'rolling' : current.rollingCredits && current.production.creditStyle === 'untamed' ? 'in the art' : 'off'} · ${(cut.bytes / 1048576).toFixed(1)} MB` +
         (cut.stretched?.length ? ` · stretched ${cut.stretched.map(s => `${beatName(s.id)} +${s.by}s`).join(', ')}` : '') +
         (cut.stemUrl ? ` · <a href="${service()}${cut.stemUrl}" download>narration stem</a>` : '') +
         (cut.stale ? ' · ⚠️ edited since this render; render again to include the changes' : '');
@@ -464,6 +476,7 @@ export function mountAdStudio(button) {
     });
     $('[data-people]').addEventListener('input', () => { updateCredits(); refreshPeopleSelects(); });
     $('[data-rolling]').addEventListener('change', updateCredits);
+    for (const field of ['creditText', 'creditStyle']) $(`[data-cue="${field}"]`).addEventListener('input', updateCredits);
 
     // Storyboard.
     dialog.querySelectorAll('[data-script]').forEach(b => b.addEventListener('click', () => {
