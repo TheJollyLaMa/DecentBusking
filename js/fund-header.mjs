@@ -163,6 +163,7 @@ function sourceKindLabel(kind) {
     djuke: 'DJuke purchase',
     'djuke-long-form': 'DJuke long-form fee',
     dmtv: 'DMTv purchase',
+    'watch-party': 'Watch party settlement',
     sponsor: 'Sponsor deposit',
     payout: 'Payroll payout',
   }[kind] || 'Sponsor deposit';
@@ -171,6 +172,9 @@ function sourceKindLabel(kind) {
 async function inflowRow(source, { ensProvider, sponsorAliases, cache, resolveNames }) {
   const funder = normalizeAddress(source.funder || '');
   const wallet = await resolveWallet(source.funder || '', ensProvider, sponsorAliases, cache, resolveNames);
+  const watchParty = source.kind === 'watch-party';
+  const originalPayer = watchParty && source.attributionStatus === 'verified' && source.originalPayer
+    ? await resolveWallet(source.originalPayer, ensProvider, sponsorAliases, cache, resolveNames) : null;
   const config = globalThis.window?.DecentConfig || {};
   const devertContract = normalizeKnownAddress(config.devertContractAddress || '0x135Cbc573F87637158eb3186C87c584fb0B34CD9');
   const djukeContract = normalizeKnownAddress(config.djukeContractAddress || '0x5d07489163feBCdB39C9F579CCC36dff5A067FF9');
@@ -194,10 +198,12 @@ async function inflowRow(source, { ensProvider, sponsorAliases, cache, resolveNa
     amountUnits: String(source.amountUnits || '0'),
     timestamp,
     dateText: formatDateTime(timestamp),
-    sourceHtml: renderWalletButton(wallet, { role: kind }) + (kind === 'advert'
+    sourceHtml: (watchParty
+      ? `${originalPayer ? renderWalletButton(originalPayer, { role: 'payer' }) : 'Original payer unavailable'} → DMTv Watchparty ${renderWalletButton(wallet, { role: 'intermediary' })} → ${escapeHtml(source.label || source.slug || '')}`
+      : renderWalletButton(wallet, { role: kind })) + (kind === 'advert'
       ? `<div class="fund-breakdown-extra">${advertiser ? `Purchased by ${renderWalletButton(advertiser, { role: 'advertiser' })}` : 'Purchaser unavailable'}</div>`
       : ''),
-    sourceLabel: wallet.label || wallet.address,
+    sourceLabel: originalPayer ? `${originalPayer.label || originalPayer.address} → ${wallet.label || wallet.address} → ${source.label || source.slug || ''}` : wallet.label || wallet.address,
     extra,
     txHash,
     txUrl: baseScanUrl(`/tx/${txHash}`),

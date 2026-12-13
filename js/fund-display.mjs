@@ -148,6 +148,7 @@ function sourceKindLabel(kind) {
     djuke: 'DJuke purchase',
     'djuke-long-form': 'DJuke long-form fee',
     dmtv: 'DMTv purchase',
+    'watch-party': 'Watch party settlement',
     sponsor: 'Sponsor deposit',
     payout: 'Payroll payout',
   }[kind] || 'Sponsor deposit';
@@ -156,7 +157,9 @@ function sourceKindLabel(kind) {
 function renderSourceRow(rawSource) {
   const source = isDmtvEscrow(rawSource.funder) ? { ...rawSource, kind: 'dmtv' } : rawSource;
   const label = source.displayLabel || shortAddress(source.funder || source.advertiser || source.payer || '');
-  const wallet = source.walletHtml || escapeHtml(label);
+  const wallet = source.kind === 'watch-party'
+    ? `${source.attributionStatus === 'verified' && source.originalPayer ? escapeHtml(source.originalPayer) : 'Original payer unavailable'} → DMTv Watchparty ${source.walletHtml || escapeHtml(label)} → ${escapeHtml(source.label || source.slug || '')}`
+    : source.walletHtml || escapeHtml(label);
   const amount = renderUsdcAmount(source.amountUnits, { className: source.kind === 'advert' ? 'usdc-amount--artist' : 'usdc-amount--sponsor' });
   const tx = source.txHash ? `<a href="https://basescan.org/tx/${escapeHtml(source.txHash)}" target="_blank" rel="noopener">BaseScan</a>` : 'manual';
   const extra = source.kind === 'advert'

@@ -5,6 +5,9 @@ export { watchPartyVideoKey };
 
 export const WATCH_PARTY_UNIT_SECONDS = 300;
 export const WATCH_PARTY_UNIT_PRICE_UNITS = 1_000_000;
+export const WATCH_PARTY_BILLING_SECONDS = 10;
+export const WATCH_PARTY_MIN_BILLABLE_SECONDS = 180;
+export const WATCH_PARTY_LEGACY_ESCROW = '0x0b8d553157cce9ccc596f9433d72eb09c23f092a';
 export const WATCH_PARTY_BOOKING_MAX_SECONDS = 2 * 60 * 60;
 // Videos this long must be booked well ahead, so a takeover never surprises the radio's regular listeners.
 export const WATCH_PARTY_LONG_VIDEO_SECONDS = 30 * 60;
@@ -20,6 +23,7 @@ export const WATCH_PARTY_ESCROW_ABI = [
   'function worker() view returns(address)',
   'function paymentToken() view returns(address)',
   'function priceFor(uint256) pure returns(uint256)',
+  'function pricingVersion() view returns(uint256)',
   'function heldBookings() view returns(bytes32[])',
   'function bookings(bytes32) view returns(address payer,uint64 startAt,uint32 videoSeconds,uint96 amount,bytes32 videoHash,uint8 status)',
   'function book(bytes32,bytes32,uint64,uint32,uint256,bytes)',
@@ -33,14 +37,21 @@ export const WATCH_PARTY_BOOKING_TYPES = { WatchPartyBooking: [
   { name: 'payer', type: 'address' }, { name: 'bookingId', type: 'bytes32' }, { name: 'videoHash', type: 'bytes32' },
   { name: 'startAt', type: 'uint64' }, { name: 'videoSeconds', type: 'uint32' }, { name: 'deadline', type: 'uint256' },
 ] };
-export const watchPartyBookingDomain = verifyingContract => ({
-  name: 'DecentBuskingWatchParty', version: '1', chainId: 8453, verifyingContract,
+export const watchPartyBookingDomain = (verifyingContract, pricingVersion = 1) => ({
+  name: 'DecentBuskingWatchParty', version: String(pricingVersion), chainId: 8453, verifyingContract,
 });
 
-export function watchPartyPriceUnits(videoSeconds) {
+export function watchPartyBillableSeconds(videoSeconds) {
+  return Math.max(WATCH_PARTY_MIN_BILLABLE_SECONDS,
+    Math.ceil(videoSeconds / WATCH_PARTY_BILLING_SECONDS) * WATCH_PARTY_BILLING_SECONDS);
+}
+
+export function watchPartyPriceUnits(videoSeconds, pricingVersion = 2) {
   const seconds = Number(videoSeconds);
   if (!Number.isInteger(seconds) || seconds < 1 || seconds > WATCH_PARTY_BOOKING_MAX_SECONDS) return null;
-  return Math.ceil(seconds / WATCH_PARTY_UNIT_SECONDS) * WATCH_PARTY_UNIT_PRICE_UNITS;
+  if (pricingVersion === 1) return Math.ceil(seconds / WATCH_PARTY_UNIT_SECONDS) * WATCH_PARTY_UNIT_PRICE_UNITS;
+  if (pricingVersion !== 2) return null;
+  return Math.ceil(watchPartyBillableSeconds(seconds) * WATCH_PARTY_UNIT_PRICE_UNITS / WATCH_PARTY_UNIT_SECONDS);
 }
 
 export function earliestWatchPartyStart(videoSeconds, now = Date.now()) {

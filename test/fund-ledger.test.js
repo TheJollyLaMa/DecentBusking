@@ -31,6 +31,55 @@ function makeCampaignLog(campaignId, advertiser, index, address = devertContract
   return { address, topics: encoded.topics, data: encoded.data, index };
 }
 
+test('watch party settlement receipts attribute each routed leg to the stored payer, not the settlement sender', async () => {
+  const { createFundLedger } = await import(url);
+  const { WATCH_PARTY_ESCROW_ABI, WATCH_PARTY_LEGACY_ESCROW } = await import('../js/watch-party-booking.mjs');
+  const watch = new Interface(WATCH_PARTY_ESCROW_ABI);
+  const payer = `0x${'1'.repeat(40)}`, otherPayer = `0x${'2'.repeat(40)}`, worker = `0x${'9'.repeat(40)}`;
+  const txHash = `0x${'a'.repeat(64)}`;
+  const logs = [makeLog(funds.playback, WATCH_PARTY_LEGACY_ESCROW, 500000n, txHash, 10, 6),
+    makeLog(funds.top10, WATCH_PARTY_LEGACY_ESCROW, 500000n, txHash, 10, 8),
+    makeLog(funds.playback, WATCH_PARTY_LEGACY_ESCROW, 600000n, txHash, 10, 16),
+    makeLog(funds.top10, WATCH_PARTY_LEGACY_ESCROW, 600000n, txHash, 10, 18)];
+  const settled = (booking, units, index) => ({ address: WATCH_PARTY_LEGACY_ESCROW, index,
+    ...watch.encodeEventLog('WatchPartySettled', [id(booking), 241, units, units, 0]) });
+  const provider = makeProvider({ head: 10, logs, txFrom: new Map([[txHash, worker]]) });
+  let available = false, reads = 0, valid = true;
+  provider.getTransactionReceipt = async () => { reads++; return available ? { status: 1, logs: [
+    logs[0], logs[1], settled('first', 500000n, 10), logs[2], logs[3], settled('second', valid ? 600000n : 1n, 20),
+  ] } : null; };
+  provider.call = async transaction => {
+    const [booking] = watch.decodeFunctionData('bookings', transaction.data);
+    const first = booking === id('first');
+    return watch.encodeFunctionResult('bookings', [first ? payer : otherPayer, 100n, 241n, first ? 1000000n : 1200000n, id('video'), 2]);
+  };
+  let saved;
+  const ledger = createFundLedger({ provider, router: makeRouter(logs, new Map()), startBlock: 10,
+    config: { routerAddress, radioFunds: { playback: funds.playback, topTen: funds.top10 }, assets: { USDC: { address: usdc } } },
+    save: async value => { saved = value; return 'ipfs://saved'; }, log: { warn() {} } });
+  await ledger.initialize();
+  assert.ok(saved.sources.every(source => source.kind === 'watch-party' && source.attributionStatus === 'unavailable' &&
+    !source.originalPayer), 'unavailable receipts do not invent a donor or hide the canonical deposits');
+  available = true;
+  const before = reads;
+  await ledger.refresh();
+  assert.equal(reads - before, 1, 'one successful receipt is shared across all legs and batched settlements');
+  assert.ok(saved.sources.every(source => source.funder.toLowerCase() === WATCH_PARTY_LEGACY_ESCROW));
+  assert.equal(saved.sources.find(source => source.logIndex === 6).originalPayer, payer);
+  assert.equal(saved.sources.find(source => source.logIndex === 18).originalPayer, otherPayer);
+  assert.equal(saved.sources.find(source => source.logIndex === 8).route.slug, funds.top10);
+  valid = false;
+  const restored = createFundLedger({ provider, router: makeRouter([], new Map()), config: {
+    routerAddress, radioFunds: { playback: funds.playback, topTen: funds.top10 }, assets: { USDC: { address: usdc } } },
+    restore: async () => ({ ...saved, sources: saved.sources.map(({ originalPayer, route, ...source }) =>
+      ({ ...source, attributionStatus: 'unavailable' })) }), log: { warn() {} } });
+  await restored.initialize();
+  const current = await restored.getCurrentState();
+  const mismatched = current.funds[funds.top10].sources.find(source => source.logIndex === 18);
+  assert.equal(mismatched.attributionStatus, 'unavailable', 'mismatched settlement amounts cannot verify a payer');
+  assert.equal(mismatched.originalPayer, undefined);
+});
+
 test('paid advert settlements identify request, payer and campaign rather than generic sponsor deposits', async () => {
   const { createFundLedger } = await import(url);
   const { devertQueueAbi } = await import('../js/devert-queue.mjs');

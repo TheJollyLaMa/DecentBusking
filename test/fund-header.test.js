@@ -7,6 +7,23 @@ const ethers = require('../discord-bot/node_modules/ethers');
 const url = pathToFileURL(path.join(__dirname, '../js/fund-header.mjs')).href;
 const top10 = 'dbusk-top10';
 
+test('watch party fund rows show verified payer → intermediary → recipient and unavailable attribution honestly', async () => {
+  const { loadFundBreakdown } = await import(url);
+  const { renderFundSourcesTable } = await import('../js/fund-display.mjs');
+  const funder = '0x0B8D553157cCe9cCc596f9433d72Eb09C23F092A';
+  const originalPayer = '0x405bB3CDf23833bB27bAd6629b7Cd4f01688235f';
+  const source = { funder, originalPayer, attributionStatus: 'verified', kind: 'watch-party',
+    label: 'Top 10 fund', slug: top10, amountUnits: '500000', txHash: `0x${'a'.repeat(64)}`, logIndex: 6 };
+  const result = await loadFundBreakdown({ fundSlug: top10, fundState: { balanceUnits: '500000', sources: [source], payouts: [] },
+    resolveNames: false });
+  assert.match(result.rows[0].sourceHtml, /data-fund-role="payer"[\s\S]*→[\s\S]*data-fund-role="intermediary"[\s\S]*→ Top 10 fund/);
+  assert.match(result.rows[0].sourceHtml, /→ DMTv Watchparty/);
+  assert.match(renderFundSourcesTable({ sources: [source] }), /0x405b[\s\S]*→[\s\S]*→ Top 10 fund/i);
+  const unavailable = { ...source, attributionStatus: 'unavailable' };
+  assert.match(renderFundSourcesTable({ sources: [unavailable] }), /Original payer unavailable →/);
+  assert.doesNotMatch(renderFundSourcesTable({ sources: [unavailable] }), /0x405b/i);
+});
+
 test('visible activity retains two weekly payout runs, including batched logs, and archives earlier additions', async () => {
   const { visibleFundActivity } = await import(url);
   const row = (id, direction, time) => ({ id, direction, timestamp: Date.parse(time) / 1000 });

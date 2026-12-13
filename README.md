@@ -1073,3 +1073,31 @@ Keep the image in the deployed artifact when changing the build. After updating
 it, check the raw HTML and image response as a crawler; Discord and other services
 may cache earlier previews. ENS/IPFS snapshots need a separate site publication;
 metadata alone does not update an existing immutable snapshot.
+# Watch-party billing and fund attribution
+
+The configured Base escrow `0x0B8D553157cCe9cCc596f9433d72Eb09C23F092A` is immutable **legacy v1**:
+$1 per started five minutes, with proportional aired-time refunds. Existing bookings retain those terms.
+The replacement DecentMarket `WatchPartyEscrow` v2 bills
+`max(180, ceil(videoSeconds / 10) * 10)` seconds, then rounds the total price upward once:
+`ceil(billableSeconds * 1_000_000 / 300)` USDC micro-units.
+180 seconds costs $0.60; 300 costs $1; 301 bills 310 seconds and costs $1.033334.
+Positive partial playback uses the same minimum/increments; zero playback refunds everything.
+Actual video/calendar length is not extended to the billable length.
+
+**Not deployed by this change.** Verify a new Base contract, preserve the 50/50 Playback/Top10 router,
+and drain all legacy held bookings before switching the worker's `WATCH_PARTY_ESCROW_ADDRESS` and
+`WATCH_PARTY_PRICING_VERSION=2` together with the site's escrow address. Retain the old address/store
+for recovery; do not point a new settlement worker at old records. Quotes check the contract price;
+the browser uses the worker's pricing version, checks address/price before approval, and records
+the payer, contract, version, billable duration and paid amount with the schedule.
+
+Fund evidence retains the canonical `FundFunded.funder` contract. Only matched settlement-receipt
+legs (router, token, fund, amount, log ordering), checked against `bookings(bookingId)` at the settlement
+block, add `originalPayer` and a payer → watch-party contract → recipient-fund route. Missing or
+unmatched evidence says “Original payer unavailable” and retries on refresh without rescanning history.
+Neither the settlement transaction sender nor `tx.origin` is treated as the donor.
+
+Reuse: adapted the MIT DecentMarket `contracts/WatchPartyEscrow.sol` / `priceFor` and `settle`
+(main `f7cb337`, deployed donor record `6fc1c7e`), and the receiving app's receipt-correlated
+`discord-bot/fund-ledger.js::classifySource`. Canopy's `fund-ledgers` offer is a discovery lead,
+not live integration evidence; no public inventory synchronization is claimed.

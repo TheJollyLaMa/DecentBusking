@@ -84,7 +84,20 @@ export function normalizeWatchPartyFields(event) {
   const videoTitle = String(event.videoTitle || '').trim();
   if (!video || !Number.isInteger(videoSeconds) || videoSeconds < 1 || videoSeconds > WATCH_PARTY_MAX_VIDEO_SECONDS ||
     !videoTitle || videoTitle.length > 200) throw new Error('Invalid watch party video');
-  return { ...video, videoTitle, videoSeconds };
+  let watchPartyPayment;
+  if (event.watchPartyPayment !== undefined) {
+    const payment = event.watchPartyPayment;
+    if (!payment || !/^0x[0-9a-f]{64}$/i.test(payment.bookingId || '') ||
+        !/^0x[0-9a-f]{64}$/i.test(payment.bookingTx || '') ||
+        !/^0x[0-9a-f]{40}$/i.test(payment.payer || '') ||
+        !/^0x[0-9a-f]{40}$/i.test(payment.escrowAddress || '') ||
+        ![1, 2].includes(payment.pricingVersion) || !Number.isInteger(payment.billableSeconds) ||
+        payment.billableSeconds < videoSeconds || payment.billableSeconds > WATCH_PARTY_MAX_VIDEO_SECONDS ||
+        !/^[1-9][0-9]*$/.test(payment.amountUnits || '')) throw new Error('Invalid watch party payment metadata');
+    const { bookingId, bookingTx, payer, escrowAddress, pricingVersion, billableSeconds, amountUnits } = payment;
+    watchPartyPayment = { bookingId, bookingTx, payer, escrowAddress, pricingVersion, billableSeconds, amountUnits };
+  }
+  return { ...video, videoTitle, videoSeconds, ...(watchPartyPayment ? { watchPartyPayment } : {}) };
 }
 
 const live = event => event?.type === WATCH_PARTY_TYPE && event.status !== 'cancelled';
