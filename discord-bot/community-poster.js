@@ -38,10 +38,13 @@ const showTime = ms => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New
 
 /** Facts only — copy never invents campaigns or shows. */
 export async function collectPosterDigest({ date, subject = 'busking', getPromotions, getLiveBookings,
-  fetchImpl = fetch, githubToken = '', now = Date.now(), hidden = [] }) {
+  fetchImpl = fetch, githubToken = '', now = Date.now(), hidden = [], strict = false }) {
   const weekStart = Date.parse(newYorkInputToUtc(`${date}T00:00`));
   const weekEnd = weekStart + 7 * DAY;
-  const settle = async promise => { try { return await promise; } catch { return null; } };
+  const settle = async promise => {
+    if (strict) return promise;
+    try { return await promise; } catch { return null; }
+  };
   const [promotions, bookings] = await Promise.all([settle(getPromotions?.()), settle(getLiveBookings?.())]);
   const eligible = (promotions?.campaigns || [])
     .filter(c => c.status === 'published' && Date.parse(c.endsAt) > now && !/\btest\b/i.test(c.title || ''))
@@ -62,7 +65,11 @@ export async function collectPosterDigest({ date, subject = 'busking', getPromot
   const search = await settle(fetchImpl(`https://api.github.com/search/issues?per_page=50&q=${encodeURIComponent(query)}`, {
     headers: { accept: 'application/vnd.github+json', 'user-agent': 'decentbusking-poster',
       ...(githubToken ? { authorization: `Bearer ${githubToken}` } : {}) }, signal: AbortSignal.timeout(15_000),
-  }).then(r => r.ok ? r.json() : null));
+  }).then(r => {
+    if (r.ok) return r.json();
+    if (strict) throw new Error(`GitHub weekly update lookup failed (${r.status})`);
+    return null;
+  }));
   const work = (search?.items || []).map(item => ({ title: clean(item.title, 90),
     repo: String(item.repository_url || '').split('/').pop() || 'DecentBusking' }));
   const repos = Object.entries(work.reduce((acc, item) => ({ ...acc, [item.repo]: (acc[item.repo] || 0) + 1 }), {}))
