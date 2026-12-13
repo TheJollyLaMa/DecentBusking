@@ -61,7 +61,7 @@ export function mountProjectArt(dialog, { people, draft, saveLibrary, place, app
         <label>Project ENS<input data-project-ens maxlength="255"></label>
         <label>Library release<input data-project-release maxlength="80" placeholder="v1"></label></div>
       <label>Style guidance<textarea data-project-style rows="3" maxlength="1500" placeholder="Palette, mood, camera movement, and how your logos must be treated"></textarea></label>
-      <p class="ads-meta">Credits are declarations, not a license. Keep logos as original image layers for exact lettering; AI can distort them. Folder SVGs become PNGs for video. Hidden, unsupported and retired Artizen/banyan files are excluded.</p>
+      <p class="ads-meta">Credits are declarations, not a license. Keep logos as original image layers for exact lettering; AI can distort them. Folder SVGs become PNGs for video.</p>
       <div class="ads-scenes" data-project-images></div>
       <div class="ads-row"><button type="button" class="ads-btn" data-project-place>Place selected on empty beats</button>
         <button type="button" class="ads-btn ads-ghost" data-project-style-use>Use this style</button>
@@ -142,7 +142,8 @@ export function mountProjectArt(dialog, { people, draft, saveLibrary, place, app
   }));
   $('[data-project-publish]').addEventListener('click', () => void run(async () => {
     if (!library) throw new Error('Load project artwork first');
-    const selected = chosen().map(credited);
+    const selectedEntries = chosen();
+    const selected = selectedEntries.map(credited);
     if (!selected.length) throw new Error('Select at least one image');
     const m = normalizeProjectArt({ ...library.manifest, project: { ...library.manifest.project,
       name: $('[data-project-name]').value, ens: $('[data-project-ens]').value },
@@ -160,13 +161,26 @@ export function mountProjectArt(dialog, { people, draft, saveLibrary, place, app
         delete original.file;
       });
     }
-    m.assets = selected;
+    const seen = new Set(), unique = [];
+    let duplicateCount = 0;
+    for (const [index, asset] of selected.entries()) {
+      if (seen.has(asset.uri)) {
+        const entryIndex = entries.indexOf(selectedEntries[index]);
+        const checkbox = root.querySelector(`[data-project-selected="${entryIndex}"]`);
+        if (checkbox) checkbox.checked = false;
+        duplicateCount++;
+        continue;
+      }
+      seen.add(asset.uri);
+      unique.push(asset);
+    }
+    m.assets = unique;
     const manifest = normalizeProjectArt(m);
     status('Pinning the versioned art and style manifest...');
     const uri = await uploader(new File([JSON.stringify(manifest, null, 2)], 'project-art.json', { type: 'application/json' }));
     if (!await saveLibrary({ source: manifest.project.ens || uri, uri, manifest })) return;
     sync();
-    status('Library pinned. Review its ENS pointer in Canopy; no ENS transaction was sent.');
+    status(`Library pinned.${duplicateCount ? ` ${duplicateCount} exact duplicate image${duplicateCount === 1 ? '' : 's'} omitted.` : ''} Review its ENS pointer in Canopy; no ENS transaction was sent.`);
   }));
   $('[data-project-images]').addEventListener('click', event => {
     const button = event.target.closest('[data-project-palette]');

@@ -27,6 +27,8 @@ local project checkout. Hidden files, non-images and retired Artizen/banyan/Seas
 paths are excluded. Review the checkboxes before **Pin selected library publicly**.
 Each image has a fixed-size checkbox and a clickable filename row; long filenames
 wrap, selected cards have a gold border, and keyboard users can toggle with Space.
+Identical image content is included once in the published manifest, with repeated
+cards deselected and the number omitted reported in the status.
 Up to 64 images, 20 MB each; SVGs are rasterized to PNG. Existing owner-authorized
 upload batches cover up to 20 images per signature, followed by the manifest upload.
 This is not an automatic scan or publication of a repository. Keep exact logos as
