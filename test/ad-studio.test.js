@@ -355,7 +355,8 @@ test('credits are editable, name the AI tools actually used, and their style dec
   assert.equal(creditArtPrompt({ ...draft('wild'), rollingCredits: false }), '', 'credits off keeps the art text-free');
 
   const rendered = [];
-  const { s } = await studio(t, { render: async options => { rendered.push(options); await writeFile(options.out, 'mp4');
+  const { s } = await studio(t, { burnCredits: async () => true,
+    render: async options => { rendered.push(options); await writeFile(options.out, 'mp4');
     return { bytes: 3, seconds: 9, takeSeconds: {}, stem: false, plan: { D: 9, beats: [] } }; } });
   let ad = await s.command({ action: 'new' });
   ad = await s.command({ action: 'save', id: ad.id, draft: { production: { ...ad.production, creditStyle: 'untamed', creditText: 'Wild thanks' } } });
