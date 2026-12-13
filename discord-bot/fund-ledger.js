@@ -2,7 +2,7 @@ import { Contract, Interface, id } from 'ethers';
 import { DEVERT_QUEUE_ABI, devertQueueAbi } from '../js/devert-queue.mjs';
 import { BASE_USDC_ADDRESS, configuredSettlementFunds } from '../js/settlement-funds.mjs';
 import { normalizeKnownAddress } from '../js/known-addresses.mjs';
-import { WATCH_PARTY_ESCROW_ABI, WATCH_PARTY_LEGACY_ESCROW } from '../js/watch-party-booking.mjs';
+import { WATCH_PARTY_ESCROW_ABI, WATCH_PARTY_LEGACY_ESCROW, watchPartyEscrowAbi } from '../js/watch-party-booking.mjs';
 
 const FUND_EVENT_ABI = [
   'event FundFunded(bytes32 indexed fundId, address indexed asset, address indexed funder, uint256 amount)',
@@ -70,7 +70,7 @@ export function createFundLedger({
   const watchPartyAddresses = new Set([WATCH_PARTY_LEGACY_ESCROW,
     normalizeAddress(config.watchPartyEscrowAddress)].filter(Boolean));
   const watchPartyReaders = new Map([...watchPartyAddresses].map(address =>
-    [address, new Contract(address, WATCH_PARTY_ESCROW_ABI, provider)]));
+    [address, new Contract(address, watchPartyEscrowAbi(address === WATCH_PARTY_LEGACY_ESCROW ? 1 : config.watchPartyPricingVersion), provider)]));
   const paidAdQueues = new Map();
   const legacyAdAddress = '0x9ebf98367319e6c8b15b5517d808ccfeb3ddda61';
   paidAdQueues.set(legacyAdAddress, new Contract(legacyAdAddress, devertQueueAbi(1), provider));

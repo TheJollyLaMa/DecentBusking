@@ -24,7 +24,7 @@ test('watch party price and booking rules', async () => {
   assert.match(watchPartyBookingRuleError({ startUtc: at(15 * 86400_000), videoSeconds: 600 }, NOW), /14 days/);
 });
 
-async function harness({ events = [], pricingVersion = 1, contractVersion = pricingVersion } = {}) {
+async function harness({ events = [], pricingVersion = 1, contractVersion = pricingVersion, unitPrice = 1_000_000 } = {}) {
   const { ethers } = require('../discord-bot/node_modules/ethers');
   const { WATCH_PARTY_ESCROW_ABI, watchPartyVideoKey, watchPartyPriceUnits } = await import('../js/watch-party-booking.mjs');
   const { createWatchPartyBookings } = await import('../discord-bot/watch-party-bookings.js');
@@ -34,7 +34,8 @@ async function harness({ events = [], pricingVersion = 1, contractVersion = pric
   const settled = [];
   const escrow = {
     paused: async () => false,
-    priceFor: async seconds => BigInt(watchPartyPriceUnits(seconds, contractVersion)),
+    priceFor: async seconds => BigInt(watchPartyPriceUnits(seconds, contractVersion, unitPrice)),
+    unitPrice: async () => BigInt(unitPrice),
     pricingVersion: async () => BigInt(contractVersion),
     heldBookings: async () => [...onchain].filter(([, b]) => b.status === 1n).map(([id]) => id),
     bookings: async id => onchain.get(id.toLowerCase()) || { payer: ethers.ZeroAddress, startAt: 0n, videoSeconds: 0n,
@@ -46,7 +47,7 @@ async function harness({ events = [], pricingVersion = 1, contractVersion = pric
   const pay = (quote, txHash) => {
     const videoHash = ethers.id(watchPartyVideoKey(quote.youtubeId));
     onchain.set(quote.bookingId, { payer: quote.payer, startAt: BigInt(quote.startAt), videoSeconds: BigInt(quote.videoSeconds),
-      amount: BigInt(quote.amountUnits), videoHash, status: 1n });
+      amount: BigInt(quote.amountUnits), videoHash, status: 1n, unitPrice: quote.unitPrice });
     const log = iface.encodeEventLog('WatchPartyBooked', [quote.bookingId, quote.payer, videoHash, quote.startAt,
       quote.videoSeconds, quote.amountUnits]);
     receipts.set(txHash, { status: 1, logs: [{ address: ESCROW, ...log }] });
@@ -59,7 +60,8 @@ async function harness({ events = [], pricingVersion = 1, contractVersion = pric
     restore: async () => stored, save: async value => { stored = JSON.parse(JSON.stringify(value)); return 'ipfs://state'; },
     getSchedule: () => schedule, saveSchedule: async ({ events: next }) => { schedule.events = next; },
     log: { warn() {} } });
-  return { service, signer, schedule, settled, pay, onchain, setClock: value => { clock = value; } };
+  return { service, signer, schedule, settled, pay, onchain, setClock: value => { clock = value; },
+    setUnitPrice: value => { unitPrice = value; } };
 }
 
 test('paid watch party is signed, booked onto the calendar and settled for the seconds that aired', async () => {
@@ -90,7 +92,7 @@ test('paid watch party is signed, booked onto the calendar and settled for the s
 
 test('v2 quote, payment and immutable calendar metadata agree without extending the actual video', async () => {
   const { ethers } = require('../discord-bot/node_modules/ethers');
-  const { WATCH_PARTY_BOOKING_TYPES, watchPartyBookingDomain } = await import('../js/watch-party-booking.mjs');
+  const { WATCH_PARTY_V2_BOOKING_TYPES, watchPartyBookingDomain } = await import('../js/watch-party-booking.mjs');
   for (const [seconds, billableSeconds, amountUnits] of [[90, 180, '600000'], [301, 310, '1033334']]) {
     const h = await harness({ pricingVersion: 2 });
     const quote = await h.service.quote({ payer: PAYER, youtubeId: VIDEO, videoTitle: 'Precise price',
@@ -98,14 +100,17 @@ test('v2 quote, payment and immutable calendar metadata agree without extending 
     assert.equal(quote.amountUnits, amountUnits);
     assert.equal(quote.billableSeconds, billableSeconds);
     assert.equal(quote.pricingVersion, 2);
-    assert.equal(ethers.verifyTypedData(watchPartyBookingDomain(ESCROW, 2), WATCH_PARTY_BOOKING_TYPES, quote,
+    assert.equal(ethers.verifyTypedData(watchPartyBookingDomain(ESCROW, 2), WATCH_PARTY_V2_BOOKING_TYPES, quote,
       quote.signature), h.signer.address);
     h.pay(quote, `0x${'55'.repeat(32)}`);
+    h.setUnitPrice(1_500_000);
     const record = await h.service.confirm({ txHash: `0x${'55'.repeat(32)}`, youtubeId: VIDEO });
     const event = h.schedule.events.find(item => item.id === record.eventId);
     assert.equal(event.videoSeconds, seconds);
     assert.equal(event.watchPartyPayment.amountUnits, amountUnits);
     assert.equal(event.watchPartyPayment.billableSeconds, billableSeconds);
+    assert.equal(event.watchPartyPayment.unitPrice, 1_000_000, 'saved terms use the paid rate');
+    assert.equal((await h.service.publicState()).unitPrice, 1_500_000, 'new quotes use the active rate');
     assert.equal(record.escrowAddress, ESCROW);
   }
   const mismatched = await harness({ pricingVersion: 2, contractVersion: 1 });

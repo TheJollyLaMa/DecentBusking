@@ -1545,6 +1545,7 @@ async function main() {
     config: { ...payrollAssets, devertContractAddress: process.env.DEVERT_CONTRACT_ADDRESS,
       devertQueueContractAddress: process.env.DEVERT_QUEUE_CONTRACT_ADDRESS,
       watchPartyEscrowAddress: process.env.WATCH_PARTY_ESCROW_ADDRESS,
+      watchPartyPricingVersion: Number(process.env.WATCH_PARTY_PRICING_VERSION || 1),
       devertQueueVersion: Number(process.env.DEVERT_QUEUE_VERSION || 1) },
     getWeeklyPayflow: () => payflow.getState(),
     readDevertState: () => readDevertState?.(),

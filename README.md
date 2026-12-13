@@ -1077,15 +1077,19 @@ metadata alone does not update an existing immutable snapshot.
 
 The configured Base escrow `0x0B8D553157cCe9cCc596f9433d72Eb09C23F092A` is immutable **legacy v1**:
 $1 per started five minutes, with proportional aired-time refunds. Existing bookings retain those terms.
-The replacement DecentMarket `WatchPartyEscrow` v2 bills
+The replacement DecentMarket `WatchPartyEscrow` v2 starts at $1 per five minutes. It bills
 `max(180, ceil(videoSeconds / 10) * 10)` seconds, then rounds the total price upward once:
-`ceil(billableSeconds * 1_000_000 / 300)` USDC micro-units.
+`ceil(billableSeconds * unitPrice / 300)` USDC micro-units.
 180 seconds costs $0.60; 300 costs $1; 301 bills 310 seconds and costs $1.033334.
 Positive partial playback uses the same minimum/increments; zero playback refunds everything.
 Actual video/calendar length is not extended to the billable length.
+In **Admin Community Calendar → Watch-party rate**, the escrow owner can save a new Base USDC
+rate per five minutes with one wallet transaction. The contract rejects stale quotes without
+charging the payer and uses each paid booking's locked rate for settlement and refunds.
 
-**Not deployed by this change.** Verify a new Base contract, preserve the 50/50 Playback/Top10 router,
-and drain all legacy held bookings before switching the worker's `WATCH_PARTY_ESCROW_ADDRESS` and
+Verify the new Base contract, preserve the 50/50 Playback/Top10 router, and pause new legacy bookings
+before checking again that `heldBookings()` is empty. Do not cut over during a paid song or watch party.
+Then switch the worker's `WATCH_PARTY_ESCROW_ADDRESS` and
 `WATCH_PARTY_PRICING_VERSION=2` together with the site's escrow address. Retain the old address/store
 for recovery; do not point a new settlement worker at old records. Quotes check the contract price;
 the browser uses the worker's pricing version, checks address/price before approval, and records
