@@ -361,6 +361,6 @@ test('credits are editable, name the AI tools actually used, and their style dec
   ad = await s.command({ action: 'save', id: ad.id, draft: { production: { ...ad.production, creditStyle: 'untamed', creditText: 'Wild thanks' } } });
   assert.deepEqual([ad.production.creditStyle, ad.production.creditText], ['untamed', 'Wild thanks']);
   await s.command({ action: 'render', id: ad.id });
-  assert.equal(rendered[0].creditsText, '', 'untamed credits live only in the art, not the ticker');
+  assert.equal(rendered[0].creditsText, 'Wild thanks', 'the readable ticker rolls in every style, even untamed');
   await assert.rejects(s.command({ action: 'save', id: ad.id, draft: { production: { ...ad.production, creditStyle: 'chaos' } } }), /credits/);
 });

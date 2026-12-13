@@ -486,8 +486,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
 
   async function renderCut(draft, { preview = false, beatId = null } = {}) {
     if (!draft.music?.cid) throw new Error('Choose the song first');
-    const ticker = (CREDIT_STYLES[draft.production.creditStyle] || CREDIT_STYLES.readable).ticker;
-    const creditsText = !preview && draft.rollingCredits && ticker ? adCreditText(draft) : '';
+    const creditsText = !preview && draft.rollingCredits ? adCreditText(draft) : '';
     if (creditsText && !await (creditsBurn ??= burnCredits())) {
       throw new Error("This worker's ffmpeg cannot draw text; turn off rolling credits or install ffmpeg with libfreetype");
     }

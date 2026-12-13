@@ -79,7 +79,7 @@ function studioDialog() {
         <div class="ads-cues" data-credit-tools hidden>
           <label>Credits text ${i('Leave empty for automatic credits: everyone above, plus ElevenLabs and Runway once they have voiced or painted something. Type here to write your own.')}
             <textarea data-cue="creditText" rows="2" maxlength="600"></textarea></label>
-          <label>Credits style ${i('How wild the credits may go inside the Runway art, separate from the scene direction. Readable: clean ticker, no lettering in the art. Flourish: a legible lettered ribbon painted into each scene. Wild: the words grow through the forest. Untamed: credits live only in the art; the minted DVert still lists everyone. Applies to scenes painted from now on.')}
+          <label>Credits style ${i('How wild the credits may go inside the Runway art, separate from the scene direction. Readable: clean ticker, no lettering in the art. Flourish: a legible lettered ribbon painted into each scene. Wild: the words grow through the forest. Untamed: the words become part of the world, legibility optional. In every style the clean ticker still rolls along the bottom. Applies to scenes painted from now on.')}
             <select data-cue="creditStyle">${Object.entries(CREDIT_STYLES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select></label>
         </div>
         <div class="ads-credit-preview" data-credit-preview aria-label="Credit strip preview" hidden><span></span></div>
@@ -343,7 +343,7 @@ export function mountAdStudio(button) {
     video.hidden = !cut;
     if (cut && video.getAttribute('src') !== `${service()}${cut.url}`) video.src = `${service()}${cut.url}`;
     $('[data-cut-meta]').innerHTML = !cut ? 'The final cut renders on the worker in a few minutes; no AI credits.'
-      : `${cut.seconds}s · credits ${cut.credits ? 'rolling' : current.rollingCredits && current.production.creditStyle === 'untamed' ? 'in the art' : 'off'} · ${(cut.bytes / 1048576).toFixed(1)} MB` +
+      : `${cut.seconds}s · credits ${cut.credits ? 'rolling' : 'off'} · ${(cut.bytes / 1048576).toFixed(1)} MB` +
         (cut.stretched?.length ? ` · stretched ${cut.stretched.map(s => `${beatName(s.id)} +${s.by}s`).join(', ')}` : '') +
         (cut.stemUrl ? ` · <a href="${service()}${cut.stemUrl}" download>narration stem</a>` : '') +
         (cut.stale ? ' · ⚠️ edited since this render; render again to include the changes' : '');

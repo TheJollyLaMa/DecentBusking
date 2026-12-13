@@ -39,14 +39,14 @@ export function rollingAdCreditText(value) {
   return value.collaborators.map(person => `${person.role}: ${person.name}${person.ens ? ` (${person.ens})` : ''}`).join('  •  ');
 }
 
-/** How far the credits may go wild in Runway's art; the clean burned-in ticker stays on except when untamed. */
+/** How far the credits may go wild in Runway's art. The clean burned-in ticker always rolls too, so every style stays readable. */
 export const CREDIT_STYLES = Object.freeze({
-  readable: { label: 'Readable', ticker: true, art: '' },
-  flourish: { label: 'Flourish', ticker: true,
+  readable: { label: 'Readable', art: '' },
+  flourish: { label: 'Flourish',
     art: text => `Along the bottom edge, a hand-lettered ribbon woven from the scenery itself reads "${text}"; keep it legible.` },
-  wild: { label: 'Wild', ticker: true,
+  wild: { label: 'Wild',
     art: text => `Let the words "${text}" grow wild through the scene as vines, fireflies and glowing letters; partly legible is fine.` },
-  untamed: { label: 'Untamed', ticker: false,
+  untamed: { label: 'Untamed',
     art: text => `The words "${text}" are alive in this world: carved, bloomed and flown by the scenery itself, legibility optional.` },
 });
 
