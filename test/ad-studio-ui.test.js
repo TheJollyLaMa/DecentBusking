@@ -47,9 +47,15 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
         return;
       }
       if (url.pathname === '/pin') {
-        for await (const chunk of req) void chunk;
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const filename = Buffer.concat(chunks).toString('latin1').match(/filename="([^"]+)"/)?.[1];
+        const duplicateCid = 'bafkreidnftk6k43uhi6cjlmjukgpqdswpuqpoj633g6ax4d6cmukp57lxq';
+        const cid = ['canopy-supporter-copy.png', 'canopy-supporter-v0.1.0-front-with-a-long-descriptive-artwork-filename.png'].includes(filename)
+          ? duplicateCid
+          : filename === 'logo.png' ? 'QmS3cQE9PmfXR6aW7hovbomEic3qb57S8iK2jrF6uCWQki' : pinnedCids[pins++];
         res.setHeader('content-type', 'application/json');
-        res.end(JSON.stringify({ cid: pinnedCids[pins++] })); return;
+        res.end(JSON.stringify({ cid })); return;
       }
       if (url.pathname === '/api/ad-studio') {
         let raw = '';
@@ -167,12 +173,14 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   assert.equal(saved.collaborators[1].files[0].uri, `ipfs://${normalizeMediaCid(seed)}`);
   const folder = join(dir, 'brand-images');
   await fs.mkdir(folder);
+  await fs.writeFile(join(folder, 'canopy-supporter-copy.png'), imageBytes);
   await fs.writeFile(join(folder, 'canopy-supporter-v0.1.0-front-with-a-long-descriptive-artwork-filename.png'), imageBytes);
   await fs.writeFile(join(folder, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="gold"/></svg>');
   await fs.writeFile(join(folder, 'Artizen-tree.png'), imageBytes);
   await fs.writeFile(join(folder, 'README.md'), 'Not a public image');
   await page.locator('[data-project-folder]').setInputFiles(folder);
-  await page.waitForFunction(() => document.querySelectorAll('[data-project-selected]').length === 2);
+  await page.waitForFunction(() => document.querySelectorAll('[data-project-selected]').length === 3);
+  assert.doesNotMatch(await page.locator('[data-project-art]').innerText(), /Hidden, unsupported and retired Artizen\/banyan files are excluded/);
   for (const width of [1024, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     const gallery = page.locator('[data-project-images]');
@@ -195,7 +203,7 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
       await checkbox.press('Space');
       assert.equal(await checkbox.isChecked(), checked, 'Space restores selection without changing other artwork');
     }
-    assert.equal(await gallery.locator('input:checked').count(), 2);
+    assert.equal(await gallery.locator('input:checked').count(), 3);
   }
   await page.setViewportSize({ width: 1024, height: 900 });
   await page.locator('[data-project-credit]').selectOption('TheJollyLaMa');
@@ -204,6 +212,9 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   await page.locator('[data-project-style]').fill('Keep the gold logo intact.\nSlow green camera moves.');
   await page.locator('[data-project-publish]').click();
   await waitForArt(page.getByRole('link', { name: 'Review ENS art record in Canopy' }));
+  assert.match(await page.locator('[data-project-status]').innerText(), /1 exact duplicate image omitted/);
+  assert.equal(await page.locator('[data-project-images] input:checked').count(), 2, 'the repeated content is visibly deselected');
+  assert.equal(await page.locator('[data-project-publish]').isEnabled(), true, 'Pin is usable after duplicate handling');
   assert.equal(uploads.find(input => input.files).files.every(file => file.type === 'image/png'), true, 'SVG is rasterized before batch authorization');
   assert.equal(uploads.filter(input => input.files).length, 1, 'one image-batch authorization, not a signature per image');
   await page.locator('[data-project-place]').click();
