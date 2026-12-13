@@ -1642,7 +1642,7 @@ export function createWorkerRequestHandler({
       }
       if (requestUrl.pathname.startsWith('/api/ad-studio')) {
         if (!adStudio) throw new Error('The DVert ad studio is not configured');
-        const mediaMatch = requestUrl.pathname.match(/^\/api\/ad-studio\/(?:audio|media)\/([0-9a-f]{12}-[0-9a-f]{8}\.(?:mp3|png|jpg|mp4))$/);
+        const mediaMatch = requestUrl.pathname.match(/^\/api\/ad-studio\/(?:audio|media)\/([0-9a-f]{12}-[0-9a-f]{8}\.(?:mp3|png|jpg|mp4|m4a))$/);
         if (request.method === 'GET' && mediaMatch) {
           const file = await adStudio.media(mediaMatch[1]);
           if (!file) { sendJson(response, 404, { error: 'Clip not found' }, '*'); return; }
@@ -1674,6 +1674,7 @@ export function createWorkerRequestHandler({
           const action = String(body.action || 'inbox');
           const result = action === 'inbox' ? {} : action === 'voices' ? { voices: await adStudio.voices() }
             : { draft: await adStudio.command({ action, id: body.id, voiceId: body.voiceId, sceneNote: body.sceneNote,
+              beatId: body.beatId, template: body.template, mode: body.mode, file: body.file, seconds: body.seconds,
               draft: body.draft && typeof body.draft === 'object' ? body.draft : undefined }) };
           sendJson(response, 200, { session, ...result, inbox: await adStudio.inbox() }, corsOrigin);
           return;

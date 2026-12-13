@@ -219,6 +219,39 @@ export async function generateRunwayArt({ apiKey, promptText, ratio = '1080:1440
   throw new Error(`Runway task ${id} timed out`);
 }
 
+/** gen4_turbo image-to-video: 5 credits per second, 2–10 s, 1280×720. */
+export const RUNWAY_CREDITS_PER_VIDEO_SECOND = 5;
+
+export async function generateRunwayVideo({ apiKey, promptImage, promptText, seconds = 5, fetchImpl = fetch, tags = [],
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeoutMs = 480_000, reserve = 150 }) {
+  const duration = Math.min(10, Math.max(2, Math.round(seconds)));
+  const headers = { authorization: `Bearer ${apiKey}`, 'x-runway-version': RUNWAY_VERSION, 'content-type': 'application/json' };
+  const balance = await readRunwayBalance({ apiKey, fetchImpl });
+  if (balance < reserve + duration * RUNWAY_CREDITS_PER_VIDEO_SECOND) throw new Error(`Runway credits (${balance}) would dip under the ${reserve}-credit reserve`);
+  const start = await fetchImpl(`${RUNWAY_API}/image_to_video`, { method: 'POST', signal: AbortSignal.timeout(60_000),
+    headers: tags.length ? { ...headers, 'x-runway-tags': tags.join(',') } : headers,
+    body: JSON.stringify({ model: 'gen4_turbo', promptImage, promptText: clean(promptText, 1000), ratio: '1280:720', duration }) });
+  if (!start.ok) throw new Error(`Runway rejected the animation (${start.status}): ${clean(await start.text(), 200)}`);
+  const { id } = await start.json();
+  if (!id) throw new Error('Runway did not return a task id');
+  for (const deadline = Date.now() + timeoutMs; Date.now() < deadline;) {
+    await sleep(5000);
+    const poll = await fetchImpl(`${RUNWAY_API}/tasks/${encodeURIComponent(id)}`, { headers, signal: AbortSignal.timeout(20_000) });
+    if (!poll.ok) continue;
+    const task = await poll.json();
+    if (task.status === 'SUCCEEDED') {
+      const video = await fetchImpl(task.output?.[0], { signal: AbortSignal.timeout(120_000) });
+      if (!video.ok) throw new Error('Runway video download failed');
+      const bytes = Buffer.from(await video.arrayBuffer());
+      const balanceAfter = await readRunwayBalance({ apiKey, fetchImpl }).catch(() => null);
+      return { taskId: id, bytes, seconds: duration,
+        creditsSpent: balanceAfter == null ? duration * RUNWAY_CREDITS_PER_VIDEO_SECOND : Math.max(0, balance - balanceAfter) };
+    }
+    if (['FAILED', 'CANCELLED'].includes(task.status)) throw new Error(`Runway task ${task.status}: ${clean(task.failure, 160)}`);
+  }
+  throw new Error(`Runway task ${id} timed out`);
+}
+
 let fontCss;
 async function posterFonts() {
   fontCss ||= (async () => {
@@ -602,6 +635,17 @@ export function createCommunityPoster({ dir = defaultPosterDir(), getPromotions,
       const poster = state.posters[date];
       if (poster?.status !== 'approved' || !poster.current) return null;
       return { file: join(dir, `${poster.current}.png`), copy: poster.copy, digest: poster.digest };
+    },
+    /** The newest poster that was approved or went out, for DVert finales. */
+    async latestImage() {
+      await ready;
+      for (const date of Object.keys(state.posters).sort().reverse()) {
+        const poster = state.posters[date];
+        const id = poster.status === 'posted' ? poster.revisedFrom || poster.current : poster.status === 'approved' ? poster.current : null;
+        if (!id) continue;
+        try { return { date, bytes: await readFile(join(dir, `${id}.png`)), title: poster.copy?.headline || poster.copy?.title || '' }; } catch {}
+      }
+      return null;
     },
     async markPosted(date, messageId) {
       await ready;
