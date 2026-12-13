@@ -62,6 +62,22 @@ and visuals are pinned for the mint submission; a mixed narration stem is not at
 to the last-selected narrator when multiple people spoke. Every edit must be saved and
 the final cut re-rendered before submitting a stale cut. Campaign purchase remains separate.
 
+**Website buttons** in Direct accepts up to eight HTTPS destinations with labels and optional
+favicon overrides. These are saved with the draft, signed in the mint submission and preserved
+as `adLinks` in the token metadata. DBusk and DMTv match the currently playing media to its
+minted token and show a token-image link to DecentMarket beside the website icons. Ambiguous
+token matches are not guessed. Unavailable favicons show a labelled initial instead.
+The buttons clear when the ad changes/stops; they are player controls, not clickable pixels
+in a downloaded MP4. A token link is not evidence of an active sale listing.
+
+Reuse decision: adapt the existing NFT card's Market URL convention (`js/nft-market-link.mjs`),
+public NFT catalog, radio now-playing events and DMTv station identity. Extend the existing
+signed submission/metadata flow rather than adding an unsigned link registry or favicon proxy.
+Browser checks cover saved/removed destinations, blank new ads, radio/DMTv icon rendering,
+mobile placement and stale lookup cancellation; signature tests reject link tampering.
+The pooled half-supply sale/independent claims and 10% shared royalties are not enabled by
+this change: see DecentMarket #102. The current single-edition mint terms remain unchanged.
+
 ## Bug reports go to GitHub
 
 There is no Discord `/bug-report` command or `BUG_REPORT_GITHUB_TOKEN` setup.

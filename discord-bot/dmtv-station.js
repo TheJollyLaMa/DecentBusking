@@ -66,7 +66,8 @@ export function createDmtvStation({ queue, nextFree, resolveMediaUrl, log = cons
             if ((await readFile(join(dir, 'live.m3u8'), 'utf8')).includes('#EXTINF:') && active) {
               published = true;
               healthy = true;
-              current = { playId, title: track.title, manifest: `/api/dmtv/stream/${playId}/live.m3u8` };
+              current = { playId, title: track.title, manifest: `/api/dmtv/stream/${playId}/live.m3u8`,
+                videoUrl: track.videoUrl || '', isDevert: track.isDevert === true, nftId: track.nftId || null };
             }
           } catch (error) {
             if (error.code !== 'ENOENT') log.warn(`[dmtv] Manifest unavailable: ${error.message}`);

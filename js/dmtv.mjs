@@ -8,6 +8,7 @@ import { dmtvRadioAuthorization } from './dmtv-radio.mjs';
 import { DMTV_ESCROW_ABI, reserveDmtvVideo } from './dmtv-escrow.mjs';
 import { songSplitOwners, songSplitPayeeResolver } from './song-split-wallet.mjs';
 import { initWatchPartyScheduler } from './watch-party-scheduler.mjs';
+import { playingAdNft, renderAdPlaybackLinks } from './ad-playback-links.mjs';
 
 export const DMTV_PRICE_UNITS = 2000000n;
 export const DMTV_CREATOR_UNITS = 1000000n;
@@ -86,7 +87,7 @@ export function dmtvVideoAds(campaigns, nfts, now = Date.now()) {
         !(Date.parse(ad.startedAt) <= now && now < Date.parse(ad.expiresAt)) ||
         (!videoUrl && !archiveMedia.has(key))) return [];
     seen.add(key);
-    return [{ title: ad.title || 'DVert', videoUrl: uri, expiresAt: Date.parse(ad.expiresAt) }];
+    return [{ title: ad.title || 'DVert', videoUrl: uri, isDevert: true, expiresAt: Date.parse(ad.expiresAt) }];
   });
 }
 
@@ -318,6 +319,15 @@ export function initDmtv() {
   let archive = [];
   let ads = [];
   let catalog = [];
+  const advertLinks = byId('dmtv-ad-links');
+  const showAdLinks = detail => {
+    try { renderAdPlaybackLinks(advertLinks, playingAdNft(detail, catalog), cfg); }
+    catch (error) {
+      renderAdPlaybackLinks(advertLinks, null);
+      console.warn('[DMTv] Advert links unavailable:', error.message);
+      status.textContent = 'Advert links unavailable.';
+    }
+  };
   let advertRefresh;
   let adTimer;
   let loadTask;
@@ -393,9 +403,11 @@ export function initDmtv() {
     if (!opened || !started || !isEscrow()) return;
     const currentPlay = escrowState?.station?.current;
     if (!currentPlay) {
+      showAdLinks(null);
       now.textContent = 'Waiting for the shared DMTv stream…';
       return;
     }
+    showAdLinks(currentPlay);
     if (sharedPlayId === currentPlay.playId) return;
     if (!/^\/api\/dmtv\/stream\/[a-f0-9-]{36}\/live\.m3u8$/.test(currentPlay.manifest)) {
       throw new Error('DMTv returned an invalid stream.');
@@ -540,6 +552,7 @@ export function initDmtv() {
   }
 
   function stopMedia() {
+    showAdLinks(null);
     clearTimeout(adTimer);
     player.pause();
     player.hidden = true;
@@ -582,6 +595,7 @@ export function initDmtv() {
     }
     if (current.kind === 'house-ad') return houseBreak();
     player.src = mediaUrl(current.videoUrl, cfg);
+    showAdLinks(current);
     player.hidden = false;
     fallback.hidden = true;
     now.textContent = `${current.kind === 'ad' ? '📢 DVert' : 'Now on DMTv'} · ${current.title}`;
@@ -637,8 +651,12 @@ export function initDmtv() {
       advertRefresh = setInterval(() => { void loadArchive(); void refreshRadio(); }, 60_000);
       if (isEscrow()) sharedTimer = setInterval(syncStation, 4000);
       if (started && current?.kind === 'house-ad') houseBreak();
-      else if (started && current) void player.play().catch(() => { status.textContent = 'Press play on the TV to continue.'; });
+      else if (started && current) {
+        showAdLinks(current);
+        void player.play().catch(() => { status.textContent = 'Press play on the TV to continue.'; });
+      }
     } else {
+      showAdLinks(null);
       player.pause();
       clearTimeout(adTimer);
       clearInterval(advertRefresh);

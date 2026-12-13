@@ -3,6 +3,7 @@
 // Rendered when a user clicks on a floating NFT mesh in the space field.
 
 import { fetchNFTMetaById } from './space.js?v=20261030-ad-cutoff';
+import { nftMarketUrl } from './nft-market-link.mjs';
 import { buildNftShareUrl, nftArtistLabel } from './nft-loader.js?v=20261012-paging';
 import { renderWalletAddress } from './fund-display.mjs?v=20261024-djuke-labels';
 import { returnToRadio } from './radio-sync.js?v=20261030-ad-cutoff';
@@ -483,14 +484,7 @@ async function _playParent(parentTokenId) {
   });
 }
 
-function _marketUrl(nft) {
-  const cfg = window.DecentConfig || {};
-  const url = new URL(cfg.marketUrl || 'https://thejollylama.github.io/DecentMarket/');
-  if (cfg.chainId) url.searchParams.set('chainId', String(cfg.chainId));
-  if (nft.contractAddress || cfg.contractAddress) url.searchParams.set('contract', nft.contractAddress || cfg.contractAddress);
-  if (nft.tokenId != null) url.searchParams.set('tokenId', String(nft.tokenId));
-  return url.toString();
-}
+function _marketUrl(nft) { return nftMarketUrl(nft, window.DecentConfig || {}); }
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 function _shortAddr(addr = '') {

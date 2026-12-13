@@ -2733,6 +2733,7 @@ async function main() {
         ...(track.creatorSplits ? { creatorSplits: track.creatorSplits } : {}),
         requestedAt: track.mintRequestedAt,
         ...(track.adCredits ? { adCredits: track.adCredits } : {}),
+        ...(track.adLinks ? { adLinks: track.adLinks } : {}),
         requestType: 'mint',
       }));
       return mintRequests.concat(

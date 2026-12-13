@@ -35,7 +35,7 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
       }
       if (url.pathname === '/') {
         res.setHeader('content-type', 'text/html');
-        res.end(`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/css/ad-studio.css">
+        res.end(`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/css/styles.css"><link rel="stylesheet" href="/css/ad-studio.css">
           <button id="devert-studio">Studio</button>
           <script>window.DecentConfig={ipfsUploadServiceUrl:location.origin};
           window._wallet={address:${JSON.stringify(STARTER_AD.collaborators[0].wallet)},signer:{signMessage:async()=> 'fixture-only'}};</script>
@@ -89,9 +89,18 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   await page.locator('[data-cue="narrationStyle"]').selectOption('storyteller');
   assert.equal(await page.locator('[data-cue="speed"]').inputValue(), '0.9');
   await page.locator('[data-field="title"]').fill('Our first ad, preserved');
+  await page.getByRole('button', { name: '＋ Website', exact: true }).click();
+  await page.locator('[data-link-url]').fill('https://example.org/canopy');
+  await page.locator('[data-link-label]').fill('Canopy');
+  await page.getByRole('button', { name: '＋ Website', exact: true }).click();
+  await page.locator('[data-ad-link]').last().getByRole('button', { name: 'Remove website' }).click();
+  assert.equal(await page.locator('[data-ad-link]').count(), 1);
   await page.getByRole('button', { name: '＋ New ad', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('[data-field="title"]').value === 'New DVert');
   assert.equal((await studio.inbox()).drafts.find(d => d.id === first.id).title, 'Our first ad, preserved');
+  assert.deepEqual((await studio.inbox()).drafts.find(d => d.id === first.id).adLinks,
+    [{ url: 'https://example.org/canopy', label: 'Canopy' }]);
+  assert.equal(await page.locator('[data-ad-link]').count(), 0, 'new ads do not inherit website destinations');
   assert.equal(await page.locator('.ads-person').count(), 0);
   assert.equal(await page.locator('[data-cue="visualSeedUri"]').inputValue(), '');
   assert.match(await page.locator('[data-credit-preview]').innerText(), /Made with DVert Ad Studio/);
@@ -125,5 +134,39 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   await page.getByRole('button', { name: 'Close studio' }).click();
   await page.getByRole('button', { name: 'Studio', exact: true }).click();
   assert.equal((await studio.inbox()).drafts.length, 3, 'reopening did not create a fourth draft');
+  await page.getByRole('button', { name: 'Close studio' }).click();
+  await page.evaluate(async () => {
+    const { initRadioAdLinks, renderAdPlaybackLinks } = await import('/js/ad-playback-links.mjs');
+    const nft = { tokenId: 7, contractAddress: '0x1111111111111111111111111111111111111111', chainId: 8453,
+      isDevertAd: true, videoUrl: 'ipfs://test-ad', adLinks: [{ url: 'https://example.org/project', label: 'Project' }] };
+    window.stopAdLinks = initRadioAdLinks({ config: { chainId: 8453 }, fetchPage: async () => ({ nfts: [nft], nextOffset: null }) });
+    const tv = document.createElement('nav');
+    tv.id = 'dmtv-ad-links'; tv.className = 'ad-playback-links'; document.body.append(tv);
+    renderAdPlaybackLinks(tv, nft);
+    document.dispatchEvent(new CustomEvent('dbusk-now-playing', { detail: { isDevert: true, ipfsCid: 'test-ad' } }));
+  });
+  await page.locator('#radio-ad-links a').nth(1).waitFor();
+  assert.equal(await page.locator('#radio-ad-links a').count(), 2);
+  assert.match(await page.locator('#radio-ad-links a').first().getAttribute('href'), /chainId=8453.*contract=0x111.*tokenId=7/);
+  assert.equal(await page.locator('#radio-ad-links a').nth(1).getAttribute('href'), 'https://example.org/project');
+  assert.equal(await page.locator('#dmtv-ad-links a').count(), 2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.locator('#radio-ad-links').evaluate(el => el.getBoundingClientRect().right <= innerWidth), true);
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('dbusk-now-playing', { detail: { isDevert: false } })));
+  assert.equal(await page.locator('#radio-ad-links').isVisible(), false);
+  await page.evaluate(async () => {
+    window.stopAdLinks();
+    const { initRadioAdLinks } = await import('/js/ad-playback-links.mjs');
+    let finish;
+    const result = new Promise(resolve => { finish = resolve; });
+    window.stopAdLinks = initRadioAdLinks({ fetchPage: () => result });
+    document.dispatchEvent(new CustomEvent('dbusk-now-playing', { detail: { isDevert: true, ipfsCid: 'test-ad' } }));
+    document.dispatchEvent(new CustomEvent('dbusk-now-playing-stopped'));
+    finish({ nfts: [], nextOffset: null });
+    await result;
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  assert.equal(await page.locator('#radio-ad-links').isVisible(), false, 'a delayed lookup cannot restore links after the ad ends');
+  await page.evaluate(() => window.stopAdLinks());
   assert.deepEqual(errors, []);
 });

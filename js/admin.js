@@ -922,6 +922,7 @@ function _setRadioScheduleStatus(message, isError = false) {
       ...(track.isDevertAd === true ? { isDevertAd: true } : {}),
       ...(track.creatorSplits ? { creatorSplits: track.creatorSplits } : {}),
       ...(track.adCredits ? { adCredits: track.adCredits } : {}),
+      ...(track.adLinks ? { adLinks: track.adLinks } : {}),
       ...(image ? { image } : {}),
       artist: track.recipient,
       creator: track.recipient,

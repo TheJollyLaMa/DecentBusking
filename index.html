@@ -24,15 +24,17 @@
   <title>Decent🦚Busking</title>
   <link rel="icon" type="image/svg+xml" href="./img/hat.svg" />
   <link href="https://fonts.googleapis.com/css2?family=Bungee&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=20261215-watch-party-votes" />
+  <link rel="stylesheet" href="css/styles.css?v=20261213-ad-links" />
   <link rel="stylesheet" href="css/dmtv.css?v=20261217-wp-week" />
-  <link rel="stylesheet" href="css/ad-studio.css?v=20261213-reusable" />
+  <link rel="stylesheet" href="css/ad-studio.css?v=20261213-ad-links" />
   <link rel="stylesheet" href="css/live-audio.css?v=20261116-booth" />
   <link rel="stylesheet" href="css/live-feedback.css?v=20261115-listener-feedback" />
   <link rel="stylesheet" href="css/live-afterparty.css?v=20261117-release-party" />
   <link rel="stylesheet" href="css/issue-helper.css?v=20261118-github-reports" />
   <script type="importmap">
     {"imports":{
+      "./js/dmtv.mjs":"./js/dmtv.mjs?v=20261213-ad-links",
+      "./js/dmtv.mjs?v=20261217-wp-week":"./js/dmtv.mjs?v=20261213-ad-links",
       "./js/mint-submission.js":"./js/mint-submission.js?v=20261212-ad-credits",
       "./js/mint-submission.js?v=20261017-mercury-release":"./js/mint-submission.js?v=20261212-ad-credits",
       "./js/wallet.js":"./js/wallet.js?v=20261203-wallet-toggle",
@@ -280,6 +282,7 @@
       <span class="dmtv-antenna" aria-hidden="true"></span>
       <div class="dmtv-screen-bezel">
         <video id="dmtv-video-player" muted playsinline preload="none" controls hidden aria-label="DMTv current video"></video>
+        <nav id="dmtv-ad-links" class="ad-playback-links" aria-label="Current DMTv advert links" hidden></nav>
         <div id="dmtv-screen-fallback" class="dmtv-screen-fallback">
           <button id="dmtv-play" type="button" disabled>▶ Watch DMTv</button>
         </div>
@@ -1545,7 +1548,7 @@
   <link rel="stylesheet" href="css/content-review.css?v=20261107-flags">
   <script type="module" src="js/content-review-ui.mjs?v=20261107-flags"></script>
   <script type="module" src="js/community-poster-ui.mjs?v=20261209-poster-direction"></script>
-  <script type="module" src="js/ad-studio-ui.mjs?v=20261213-reusable"></script>
+  <script type="module" src="js/ad-studio-ui.mjs?v=20261213-ad-links"></script>
   <script type="module" src="js/dbusker-admin.mjs?v=20261127-dbusker-steward"></script>
 
   <link rel="stylesheet" href="css/payroll-workspace.css?v=20261207-action-trail">
@@ -1558,7 +1561,7 @@
   <script type="module" src="js/fund-tour.mjs?v=20261124-visible-payments"></script>
   <script type="module" src="js/top-ten-board.mjs?v=20261206-fund-return"></script>
   <script type="module" src="js/djuke.mjs?v=20261112-playlist-continuity"></script>
-  <script type="module" src="js/devert-site.mjs?v=20261107-review"></script>
+  <script type="module" src="js/devert-site.mjs?v=20261213-ad-links"></script>
   <script type="module" src="js/creator-profile.mjs?v=profile-authority-1"></script>
   <script type="module" src="js/wallet-migration.mjs?v=profile-authority-1"></script>
   <script type="module" src="js/wallet-migration-admin.mjs?v=profile-authority-1"></script>

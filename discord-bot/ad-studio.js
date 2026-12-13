@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { adCreditText, CREDIT_STYLES, creditArtPrompt, normalizeAdCredits, usedAdRobots } from '../js/ad-credits.mjs';
 import { VOICE_DELIVERIES } from '../js/ad-voice-guide.mjs';
+import { normalizeAdLinks } from '../js/ad-links.mjs';
 import { DEVERT_MAX_AD_SECONDS } from '../js/devert-scheduler.mjs';
 import { audioSeconds, canBurnCredits, renderAdVideo, stillToJpeg } from './ad-render.js';
 import { generateRunwayArt, generateRunwayVideo, readRunwayBalance, RUNWAY_CREDITS_PER_ART,
@@ -376,6 +377,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     take: b.take ? { ...(b.take.file ? { path: join(dir, b.take.file) } : { cid: normalizeMediaCid(b.take.uri) }), seconds: b.take.seconds } : null }));
 
   function applyInput(draft, input) {
+    if (input.adLinks !== undefined) draft.adLinks = normalizeAdLinks(input.adLinks);
     if (input.title !== undefined) draft.title = clean(input.title, 60) || 'Untitled DVert';
     if (input.prompt !== undefined) draft.prompt = clean(input.prompt, 2000);
     if (input.note !== undefined) draft.note = clean(input.note, 400);

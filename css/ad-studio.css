@@ -40,6 +40,11 @@
 .ads-card { display: grid; gap: 10px; padding: 14px; background: #241d0f; border: 1px solid #5a4724; border-radius: 14px; }
 .ads-card h3 { margin: 0; color: #ffe995; font-size: 1rem; }
 .ads-card label { display: grid; gap: 4px; font-size: .82rem; color: #e8dcb8; }
+.ads-link-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 8px; padding: 10px 0; border-bottom: 1px solid #5a4724; }
+.ads-link-row input { min-width: 0; width: 100%; box-sizing: border-box; }
+.ads-link-row details { grid-column: 1 / 3; }
+.ads-link-row [data-remove-link] { grid-column: 3; grid-row: 1 / 3; align-self: center; }
+@media (max-width: 540px) { .ads-link-row { grid-template-columns: minmax(0, 1fr) auto; } .ads-link-row > label, .ads-link-row details { grid-column: 1; } .ads-link-row [data-remove-link] { grid-column: 2; } }
 .ads-next { opacity: .7; border-style: dashed; }
 .ads-next p { margin: 0; font-size: .85rem; color: #c7b98f; }
 .ads-help { position: relative; display: inline-block; }
