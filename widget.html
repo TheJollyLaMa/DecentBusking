@@ -25,7 +25,7 @@
 <p>Standalone radio. Audio starts only when you press Play. Wallet connection is not required.</p>
 <div id="radio"></div>
 <script type="module">
-  import { mount } from './widget.js';
+  import { mount } from './widget.js?v=20261213-broadcast';
   const radio = mount(document.getElementById('radio'), {
     volume: 0.08,
     stations: [{ id: 'wqxr', label: 'WQXR', url: 'https://stream.wqxr.org/wqxr-web' }],

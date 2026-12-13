@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mount } from '../widget/radio-widget.js';
 import { radioMediaUrl, readRadioVotes } from '../js/radio-client.mjs';
+import { catchUpAtBroadcastGap } from '../js/radio-broadcast.mjs';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const cid = 'bafy' + 'a'.repeat(55);
@@ -15,7 +16,7 @@ class Element extends EventTarget {
   constructor(tag, document) {
     super(); this.tagName = tag; this.ownerDocument = document;
     this.attributes = {}; this.dataset = {}; this.children = []; this.textContent = '';
-    this.paused = true; this.duration = 120; this.currentTime = 0;
+    this.paused = true; this.duration = 120; this.currentTime = 0; this.readyState = 4;
   }
   setAttribute(key, value) { this.attributes[key] = String(value); }
   getAttribute(key) { return this.attributes[key]; }
@@ -71,6 +72,116 @@ function setup({ fetchImpl, head, storage = new Map(), options = {} } = {}) {
 }
 async function playing(h) { await flush(); h.button().fire('click'); await flush(); await flush(); }
 const text = h => h.all().map(node => node.textContent).join(' ');
+
+class BroadcastHls {
+  static instances = [];
+  static Events = { ERROR: 'error' };
+  static ErrorTypes = { NETWORK_ERROR: 'network', MEDIA_ERROR: 'media' };
+  static isSupported() { return true; }
+  constructor(config) {
+    this.config = config; this.handlers = new Map(); this.playingDate = new Date(100000);
+    BroadcastHls.instances.push(this);
+  }
+  on(event, handler) { this.handlers.set(event, handler); }
+  loadSource(url) { this.url = url; }
+  attachMedia(audio) { this.audio = audio; }
+  destroy() { this.destroyed = true; }
+}
+const buffered = (programHistory, status = 'ready') => ({
+  selected: true, status, url: `https://edge.example/hls/${'a'.repeat(32)}/index.m3u8`, programHistory,
+});
+
+test('buffered widgets keep one stream across full songs and gongs and vote only on the audible current song', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const h = setup({ options: { hlsLoader: async () => BroadcastHls } });
+  t.after(() => h.controller.destroy());
+  const first = { ...snapshot().nowPlaying, at: 100000, artist: 'artist.eth' };
+  const gap = { at: 110000, playId: 'gap:one', title: 'Gong' };
+  const next = { ...first, at: 120000, playId: 'play-2', title: 'Next song' };
+  h.setCurrent({ ...snapshot(), publicBroadcast: buffered([first, gap, next]) });
+  await playing(h);
+  const engine = BroadcastHls.instances.at(-1);
+  assert.equal(engine.url, buffered([]).url);
+  assert.equal(engine.config.maxLiveSyncPlaybackRate, 1);
+  assert.equal(engine.config.liveMaxLatencyDurationCount, Infinity);
+  assert.equal(h.audio().plays, 1);
+  assert.equal(h.mediaRequests.length, 0, 'broadcast does not fetch individual recordings');
+  assert.equal(h.label('Upvote current track').disabled, false);
+  h.audio().currentTime = 9;
+  h.audio().fire('loadedmetadata');
+  assert.equal(h.audio().currentTime, 9, 'never seek a stream to the latest individual song position');
+  h.setCurrent({ ...snapshot(), nowPlaying: next, publicBroadcast: buffered([first, gap, next]) });
+  t.mock.timers.tick(8000); await flush(); await flush();
+  assert.match(text(h), /A song/);
+  assert.equal(h.audio().plays, 1, 'metadata changes cannot truncate the audible song');
+  assert.equal(h.label('Upvote current track').disabled, true, 'buffered old play is not eligible for current-play voting');
+  engine.playingDate = new Date(115000);
+  t.mock.timers.tick(1000); await flush();
+  assert.match(text(h), /gong/);
+  assert.equal(h.label('Upvote current track').disabled, true);
+  engine.playingDate = new Date(120100);
+  t.mock.timers.tick(1000); await flush();
+  assert.match(text(h), /Next song/);
+  assert.equal(h.label('Upvote current track').disabled, false);
+  assert.equal(h.audio().plays, 1);
+  h.button().fire('click');
+  assert.equal(engine.destroyed, true);
+  assert.equal(h.audio().paused, true);
+});
+
+test('broadcast catch-up is bounded to known gong padding, never either song or an unknown gap', () => {
+  const song = { at: 100000, playId: 'song:one' }, gap = { at: 110000, playId: 'gap:one' };
+  const next = { at: 120000, playId: 'song:two' }, history = [song, gap, next];
+  const audio = { currentTime: 40 }, hls = { latency: 30, liveSyncPosition: 90 };
+  for (const [program, at, entries] of [[song, 105000, history], [next, 120000, history],
+    [gap, 110100, history], [gap, 120000, history], [gap, 115000, [song, gap]]]) {
+    assert.equal(catchUpAtBroadcastGap({ audio, hls, program, at, history: entries }), false);
+    assert.equal(audio.currentTime, 40);
+  }
+  assert.equal(catchUpAtBroadcastGap({ audio, hls, program: gap, at: 115000, history }), true);
+  assert.equal(audio.currentTime, 44.75, 'catch-up ends before the next song begins');
+});
+
+test('transient control failures do not chop a playing recording or fall back from selected broadcast', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  for (const useBroadcast of [false, true]) {
+    const h = setup({ options: { hlsLoader: async () => BroadcastHls } });
+    t.after(() => h.controller.destroy());
+    if (useBroadcast) h.setCurrent({ ...snapshot(), publicBroadcast: buffered([{ ...snapshot().nowPlaying, at: 100000 }]) });
+    await playing(h);
+    const plays = h.audio().plays, src = h.audio().src;
+    h.setOffline();
+    t.mock.timers.tick(8000); await flush(); await flush();
+    assert.equal(h.audio().paused, false);
+    assert.equal(h.audio().plays, plays);
+    assert.equal(h.audio().src, src);
+    assert.equal(h.label('Upvote current track').disabled, true);
+    assert.match(text(h), /unavailable/);
+    h.controller.destroy();
+  }
+});
+
+test('unavailable selected broadcast and late SDK completion fail closed without starting individual songs', async t => {
+  let resolve;
+  const h = setup({ options: { hlsLoader: () => new Promise(done => { resolve = done; }) } });
+  t.after(() => h.controller.destroy());
+  h.setCurrent({ ...snapshot(), publicBroadcast: buffered([]) });
+  await playing(h);
+  h.button().fire('click');
+  resolve(BroadcastHls); await flush();
+  assert.equal(h.audio().plays, undefined);
+  assert.equal(h.audio().paused, true);
+  const bad = setup({ options: { hlsLoader: async () => BroadcastHls } });
+  t.after(() => bad.controller.destroy());
+  bad.setCurrent({ ...snapshot(), publicBroadcast: buffered([], 'unavailable') });
+  await playing(bad);
+  assert.equal(bad.audio().plays, undefined);
+  assert.equal(bad.label('Upvote current track').disabled, true);
+  assert.match(text(bad), /broadcast unavailable/);
+  bad.setCurrent({ ...snapshot(), publicBroadcast: buffered([{ ...snapshot().nowPlaying, at: 100000 }]) });
+  bad.button().fire('click'); await flush(); await flush();
+  assert.equal(bad.audio().plays, 1, 'a fresh Play gesture retries a failed broadcast');
+});
 
 test('the public radio widget preloads the next source, finishes the current play and never replays an ended ID', async t => {
   const h = setup();
