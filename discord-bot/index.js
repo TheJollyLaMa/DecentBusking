@@ -1,6 +1,6 @@
 import { createRadioAnnouncements, deserializeAnnouncements } from './radio-announcements.js';
 import { createCommunityReminder, deserializeCommunityReminders } from './community-reminder.js';
-import { createCommunityPoster } from './community-poster.js';
+import { collectPosterDigest, createCommunityPoster, posterWeek } from './community-poster.js';
 import { createAdStudio } from './ad-studio.js';
 import { createLiveBookings } from './live-bookings.js';
 import { createWatchPartyBookings } from './watch-party-bookings.js';
@@ -2156,8 +2156,15 @@ async function main() {
   communityPoster.ready.catch(error => console.error('[community-poster] Inbox unavailable:', error.message));
   setInterval(() => { void communityPoster.tick().catch(() => {}); }, 10 * 60_000).unref();
   const adStudio = createAdStudio({ openaiApiKey: process.env.OPENAI_API_KEY || '',
+    getTracks: getPlaylist,
     elevenLabsApiKey: process.env.ELEVENLABS_API_KEY || '', runwayApiKey: process.env.RUNWAYML_API_SECRET || '',
-    runwayReserve: Number(process.env.RUNWAY_CREDIT_RESERVE || 150), latestPoster: () => communityPoster.latestImage() });
+    runwayReserve: Number(process.env.RUNWAY_CREDIT_RESERVE || 150), latestPoster: () => communityPoster.latestImage(),
+    getWeeklyFacts: async () => {
+      const { date } = posterWeek();
+      return collectPosterDigest({ date, subject: 'agency',
+        getPromotions: () => promotions?.publicState(), getLiveBookings: () => liveBookings?.getState(),
+        githubToken: process.env.GITHUB_TOKEN || '', strict: true });
+    } });
   adStudio.ready.catch(error => console.error('[ad-studio] Studio unavailable:', error.message));
   const communityReminder = createCommunityReminder({
     store: communityReminderStore, siteUrl: config.siteUrl,

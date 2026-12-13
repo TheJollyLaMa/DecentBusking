@@ -24,6 +24,8 @@ export const BIRD_LEVELS = { birds: 1, bed: 0.5, finale: 0.45, outro: 0.8 };
 const SONG_LEVEL = 0.95;
 const FFMPEG = () => process.env.FFMPEG_PATH || 'ffmpeg';
 export const CREDIT_FONT = fileURLToPath(new URL('./assets/poster-fonts/WorkSans.ttf', import.meta.url));
+const CREDIT_LOGOS = Object.fromEntries(['elevenlabs', 'runway'].map(name =>
+  [name, fileURLToPath(new URL(`../img/ad-credits/${name}.png`, import.meta.url))]));
 const GATEWAYS = ['https://gateway.pinata.cloud/ipfs/', 'https://ipfs.io/ipfs/'];
 const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
 const CACHE_DIR = join(tmpdir(), 'dvert-cache');
@@ -88,7 +90,7 @@ export function planTimeline({ beats, scenes, takeSeconds = {}, posterSeconds = 
 
 /** ffmpeg arguments for a planned timeline; paths come from `files` keyed by scene key / beat id. */
 export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}, scenePaths, creditsTextPath = null,
-  creditChars = 0, out, stemOut = null, size = FINAL_SIZE, window = null, fontPath = CREDIT_FONT }) {
+  creditChars = 0, creditLogos = [], out, stemOut = null, size = FINAL_SIZE, window = null, fontPath = CREDIT_FONT }) {
   const { D, beats, clips, posters, voices } = plan;
   const { width: W, height: H } = size;
   const preview = size.width < FINAL_SIZE.width;
@@ -102,6 +104,9 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
   });
   const firstPoster = firstClip + clips.length;
   for (const poster of posters) args.push('-loop', '1', '-framerate', String(FPS), '-t', String(D), '-i', scenePaths[poster.scene.key]);
+  const logos = creditsTextPath ? [...new Set(creditLogos)].filter(name => CREDIT_LOGOS[name]) : [];
+  const firstLogo = firstPoster + posters.length;
+  for (const logo of logos) args.push('-loop', '1', '-framerate', String(FPS), '-t', String(D), '-i', CREDIT_LOGOS[logo]);
 
   const graph = [];
   const big = `${Math.round(W * 1.25 / 2) * 2}:${Math.round(H * 1.25 / 2) * 2}`;
@@ -134,6 +139,12 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
     video = `p${i}`;
   });
   const finish = [];
+  logos.forEach((logo, i) => {
+    const height = Math.round(H * 0.055);
+    graph.push(`[${firstLogo + i}:v]scale=${height}:${height},format=rgba[logo${i}]`);
+    graph.push(`[${video}][logo${i}]overlay=x=${Math.round(W * 0.02) + i * (height + 12)}:y=H-${Math.round(H * 0.16)}:format=auto[brand${i}]`);
+    video = `brand${i}`;
+  });
   if (creditsTextPath) {
     const bar = Math.round(H * 0.09);
     const speed = Math.max(Math.round(W / 16), Math.round((W + creditChars * H * 0.024) / Math.max(10, D / 2)));
@@ -266,7 +277,7 @@ export async function cachedIpfs(cid, fetchImpl = fetch) {
  * `window` renders only part of the ad, low-res, for spot checks.
  */
 export async function renderAdVideo({ production, musicCid, beats, scenes, fallbackScene = null, creditsText = '',
-  out, stemOut = null, preview = false, window = null, fetchImpl = fetch, spawnImpl = spawn, measure = audioSeconds }) {
+  creditLogos = [], out, stemOut = null, preview = false, window = null, fetchImpl = fetch, spawnImpl = spawn, measure = audioSeconds }) {
   const local = async source => source.path || cachedIpfs(source.cid, fetchImpl);
   const takeSeconds = {};
   const voicePaths = {};
@@ -294,7 +305,7 @@ export async function renderAdVideo({ production, musicCid, beats, scenes, fallb
     const span = beat ? { start: beat.start - 1, seconds: beat.seconds + 2 } : window;
     const clamp = span && { start: n(Math.max(0, span.start)), seconds: n(Math.min(span.seconds, plan.D - Math.max(0, span.start))) };
     await run(buildAdRenderArgs({ plan, production, musicPath, voicePaths, scenePaths, creditsTextPath,
-      creditChars: creditsText.length, out, stemOut: preview ? null : stemOut, size: preview ? PREVIEW_SIZE : FINAL_SIZE,
+      creditChars: creditsText.length, creditLogos: preview ? [] : creditLogos, out, stemOut: preview ? null : stemOut, size: preview ? PREVIEW_SIZE : FINAL_SIZE,
       window: clamp }), { spawnImpl });
     const { size } = await stat(out);
     return { plan, takeSeconds, bytes: size, seconds: clamp ? clamp.seconds : plan.D, stem: !preview && !!stemOut && plan.voices.length > 0 };

@@ -42,7 +42,20 @@
 .ads-card label { display: grid; gap: 4px; font-size: .82rem; color: #e8dcb8; }
 .ads-next { opacity: .7; border-style: dashed; }
 .ads-next p { margin: 0; font-size: .85rem; color: #c7b98f; }
-.ads-i { cursor: help; color: #f0d26a; }
+.ads-help { position: relative; display: inline-block; }
+.ads-i { cursor: pointer; color: #f0d26a; background: transparent; border: 0; font: inherit; padding: 2px 4px; }
+.ads-i:focus-visible { outline: 2px solid #f0d26a; border-radius: 4px; }
+.ads-help-text { display: block; max-width: min(440px, 70vw); padding: 10px; margin: 6px 0; color: #f6efdd;
+  background: #080603; border: 1px solid #806532; border-radius: 8px; font-size: .82rem; font-weight: 400; line-height: 1.45; }
+.ad-studio [hidden] { display: none !important; }
+.ads-draft-notice, .ads-archive { padding: 10px 18px; }
+.ads-person-terms { grid-column: 1 / -1; }
+.ads-robot-logos { display: flex; gap: 14px; padding: 10px; background: #080603; border-radius: 8px; }
+.ads-robot-logos img { width: auto; height: 28px; max-width: 140px; object-fit: contain; }
+.ads-reading { line-height: 1.6; }
+.ads-reading li { margin-bottom: 10px; }
+.ads-reading blockquote { margin: 12px 0; padding: 12px; border-left: 3px solid #f0d26a; background: #0f0c06; }
+.ads-reading-script { white-space: pre-line; }
 .ads-people { display: grid; gap: 10px; }
 .ads-person { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px;
   border: 1px solid #806532; border-radius: 10px; }

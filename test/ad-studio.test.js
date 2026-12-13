@@ -48,7 +48,8 @@ test('the Canopy example is a storyboard DBusker can redraft whole or redirect l
   assert.equal(blank.music, null);
   let draft = await s.command({ action: 'new', template: 'canopy' });
   assert.equal(draft.music.by, 'withinthevacuum');
-  assert.deepEqual(draft.collaborators[1].files, [{ uri: `ipfs://${draft.music.cid}`, role: 'Wonderful (song)' }]);
+  assert.equal(draft.collaborators[1].files[0].uri, `ipfs://${draft.music.cid}`);
+  assert.equal(draft.collaborators[1].files[1].role, 'Mandala artwork');
   assert.deepEqual(draft.beats.map(b => b.music), ['birds', 'bed', 'bed', 'bed', 'bed', 'bed', 'bed', 'bed', 'finale', 'outro']);
   assert.equal(draft.beats.reduce((total, beat) => total + beat.seconds, 0), 102);
   const screen = draft.scenes.filter(scene => scene.kind === 'video');
@@ -67,7 +68,7 @@ test('the Canopy example is a storyboard DBusker can redraft whole or redirect l
   assert.equal(draft.scenes[0].beat, ids[0], 'pictures stay on their beat');
   const sent = JSON.parse(JSON.parse(calls.at(-1).init.body).input);
   assert.equal(sent.prompt, 'Invite listeners into Decent Canopy.');
-  assert.deepEqual(sent.beats[0].onScreen, ['DecentCanopy art']);
+  assert.deepEqual(sent.beats[0].onScreen, ['DecentCanopy Supporter artwork']);
 
   draft = await s.command({ action: 'voice', id: draft.id, beatId: 'all', voiceId: 'clonedvoice01' });
   const kept = draft.beats[2].take.file;
@@ -79,9 +80,43 @@ test('the Canopy example is a storyboard DBusker can redraft whole or redirect l
   assert.equal(draft.spend.scriptTokens, 642);
 });
 
+test('DBusker drafts a weekly prompt from the admin note and bounded public facts', async t => {
+  const facts = {
+    date: '2026-12-14',
+    work: [{ repo: 'DecentBusking', title: 'Add beat-based DVert studio' }],
+    campaigns: [{ title: 'Data Pinning', ends: 'Dec 20', asset: 'usdc', terms: 'Pin eligible tracks.' }],
+    live: [{ performer: 'withinthevacuum', title: 'Wonderful live', when: 'Fri 8 PM' }],
+  };
+  const { s, calls } = await studio(t, {
+    getWeeklyFacts: async () => facts,
+    openai: (input, body) => {
+      assert.equal(body.text.format.name, 'weekly_dvert_brief');
+      assert.equal(input.adminNote, 'Focus on the new studio and invite listeners to pin.');
+      assert.equal(input.evidence.mergedWork[0].title, facts.work[0].title);
+      return { title: 'A Canopy in Motion', prompt: 'A one-minute invitation to explore the new studio and pin eligible tracks.',
+        highlights: ['DVert beat studio', 'Data Pinning campaign'] };
+    },
+  });
+  const blank = await s.command({ action: 'new', template: 'blank' });
+  const draft = await s.command({ action: 'weekly-brief', id: blank.id,
+    draft: { weeklyNote: 'Focus on the new studio and invite listeners to pin.' } });
+  assert.equal(draft.title, 'A Canopy in Motion');
+  assert.equal(draft.prompt, 'A one-minute invitation to explore the new studio and pin eligible tracks.');
+  assert.equal(draft.weeklyFacts.week, facts.date);
+  assert.deepEqual(draft.weeklyHighlights, ['DVert beat studio', 'Data Pinning campaign']);
+  assert.equal(draft.spend.scriptTokens, 321);
+  assert.match(JSON.parse(calls.find(call => call.url.includes('openai.com')).init.body).instructions, /never imitate a real person/);
+});
+
+test('weekly brief does not quietly fall back when its public activity source fails', async t => {
+  const { s } = await studio(t, { getWeeklyFacts: async () => { throw new Error('GitHub unavailable'); } });
+  const blank = await s.command({ action: 'new', template: 'blank' });
+  await assert.rejects(s.command({ action: 'weekly-brief', id: blank.id }), /GitHub unavailable/);
+});
+
 test('each line is voiced alone with pace, pauses and neighbours, and an own recording can replace it', async t => {
   const { s, make, calls } = await studio(t);
-  let draft = await s.command({ action: 'new' });
+  let draft = await s.command({ action: 'new', template: 'canopy' });
   const beat = draft.beats[1];
   const production = { ...draft.production, voice: { voiceId: 'clonedvoice01', speed: 0.85, stability: 0.8 } };
   draft = await s.command({ action: 'voice', id: draft.id, beatId: beat.id, draft: { production } });
@@ -100,16 +135,18 @@ test('each line is voiced alone with pace, pauses and neighbours, and an own rec
   const own = 'ipfs://bafybeiafj7ws74dbx5qvoci6tfyaxopzi5bgsqo6i2qwp3el3bpommsdim';
   const beats = draft.beats.map(b => (b.id === beat.id ? { ...b, take: { uri: own } } : b));
   draft = await s.command({ action: 'save', id: draft.id, draft: { beats } });
-  assert.deepEqual(draft.beats[1].take, { uri: own, by: 'TheJollyLaMa', seconds: null, url: null });
+  assert.equal(draft.beats[1].take.uri, own);
+  assert.equal(draft.beats[1].take.by, 'TheJollyLaMa');
+  assert.equal(draft.beats[1].take.contributor.wallet, draft.collaborators[0].wallet);
   assert.equal(await s.media(take.file), null, 'the replaced voice clip is deleted');
   draft = await s.command({ action: 'save', id: draft.id, draft: { beats: draft.beats.map(b => ({ ...b, line: `${b.line} Edited.`, take: undefined })) } });
   assert.equal(draft.beats[1].take.uri, own, 'an own recording survives rewording');
 
   const premade = await studio(t, { voice: { voice_id: 'premadevoice1', name: 'Stock', category: 'premade' } });
-  const other = await premade.s.command({ action: 'new' });
+  const other = await premade.s.command({ action: 'new', template: 'canopy' });
   await assert.rejects(premade.s.command({ action: 'voice', id: other.id, beatId: 'all', voiceId: 'premadevoice1' }), /own verified cloned voice/);
   const broke = await studio(t, { quota: 30 });
-  const third = await broke.s.command({ action: 'new' });
+  const third = await broke.s.command({ action: 'new', template: 'canopy' });
   await assert.rejects(broke.s.command({ action: 'voice', id: third.id, beatId: 'all', voiceId: 'clonedvoice01' }), /Not enough ElevenLabs/);
   await assert.rejects(s.command({ action: 'save', id: draft.id, draft: { production: { ...production, voice: { ...production.voice, speed: 2 } } } }),
     /Invalid sound cues/);
@@ -126,7 +163,7 @@ test('people carry several files, music changes reset cues and old one-script dr
   assert.throws(() => normalizeAdCredits({ rolling: true, collaborators: [{ name: 'A', role: 'x', files: [{ uri: 'https://x', role: '' }] }] }), /ipfs:\/\/CID/);
 
   const { s, dir, make } = await studio(t);
-  let draft = await s.command({ action: 'new' });
+  let draft = await s.command({ action: 'new', template: 'canopy' });
   draft = await s.command({ action: 'save', id: draft.id, draft: { production: { ...draft.production, birdEnd: 6, finaleStart: 90 } } });
   draft = await s.command({ action: 'save', id: draft.id, draft: { music: { name: 'Next', artist: 'Someone', by: 'Someone', cid: uri } } });
   assert.equal(draft.music.tokenId, undefined);
@@ -215,7 +252,7 @@ test('only the owner wallet can open the ad studio', async t => {
   assert.equal((await send({ action: 'inbox' })).status, 401);
   const denied = await send({ action: 'inbox', ...await signed(stranger) });
   assert.notEqual(denied.status, 200);
-  const opened = await (await send({ action: 'new', ...await signed(owner) })).json();
+  const opened = await (await send({ action: 'new', template: 'canopy', ...await signed(owner) })).json();
   assert.equal(opened.draft.music.name, 'Wonderful');
   const again = await (await send({ action: 'inbox', session: opened.session })).json();
   assert.equal(again.inbox.drafts.length, 1);
@@ -277,7 +314,9 @@ test('ffmpeg renders a playable cut, a narration stem and a single-beat preview'
     scenes: [{ key: 'art', kind: 'image', beat: 'a', path: join(dir, 'art.png') }, { key: 'clip', kind: 'video', beat: 'b', path: join(dir, 'clip.mp4') },
       { key: 'p', kind: 'image', role: 'poster', beat: 'c', path: join(dir, 'art.png') }] };
   const out = join(dir, 'cut.mp4');
-  const result = await renderAdVideo({ ...job, out, stemOut: join(dir, 'stem.m4a') });
+  const { canBurnCredits } = await import('../discord-bot/ad-render.js');
+  const credits = await canBurnCredits() ? { creditsText: 'Voice: ElevenLabs. Visuals: Runway.', creditLogos: ['elevenlabs', 'runway'] } : {};
+  const result = await renderAdVideo({ ...job, ...credits, out, stemOut: join(dir, 'stem.m4a') });
   assert.equal(result.takeSeconds.b, 6);
   assert.equal(result.plan.D, 19.2, 'the voiced beat grows to fit its 6 s take');
   assert.equal(result.stem, true);
@@ -302,11 +341,11 @@ test('the studio paints, animates, imports the poster, previews and renders, and
       if (options.stemOut) await writeFile(options.stemOut, 'm4a');
       return { bytes: 3, seconds: options.preview ? 9 : 81, takeSeconds: {}, stem: !!options.stemOut,
         plan: { D: 81, beats: [{ id: 'x', stretched: 0 }] } }; } });
-  let draft = await s.command({ action: 'new' });
+  let draft = await s.command({ action: 'new', template: 'canopy' });
   const finale = draft.beats.find(b => b.music === 'finale');
   draft = await s.command({ action: 'scene', id: draft.id, beatId: finale.id });
   assert.match(painted[0].promptText, /Costa Rican rainforest/);
-  assert.deepEqual(painted[0].referenceImages, [{ uri: `https://gateway.pinata.cloud/ipfs/${STARTER_AD.production.visualSeedUri.slice(7)}`, tag: 'seed' }]);
+  assert.deepEqual(painted[0].referenceImages, [{ uri: `https://gateway.pinata.cloud/ipfs/${draft.collaborators[1].files[1].uri.slice(7)}`, tag: 'seed' }]);
   const still = draft.scenes.at(-1);
   assert.equal(still.beat, finale.id);
   draft = await s.command({ action: 'animate', id: draft.id, file: still.file, seconds: 5 });
@@ -322,12 +361,15 @@ test('the studio paints, animates, imports the poster, previews and renders, and
   assert.deepEqual([rendered[0].preview, rendered[0].window, rendered[0].creditsText], [true, { beat: draft.beats[2].id }, '']);
   assert.equal(draft.preview.beat, draft.beats[2].id);
   draft = await s.command({ action: 'render', id: draft.id });
-  assert.equal(rendered[1].creditsText, 'narration, direction & visuals: TheJollyLaMa  •  music: withinthevacuum  •  visuals: Runway',
+  assert.equal(rendered[1].creditsText, 'narration, direction & visuals: TheJollyLaMa  •  music & artwork: withinthevacuum  •  visuals: Runway',
     'Runway is credited once it has painted a scene');
   assert.match(painted[0].promptText, /hand-lettered ribbon .*reads "narration, direction & visuals: TheJollyLaMa/, 'the starter flourishes its credits into the art');
   assert.match(animated[0].promptText, /keep any credit lettering steady and legible/);
-  assert.deepEqual(rendered[1].scenes.map(x => x.role), [...Array(8).fill('scene'), 'poster']);
-  assert.equal(rendered[1].fallbackScene.cid, STARTER_AD.production.visualSeedUri.slice(7));
+  assert.deepEqual(rendered[1].scenes.map(x => x.role), [...Array(9).fill('scene'), 'poster']);
+  assert.deepEqual(rendered[1].creditLogos, ['runway']);
+  assert.equal(still.sourceBy, 'withinthevacuum');
+  const { normalizeMediaCid } = await import('../discord-bot/media.js');
+  assert.equal(rendered[1].fallbackScene.cid, normalizeMediaCid(STARTER_AD.production.visualSeedUri));
   assert.match(draft.render.stemUrl, /\.m4a$/);
   assert.equal((await s.media(draft.render.stem)).type, 'audio/mp4');
   assert.equal(draft.render.stale, false);
@@ -358,10 +400,95 @@ test('credits are editable, name the AI tools actually used, and their style dec
   const { s } = await studio(t, { burnCredits: async () => true,
     render: async options => { rendered.push(options); await writeFile(options.out, 'mp4');
     return { bytes: 3, seconds: 9, takeSeconds: {}, stem: false, plan: { D: 9, beats: [] } }; } });
-  let ad = await s.command({ action: 'new' });
+  let ad = await s.command({ action: 'new', template: 'canopy' });
   ad = await s.command({ action: 'save', id: ad.id, draft: { production: { ...ad.production, creditStyle: 'untamed', creditText: 'Wild thanks' } } });
   assert.deepEqual([ad.production.creditStyle, ad.production.creditText], ['untamed', 'Wild thanks']);
   await s.command({ action: 'render', id: ad.id });
   assert.equal(rendered[0].creditsText, 'Wild thanks', 'the readable ticker rolls in every style, even untamed');
   await assert.rejects(s.command({ action: 'save', id: ad.id, draft: { production: { ...ad.production, creditStyle: 'chaos' } } }), /credits/);
+});
+
+test('new drafts are neutral, legacy templates and retried creates do not duplicate, and archives restore after restart', async t => {
+  const { s, make } = await studio(t);
+  assert.equal((await s.inbox()).drafts.length, 0, 'opening does not create an ad');
+  const first = await s.command({ action: 'new', requestId: 'request-one' });
+  assert.equal(first.music, null);
+  assert.deepEqual(first.collaborators, []);
+  assert.equal(first.production.narratorBy, '');
+  assert.equal(first.production.visualSeedUri, '');
+  assert.equal((await s.command({ action: 'new', requestId: 'request-one' })).id, first.id);
+  const canopy = await s.command({ action: 'new', template: 'canopy' });
+  assert.equal((await s.command({ action: 'new', template: 'canopy' })).id, canopy.id);
+  await s.command({ action: 'archive', id: canopy.id });
+  const restarted = make();
+  const archived = (await restarted.inbox()).drafts.find(d => d.id === canopy.id);
+  assert.equal(archived.archived, true);
+  assert.deepEqual(archived.beats, canopy.beats);
+  await assert.rejects(restarted.command({ action: 'save', id: canopy.id }), /Restore/);
+  assert.equal((await restarted.command({ action: 'restore', id: canopy.id })).archived, false);
+});
+
+test('migration corrects only the known misattribution and retains the first ad work', async t => {
+  const { s, dir, make } = await studio(t);
+  const old = await s.command({ action: 'new', template: 'canopy' });
+  const withinArt = old.collaborators[1].files[1].uri;
+  old.production.visualSeedUri = withinArt;
+  old.collaborators[1].files.pop();
+  old.collaborators[1].role = 'music';
+  old.scenes = old.scenes.filter(scene => scene.uri !== withinArt);
+  old.scenes[0] = { ...old.scenes[0], uri: withinArt, label: 'DecentCanopy art' };
+  old.beats[1].take = { file: `${old.id}-12345678.mp3`, by: 'TheJollyLaMa' };
+  old.render = { file: `${old.id}-87654321.mp4`, inputs: 'old-render' };
+  await writeFile(join(dir, 'state.json'), JSON.stringify({ schemaVersion: 2, drafts: { [old.id]: old } }));
+  const repaired = (await make().inbox()).drafts[0];
+  const art = repaired.scenes.find(scene => scene.uri === withinArt);
+  assert.equal(art.by, 'withinthevacuum');
+  assert.equal(art.beat, repaired.beats.find(b => b.music === 'finale').id);
+  assert.notEqual(repaired.production.visualSeedUri, withinArt);
+  assert.equal(repaired.beats[1].take.file, old.beats[1].take.file);
+  assert.equal(repaired.render.stale, true);
+  assert.ok(repaired.collaborators[1].files.some(file => file.uri === withinArt));
+  assert.equal((await make().inbox()).drafts[0].scenes.length, repaired.scenes.length, 'repair persists without another copy');
+});
+
+test('delivery controls affect new takes and retain their owner; blank credits and contribution terms are preserved', async t => {
+  const { s, calls, make } = await studio(t);
+  let ad = await s.command({ action: 'new', template: 'canopy' });
+  ad = await s.command({ action: 'voice', id: ad.id, beatId: ad.beats[1].id, draft: {
+    production: { ...ad.production, narrationStyle: 'playful', voice: { voiceId: 'clonedvoice01', speed: 1, stability: 0.5, style: 0.45 } },
+    collaborators: ad.collaborators.map(person => ({ ...person, terms: 'Fee to agree; no payment yet' })),
+  } });
+  assert.equal(JSON.parse(calls.find(c => c.url.includes('/text-to-speech/')).init.body).voice_settings.style, 0.45);
+  assert.equal(ad.beats[1].take.contributor.wallet, ad.collaborators[0].wallet);
+  assert.equal((await make().voices())[0].contributor.name, 'TheJollyLaMa');
+  const { normalizeAdCredits, adCreditText } = await import('../js/ad-credits.mjs');
+  assert.equal(normalizeAdCredits({ collaborators: ad.collaborators, rolling: true }).collaborators[0].terms, 'Fee to agree; no payment yet');
+  assert.equal(adCreditText({ title: 'Next week', collaborators: [], production: { creditText: '   ' } }), 'Made with DVert Ad Studio · Next week');
+  const beats = ad.beats.map(b => ({ ...b, take: undefined }));
+  ad = await s.command({ action: 'save', id: ad.id, draft: { production: { ...ad.production, narratorBy: 'Someone else' }, beats } });
+  assert.equal(ad.beats[1].take.by, 'TheJollyLaMa', 'selecting a new narrator cannot claim an earlier take');
+  await assert.rejects(s.command({ action: 'voice', id: ad.id, beatId: ad.beats[1].id }), /Add the narrator/);
+});
+
+test('public art matches Base project tags, retains attribution and fails explicitly when sources are unavailable', async () => {
+  const { buildAdArtLibrary, matchAdArt, loadAdArtLibrary } = await import('../js/ad-art-library.mjs');
+  const uri = 'ipfs://QmSrWH6EcmXsPfjfTa99G3D2xCqgXWSyLK6o5B1m7Smu3A';
+  const token = { chainId: 8453, totalMinted: '10', image: uri, creator: owner.address, tokenId: '79',
+    projects: [{ name: 'DecentCanopy', repo: 'TheJollyLaMa/DecentCanopy' }], metadataStatus: 'stale' };
+  const library = buildAdArtLibrary({ tokens: [token, { ...token, chainId: 10 }], chains: { 8453: { status: 'partial' } } },
+    { projects: [{ repo: 'TheJollyLaMa/DecentCanopy', tags: ['pinning', 'referrals'] }] },
+    { creators: [{ record: { consent: true, wallet: owner.address, name: 'Jolly', projects: [{
+      name: 'DecentCanopy', repositories: ['https://github.com/TheJollyLaMa/DecentCanopy'],
+      image: 'https://thejollylama.github.io/DecentCanopy/assets/favicon.png', description: 'A forest of connected creations',
+    }, {
+      name: 'Untrusted image host', repositories: ['https://github.com/TheJollyLaMa/DecentCanopy'],
+      image: 'http://127.0.0.1/private.png',
+    }] } }] });
+  assert.equal(library.assets.length, 2);
+  assert.equal(library.assets[1].url, 'https://thejollylama.github.io/DecentCanopy/assets/favicon.png');
+  assert.equal(matchAdArt(library.assets, 'Invite creators into DecentCanopy')[0].name, 'Jolly');
+  assert.equal(matchAdArt(library.assets, 'Our new pinning campaign')[0].wallet, owner.address);
+  assert.deepEqual(matchAdArt(library.assets, 'An unrelated jazz concert'), []);
+  assert.match(library.warning, /partial/);
+  await assert.rejects(loadAdArtLibrary(async () => new Response('', { status: 503 })), /Artwork source .* unavailable \(503\)/);
 });

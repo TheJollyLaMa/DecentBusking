@@ -1,0 +1,129 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs/promises');
+const { join, resolve, extname } = require('node:path');
+const { tmpdir } = require('node:os');
+const { chromium } = require('../discord-bot/node_modules/playwright-core');
+
+test('Studio preserves work while switching, creates neutral ads, credits library assets and restores archives', { timeout: 60000 }, async t => {
+  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || (process.platform === 'darwin'
+    ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome');
+  if (!await fs.access(executablePath).then(() => true, () => false)) return t.skip('A Chromium executable is needed for this browser test');
+  const { createAdStudio, STARTER_AD } = await import('../discord-bot/ad-studio.js');
+  const { normalizeMediaCid } = await import('../discord-bot/media.js');
+  const dir = await fs.mkdtemp(join(tmpdir(), 'ad-studio-ui-'));
+  const studio = createAdStudio({ dir, getTracks: () => [{
+    mintStatus: 'minted', mintRecipient: STARTER_AD.collaborators[1].wallet,
+    ipfsCid: STARTER_AD.music.cid, title: 'Wonderful', uploader: 'withinthevacuum',
+  }] });
+  const first = await studio.command({ action: 'new', template: 'canopy' });
+  const second = await studio.command({ action: 'new' });
+  await studio.command({ action: 'save', id: second.id, draft: { title: 'Canopy Connections' } });
+  const root = resolve(__dirname, '..');
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      if (url.pathname === '/api/ad-studio') {
+        let raw = '';
+        for await (const chunk of req) raw += chunk;
+        const input = JSON.parse(raw);
+        const draft = input.action === 'inbox' ? undefined : await studio.command(input);
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ session: 'local-fixture-only', draft, inbox: await studio.inbox() }));
+        return;
+      }
+      if (url.pathname === '/') {
+        res.setHeader('content-type', 'text/html');
+        res.end(`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/css/ad-studio.css">
+          <button id="devert-studio">Studio</button>
+          <script>window.DecentConfig={ipfsUploadServiceUrl:location.origin};
+          window._wallet={address:${JSON.stringify(STARTER_AD.collaborators[0].wallet)},signer:{signMessage:async()=> 'fixture-only'}};</script>
+          <script type="module" src="/js/ad-studio-ui.mjs"></script>`);
+        return;
+      }
+      const path = resolve(root, `.${decodeURIComponent(url.pathname)}`);
+      if (!path.startsWith(`${root}/`) || !/^\/(js|css|img)\//.test(url.pathname)) throw new Error('Not found');
+      res.setHeader('content-type', { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png' }[extname(path)] || 'application/octet-stream');
+      res.end(await fs.readFile(path));
+    } catch (error) { res.statusCode = 400; res.end(JSON.stringify({ error: error.message })); }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  let browser;
+  t.after(async () => {
+    await browser?.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  browser = await chromium.launch({ executablePath, channel: 'chrome', headless: true, timeout: 15000 });
+  const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('dialog', dialog => dialog.accept());
+  const seed = STARTER_AD.production.visualSeedUri;
+  await page.route('https://**/*', async route => {
+    const url = route.request().url();
+    const feeds = {
+      'supporter-dnfts.json': { generatedAt: '2026-12-13', chains: { 8453: { status: 'partial' } }, tokens: [{
+        chainId: 8453, totalMinted: '1', tokenId: '79', image: seed, metadataStatus: 'stale',
+        creator: STARTER_AD.collaborators[0].wallet, projects: [{ repo: 'TheJollyLaMa/DecentCanopy', name: 'DecentCanopy' }],
+      }] },
+      'agency-map.json': { projects: [{ repo: 'TheJollyLaMa/DecentCanopy', tags: ['pinning'] }] },
+      'decent-creators.json': { creators: [{ record: { consent: true, wallet: STARTER_AD.collaborators[0].wallet, name: 'TheJollyLaMa', projects: [] } }] },
+    };
+    const feed = feeds[url.split('/').at(-1)];
+    if (feed) await route.fulfill({ json: feed });
+    else await route.abort();
+  });
+  await page.goto(`http://127.0.0.1:${server.address().port}`);
+  await page.getByRole('button', { name: 'Studio', exact: true }).click();
+  await page.locator('[data-draft] option').nth(1).waitFor({ state: 'attached' });
+  assert.equal(await page.getByRole('button', { name: /Canopy example/ }).count(), 0);
+  await page.locator('[data-draft]').selectOption(first.id);
+  await page.waitForFunction(title => document.querySelector('[data-field="title"]').value === title, first.title);
+  await page.locator('[data-help]').first().click();
+  assert.equal(await page.locator('.ads-help-text').first().isVisible(), true);
+  assert.match(await page.locator('.ads-help-text').first().innerText(), /editor/);
+  assert.equal(await page.locator('[data-credit-preview]').isVisible(), true);
+  await page.locator('[data-cue="narrationStyle"]').selectOption('storyteller');
+  assert.equal(await page.locator('[data-cue="speed"]').inputValue(), '0.9');
+  await page.locator('[data-field="title"]').fill('Our first ad, preserved');
+  await page.getByRole('button', { name: '＋ New ad', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('[data-field="title"]').value === 'New DVert');
+  assert.equal((await studio.inbox()).drafts.find(d => d.id === first.id).title, 'Our first ad, preserved');
+  assert.equal(await page.locator('.ads-person').count(), 0);
+  assert.equal(await page.locator('[data-cue="visualSeedUri"]').inputValue(), '');
+  assert.match(await page.locator('[data-credit-preview]').innerText(), /Made with DVert Ad Studio/);
+  await page.locator('[data-platform-song]').selectOption('0');
+  await page.waitForFunction(() => document.querySelector('[data-music-field="artist"]').value === 'withinthevacuum');
+  await page.locator('[data-status]').filter({ hasText: /^$/ }).waitFor();
+  assert.equal(await page.locator('[data-person="identity"]').inputValue(), STARTER_AD.collaborators[1].wallet);
+  await page.locator('[data-field="prompt"]').fill('DecentCanopy pinning invitation');
+  await page.getByText('🌐 Project imagery library', { exact: false }).first().click();
+  await page.getByRole('button', { name: 'Find matching project art' }).click();
+  await page.locator('[data-art="0"]').waitFor();
+  await page.locator('[data-art="0"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.ads-person').length === 2 && document.querySelector('[data-status]').textContent === '');
+  const currentId = await page.locator('[data-draft]').inputValue();
+  const saved = (await studio.inbox()).drafts.find(d => d.id === currentId);
+  assert.equal(saved.scenes[0].by, 'TheJollyLaMa');
+  assert.equal(saved.collaborators[1].files[0].uri, `ipfs://${normalizeMediaCid(seed)}`);
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
+  await page.locator(`[data-restore="${currentId}"]`).waitFor({ state: 'attached' });
+  assert.equal((await studio.inbox()).drafts.length, 3, 'archive did not delete work');
+  await page.getByText('Archived ads', { exact: true }).click();
+  await page.locator(`[data-restore="${currentId}"]`).click();
+  await page.waitForFunction(id => document.querySelector('[data-draft]').value === id, currentId);
+  assert.equal((await studio.inbox()).drafts.find(d => d.id === currentId).archived, false);
+  await page.getByText('🎙️ My voice needs a better read', { exact: true }).click();
+  assert.match(await page.locator('.ads-reading').innerText(), /1–2 minutes/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.locator('#ad-studio').evaluate(el => el.scrollWidth <= el.clientWidth), true, 'the mobile panel fits horizontally');
+  await page.setViewportSize({ width: 1024, height: 900 });
+  if (process.env.AD_STUDIO_SCREENSHOT) await page.screenshot({ path: process.env.AD_STUDIO_SCREENSHOT });
+  await page.getByRole('button', { name: 'Close studio' }).click();
+  await page.getByRole('button', { name: 'Studio', exact: true }).click();
+  assert.equal((await studio.inbox()).drafts.length, 3, 'reopening did not create a fourth draft');
+  assert.deepEqual(errors, []);
+});
