@@ -49,12 +49,13 @@ test('the Canopy example is a storyboard DBusker can redraft whole or redirect l
   let draft = await s.command({ action: 'new', template: 'canopy' });
   assert.equal(draft.music.by, 'withinthevacuum');
   assert.deepEqual(draft.collaborators[1].files, [{ uri: `ipfs://${draft.music.cid}`, role: 'Wonderful (song)' }]);
-  assert.deepEqual(draft.beats.map(b => b.music), ['birds', 'bed', 'bed', 'bed', 'bed', 'finale', 'outro']);
-  assert.equal(draft.beats.reduce((total, beat) => total + beat.seconds, 0), 88);
-  assert.equal(draft.beats.slice(2, 5).reduce((total, beat) => total + beat.seconds, 0), 43,
-    'the screen-recording section fits the verified 42.72 s walkthrough');
-  assert.match(draft.beats[4].line, /stops before purchase/);
-  assert.match(draft.prompt, /Do not imply that sign-up or purchase completed unless the footage shows it/);
+  assert.deepEqual(draft.beats.map(b => b.music), ['birds', 'bed', 'bed', 'bed', 'bed', 'bed', 'bed', 'bed', 'finale', 'outro']);
+  assert.equal(draft.beats.reduce((total, beat) => total + beat.seconds, 0), 102);
+  const screen = draft.scenes.filter(scene => scene.kind === 'video');
+  assert.deepEqual(screen.map(scene => [draft.beats.findIndex(b => b.id === scene.beat), scene.from]),
+    [[2, 0], [3, 11], [4, 24], [5, 37], [6, 47], [7, 53]], 'each screen beat starts at its chapter and skips the publishing spinner');
+  assert.ok(screen.every((scene, i) => scene.from + draft.beats[i + 2].seconds <= 62.5), 'no beat runs past the 63.6 s recording');
+  assert.match(draft.prompt, /never claim a live payout/);
   assert.ok(draft.beats.every(b => b.words <= b.budget), 'every starter line fits its beat at the starter pace');
   assert.equal(draft.scenes[0].beat, draft.beats[0].id);
   const ids = draft.beats.map(b => b.id);
@@ -87,7 +88,7 @@ test('each line is voiced alone with pace, pauses and neighbours, and an own rec
   const request = JSON.parse(calls.find(c => c.url.includes('/text-to-speech/')).init.body);
   assert.equal(request.text, 'Listen... <break time="1s" /> Deep in the Decent Canopy, a new kind of forest is taking root.');
   assert.equal(request.voice_settings.speed, 0.85);
-  assert.match(request.next_text, /^And here\.\.\. a newcomer/);
+  assert.match(request.next_text, /^Ahh\.\.\. a newcomer/);
   assert.equal(request.previous_text, undefined);
   const take = draft.beats[1].take;
   assert.equal(take.seconds, 4.2);
@@ -234,6 +235,8 @@ test('the timeline stretches beats to their takes, continues recordings and plac
   assert.deepEqual(plan.posters.map(p => p.start), [17.7, 22.7]);
   assert.deepEqual(plan.voices, [{ beat: 'b', at: 4.6 }]);
   assert.throws(() => planTimeline({ beats, scenes: [] }), /first beat a scene/);
+  const jump = planTimeline({ beats, scenes: [...scenes.slice(0, 2), { ...scenes[2], from: 30 }] });
+  assert.deepEqual(jump.clips.map(c => c.from ?? null), [null, 2, 30], 'a set start time skips ahead instead of playing on');
 
   const graph = args => args[args.indexOf('-filter_complex') + 1];
   const scenePaths = { art: '/a.png', rec: '/r.mp4', p1: '/p1.png', p2: '/p2.png' };
@@ -301,27 +304,27 @@ test('the studio paints, animates, imports the poster, previews and renders, and
       return { bytes: 3, seconds: options.preview ? 9 : 81, takeSeconds: {}, stem: !!options.stemOut,
         plan: { D: 81, beats: [{ id: 'x', stretched: 0 }] } }; } });
   let draft = await s.command({ action: 'new' });
-  const finale = draft.beats[5];
+  const finale = draft.beats.find(b => b.music === 'finale');
   draft = await s.command({ action: 'scene', id: draft.id, beatId: finale.id });
   assert.match(painted[0].promptText, /Costa Rican rainforest/);
   assert.deepEqual(painted[0].referenceImages, [{ uri: `https://gateway.pinata.cloud/ipfs/${STARTER_AD.production.visualSeedUri.slice(7)}`, tag: 'seed' }]);
-  const still = draft.scenes[1];
+  const still = draft.scenes.at(-1);
   assert.equal(still.beat, finale.id);
   draft = await s.command({ action: 'animate', id: draft.id, file: still.file, seconds: 5 });
   assert.match(animated[0].promptImage, /^data:image\/jpeg;base64,/);
-  const moving = draft.scenes[1];
+  const moving = draft.scenes.at(-1);
   assert.equal(moving.kind, 'video');
   assert.equal(moving.still, still.file, 'the still is kept as the cover');
   assert.equal(draft.spend.runwayCredits, 33);
   draft = await s.command({ action: 'poster', id: draft.id });
-  assert.deepEqual([draft.scenes[2].role, draft.scenes[2].beat, draft.scenes[2].label], ['poster', finale.id, 'Poster 2026-12-14 · Rain Down']);
+  assert.deepEqual([draft.scenes.at(-1).role, draft.scenes.at(-1).beat, draft.scenes.at(-1).label], ['poster', finale.id, 'Poster 2026-12-14 · Rain Down']);
 
   draft = await s.command({ action: 'preview', id: draft.id, beatId: draft.beats[2].id });
   assert.deepEqual([rendered[0].preview, rendered[0].window, rendered[0].creditsText], [true, { beat: draft.beats[2].id }, '']);
   assert.equal(draft.preview.beat, draft.beats[2].id);
   draft = await s.command({ action: 'render', id: draft.id });
   assert.equal(rendered[1].creditsText, 'narration, direction & visuals: TheJollyLaMa  •  music: withinthevacuum');
-  assert.deepEqual(rendered[1].scenes.map(x => x.role), ['scene', 'scene', 'poster']);
+  assert.deepEqual(rendered[1].scenes.map(x => x.role), [...Array(8).fill('scene'), 'poster']);
   assert.equal(rendered[1].fallbackScene.cid, STARTER_AD.production.visualSeedUri.slice(7));
   assert.match(draft.render.stemUrl, /\.m4a$/);
   assert.equal((await s.media(draft.render.stem)).type, 'audio/mp4');

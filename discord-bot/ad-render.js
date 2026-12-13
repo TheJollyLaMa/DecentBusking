@@ -78,7 +78,8 @@ export function planTimeline({ beats, scenes, takeSeconds = {}, posterSeconds = 
     clip.seconds = n(clip.seconds);
     if (clip.scene.kind !== 'video') continue;
     const key = clip.scene.key;
-    clip.from = n(cursor.get(key) ?? clip.scene.from ?? 0);
+    // A set "starts at" jumps to that moment; 0 keeps playing on from where the same video last stopped.
+    clip.from = n(clip.scene.from > 0 ? clip.scene.from : cursor.get(key) ?? 0);
     cursor.set(key, clip.from + clip.seconds);
   }
   const voices = planned.filter(b => takeSeconds[b.id]).map(b => ({ beat: b.id, at: n(b.start + VOICE_LEAD) }));
