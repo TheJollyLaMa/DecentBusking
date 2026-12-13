@@ -17,6 +17,7 @@ import { buildAdminAuthorizationMessage } from './ipfs-worker.js';
 import { readMintedCollections, audioCidFromMetadata, discoverPinataMetadataGateway, withRetry } from './mint-sync.js';
 import { mediaTypeFor } from './media.js';
 import { normalizeAdCredits } from '../js/ad-credits.mjs';
+import { normalizeAdLinks } from '../js/ad-links.mjs';
 
 const NFT_ABI = [
   'function DEFAULT_ADMIN_ROLE() view returns (bytes32)',
@@ -51,6 +52,7 @@ export function buildTrackMetadata(track, registeredBy, now = new Date()) {
     ...(track.liveRecording ? { liveRecording: track.liveRecording } : {}),
     ...(track.catalogRecording ? { catalogRecording: track.catalogRecording } : {}),
     ...(track.adCredits ? { adCredits: normalizeAdCredits(track.adCredits), isDevertAd: true } : {}),
+    ...(track.adLinks ? { adLinks: normalizeAdLinks(track.adLinks) } : {}),
     registeredBy,
     mintedAt: now.toISOString(),
   };

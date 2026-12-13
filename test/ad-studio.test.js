@@ -205,9 +205,10 @@ test('signed collaborator credits survive submission, the admin queue and both m
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const adCredits = normalizeAdCredits({ collaborators: STARTER_AD.collaborators, rolling: true });
+  const adLinks = [{ url: 'https://example.org/canopy', label: 'Canopy' }];
   const payload = { address: owner.address, origin: ORIGIN, issuedAt: new Date().toISOString(), title: 'Canopy in the wild',
     artist: 'Jolly & withinthevacuum', ipfsCid: STARTER_AD.music.cid, mediaType: 'video/mp4', filename: 'canopy.mp4',
-    recipient: owner.address, isDevertAd: true, adCredits };
+    recipient: owner.address, isDevertAd: true, adCredits, adLinks };
   assert.equal(buildSubmissionAuthorizationMessage(payload), serverMessage(payload));
   const signature = await owner.signMessage(buildSubmissionAuthorizationMessage(payload));
   const send = body => fetch(`http://127.0.0.1:${server.address().port}/api/media/submit`, {
@@ -215,9 +216,12 @@ test('signed collaborator credits survive submission, the admin queue and both m
   const tampered = await send({ ...payload, signature, adCredits: { ...adCredits, rolling: false } });
   assert.notEqual(tampered.status, 200);
   assert.equal(store.getMintRequests().length, 0);
+  assert.notEqual((await send({ ...payload, signature, adLinks: [{ url: 'https://example.org/wrong', label: 'Changed' }] })).status, 200);
   assert.equal((await send({ ...payload, signature })).status, 200);
   const record = store.getMintRequests()[0];
   assert.deepEqual(record.adCredits, adCredits);
+  assert.deepEqual(record.adLinks, adLinks);
+  assert.throws(() => store.submitMediaTrack({ ...payload, adLinks: [] }), /different website links/);
   assert.throws(() => store.submitMediaTrack({ ...payload, adCredits: { ...adCredits, rolling: false } }), /different collaborator credits/);
   const worker = fs.readFileSync(join(__dirname, '../discord-bot/index.js'), 'utf8');
   const start = worker.indexOf('      const mintRequests = (await getVerifiedMintRequests())');
@@ -226,13 +230,37 @@ test('signed collaborator credits survive submission, the admin queue and both m
     getVerifiedMintRequests: async () => [record], mediaTypeFor: () => 'video/mp4' });
   assert.deepEqual(JSON.parse(JSON.stringify(queue[0].adCredits)), adCredits);
   assert.deepEqual(buildTrackMetadata(queue[0], owner.address).adCredits, adCredits);
+  assert.deepEqual(buildTrackMetadata(queue[0], owner.address).adLinks, adLinks);
   const admin = fs.readFileSync(join(__dirname, '../js/admin.js'), 'utf8');
   const metadataStart = admin.indexOf('    const metadata = {');
   const metadataCode = admin.slice(metadataStart, admin.indexOf('    const metadataFile', metadataStart));
   const browserMetadata = vm.runInNewContext(`${metadataCode}\nmetadata`, { track: queue[0], image: null, _adminAddress: owner.address });
   assert.deepEqual(JSON.parse(JSON.stringify(browserMetadata.adCredits)), adCredits);
+  assert.deepEqual(JSON.parse(JSON.stringify(browserMetadata.adLinks)), adLinks);
   assert.deepEqual(JSON.parse(JSON.stringify(browserMetadata.creatorSplits)), [{ wallet: owner.address, shareBps: 10000 }],
     'crediting collaborators preserves the existing sole-recipient payment default');
+});
+
+test('ad website destinations are validated, persisted and matched to the exact playing token', async t => {
+  const { normalizeAdLinks } = await import('../js/ad-links.mjs');
+  const { playingAdNft } = await import('../js/ad-playback-links.mjs');
+  const { s, make } = await studio(t);
+  const link = { url: 'https://example.org/project', label: 'Project', icon: 'https://example.org/icon.svg' };
+  for (const invalid of [
+    [{ url: 'javascript:alert(1)' }], [{ url: 'https://name:password@example.org' }],
+    [{ url: 'http://example.org' }], [{ url: 123 }], [{ ...link, icon: 'data:text/html,hi' }],
+    [link, link], [{ ...link, label: '<b>Project</b>' }],
+  ]) assert.throws(() => normalizeAdLinks(invalid));
+  const draft = await s.command({ action: 'new' });
+  await s.command({ action: 'save', id: draft.id, draft: { adLinks: [link] } });
+  assert.deepEqual((await make().inbox()).drafts.find(d => d.id === draft.id).adLinks, [link]);
+  const nft = { nftId: 'ad', isDevertAd: true, videoUrl: 'ipfs://sample-cid', adLinks: [link] };
+  assert.equal(playingAdNft({ isDevert: true, ipfsCid: 'sample-cid' }, [nft]), nft);
+  assert.equal(playingAdNft({ videoUrl: 'https://gateway.example/ipfs/sample-cid?x=1', isDevert: true }, [nft]), nft);
+  assert.equal(playingAdNft({ isDevert: true, ipfsCid: 'different-cid' }, [nft]), null);
+  assert.throws(() => playingAdNft({ isDevert: true, ipfsCid: 'sample-cid' }, [nft, { ...nft, nftId: 'other' }]), /more than one/);
+  assert.equal(playingAdNft({ nftId: 'ad', isDevert: true }, [nft, { ...nft, nftId: 'other' }]), nft);
+  assert.equal(playingAdNft(null, [nft]), null);
 });
 
 test('only the owner wallet can open the ad studio', async t => {

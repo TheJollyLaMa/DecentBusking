@@ -2,8 +2,9 @@ import { isAdminWallet } from './admin-access.mjs';
 import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261213-reusable';
 import { VOICE_DELIVERIES, VOICE_READING } from './ad-voice-guide.mjs';
 import { loadAdArtLibrary, matchAdArt } from './ad-art-library.mjs';
+import { MAX_AD_LINKS, normalizeAdLinks } from './ad-links.mjs';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
-import { submitMediaForApproval } from './mint-submission.js?v=20261017-mercury-release';
+import { submitMediaForApproval } from './mint-submission.js?v=20261213-ad-links';
 
 const GATEWAY = 'https://gateway.pinata.cloud/ipfs/';
 const SESSION_KEY = 'decent-ad-studio-session';
@@ -77,6 +78,9 @@ function studioDialog() {
         </div>
         <label>Title<input data-field="title" maxlength="60"></label>
         <label>Director’s prompt<textarea data-field="prompt" rows="9" maxlength="2000" placeholder="What happens, in order: how it opens, what is on screen, what the narrator says, how the music moves, how it ends."></textarea></label>
+        <h4>Website buttons ${i('These links appear beside the minted token image during playback in DBusk and DMTv. They are clickable player controls, not part of the MP4. The token opens DecentMarket; a purchase requires an active listing. Website icons use the site favicon, or your optional icon URL.')}</h4>
+        <div data-ad-links></div>
+        <button type="button" class="ads-btn ads-ghost" data-add-link>＋ Website</button>
         <label><span>Look &amp; feel for painted scenes ${i('Runway uses this direction. An image on the beat is its reference; otherwise it uses the palette below. This does not restyle existing videos.')}</span>
           <textarea data-cue="visualDirection" rows="3" maxlength="1500"></textarea></label>
         <div class="ads-row"><label>Default palette CID<input data-cue="visualSeedUri" maxlength="170" placeholder="ipfs://CID"></label>
@@ -206,6 +210,15 @@ export function mountAdStudio(button) {
   let dirty = false;
   const $ = selector => dialog.querySelector(selector);
   const say = text => { $('[data-status]').textContent = text; };
+  const linkRow = link => `<div class="ads-link-row" data-ad-link>
+    <label>Website URL<input data-link-url type="url" maxlength="2048" placeholder="https://..." value="${esc(link.url || '')}"></label>
+    <label>Button label<input data-link-label maxlength="80" placeholder="Website name" value="${esc(link.label || '')}"></label>
+    <details><summary>Icon (optional)</summary><label>Icon URL<input data-link-icon type="url" maxlength="2048" placeholder="https://.../icon.png" value="${esc(link.icon || '')}"></label></details>
+    <button type="button" class="ads-btn ads-ghost" data-remove-link aria-label="Remove website">×</button></div>`;
+  const fillLinks = links => {
+    $('[data-ad-links]').innerHTML = links.map(linkRow).join('');
+    $('[data-add-link]').disabled = links.length >= MAX_AD_LINKS;
+  };
   const src = (scene, field = 'url') => scene[field] ? `${service()}${scene[field]}` : `${GATEWAY}${esc(cidOf(scene.uri))}`;
   const speed = () => Number($('[data-cue="speed"]').value) || 1;
   const uploader = () => createBrowserIpfsUploader({ provider: window.DecentConfig?.ipfsUploadProvider || 'pinata',
@@ -281,6 +294,10 @@ export function mountAdStudio(button) {
     const credits = normalizeAdCredits({ collaborators: readPeople(), rolling: $('[data-rolling]').checked });
     return { title: $('[data-field="title"]').value, prompt: $('[data-field="prompt"]').value, note: $('[data-field="note"]').value,
       weeklyNote: $('[data-weekly-note]').value,
+      adLinks: normalizeAdLinks([...dialog.querySelectorAll('[data-ad-link]')].map(row => ({
+        url: row.querySelector('[data-link-url]').value, label: row.querySelector('[data-link-label]').value,
+        icon: row.querySelector('[data-link-icon]').value,
+      }))),
       collaborators: credits.collaborators, rollingCredits: credits.rolling, production: readProduction(),
       music: music.cid ? music : null,
       beats: current.beats.map(({ id, label, seconds, music: sound, line, visual, ...rest }) => ({ id, label, seconds, music: sound, line, visual,
@@ -346,6 +363,7 @@ export function mountAdStudio(button) {
     const p = current.production;
     for (const field of ['title', 'prompt', 'note']) $(`[data-field="${field}"]`).value = current[field] || '';
     $('[data-weekly-note]').value = current.weeklyNote || '';
+    fillLinks(current.adLinks || []);
     const facts = current.weeklyFacts;
     const evidence = facts ? [
       ...(facts.work || []).map(item => `🔧 ${item.repo}: ${item.title}`),
@@ -578,6 +596,19 @@ export function mountAdStudio(button) {
     $('[data-voice]').addEventListener('focus', () => void loadVoices());
     $('[data-voice]').addEventListener('pointerdown', () => void loadVoices());
     $('[data-refresh-voices]').addEventListener('click', () => { voicesLoaded = false; void loadVoices(); });
+    $('[data-add-link]').addEventListener('click', () => {
+      if (dialog.querySelectorAll('[data-ad-link]').length >= MAX_AD_LINKS) { say(`Use up to ${MAX_AD_LINKS} website buttons.`); return; }
+      $('[data-ad-links]').insertAdjacentHTML('beforeend', linkRow({}));
+      $('[data-add-link]').disabled = dialog.querySelectorAll('[data-ad-link]').length >= MAX_AD_LINKS;
+      dirty = true;
+    });
+    $('[data-ad-links]').addEventListener('click', event => {
+      const remove = event.target.closest('[data-remove-link]');
+      if (!remove) return;
+      remove.closest('[data-ad-link]').remove();
+      $('[data-add-link]').disabled = false;
+      dirty = true;
+    });
     $('[data-voice]').addEventListener('change', () => {
       const person = voiceLibrary.find(v => v.voiceId === $('[data-voice]').value)?.contributor;
       if (!person) {
@@ -876,7 +907,7 @@ export function mountAdStudio(button) {
           address: window._wallet.address, origin: location.origin,
           media: { title: current.title, artist: current.collaborators.map(p => p.name).join(' & ').slice(0, 80) || 'DVert Studio',
             ipfsCid: cidOf(uri), filename: file.name, mediaType: 'video/mp4',
-            recipient: window._wallet.address, isDevertAd: true, adCredits } });
+            recipient: window._wallet.address, isDevertAd: true, adCredits, adLinks: current.adLinks || [] } });
         say(`${label} submitted to the owner mint queue (${result.status}). Every collaborator’s files and credits travel with it.`);
       } catch (error) { say(error.message); }
       finally { busy(false); }

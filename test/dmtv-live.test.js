@@ -7,10 +7,12 @@ test('DMTv joins the shared drawer group and does not steal focus when displaced
   const original = { document: global.document, window: global.window };
   class Element extends EventTarget {
     attributes = {};
+    dataset = {};
     classList = { toggle() {} };
     inert = true;
     pauses = 0;
     focused = false;
+    replaceChildren() {}
     setAttribute(name, value) { this.attributes[name] = value; }
     pause() { this.pauses++; }
     focus() { this.focused = true; }
@@ -147,7 +149,7 @@ test('shared station publishes real video segments before recording paid complet
   const station = createDmtvStation({
      resolveMediaUrl: cid => resolveStreamableIpfsUrl(
        `http://127.0.0.1:${gateway.address().port}/ipfs?pinataGatewayToken=fixture-token`, cid),
-    queue: { nextPaid: async () => ({ record: {}, track: { title: 'Fixture', videoUrl: 'ipfs://fixture' } }),
+    queue: { nextPaid: async () => ({ record: {}, track: { title: 'Fixture', videoUrl: 'ipfs://fixture', nftId: 'fixture-token' } }),
       release: async () => {}, completePublished: async (record, playId) => resolveCompletion(playId) },
     nextFree: async () => null,
   });
@@ -161,6 +163,9 @@ test('shared station publishes real video segments before recording paid complet
       published = station.state().current;
     }
     assert.ok(published, 'worker should publish a current HLS stream');
+    assert.equal(published.videoUrl, 'ipfs://fixture', 'player receives the actual media identity, not just its HLS manifest');
+    assert.equal(published.nftId, 'fixture-token');
+    assert.equal(published.isDevert, false);
     const manifest = (await station.media(published.playId, 'live.m3u8')).toString();
     const segment = manifest.match(/^live\d+\.ts$/m)?.[0];
     assert.ok(segment);
@@ -170,6 +175,7 @@ test('shared station publishes real video segments before recording paid complet
     assert.match((await station.media(playbackId, 'live.m3u8')).toString(), /#EXT-X-ENDLIST/);
   } finally {
     station.stop();
+    gateway.closeAllConnections();
     await new Promise(resolve => gateway.close(resolve));
   }
 });

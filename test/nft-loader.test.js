@@ -127,6 +127,7 @@ test('NFT details open an accessible dialog with artwork and escaped metadata wi
   const { buildNftShareUrl, nftArtistLabel } = await import(loaderUrl);
   const { renderWalletAddress } = await import('../js/fund-display.mjs');
   const { canEditCatalogRecording } = await import('../js/live-recording-edit.mjs');
+  const { nftMarketUrl } = await import('../js/nft-market-link.mjs');
   const classes = new Set(['hidden']);
   const events = [];
   const shareCalls = [];
@@ -177,6 +178,7 @@ test('NFT details open an accessible dialog with artwork and escaped metadata wi
   const { canEditArtwork } = await import(pathToFileURL(path.join(__dirname, '../js/artwork-update.mjs')).href);
   const { PENCIL_ICON } = await import(pathToFileURL(path.join(__dirname, '../js/artwork-edit-badge.mjs')).href);
   const context = vm.createContext({
+    nftMarketUrl,
     canEditArtwork,
     PENCIL_ICON,
     returnToRadio: () => { events.push('returnToRadio'); },
