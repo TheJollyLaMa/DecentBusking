@@ -470,7 +470,7 @@ export function mountAdStudio(button) {
     if (!on) gate();
   };
 
-  const run = async (command, message) => {
+  const run = async (command, message, { throwOnError = false } = {}) => {
     busy(true);
     say(message);
     let succeeded = false;
@@ -490,6 +490,7 @@ export function mountAdStudio(button) {
       return result;
     } catch (error) {
       say(error.message);
+      if (throwOnError) throw error;
     } finally {
       busy(false);
       if (succeeded) fill();
@@ -566,7 +567,7 @@ export function mountAdStudio(button) {
       },
       applyStyle: async style => {
         $('[data-cue="visualDirection"]').value = style;
-        if (!await act('save', 'Saving project style…')) throw new Error('Project style was not saved');
+        await run({ action: 'save', id: current.id, collect: true }, 'Saving project style…', { throwOnError: true });
       },
       place: async (assets, palette, manifestUri) => {
         const empty = current.beats.filter(beat => !current.scenes.some(scene => scene.beat === beat.id && scene.role !== 'poster'));
