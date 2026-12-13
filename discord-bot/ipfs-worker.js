@@ -1674,7 +1674,7 @@ export function createWorkerRequestHandler({
           const action = String(body.action || 'inbox');
           const result = action === 'inbox' ? {} : action === 'voices' ? { voices: await adStudio.voices() }
             : { draft: await adStudio.command({ action, id: body.id, voiceId: body.voiceId, sceneNote: body.sceneNote,
-              beatId: body.beatId, template: body.template, mode: body.mode, file: body.file, seconds: body.seconds,
+              beatId: body.beatId, template: body.template, requestId: body.requestId, mode: body.mode, file: body.file, seconds: body.seconds,
               draft: body.draft && typeof body.draft === 'object' ? body.draft : undefined }) };
           sendJson(response, 200, { session, ...result, inbox: await adStudio.inbox() }, corsOrigin);
           return;

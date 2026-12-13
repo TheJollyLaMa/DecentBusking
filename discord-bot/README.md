@@ -14,27 +14,53 @@ The website named-playlist library is separate from Discord `/radio` and `/jukeb
 
 ## DVert Ad Studio
 
-The owner-only Studio button in DVert opens saved ad drafts. Add or remove collaborators,
-record a name, wallet/ENS, contribution and IPFS source file, and preview an optional
-scrolling credit strip. Uploaded source files and credits are public attribution, not
-verified identities, permission to reuse someone else's work, or royalty/payment splits.
-Saving a source file uses the existing signed IPFS upload flow.
+The owner-only Studio opens saved productions. **New ad** starts a blank production;
+opening the Studio does not create one. Switching drafts saves first. **Archive** keeps
+files and takes and is reversible. Legacy Canopy-template requests reopen the existing
+Wonderful production instead of repeatedly copying it. Existing duplicate drafts are not deleted.
 
-The first example is a 60-second Canopy invitation: opening birds from *Wonderful*,
-Jolly's own cloned voice with wildlife-documentary delivery, and a musical finale.
-Production controls save the intro/outro durations, source cue points and visual direction.
-Choose exact bird-loop and climax cue points after listening; the studio does not guess them.
-For later ads, replace the music/ambience title, artist and CID or upload another source
-track. Changing its source clears the old source cue points, rather than cutting another song
-at *Wonderful*'s timings.
-Use real Canopy screen recordings for the participation steps, not generated interface text.
-**Load the Canopy example** explicitly replaces a draft; deployments never overwrite existing drafts.
+**People, art & music** records names, wallets/ENS, roles, source files and optional contribution
+terms (for example, donated participation or an agreed fee). These are public attribution and
+declared agreements, not verified identities, copyright transfers, payments or royalty splits.
+DVerts are not DJuke songs; their current NFT mint still has one royalty receiver. Do not
+claim that contributor metadata distributes campaign revenue. Agree fees separately.
+Platform song selection brings its artist and source file along. Sources upload through the
+existing signed IPFS flow. Clone-training samples should stay private with the voice owner/provider.
 
-Scripts and narration work now. Runway scene generation, soundtrack cutting/mixing and
-burning credits into video are subsequent renderer work, not enabled by saving the cue sheet.
-An already-finished MP4 can be uploaded from the Studio into the normal owner mint queue.
-Its signed `adCredits` snapshot survives the playlist, admin queue and both mint paths,
-including contributed IPFS file links and the chosen rolling-credit setting.
+The first Wonderful/Canopy production is 102 seconds before any voice-induced stretching,
+with six chapters of explicitly labelled local-demo conversion footage (no live funds).
+A targeted migration corrects the formerly mislabelled mandala CID to withinthevacuum,
+credits his file, moves that scene to the finale, and uses Canopy's Base Supporter #79 art
+as the opening palette. Other edits, generated takes and old renders are preserved; the
+changed inputs make the old render stale. New productions do not inherit its people or imagery.
+
+The imagery picker adapts Canopy's public `data/supporter-dnfts.json` (built by
+`scripts/build-supporter-dnfts.mjs`, inspected at `9b76a4df50103ac6b4bef3da07f55698c11f168c`),
+`data/agency-map.json` tags and `data/decent-creators.json` project records. It matches prompt
+words against published Base Supporter front/back artwork and project images for the
+represented repositories. It is not a crawl of every image in every repo, nor a reuse license.
+Project images may use IPFS or that repository owner's HTTPS GitHub Pages path; the latter
+are pinned through the existing uploader only when selected. Other remote image URLs are excluded.
+Partial/stale catalog metadata and source failures remain visible. The Artizen archive is not used.
+Selecting art credits its source owner; selecting a palette does not spend Runway credits.
+
+Voice delivery offers six presets and pace, steadiness and expression controls. Freeform
+reading direction guides DBusker's line rewrite, not existing audio or an arbitrary TTS
+instruction. Audition one beat, then voice the remaining lines. A generated voice remembers
+its explicitly chosen contributor for later selection. Each take retains its own attribution.
+The reading guide provides a 1–2 minute original practice script and ElevenLabs' official
+recording guidance; cloning is completed in ElevenLabs, then **Refresh voice library**.
+**My recording** on a beat uses the actual recorded performance. It is not a clone-training upload.
+
+Runway paints stills and animates generated stills, not existing videos. A credited image
+on a beat supplies that beat's seed before the default palette. Preview beats/the full cut
+without AI charges; final rendering mixes the audio and burns the credits. Empty credit text
+uses contributors, then the AI tools actually used, with a Studio/title fallback if no names exist.
+Optional provider marks are composed cleanly above the ticker, not hallucinated by Runway.
+Preview renders omit the ticker and marks. A final MP4 and per-contributor generated takes
+and visuals are pinned for the mint submission; a mixed narration stem is not attributed
+to the last-selected narrator when multiple people spoke. Every edit must be saved and
+the final cut re-rendered before submitting a stale cut. Campaign purchase remains separate.
 
 ## Bug reports go to GitHub
 

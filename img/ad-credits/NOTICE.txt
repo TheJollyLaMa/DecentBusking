@@ -1,0 +1,9 @@
+Provider marks used only to identify tools used in an ad, not to imply endorsement.
+
+ElevenLabs: Simple Icons elevenlabs.svg, CC0-1.0, rasterized without changing the mark.
+https://cdn.simpleicons.org/elevenlabs/ffffff
+https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md
+
+Runway: official website icon, downloaded 2026-12-13 without changing the mark.
+https://runwayml.com/icon.png?icon.35ps9bmugbe1e.png
+The Runway mark remains its owner's trademark; no ownership or endorsement is claimed.

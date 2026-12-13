@@ -30,8 +30,12 @@ export function normalizeAdCredits(value) {
       if (!IPFS_URI.test(uri)) throw new Error('Enter each contributed file as ipfs://CID');
       return { uri, role: text(file.role || '', 60, 'file role') };
     });
-    return { name, role, wallet, ens, fileUri, ...(files.length ? { files } : {}) };
+    const terms = text(person.terms || '', 200, 'contribution terms');
+    return { name, role, wallet, ens, fileUri, ...(terms ? { terms } : {}), ...(files.length ? { files } : {}) };
   });
+  if (new Set(collaborators.map(p => p.name.toLowerCase())).size !== collaborators.length) {
+    throw new Error('Use a distinct name for each collaborator so files and voices stay correctly attributed');
+  }
   return { collaborators, rolling: value.rolling };
 }
 
@@ -50,16 +54,19 @@ export const CREDIT_STYLES = Object.freeze({
     art: text => `The words "${text}" are alive in this world: carved, bloomed and flown by the scenery itself, legibility optional.` },
 });
 
-const usedRobots = ({ beats = [], scenes = [] }) => [
-  beats.some(b => b.take && !b.take.uri) && 'voice: ElevenLabs',
-  scenes.some(s => /^Runway\b/.test(s.by || '')) && 'visuals: Runway',
+export const usedAdRobots = ({ beats = [], scenes = [] }) => [
+  beats.some(b => b.take?.file || b.take?.voiceId) && 'elevenlabs',
+  scenes.some(s => s.provider === 'runway' || /^Runway\b/.test(s.by || '')) && 'runway',
 ].filter(Boolean);
 
 /** The credits line: the admin's own words if set, otherwise every person plus the AI tools this ad actually used. */
 export function adCreditText(draft) {
   const own = String(draft.production?.creditText || '').trim();
   if (own) return own;
-  return [rollingAdCreditText({ collaborators: draft.collaborators || [] }), ...usedRobots(draft)].filter(Boolean).join('  •  ');
+  const people = rollingAdCreditText({ collaborators: draft.collaborators || [] });
+  const fallback = !people && draft.music ? `music: ${draft.music.artist}` : '';
+  return [people || fallback || `Made with DVert Ad Studio${draft.title ? ` · ${draft.title}` : ''}`,
+    ...usedAdRobots(draft).map(robot => robot === 'elevenlabs' ? 'voice: ElevenLabs' : 'visuals: Runway')].join('  •  ');
 }
 
 /** The prompt sentence that brings the credits into Runway art for this style ('' keeps the art text-free). */

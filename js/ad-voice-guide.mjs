@@ -1,0 +1,24 @@
+export const VOICE_DELIVERIES = Object.freeze({
+  documentary: { label: 'Observant documentary', speed: 0.9, stability: 0.7, style: 0.25,
+    direction: 'hushed, curious and playful; notice what is on screen and leave space for discovery' },
+  calm: { label: 'Warm invitation', speed: 0.95, stability: 0.65, style: 0.15,
+    direction: 'warm and welcoming, as if inviting one friend rather than selling to a crowd' },
+  storyteller: { label: 'Intimate storyteller', speed: 0.9, stability: 0.6, style: 0.35,
+    direction: 'conversational and intimate, with deliberate pauses and a gentle sense of wonder' },
+  playful: { label: 'Playful discovery', speed: 1, stability: 0.5, style: 0.4,
+    direction: 'lightly amused and curious, never rushed or shouting' },
+  announcement: { label: 'Clear announcement', speed: 1, stability: 0.75, style: 0.1,
+    direction: 'clear and measured; emphasize the concrete next step without hype' },
+  celebration: { label: 'Joyful celebration', speed: 1.05, stability: 0.55, style: 0.4,
+    direction: 'bright and delighted, leaving space for music and reactions' },
+});
+
+export const VOICE_READING = `Take a moment. Listen to the room around you. There is no hurry.
+Somewhere nearby, a small idea is beginning to grow. Perhaps it is a song, a drawing, or a project someone has been quietly building.
+Today, we are going to meet the people behind it. We will look at what they have made, how it works, and where a little help could make a difference.
+Here is our newcomer. They pause, look around, and choose a place to begin. One clear step at a time. That is enough.
+A name appears on the screen. Then a picture. Now the idea has a home, and the person who made it can invite others inside.
+Not everything happens at once. Some steps need a review. Some need a decision. We will say which is which, and leave time to see the result.
+And there it is. A small success, shared with friends. Rather wonderful, really.
+If this feels like your kind of place, come and explore. Bring your curiosity. Bring something you care about. There is room for another voice.
+For now, we will leave the music to carry us out. Thank you for listening.`;

@@ -1,5 +1,7 @@
 import { isAdminWallet } from './admin-access.mjs';
-import { adCreditText, CREDIT_STYLES, normalizeAdCredits, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261213-credits';
+import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261213-reusable';
+import { VOICE_DELIVERIES, VOICE_READING } from './ad-voice-guide.mjs';
+import { loadAdArtLibrary, matchAdArt } from './ad-art-library.mjs';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
 import { submitMediaForApproval } from './mint-submission.js?v=20261017-mercury-release';
 
@@ -12,10 +14,10 @@ const cidOf = uri => String(uri || '').replace(/^ipfs:\/\//, '');
 const asUri = value => { const v = String(value || '').trim(); return v && !v.startsWith('ipfs://') ? `ipfs://${v}` : v; };
 const spoken = line => (String(line || '').replace(/\[pause\s+[\d.]+\]/gi, ' ').match(/[\p{L}\p{N}'’]+/gu) || []).length;
 const budget = (seconds, speed) => Math.max(0, Math.floor((seconds - 1.2) * 2.4 * speed));
-const SOUND = { birds: '🐦 birds', bed: '🌿 birds under voice', finale: '🎵 song finale', outro: '🌙 birds to dark' };
+const SOUND = { birds: '🌿 source loop', bed: '🎙️ loop under voice', finale: '🎵 song finale', outro: '🌙 loop to dark' };
 const LONG = ['render', 'preview', 'scene', 'animate', 'voice', 'script'];
 const STEPS = [
-  ['direct', '🎬', 'Direct'], ['people', '🤝', 'People & music'], ['voice', '🎙️', 'Voice'], ['board', '🗺️', 'Storyboard'],
+  ['direct', '🎬', 'Direct'], ['people', '🤝', 'People, art & music'], ['voice', '🎙️', 'Voice'], ['board', '🗺️', 'Storyboard'],
   ['scenes', '🎨', 'Scenes'], ['cut', '🎞️', 'Preview & render'], ['mint', '🪙', 'Mint queue'],
 ];
 
@@ -45,7 +47,7 @@ async function studioCommand(command) {
   return result;
 }
 
-const i = text => `<span class="ads-i" tabindex="0" title="${esc(text)}">ⓘ</span>`;
+const i = text => `<span class="ads-help"><button type="button" class="ads-i" data-help aria-label="More information" aria-expanded="false">ⓘ</button><span class="ads-help-text" role="note" hidden>${esc(text)}</span></span>`;
 
 function studioDialog() {
   const dialog = document.createElement('dialog');
@@ -55,10 +57,12 @@ function studioDialog() {
   dialog.innerHTML = `<div class="ads-head">
       <h2 id="ad-studio-title">🎬 DVert Ad Studio</h2>
       <select data-draft aria-label="Ad draft"></select>
-      <button type="button" class="ads-btn ads-ghost" data-new="blank">＋ Blank ad</button>
-      <button type="button" class="ads-btn ads-ghost" data-new="canopy">🌿 Canopy example</button>
+      <button type="button" class="ads-btn ads-ghost" data-new="blank">＋ New ad</button>
+      <button type="button" class="ads-btn ads-ghost" data-archive>Archive</button>
       <button type="button" class="ads-close" data-close aria-label="Close studio">✕</button>
     </div>
+    <p class="ads-meta ads-draft-notice" data-draft-notice></p>
+    <details class="ads-archive" data-archives hidden><summary>Archived ads</summary><div data-archive-list></div></details>
     <ol class="ads-road" aria-label="Steps">${STEPS.map(([id, icon, label], n) =>
       `<li data-road="${id}"><a href="#ads-${id}"><span>${icon}</span><small>${n + 1} · ${label}</small></a></li>`).join('')}</ol>
     <div class="ads-body" data-body hidden>
@@ -73,24 +77,34 @@ function studioDialog() {
         </div>
         <label>Title<input data-field="title" maxlength="60"></label>
         <label>Director’s prompt<textarea data-field="prompt" rows="9" maxlength="2000" placeholder="What happens, in order: how it opens, what is on screen, what the narrator says, how the music moves, how it ends."></textarea></label>
-        <label><span>Look &amp; feel for painted scenes ${i('Runway paints every still in this style, using the reference art below as its palette and motifs.')}</span>
+        <label><span>Look &amp; feel for painted scenes ${i('Runway uses this direction. An image on the beat is its reference; otherwise it uses the palette below. This does not restyle existing videos.')}</span>
           <textarea data-cue="visualDirection" rows="3" maxlength="1500"></textarea></label>
-        <div class="ads-row"><label>Reference art CID<input data-cue="visualSeedUri" maxlength="170" placeholder="ipfs://CID"></label>
+        <div class="ads-row"><label>Default palette CID<input data-cue="visualSeedUri" maxlength="170" placeholder="ipfs://CID"></label>
           <img data-visual-reference class="ads-reference" alt="Reference art" hidden></div>
+        <p class="ads-meta">Credit palette art in People, art &amp; music too. Use a beat’s image for a different reference later in the ad.</p>
+        <details><summary>🌐 Project imagery library ${i('Matches prompt words to public Base Supporter artwork and project tags. Suggestions are not a copyright license. Nothing is generated or charged until you choose a scene action.')}</summary>
+          <button type="button" class="ads-btn ads-ghost" data-find-art>Find matching project art</button>
+          <label>Place selected artwork on<select data-art-beat></select></label>
+          <p class="ads-meta" data-art-status></p><div class="ads-scenes" data-art-results></div>
+        </details>
       </section>
       <section class="ads-card" id="ads-people">
-        <h3>🤝 People &amp; music ${i('Everyone who made something for this ad, and each file they gave. Names, wallets and files travel with the minted DVert; credits are attribution, not a payment split.')}</h3>
+        <h3>🤝 People, art &amp; music ${i('Name each contributor and attach their sources. Credits and contribution terms travel with the DVert. Terms record an agreement; they do not pay fees, split royalties or transfer copyright.')}</h3>
         <div class="ads-people" data-people></div>
         <div class="ads-row"><button type="button" class="ads-btn ads-ghost" data-add-person>＋ Person</button>
           <label class="ads-check"><input type="checkbox" data-rolling> Rolling credits along the bottom</label></div>
         <div class="ads-cues" data-credit-tools hidden>
-          <label>Credits text ${i('Leave empty for automatic credits: everyone above, plus ElevenLabs and Runway once they have voiced or painted something. Type here to write your own.')}
+          <label>Credits text ${i('Blank uses everyone above and the AI tools actually used. With no people yet, it shows the ad title and DVert Studio. Custom text changes the ticker, not the saved contributor records.')}
             <textarea data-cue="creditText" rows="2" maxlength="600"></textarea></label>
-          <label>Credits style ${i('How wild the credits may go inside the Runway art, separate from the scene direction. Readable: clean ticker, no lettering in the art. Flourish: a legible lettered ribbon painted into each scene. Wild: the words grow through the forest. Untamed: the words become part of the world, legibility optional. In every style the clean ticker still rolls along the bottom. Applies to scenes painted from now on.')}
+          <label>Credits style ${i('Readable keeps text out of the art. Flourish requests a lettered ribbon; Wild and Untamed blend words into the scene. Generated lettering may be imperfect. The clean ticker remains readable in every style. Applies only to new paintings.')}
             <select data-cue="creditStyle">${Object.entries(CREDIT_STYLES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select></label>
         </div>
         <div class="ads-credit-preview" data-credit-preview aria-label="Credit strip preview" hidden><span></span></div>
+        <label class="ads-check"><input type="checkbox" data-cue="robotLogos" checked> Include logos for AI tools used</label>
+        <div class="ads-robot-logos" data-robot-logos></div>
+        <p class="ads-meta">Robot acknowledgement is not endorsement or an earning share. Contributor fees and royalties are not paid by this panel.</p>
         <h4>🎵 Song</h4>
+        <label>From the platform<select data-platform-song><option value="">Choose a minted track…</option></select></label>
         <div class="ads-cues">
           <label>Song title<input data-music-field="name" maxlength="120"></label>
           <label>Artist<input data-music-field="artist" maxlength="80"></label>
@@ -100,23 +114,36 @@ function studioDialog() {
         </div>
         <audio data-music-player controls preload="none" hidden></audio>
         <div class="ads-cues">
-          ${[['birdStart', 'Bird loop starts', 'The bird section that loops under the voice.'],
-            ['birdEnd', 'Bird loop ends', 'Blank = 8 s after the start.'],
-            ['finaleStart', 'Finale starts at', 'Where in the song the finale beats pick it up. Blank = right after the opening birds.']]
+          ${[['birdStart', 'Source loop starts', 'For Wonderful, choose the birds. For another song, choose a suitable instrumental or ambient section.'],
+            ['birdEnd', 'Source loop ends', 'Blank uses eight seconds from the loop start.'],
+            ['finaleStart', 'Song climax starts at', 'Choose the source-song timestamp. Blank follows the timeline position plus the loop start; listen and set this explicitly for a deliberate climax.']]
             .map(([cue, label, help]) => `<label><span>${label} ${i(help)}</span><span class="ads-row">
               <input data-cue="${cue}" type="number" min="0" step=".1"><button type="button" class="ads-btn ads-ghost" data-cue-time="${cue}" title="Use the player position">⏱</button></span></label>`).join('')}
         </div>
       </section>
       <section class="ads-card" id="ads-voice">
-        <h3>🎙️ Voice ${i('Each beat’s line is voiced on its own with these settings, so one line can be redone without touching the rest. Slower pace and higher steadiness give room to breathe.')}</h3>
+        <h3>🎙️ Voice ${i('Redo one beat without replacing the rest. Pace changes speed; steadiness reduces variation; expression exaggerates the clone’s style. The source recording still matters.')}</h3>
         <div class="ads-cues">
-          <label>Cloned voice<select data-voice><option value="">Load your voices…</option></select></label>
+          <label>Cloned voice<select data-voice><option value="">Choose a voice…</option></select></label>
           <label>Narrated by<select data-cue="narratorBy" data-people-select></select></label>
-          <label>Delivery<select data-cue="narrationStyle"><option value="documentary">Observant nature documentary</option><option value="calm">Calm invitation</option></select></label>
+          <label>Delivery<select data-cue="narrationStyle">${Object.entries(VOICE_DELIVERIES).map(([key, value]) => `<option value="${key}">${value.label}</option>`).join('')}</select></label>
           <label>Pace <output data-out="speed"></output><input data-cue="speed" type="range" min="0.7" max="1.2" step="0.05"></label>
           <label>Steadiness <output data-out="stability"></output><input data-cue="stability" type="range" min="0" max="1" step="0.05"></label>
+          <label>Expression <output data-out="style"></output><input data-cue="style" type="range" min="0" max="1" step="0.05"></label>
         </div>
-        <p class="ads-meta">Add a breath anywhere with <code>[pause 1]</code>. New settings apply to lines you voice next.</p>
+        <button type="button" class="ads-btn ads-ghost" data-refresh-voices>Refresh voice library</button>
+        <label>Reading direction for DBusker<input data-cue="deliveryNote" maxlength="400" placeholder="Leave room for the click. Sound curious, not salesy."></label>
+        <p class="ads-meta">Direction guides “Rewrite lines only”; it does not magically transform an old recording. Delivery adjusts pace, steadiness and expression for new takes. Add <code>[pause 1]</code> for a breath. Audition one line before voicing all.</p>
+        <details class="ads-reading"><summary>🎙️ My voice needs a better read</summary>
+          <ol><li>Use your own voice, or a contributor’s with their permission. Choose them in “Narrated by.”</li>
+            <li>For this ad: read the line shown below, leaving a short quiet gap at each end. Upload it with “My recording” on that beat. That uses the actual performance, not a clone.</li>
+            <li>For future ads: record the library passage for 1–2 minutes in a quiet, soft-furnished room, at a steady mic distance. No song, reverb, noise reduction effects or impersonation. Keep one delivery consistent throughout; record a separate sample for a very different mood.</li>
+            <li>In <a href="https://elevenlabs.io/app/voice-lab" target="_blank" rel="noopener noreferrer">ElevenLabs Voices</a>, add an Instant Voice Clone, upload the clean sample, confirm permission, and save. Then refresh this list. Clone-training samples stay with you/ElevenLabs; do not pin them publicly here.</li></ol>
+          <label>Practice this beat<select data-reading-beat></select></label>
+          <blockquote data-reading-line></blockquote>
+          <details><summary>Reusable library reading (about 1–2 minutes)</summary><p class="ads-reading-script">${esc(VOICE_READING)}</p></details>
+          <a href="https://elevenlabs.io/docs/eleven-creative/voices/voice-cloning/instant-voice-cloning" target="_blank" rel="noopener noreferrer">Recording quality guide</a>
+        </details>
       </section>
       <section class="ads-card" id="ads-board">
         <h3>🗺️ Storyboard ${i('Beats play in order. Each has a length, a sound, one narration line and the pictures under it. A beat grows if its voiced line runs long.')}</h3>
@@ -132,7 +159,7 @@ function studioDialog() {
           <button type="button" class="ads-btn" data-voice-all>🎙️ Voice every un-voiced line</button></div>
       </section>
       <section class="ads-card" id="ads-scenes">
-        <h3>🎨 Scenes ${i('Pictures and recordings, each placed on a beat. A recording placed on several beats in a row keeps playing. Posters hold for a few seconds, then melt into the forest.')}</h3>
+        <h3>🎨 Scenes ${i('Pictures and recordings are placed on beats. A recording continues across consecutive beats unless a start offset is set. Posters fade into a faint background layer; generative morphing is not automatic.')}</h3>
         <div class="ads-scenes" data-scenes></div>
         <div class="ads-row">
           <input data-scene-uri maxlength="170" placeholder="ipfs://CID of art or a recording" aria-label="Scene CID">
@@ -173,6 +200,10 @@ export function mountAdStudio(button) {
   let inbox = null;
   let current = null;
   let voicesLoaded = false;
+  let voiceLibrary = [];
+  let artLibrary = null;
+  let matchedArt = [];
+  let dirty = false;
   const $ = selector => dialog.querySelector(selector);
   const say = text => { $('[data-status]').textContent = text; };
   const src = (scene, field = 'url') => scene[field] ? `${service()}${scene[field]}` : `${GATEWAY}${esc(cidOf(scene.uri))}`;
@@ -195,6 +226,7 @@ export function mountAdStudio(button) {
     <input data-person="identity" maxlength="255" placeholder="Wallet or ENS (optional)" aria-label="Collaborator wallet or ENS" value="${esc(person.wallet || person.ens)}">
     <input data-person="role" maxlength="60" placeholder="Voice, music, visuals, editing…" aria-label="Contribution" value="${esc(person.role)}">
     <button type="button" class="ads-btn ads-ghost" data-remove-person aria-label="Remove collaborator">✕ person</button>
+    <label class="ads-person-terms">Contribution terms (optional)<input data-person="terms" maxlength="200" placeholder="Gifted for this ad, fee to agree, or an agreed fee — not a payment instruction" value="${esc(person.terms)}"></label>
     <div class="ads-files" data-files>${files.map(fileRow).join('')}</div>
     <div class="ads-row"><button type="button" class="ads-btn ads-ghost" data-add-file>＋ file by CID</button>
       <label class="ads-btn ads-ghost">📎 Upload a file<input type="file" data-person-file accept="audio/*,video/*,image/*" hidden></label></div>
@@ -205,7 +237,7 @@ export function mountAdStudio(button) {
     const identity = get('identity');
     const files = [...row.querySelectorAll('.ads-file')].map(f => ({ uri: asUri(f.querySelector('[data-file="uri"]').value),
       role: f.querySelector('[data-file="role"]').value.trim() })).filter(f => f.uri);
-    return { name: get('name'), role: get('role'), wallet: /^0x/i.test(identity) ? identity : '',
+    return { name: get('name'), role: get('role'), terms: get('terms'), wallet: /^0x/i.test(identity) ? identity : '',
       ens: /^0x/i.test(identity) ? '' : identity, fileUri: '', files };
   });
   const peopleOptions = selected => `<option value="">—</option>` + readPeople().filter(p => p.name)
@@ -216,12 +248,15 @@ export function mountAdStudio(button) {
   });
   const updateCredits = () => {
     const preview = $('[data-credit-preview]'), on = $('[data-rolling]').checked;
-    const style = CREDIT_STYLES[$('[data-cue="creditStyle"]').value] || CREDIT_STYLES.readable;
-    const auto = adCreditText({ collaborators: readPeople().filter(p => p.name && p.role), beats: current?.beats, scenes: current?.scenes });
+    const auto = adCreditText({ title: $('[data-field="title"]').value, music: current?.music,
+      collaborators: readPeople().filter(p => p.name && p.role), beats: current?.beats, scenes: current?.scenes });
     $('[data-credit-tools]').hidden = !on;
     $('[data-cue="creditText"]').placeholder = auto;
-    preview.hidden = !on || !style.ticker;
+    preview.hidden = !on;
     preview.querySelector('span').textContent = $('[data-cue="creditText"]').value.trim() || auto;
+    $('[data-robot-logos]').innerHTML = usedAdRobots(current || {}).map(robot =>
+      `<img src="img/ad-credits/${robot}.png" alt="${robot === 'runway' ? 'Runway' : 'ElevenLabs'}">`).join('');
+    $('[data-robot-logos]').hidden = !on || !$('[data-cue="robotLogos"]').checked;
   };
 
   const readProduction = () => {
@@ -229,7 +264,8 @@ export function mountAdStudio(button) {
     const time = field => cue(field) === '' ? null : Number(cue(field));
     return { birdStart: Number(cue('birdStart')) || 0, birdEnd: time('birdEnd'), finaleStart: time('finaleStart'),
       narrationStyle: cue('narrationStyle'), narratorBy: cue('narratorBy'), posterSeconds: current.production.posterSeconds || 5.5,
-      voice: { voiceId: $('[data-voice]').value || current.production.voice.voiceId || '', speed: speed(), stability: Number(cue('stability')) },
+      voice: { voiceId: $('[data-voice]').value, speed: speed(), stability: Number(cue('stability')), style: Number(cue('style')) },
+      deliveryNote: cue('deliveryNote'), robotLogos: $('[data-cue="robotLogos"]').checked,
       visualDirection: cue('visualDirection'), visualSeedUri: asUri(cue('visualSeedUri')),
       creditStyle: cue('creditStyle') || 'readable', creditText: cue('creditText').trim() };
   };
@@ -246,14 +282,14 @@ export function mountAdStudio(button) {
     return { title: $('[data-field="title"]').value, prompt: $('[data-field="prompt"]').value, note: $('[data-field="note"]').value,
       weeklyNote: $('[data-weekly-note]').value,
       collaborators: credits.collaborators, rollingCredits: credits.rolling, production: readProduction(),
-      ...(music.cid ? { music } : {}),
+      music: music.cid ? music : null,
       beats: current.beats.map(({ id, label, seconds, music: sound, line, visual, ...rest }) => ({ id, label, seconds, music: sound, line, visual,
         ...('pending' in rest ? { take: rest.pending } : {}) })),
       scenes: current.scenes.map(({ uri, file, kind, label, notes, beat, role, by, from }) => ({ uri, file, kind, label, notes, beat, role, by, from })) };
   };
 
   const timeline = () => {
-    const total = current.beats.reduce((sum, b) => sum + b.seconds, 0);
+    const total = current.beats.reduce((sum, b) => sum + Math.max(b.seconds, b.take?.seconds ? b.take.seconds + 1.2 : 0), 0);
     $('[data-timeline]').innerHTML = current.beats.map((b, n) => `<a href="#beat-${b.id}" class="ads-seg ads-${b.music}" style="flex:${b.seconds}"
       title="${esc(`${n + 1}. ${b.label} · ${b.seconds}s · ${SOUND[b.music]}`)}"><b>${n + 1}</b><small>${esc(b.label)}</small></a>`).join('') +
       `<span class="ads-total${total > inbox.maxSeconds ? ' ads-over' : ''}">${Math.round(total)} s / ${inbox.maxSeconds} s</span>`;
@@ -296,9 +332,16 @@ export function mountAdStudio(button) {
       <button type="button" class="ads-btn ads-ghost" data-scene-remove aria-label="Remove scene">✕</button></div></figure>`;
 
   const fill = () => {
-    $('[data-draft]').innerHTML = (inbox?.drafts || []).map(d => `<option value="${d.id}">${esc(d.title)}</option>`).join('');
+    dirty = false;
+    const drafts = inbox?.drafts || [];
+    $('[data-draft]').innerHTML = drafts.filter(d => !d.archived).map(d => `<option value="${d.id}">${esc(d.title)} · ${d.id.slice(-4)}</option>`).join('');
+    $('[data-archives]').hidden = !drafts.some(d => d.archived);
+    $('[data-archive-list]').innerHTML = drafts.filter(d => d.archived).map(d =>
+      `<button type="button" class="ads-btn ads-ghost" data-restore="${d.id}">Restore ${esc(d.title)} · ${d.id.slice(-4)}</button>`).join('');
+    $('[data-draft-notice]').textContent = current?.notice || (current ? 'New ad starts a separate blank production. Archive keeps a draft and its files for later.' : 'Choose New ad to begin, or restore an archived draft.');
     if (current) $('[data-draft]').value = current.id;
     $('[data-body]').hidden = !current;
+    $('[data-archive]').disabled = !current;
     if (!current) return;
     const p = current.production;
     for (const field of ['title', 'prompt', 'note']) $(`[data-field="${field}"]`).value = current[field] || '';
@@ -318,14 +361,17 @@ export function mountAdStudio(button) {
     $('[data-people]').innerHTML = (current.collaborators || []).map(personRow).join('');
     $('[data-rolling]').checked = current.rollingCredits === true;
     $('[data-cue="creditStyle"]').value = p.creditStyle || 'readable';
-    for (const field of ['birdStart', 'birdEnd', 'finaleStart', 'narrationStyle', 'visualDirection', 'visualSeedUri', 'creditText']) {
+    for (const field of ['birdStart', 'birdEnd', 'finaleStart', 'narrationStyle', 'visualDirection', 'visualSeedUri', 'creditText', 'deliveryNote']) {
       $(`[data-cue="${field}"]`).value = p[field] ?? '';
     }
+    $('[data-cue="robotLogos"]').checked = p.robotLogos !== false;
     updateCredits();
     $('[data-cue="speed"]').value = p.voice.speed;
     $('[data-cue="stability"]').value = p.voice.stability;
     $('[data-out="speed"]').textContent = `${p.voice.speed}×`;
     $('[data-out="stability"]').textContent = p.voice.stability;
+    $('[data-cue="style"]').value = p.voice.style ?? VOICE_DELIVERIES[p.narrationStyle].style;
+    $('[data-out="style"]').textContent = $('[data-cue="style"]').value;
     $('[data-music-field="by"]').dataset.value = current.music?.by || '';
     $('[data-cue="narratorBy"]').dataset.value = p.narratorBy || '';
     $('[data-music-field="by"]').value = '';
@@ -341,6 +387,16 @@ export function mountAdStudio(button) {
     if (m && player.getAttribute('src') !== `${GATEWAY}${m.cid}`) player.src = `${GATEWAY}${m.cid}`;
     if (p.voice.voiceId && !voicesLoaded) $('[data-voice]').innerHTML = `<option value="${esc(p.voice.voiceId)}">Saved voice</option>`;
     else if (voicesLoaded) $('[data-voice]').value = p.voice.voiceId;
+    else $('[data-voice]').innerHTML = '<option value="">Choose a voice…</option>';
+    $('[data-platform-song]').innerHTML = '<option value="">Choose a minted track…</option>' + (inbox.tracks || []).map((t, n) =>
+      `<option value="${n}">${esc(t.name)} · ${esc(t.artist)}</option>`).join('');
+    const beatOptions = current.beats.map(b => `<option value="${b.id}">${esc(b.label)}</option>`).join('');
+    $('[data-art-beat]').innerHTML = beatOptions;
+    $('[data-art-beat]').value = current.beats.find(b => b.music === 'finale')?.id || current.beats[0].id;
+    $('[data-reading-beat]').innerHTML = beatOptions;
+    $('[data-reading-beat]').value = current.beats.find(b => b.line)?.id || current.beats[0].id;
+    readingLine();
+    showArt();
     timeline();
     $('[data-beats]').innerHTML = current.beats.map(beatCard).join('');
     $('[data-scenes]').innerHTML = current.scenes.map(sceneTile).join('') ||
@@ -378,7 +434,7 @@ export function mountAdStudio(button) {
     gate();
   };
   const gate = () => {
-    if (!current || !inbox) return;
+    if (!current || !inbox) { $('[data-archive]').disabled = true; return; }
     const caps = inbox.capabilities || {};
     dialog.querySelectorAll('[data-script]').forEach(el => { el.disabled = !caps.script; });
     $('[data-weekly-brief]').disabled = !caps.weeklyBrief;
@@ -404,9 +460,9 @@ export function mountAdStudio(button) {
       const result = await studioCommand(command);
       if (command.action === 'voices') { say(''); return result; }
       inbox = result.inbox;
-      if (result.draft) current = result.draft;
+      if (result.draft && !result.draft.archived) current = result.draft;
       else if (current) current = inbox.drafts.find(d => d.id === current.id) || null;
-      if (!current) current = inbox.drafts[0] || null;
+      if (!current || current.archived) current = inbox.drafts.find(d => !d.archived) || null;
       say('');
       succeeded = true;
       return result;
@@ -424,9 +480,11 @@ export function mountAdStudio(button) {
     const result = await run({ action: 'voices' }, 'Finding your cloned voices…');
     if (!result?.voices) return;
     voicesLoaded = true;
-    $('[data-voice]').innerHTML = result.voices.length ? result.voices.map(v =>
-      `<option value="${esc(v.voiceId)}">${esc(v.name)}</option>`).join('') : '<option value="">No cloned voice found</option>';
+    voiceLibrary = result.voices;
+    $('[data-voice]').innerHTML = '<option value="">Choose a voice…</option>' + result.voices.map(v =>
+      `<option value="${esc(v.voiceId)}">${esc(v.name)}${v.contributor ? ` · ${esc(v.contributor.name)}` : ''}</option>`).join('');
     if (current?.production.voice.voiceId) $('[data-voice]').value = current.production.voice.voiceId;
+    if (!result.voices.length) say('No cloned voice found. Open “My voice needs a better read” for the recording and setup guide.');
   };
 
   const open = async () => {
@@ -434,22 +492,113 @@ export function mountAdStudio(button) {
     dialog.showModal();
     if (!inbox) {
       await run({ action: 'inbox' }, 'Opening the studio…');
-      if (inbox && !inbox.drafts.length) await run({ action: 'new', template: 'canopy' }, 'Setting up the Canopy example…');
     }
+  };
+
+  const readingLine = () => {
+    const beat = current?.beats.find(b => b.id === $('[data-reading-beat]').value);
+    $('[data-reading-line]').textContent = beat?.line || '(This beat is silent. Choose a narrated beat.)';
+  };
+  const showArt = () => {
+    if (!artLibrary) return;
+    matchedArt = matchAdArt(artLibrary.assets, `${$('[data-field="prompt"]').value} ${$('[data-cue="visualDirection"]').value}`).slice(0, 16);
+    $('[data-art-status]').textContent = `${matchedArt.length} matches from ${artLibrary.assets.length} published artworks · ${artLibrary.generatedAt || 'date unavailable'}. ${artLibrary.warning}`;
+    $('[data-art-results]').innerHTML = matchedArt.map((art, n) => `<figure class="ads-scene">
+      <img src="${art.uri ? GATEWAY + esc(cidOf(art.uri)) : esc(art.url)}" alt="${esc(art.label)}" loading="lazy">
+      <figcaption>${esc(art.label)}</figcaption><small>${esc(art.name)} · ${esc(art.metadataStatus)}</small>
+      <small>${esc(art.license)} (repository declaration; confirm artwork rights)</small>
+      <div class="ads-row"><button type="button" class="ads-btn ads-ghost" data-art="${n}">Add to beat</button>
+      <button type="button" class="ads-btn ads-ghost" data-palette="${n}">Use as palette</button></div></figure>`).join('');
+  };
+  const addContributor = (person, file) => {
+    const rows = [...dialog.querySelectorAll('.ads-person')];
+    let row = rows.find(row => {
+      const identity = row.querySelector('[data-person="identity"]').value.toLowerCase();
+      return person.wallet && identity === person.wallet.toLowerCase() || row.querySelector('[data-person="name"]').value === person.name;
+    });
+    if (!row) {
+      if (rows.length >= MAX_AD_COLLABORATORS) throw new Error('Remove an unused collaborator before adding another');
+      $('[data-people]').insertAdjacentHTML('beforeend', personRow({ ...person, files: [] }));
+      row = $('[data-people]').lastElementChild;
+    }
+    const identity = row.querySelector('[data-person="identity"]');
+    if (person.wallet && identity.value && identity.value.toLowerCase() !== person.wallet.toLowerCase()) {
+      throw new Error('That name already has a different wallet. Use distinct contributor names.');
+    }
+    if (!identity.value && person.wallet) identity.value = person.wallet;
+    if (file && ![...row.querySelectorAll('[data-file="uri"]')].some(el => el.value === file.uri)) {
+      if (row.querySelectorAll('.ads-file').length >= MAX_COLLABORATOR_FILES) throw new Error('This contributor has reached the file limit');
+      row.querySelector('[data-files]').insertAdjacentHTML('beforeend', fileRow(file));
+    }
+    refreshPeopleSelects();
+    updateCredits();
+    return row.querySelector('[data-person="name"]').value;
   };
 
   function wire(el) {
     dialog = el;
-    $('[data-close]').addEventListener('click', () => dialog.close());
-    dialog.querySelectorAll('[data-new]').forEach(b => b.addEventListener('click', () =>
-      void run({ action: 'new', template: b.dataset.new }, b.dataset.new === 'blank' ? 'Starting a blank ad…' : 'Copying the Canopy example…')));
-    $('[data-draft]').addEventListener('change', event => {
-      current = inbox.drafts.find(d => d.id === event.target.value) || current;
+    dialog.addEventListener('input', () => { dirty = true; });
+    dialog.addEventListener('change', () => { dirty = true; });
+    dialog.addEventListener('click', event => {
+      const help = event.target.closest('[data-help]');
+      if (!help) return;
+      event.preventDefault();
+      const expanded = help.getAttribute('aria-expanded') !== 'true';
+      help.setAttribute('aria-expanded', String(expanded));
+      help.nextElementSibling.hidden = !expanded;
+    });
+    $('[data-close]').addEventListener('click', async () => {
+      if (dirty && current && !await act('save', 'Saving before closing…')) return;
+      dialog.close();
+    });
+    dialog.addEventListener('cancel', event => {
+      if (!dirty || !current) return;
+      event.preventDefault();
+      $('[data-close]').click();
+    });
+    dialog.querySelectorAll('[data-new]').forEach(b => b.addEventListener('click', async () => {
+      if (current && !await act('save', 'Saving this ad before starting another…')) return;
+      await run({ action: 'new', template: 'blank', requestId: crypto.randomUUID() }, 'Starting a new ad…');
+    }));
+    $('[data-archive]').addEventListener('click', async () => {
+      if (current && confirm(`Archive “${current.title}”? Its work and files are kept; you can restore it below.`)) await act('archive', 'Archiving without deleting…');
+    });
+    $('[data-archive-list]').addEventListener('click', async event => {
+      const id = event.target.closest('[data-restore]')?.dataset.restore;
+      if (!id) return;
+      if (current && !await act('save', 'Saving this ad…')) return;
+      await run({ action: 'restore', id }, 'Restoring the ad…');
+    });
+    $('[data-draft]').addEventListener('change', async event => {
+      const id = event.target.value;
+      if (current && !await act('save', 'Saving before switching ads…')) { $('[data-draft]').value = current.id; return; }
+      current = inbox.drafts.find(d => d.id === id && !d.archived) || current;
       fill();
     });
     $('[data-voice]').addEventListener('focus', () => void loadVoices());
     $('[data-voice]').addEventListener('pointerdown', () => void loadVoices());
-    for (const field of ['speed', 'stability']) $(`[data-cue="${field}"]`).addEventListener('input', event => {
+    $('[data-refresh-voices]').addEventListener('click', () => { voicesLoaded = false; void loadVoices(); });
+    $('[data-voice]').addEventListener('change', () => {
+      const person = voiceLibrary.find(v => v.voiceId === $('[data-voice]').value)?.contributor;
+      if (!person) {
+        $('[data-cue="narratorBy"]').value = '';
+        $('[data-cue="narratorBy"]').dataset.value = '';
+        say('Choose the voice owner in Narrated by. Voice names alone do not prove who owns them.');
+        return;
+      }
+      try { $('[data-cue="narratorBy"]').value = addContributor({ ...person, role: 'narration' }); }
+      catch (error) { say(error.message); }
+    });
+    $('[data-cue="narrationStyle"]').addEventListener('change', event => {
+      const preset = VOICE_DELIVERIES[event.target.value];
+      for (const field of ['speed', 'stability', 'style']) {
+        $(`[data-cue="${field}"]`).value = preset[field];
+        $(`[data-cue="${field}"]`).dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      say('Delivery applies to the next takes. Existing audio stays unchanged until you re-voice it.');
+    });
+    $('[data-reading-beat]').addEventListener('change', readingLine);
+    for (const field of ['speed', 'stability', 'style']) $(`[data-cue="${field}"]`).addEventListener('input', event => {
       $(`[data-out="${field}"]`).textContent = field === 'speed' ? `${event.target.value}×` : event.target.value;
       if (field === 'speed') dialog.querySelectorAll('.ads-beat').forEach(card => {
         const beat = current.beats.find(b => b.id === card.dataset.beat);
@@ -460,6 +609,43 @@ export function mountAdStudio(button) {
       });
     });
     $('[data-visual-reference]').addEventListener('error', event => { event.target.hidden = true; });
+    $('[data-find-art]').addEventListener('click', async () => {
+      $('[data-art-status]').textContent = 'Reading the public Base Supporter imagery catalog…';
+      try { artLibrary = await loadAdArtLibrary(); showArt(); }
+      catch (error) { $('[data-art-status]').textContent = error.message; }
+    });
+    for (const selector of ['[data-field="prompt"]', '[data-cue="visualDirection"]']) $(selector).addEventListener('input', showArt);
+    $('[data-art-results]').addEventListener('click', async event => {
+      const button = event.target.closest('[data-art], [data-palette]');
+      if (!button) return;
+      const art = matchedArt[Number(button.dataset.art ?? button.dataset.palette)];
+      busy(true);
+      try {
+        if (!art.uri) {
+          const response = await fetch(art.url, { signal: AbortSignal.timeout(30000) });
+          if (!response.ok) throw new Error(`Project artwork is unavailable (${response.status})`);
+          const blob = await response.blob();
+          art.uri = await pin(new File([blob], new URL(art.url).pathname.split('/').at(-1), { type: blob.type }));
+        }
+        const by = addContributor(art, { uri: art.uri, role: art.label.slice(0, 60) });
+        if ('palette' in button.dataset) $('[data-cue="visualSeedUri"]').value = art.uri;
+        else {
+          if (current.scenes.some(s => s.uri === art.uri && s.beat === $('[data-art-beat]').value)) { say('That image is already on this beat.'); return; }
+          current.scenes.push({ uri: art.uri, file: '', label: art.label, kind: 'image', by, role: 'scene', beat: $('[data-art-beat]').value, from: 0 });
+        }
+        await act('save', 'Saving artwork and its contributor…');
+      } catch (error) { say(error.message); } finally { busy(false); }
+    });
+    $('[data-platform-song]').addEventListener('change', async event => {
+      if (event.target.value === '') return;
+      const track = inbox.tracks[Number(event.target.value)];
+      try {
+        const by = addContributor({ name: track.artist, wallet: track.wallet, role: 'music' },
+          { uri: `ipfs://${track.cid}`, role: `${track.name} (song)`.slice(0, 60) });
+        for (const [key, value] of Object.entries({ name: track.name, artist: track.artist, cid: track.cid, by })) $(`[data-music-field="${key}"]`).value = value;
+        await act('save', 'Selecting the platform song and crediting its artist…');
+      } catch (error) { say(error.message); }
+    });
     $('[data-cue="visualSeedUri"]').addEventListener('change', event => {
       const reference = $('[data-visual-reference]');
       reference.hidden = !event.target.value.trim();
@@ -476,7 +662,14 @@ export function mountAdStudio(button) {
     });
     $('[data-people]').addEventListener('click', event => {
       const row = event.target.closest('.ads-person');
-      if (event.target.closest('[data-remove-person]')) { row.remove(); updateCredits(); refreshPeopleSelects(); }
+      if (event.target.closest('[data-remove-person]')) {
+        const name = row.querySelector('[data-person="name"]').value;
+        if (name && (current.beats.some(b => (b.pending || b.take)?.by === name) ||
+            current.scenes.some(s => s.by === name || s.sourceBy === name) || $('[data-music-field="by"]').value === name)) {
+          say('This person still has a song, take or scene in the ad. Remove or reassign that contribution first.'); return;
+        }
+        row.remove(); dirty = true; updateCredits(); refreshPeopleSelects();
+      }
       else if (event.target.closest('[data-remove-file]')) event.target.closest('.ads-file').remove();
       else if (event.target.closest('[data-add-file]')) {
         if (row.querySelectorAll('.ads-file').length >= MAX_COLLABORATOR_FILES) { say(`Up to ${MAX_COLLABORATOR_FILES} files per person.`); return; }
@@ -498,7 +691,8 @@ export function mountAdStudio(button) {
     });
     $('[data-people]').addEventListener('input', () => { updateCredits(); refreshPeopleSelects(); });
     $('[data-rolling]').addEventListener('change', updateCredits);
-    for (const field of ['creditText', 'creditStyle']) $(`[data-cue="${field}"]`).addEventListener('input', updateCredits);
+    for (const field of ['creditText', 'creditStyle', 'robotLogos']) $(`[data-cue="${field}"]`).addEventListener('input', updateCredits);
+    $('[data-field="title"]').addEventListener('input', updateCredits);
 
     $('[data-weekly-brief]').addEventListener('click', () =>
       void act('weekly-brief', 'DBusker is checking this week’s public activity and drafting your ad…'));
@@ -516,6 +710,7 @@ export function mountAdStudio(button) {
       const beat = current.beats.find(b => b.id === card.dataset.beat);
       beat[field] = ['seconds'].includes(field) ? Number(event.target.value) : event.target.value;
       if (field === 'line' || field === 'seconds') {
+        readingLine();
         const words = spoken(beat.line), room = budget(beat.seconds, speed());
         const label = card.querySelector('[data-words]');
         label.textContent = `${words} / ${room} words`;
@@ -556,6 +751,7 @@ export function mountAdStudio(button) {
       const file = event.target.files[0];
       event.target.value = '';
       if (!file) return;
+      if (!$('[data-cue="narratorBy"]').value) { say('Choose Narrated by before uploading a performance.'); return; }
       const beat = current.beats.find(b => b.id === event.target.closest('[data-beat]').dataset.beat);
       busy(true);
       let uri;
@@ -635,14 +831,37 @@ export function mountAdStudio(button) {
       const people = normalizeAdCredits({ collaborators: current.collaborators, rolling: current.rollingCredits });
       const give = (name, uri, role) => {
         const person = people.collaborators.find(p => p.name === name);
-        if (!person || !uri) return;
+        if (!uri) return;
+        if (!person) throw new Error(`Credit “${name || 'the source owner'}” in People, art & music before submitting`);
         person.files ||= [];
-        if (!person.files.some(f => f.uri === uri) && person.files.length < MAX_COLLABORATOR_FILES) person.files.push({ uri, role: role.slice(0, 60) });
+        if (!person.files.some(f => f.uri === uri)) {
+          if (person.files.length >= MAX_COLLABORATOR_FILES) throw new Error(`${person.name} has more than ${MAX_COLLABORATOR_FILES} source files. Remove unused sources before submitting.`);
+          person.files.push({ uri, role: role.slice(0, 60) });
+        }
       };
-      give(current.production.narratorBy, stemUri, 'narration');
+      const narrators = new Set(current.beats.filter(b => b.take).map(b => b.take.by));
+      for (const beat of current.beats) {
+        const take = beat.take;
+        if (!take) continue;
+        if (take.contributor && !people.collaborators.some(p => p.name === take.by)) people.collaborators.push({ ...take.contributor, files: [] });
+        const owner = people.collaborators.find(p => p.name === take.by);
+        if (take.contributor && (String(take.contributor.wallet || '').toLowerCase() !== String(owner?.wallet || '').toLowerCase() ||
+            String(take.contributor.ens || '').toLowerCase() !== String(owner?.ens || '').toLowerCase())) {
+          throw new Error(`The take on “${beat.label}” belongs to ${take.by}'s saved identity. Restore that wallet/ENS or replace the take before submitting.`);
+        }
+        const uri = take.uri || await uploader()(await fetchFile(take.url, `voice-${beat.id}.mp3`, 'audio/mpeg'));
+        give(take.by, uri, `narration: ${beat.label}`);
+      }
+      if (narrators.size === 1) give([...narrators][0], stemUri, 'narration mix');
       if (current.music) give(current.music.by, `ipfs://${current.music.cid}`, `${current.music.name} (song)`);
-      for (const scene of current.scenes) if (scene.uri) give(scene.by, scene.uri, scene.label || scene.kind);
-      for (const beat of current.beats) if (beat.take?.uri) give(beat.take.by, beat.take.uri, `narration: ${beat.label}`);
+      for (const scene of current.scenes) {
+        if (scene.uri) give(scene.by, scene.uri, scene.label || scene.kind);
+        else if (scene.file && scene.by && people.collaborators.some(p => p.name === scene.by)) {
+          const type = scene.kind === 'video' ? 'video/mp4' : /\.jpg$/.test(scene.file) ? 'image/jpeg' : 'image/png';
+          give(scene.by, await uploader()(await fetchFile(scene.url, scene.file, type)), scene.label || scene.kind);
+        }
+        if (scene.sourceUri && scene.sourceBy) give(scene.sourceBy, scene.sourceUri, 'Runway reference artwork');
+      }
       return normalizeAdCredits(people);
     };
     const submitCut = async (file, label, stem = null) => {
@@ -668,6 +887,7 @@ export function mountAdStudio(button) {
       return new File([await response.blob()], name, { type });
     };
     $('[data-submit-render]').addEventListener('click', async () => {
+      if (dirty && !await act('save', 'Saving the latest credits and direction…')) return;
       if (!current.render || current.render.stale) { say('Render the latest cut first.'); return; }
       const base = current.title.replace(/[^\w-]+/g, '_').slice(0, 50) || 'dvert';
       busy(true);
