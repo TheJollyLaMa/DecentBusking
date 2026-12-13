@@ -79,6 +79,40 @@ test('the Canopy example is a storyboard DBusker can redraft whole or redirect l
   assert.equal(draft.spend.scriptTokens, 642);
 });
 
+test('DBusker drafts a weekly prompt from the admin note and bounded public facts', async t => {
+  const facts = {
+    date: '2026-12-14',
+    work: [{ repo: 'DecentBusking', title: 'Add beat-based DVert studio' }],
+    campaigns: [{ title: 'Data Pinning', ends: 'Dec 20', asset: 'usdc', terms: 'Pin eligible tracks.' }],
+    live: [{ performer: 'withinthevacuum', title: 'Wonderful live', when: 'Fri 8 PM' }],
+  };
+  const { s, calls } = await studio(t, {
+    getWeeklyFacts: async () => facts,
+    openai: (input, body) => {
+      assert.equal(body.text.format.name, 'weekly_dvert_brief');
+      assert.equal(input.adminNote, 'Focus on the new studio and invite listeners to pin.');
+      assert.equal(input.evidence.mergedWork[0].title, facts.work[0].title);
+      return { title: 'A Canopy in Motion', prompt: 'A one-minute invitation to explore the new studio and pin eligible tracks.',
+        highlights: ['DVert beat studio', 'Data Pinning campaign'] };
+    },
+  });
+  const blank = await s.command({ action: 'new', template: 'blank' });
+  const draft = await s.command({ action: 'weekly-brief', id: blank.id,
+    draft: { weeklyNote: 'Focus on the new studio and invite listeners to pin.' } });
+  assert.equal(draft.title, 'A Canopy in Motion');
+  assert.equal(draft.prompt, 'A one-minute invitation to explore the new studio and pin eligible tracks.');
+  assert.equal(draft.weeklyFacts.week, facts.date);
+  assert.deepEqual(draft.weeklyHighlights, ['DVert beat studio', 'Data Pinning campaign']);
+  assert.equal(draft.spend.scriptTokens, 321);
+  assert.match(JSON.parse(calls.find(call => call.url.includes('openai.com')).init.body).instructions, /never imitate a real person/);
+});
+
+test('weekly brief does not quietly fall back when its public activity source fails', async t => {
+  const { s } = await studio(t, { getWeeklyFacts: async () => { throw new Error('GitHub unavailable'); } });
+  const blank = await s.command({ action: 'new', template: 'blank' });
+  await assert.rejects(s.command({ action: 'weekly-brief', id: blank.id }), /GitHub unavailable/);
+});
+
 test('each line is voiced alone with pace, pauses and neighbours, and an own recording can replace it', async t => {
   const { s, make, calls } = await studio(t);
   let draft = await s.command({ action: 'new' });

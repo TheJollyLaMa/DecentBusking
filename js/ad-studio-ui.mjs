@@ -64,6 +64,13 @@ function studioDialog() {
     <div class="ads-body" data-body hidden>
       <section class="ads-card" id="ads-direct">
         <h3>🎬 Direct ${i('Tell DBusker the whole idea, like you would tell an editor: the story, the feeling, the order of things, the call to action. The storyboard is drafted from this.')}</h3>
+        <div class="ads-weekly">
+          <h4>💬 What’s new this week?</h4>
+          <label>What should we announce? <span class="ads-meta">Optional direction; DBusker also checks this week’s public activity.</span>
+            <textarea data-weekly-note rows="2" maxlength="800" placeholder="A new creator, a project milestone, a campaign, or a call to action…"></textarea></label>
+          <button type="button" class="ads-btn" data-weekly-brief>✨ Draft this week’s ad with DBusker</button>
+          <div class="ads-weekly-evidence" data-weekly-evidence hidden></div>
+        </div>
         <label>Title<input data-field="title" maxlength="60"></label>
         <label>Director’s prompt<textarea data-field="prompt" rows="9" maxlength="2000" placeholder="What happens, in order: how it opens, what is on screen, what the narrator says, how the music moves, how it ends."></textarea></label>
         <label><span>Look &amp; feel for painted scenes ${i('Runway paints every still in this style, using the reference art below as its palette and motifs.')}</span>
@@ -237,6 +244,7 @@ export function mountAdStudio(button) {
     }
     const credits = normalizeAdCredits({ collaborators: readPeople(), rolling: $('[data-rolling]').checked });
     return { title: $('[data-field="title"]').value, prompt: $('[data-field="prompt"]').value, note: $('[data-field="note"]').value,
+      weeklyNote: $('[data-weekly-note]').value,
       collaborators: credits.collaborators, rollingCredits: credits.rolling, production: readProduction(),
       ...(music.cid ? { music } : {}),
       beats: current.beats.map(({ id, label, seconds, music: sound, line, visual, ...rest }) => ({ id, label, seconds, music: sound, line, visual,
@@ -294,6 +302,19 @@ export function mountAdStudio(button) {
     if (!current) return;
     const p = current.production;
     for (const field of ['title', 'prompt', 'note']) $(`[data-field="${field}"]`).value = current[field] || '';
+    $('[data-weekly-note]').value = current.weeklyNote || '';
+    const facts = current.weeklyFacts;
+    const evidence = facts ? [
+      ...(facts.work || []).map(item => `🔧 ${item.repo}: ${item.title}`),
+      ...(facts.campaigns || []).map(item => `🎁 ${item.title} · ${item.asset.toUpperCase()} · ends ${item.ends} · ${item.terms}`),
+      ...(facts.live || []).map(item => `🎙️ ${item.performer}: ${item.title} · ${item.when}`),
+    ] : [];
+    $('[data-weekly-evidence]').hidden = !facts;
+    $('[data-weekly-evidence]').innerHTML = facts
+      ? `<strong>Public facts used · week of ${esc(facts.week)}</strong>${evidence.length
+        ? `<ul>${evidence.map(item => `<li>${esc(item)}</li>`).join('')}</ul>`
+        : '<p>No merged work, eligible campaigns or scheduled performances were found for this week.</p>'}`
+      : '';
     $('[data-people]').innerHTML = (current.collaborators || []).map(personRow).join('');
     $('[data-rolling]').checked = current.rollingCredits === true;
     $('[data-cue="creditStyle"]').value = p.creditStyle || 'readable';
@@ -360,6 +381,7 @@ export function mountAdStudio(button) {
     if (!current || !inbox) return;
     const caps = inbox.capabilities || {};
     dialog.querySelectorAll('[data-script]').forEach(el => { el.disabled = !caps.script; });
+    $('[data-weekly-brief]').disabled = !caps.weeklyBrief;
     dialog.querySelectorAll('[data-voice-beat]').forEach(el => { el.disabled ||= !caps.voice; });
     $('[data-voice-all]').disabled = !caps.voice;
     dialog.querySelectorAll('[data-paint-beat], [data-animate]').forEach(el => { el.disabled = !caps.visuals; });
@@ -477,6 +499,9 @@ export function mountAdStudio(button) {
     $('[data-people]').addEventListener('input', () => { updateCredits(); refreshPeopleSelects(); });
     $('[data-rolling]').addEventListener('change', updateCredits);
     for (const field of ['creditText', 'creditStyle']) $(`[data-cue="${field}"]`).addEventListener('input', updateCredits);
+
+    $('[data-weekly-brief]').addEventListener('click', () =>
+      void act('weekly-brief', 'DBusker is checking this week’s public activity and drafting your ad…'));
 
     // Storyboard.
     dialog.querySelectorAll('[data-script]').forEach(b => b.addEventListener('click', () => {

@@ -19,6 +19,15 @@ const bookings = { bookings: [
   { status: 'draft', displayName: 'Unpaid', title: 'Draft', startUtc: '2026-12-18T01:00:00.000Z' },
 ] };
 
+test('weekly DVert facts fail visibly when the public GitHub source is unavailable', async () => {
+  const { collectPosterDigest } = await import('../discord-bot/community-poster.js');
+  await assert.rejects(collectPosterDigest({
+    date: '2026-12-14', subject: 'agency', getPromotions: async () => promotions,
+    getLiveBookings: async () => bookings, strict: true,
+    fetchImpl: async () => new Response('unavailable', { status: 503 }),
+  }), /GitHub weekly update lookup failed \(503\)/);
+});
+
 async function inbox({ artLimit = 2, art = async () => ({ bytes: Buffer.from('art'), type: 'image/png', taskId: 't', creditsSpent: 8, balanceAfter: 744 }),
   posted = {}, editPosted = null, balance = 752, usage = null } = {}) {
   const { createCommunityPoster } = await import('../discord-bot/community-poster.js');
