@@ -1,92 +1,193 @@
-// Assembles a DVert from a studio draft with ffmpeg: rainforest scenes (Canopy art, screen recordings,
-// Runway stills) under a bird-loop bed, the narration, a louder musical finale and optional rolling credits.
+// Assembles a DVert from a studio timeline with ffmpeg. The ad is a list of beats; each beat has a sound mode
+// (birds, bed under the voice, musical finale, outro birds), an optional narration take placed at its start,
+// and the scenes and posters shown during it. Pure planning lets the mix be checked without running ffmpeg.
 import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { DEVERT_MAX_AD_SECONDS } from '../js/devert-scheduler.mjs';
 
-export const RENDER_WIDTH = 1280;
-export const RENDER_HEIGHT = 720;
+export const FINAL_SIZE = { width: 1280, height: 720 };
+export const PREVIEW_SIZE = { width: 640, height: 360 };
+export const VOICE_LEAD = 0.6;
+const VOICE_TAIL = 0.6;
 const FPS = 30;
 const RATE = 44100;
 const FADE = 1;
-const BED_UNDER_VOICE = 0.22;
-const BED_IN_FINALE = 0.85;
+const RAMP = 1.5;
+/** Bird-loop level per beat; the voice also ducks everything underneath it while it speaks. */
+export const BIRD_LEVELS = { birds: 1, bed: 0.5, finale: 0.45, outro: 0.8 };
+const SONG_LEVEL = 0.95;
 const FFMPEG = () => process.env.FFMPEG_PATH || 'ffmpeg';
 export const CREDIT_FONT = fileURLToPath(new URL('./assets/poster-fonts/WorkSans.ttf', import.meta.url));
 const GATEWAYS = ['https://gateway.pinata.cloud/ipfs/', 'https://ipfs.io/ipfs/'];
 const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
+const CACHE_DIR = join(tmpdir(), 'dvert-cache');
+const CACHE_FILES = 16;
 
-const n = value => Number(value.toFixed(3));
+const n = value => Number(Number(value).toFixed(3));
 const filterPath = path => `'${String(path).replace(/\\/g, '/').replace(/'/g, "\\'").replace(/:/g, '\\:')}'`;
 
-/** Resolves the saved cue points; unset loop/finale cues fall back to the track's own opening and natural flow. */
-export function renderCues(production) {
-  const D = production.durationSeconds, I = production.introSeconds, O = production.outroSeconds;
-  const birdStart = production.birdStart ?? 0;
-  const birdEnd = production.birdEnd ?? birdStart + Math.max(8, I);
-  const finaleStart = production.finaleStart ?? birdStart + D - O;
-  return { D, I, O, birdStart, birdEnd, finaleStart, narrationWindow: D - I - O };
+/** Piecewise-linear level over time as an ffmpeg expression: [[t, level], ...] sorted by t. */
+export function envelope(points) {
+  let expr = String(n(points.at(-1)[1]));
+  for (let i = points.length - 2; i >= 0; i--) {
+    const [t0, v0] = points[i], [t1, v1] = points[i + 1];
+    if (t1 <= t0) continue;
+    const seg = v0 === v1 ? String(n(v0)) : `${n(v0)}+${n(v1 - v0)}*(t-${n(t0)})/${n(t1 - t0)}`;
+    expr = `if(lt(t,${n(t1)}),${seg},${expr})`;
+  }
+  return expr;
 }
 
-/** ffmpeg arguments for one render. Pure, so the mix and credit overlay can be checked without running ffmpeg. */
-export function buildAdRenderArgs({ production, musicPath, narrationPath, scenes, creditsTextPath = null, out,
-  fontPath = CREDIT_FONT, creditChars = 0 }) {
-  if (!scenes.length) throw new Error('Add at least one scene');
-  const { D, I, O, birdStart, birdEnd, finaleStart } = renderCues(production);
-  const count = scenes.length;
-  const fade = count > 1 ? FADE : 0;
-  const seg = (D + (count - 1) * fade) / count;
-  const args = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', musicPath, '-i', narrationPath];
-  for (const scene of scenes) {
-    args.push(...(scene.kind === 'video' ? ['-stream_loop', '-1'] : ['-loop', '1', '-framerate', String(FPS)]),
-      '-t', String(n(seg + 0.5)), '-i', scene.path);
+/**
+ * Lays the beats end to end. A beat stretches to fit its narration take; a beat with no scenes continues the
+ * previous picture; a recording assigned to consecutive beats keeps playing from where it left off.
+ */
+export function planTimeline({ beats, scenes, takeSeconds = {}, posterSeconds = 5.5, fallbackScene = null }) {
+  if (!beats.length) throw new Error('Add at least one beat');
+  let t = 0;
+  const planned = beats.map(beat => {
+    const voice = takeSeconds[beat.id];
+    const seconds = n(Math.max(beat.seconds, voice ? voice + VOICE_LEAD + VOICE_TAIL : 0));
+    const row = { id: beat.id, music: beat.music, start: n(t), seconds, stretched: n(seconds - beat.seconds) };
+    t += seconds;
+    return row;
+  });
+  const D = n(t);
+  if (D > DEVERT_MAX_AD_SECONDS) throw new Error(`The timeline runs ${D} s; DVerts can be at most ${DEVERT_MAX_AD_SECONDS} s`);
+  const clips = [];
+  const posters = [];
+  const cursor = new Map();
+  for (const beat of planned) {
+    const own = scenes.filter(s => s.beat === beat.id && s.role !== 'poster');
+    if (own.length) for (const scene of own) clips.push({ scene, seconds: beat.seconds / own.length });
+    else if (clips.length) clips.at(-1).seconds += beat.seconds;
+    else if (fallbackScene) clips.push({ scene: fallbackScene, seconds: beat.seconds });
+    else throw new Error('Give the first beat a scene');
+    scenes.filter(s => s.beat === beat.id && s.role === 'poster').forEach((scene, i) => {
+      const start = n(beat.start + 0.5 + i * posterSeconds);
+      if (start < D - 2) posters.push({ scene, start, hold: posterSeconds });
+    });
   }
-  const frames = Math.ceil(seg * FPS);
+  for (const clip of clips) {
+    clip.seconds = n(clip.seconds);
+    if (clip.scene.kind !== 'video') continue;
+    const key = clip.scene.key;
+    clip.from = n(cursor.get(key) ?? clip.scene.from ?? 0);
+    cursor.set(key, clip.from + clip.seconds);
+  }
+  const voices = planned.filter(b => takeSeconds[b.id]).map(b => ({ beat: b.id, at: n(b.start + VOICE_LEAD) }));
+  return { D, beats: planned, clips, posters, voices };
+}
+
+/** ffmpeg arguments for a planned timeline; paths come from `files` keyed by scene key / beat id. */
+export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}, scenePaths, creditsTextPath = null,
+  creditChars = 0, out, stemOut = null, size = FINAL_SIZE, window = null, fontPath = CREDIT_FONT }) {
+  const { D, beats, clips, posters, voices } = plan;
+  const { width: W, height: H } = size;
+  const preview = size.width < FINAL_SIZE.width;
+  const args = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', musicPath];
+  for (const voice of voices) args.push('-i', voicePaths[voice.beat]);
+  const firstClip = 1 + voices.length;
+  clips.forEach((clip, i) => {
+    const length = n(clip.seconds + (i < clips.length - 1 ? FADE : 0) + 0.2);
+    args.push(...(clip.scene.kind === 'video' ? ['-ss', String(clip.from), '-stream_loop', '-1']
+      : ['-loop', '1', '-framerate', String(FPS)]), '-t', String(length), '-i', scenePaths[clip.scene.key]);
+  });
+  const firstPoster = firstClip + clips.length;
+  for (const poster of posters) args.push('-loop', '1', '-framerate', String(FPS), '-t', String(D), '-i', scenePaths[poster.scene.key]);
+
   const graph = [];
-  scenes.forEach((scene, i) => {
-    const fit = `scale=${RENDER_WIDTH * 1.25}:${RENDER_HEIGHT * 1.25}:force_original_aspect_ratio=increase,` +
-      `crop=${RENDER_WIDTH * 1.25}:${RENDER_HEIGHT * 1.25},setsar=1`;
+  const big = `${Math.round(W * 1.25 / 2) * 2}:${Math.round(H * 1.25 / 2) * 2}`;
+  clips.forEach((clip, i) => {
+    const length = n(clip.seconds + (i < clips.length - 1 ? FADE : 0));
+    const frames = Math.max(1, Math.ceil(length * FPS));
     // Stills drift slowly in or out so the forest keeps breathing; recordings keep their own motion.
     const zoom = i % 2 ? `1.12-0.12*on/${frames}` : `1+0.12*on/${frames}`;
-    const move = scene.kind === 'video' ? `scale=${RENDER_WIDTH}:${RENDER_HEIGHT},fps=${FPS}`
-      : `zoompan=z='${zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${RENDER_WIDTH}x${RENDER_HEIGHT}:fps=${FPS}`;
-    graph.push(`[${i + 2}:v]${fit},${move},format=yuv420p,trim=duration=${n(seg)},setpts=PTS-STARTPTS,settb=1/${FPS},fps=${FPS}[s${i}]`);
+    const move = clip.scene.kind === 'video' ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}`
+      : `scale=${big}:force_original_aspect_ratio=increase,crop=${big},zoompan=z='${zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=${FPS}`;
+    graph.push(`[${firstClip + i}:v]${move},setsar=1,format=yuv420p,trim=duration=${length},setpts=PTS-STARTPTS,settb=1/${FPS},fps=${FPS}[c${i}]`);
   });
-  let video = 's0';
-  for (let i = 1; i < count; i++) {
-    graph.push(`[${video}][s${i}]xfade=transition=fade:duration=${fade}:offset=${n(i * (seg - fade))}[x${i}]`);
+  let video = 'c0';
+  let offset = 0;
+  for (let i = 1; i < clips.length; i++) {
+    offset += clips[i - 1].seconds;
+    graph.push(`[${video}][c${i}]xfade=transition=fade:duration=${FADE}:offset=${n(offset)}[x${i}]`);
     video = `x${i}`;
   }
+  posters.forEach((poster, i) => {
+    // Each poster shows for its hold, then melts into a faint ghost drifting to one side of the forest.
+    const melt = n(poster.start + poster.hold);
+    const side = i % 2 ? 1 : -1;
+    graph.push(`[${firstPoster + i}:v]scale=${Math.round(W * 0.8)}:${Math.round(H * 0.84)}:force_original_aspect_ratio=decrease,` +
+      `setsar=1,format=rgba,split[pa${i}][pb${i}]`);
+    graph.push(`[pb${i}]colorchannelmixer=aa=0.16,fade=t=in:st=${melt}:d=1.6:alpha=1[ghost${i}]`);
+    graph.push(`[pa${i}]fade=t=in:st=${poster.start}:d=0.8:alpha=1,fade=t=out:st=${melt}:d=1.6:alpha=1[show${i}]`);
+    graph.push(`[${video}][ghost${i}]overlay=x='(W-w)/2+${side}*W*0.24':y='(H-h)/2':format=auto[g${i}]`);
+    graph.push(`[g${i}][show${i}]overlay=x='(W-w)/2':y='(H-h)/2':format=auto[p${i}]`);
+    video = `p${i}`;
+  });
+  const finish = [];
   if (creditsTextPath) {
-    const speed = Math.max(80, Math.round((RENDER_WIDTH + creditChars * 17) / (D / 2)));
-    graph.push(`[${video}]drawbox=x=0:y=ih-64:w=iw:h=64:color=black@0.5:t=fill,` +
-      `drawtext=fontfile=${filterPath(fontPath)}:textfile=${filterPath(creditsTextPath)}:fontsize=30:fontcolor=white:` +
-      `x='w-mod(t*${speed},w+tw)':y=h-47[credits]`);
-    video = 'credits';
+    const bar = Math.round(H * 0.09);
+    const speed = Math.max(Math.round(W / 16), Math.round((W + creditChars * H * 0.024) / Math.max(10, D / 2)));
+    finish.push(`drawbox=x=0:y=ih-${bar}:w=iw:h=${bar}:color=black@0.5:t=fill`,
+      `drawtext=fontfile=${filterPath(fontPath)}:textfile=${filterPath(creditsTextPath)}:fontsize=${Math.round(H * 0.042)}:` +
+      `fontcolor=white:x='w-mod(t*${speed},w+tw)':y=h-${Math.round(bar * 0.73)}`);
   }
-  graph.push(`[${video}]trim=duration=${D},setpts=PTS-STARTPTS[v]`);
-  const audio = `aresample=${RATE},aformat=sample_fmts=fltp:channel_layouts=stereo`;
-  graph.push(`[0:a]${audio},asplit=2[m1][m2]`);
+  finish.push('fade=t=in:st=0:d=1.5', `fade=t=out:st=${n(Math.max(0, D - 2.5))}:d=2.5`, `trim=duration=${D}`, 'setpts=PTS-STARTPTS');
+  graph.push(`[${video}]${finish.join(',')}[v]`);
+
+  const fmt = `aresample=${RATE},aformat=sample_fmts=fltp:channel_layouts=stereo`;
+  const birdStart = production.birdStart ?? 0;
+  const birdEnd = production.birdEnd ?? birdStart + 8;
+  const finale = beats.filter(b => b.music === 'finale');
+  const birdPoints = [[0, BIRD_LEVELS[beats[0].music]]];
+  for (let i = 1; i < beats.length; i++) {
+    birdPoints.push([beats[i].start, BIRD_LEVELS[beats[i - 1].music]],
+      [Math.min(beats[i].start + RAMP, beats[i].start + beats[i].seconds), BIRD_LEVELS[beats[i].music]]);
+  }
+  graph.push(`[0:a]${fmt},asplit=2[m1][m2]`);
   graph.push(`[m1]atrim=start=${n(birdStart)}:end=${n(birdEnd)},asetpts=N/SR/TB,` +
     `aloop=loop=-1:size=${Math.round((birdEnd - birdStart) * RATE)},atrim=end=${D},asetpts=N/SR/TB,` +
-    `volume='if(lt(t,${I}),1,if(lt(t,${D - O}),${BED_UNDER_VOICE},${BED_IN_FINALE}))':eval=frame,` +
-    `afade=t=out:st=${Math.max(0, D - 3)}:d=3[bed]`);
-  graph.push(`[m2]atrim=start=${n(finaleStart)}:end=${n(finaleStart + O)},asetpts=N/SR/TB,afade=t=in:d=2,` +
-    `afade=t=out:st=${Math.max(0, O - 3)}:d=3,adelay=${Math.round((D - O) * 1000)}:all=1[finale]`);
-  graph.push(`[1:a]${audio},adelay=${Math.round(I * 1000)}:all=1[voice]`);
-  graph.push(`[bed][finale][voice]amix=inputs=3:duration=longest:normalize=0,atrim=end=${D},alimiter=limit=0.95[a]`);
-  args.push('-filter_complex', graph.join(';'), '-map', '[v]', '-map', '[a]', '-t', String(D),
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', '-r', String(FPS), '-threads', '2',
-    '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', out);
+    `volume='${envelope(birdPoints)}':eval=frame[birds]`);
+  let bed = 'birds';
+  if (finale.length) {
+    const from = finale[0].start;
+    const to = n(finale.at(-1).start + finale.at(-1).seconds);
+    const cue = production.finaleStart ?? birdStart + from;
+    graph.push(`[m2]atrim=start=${n(cue)}:end=${n(cue + to - from + 3)},asetpts=N/SR/TB,volume=${SONG_LEVEL},afade=t=in:d=2.5,` +
+      `afade=t=out:st=${n(to - from)}:d=3,adelay=${Math.round(from * 1000)}:all=1[song]`);
+    graph.push('[birds][song]amix=inputs=2:duration=first:normalize=0[bed]');
+    bed = 'bed';
+  } else graph.push('[m2]anullsink');
+  let mix = bed;
+  if (voices.length) {
+    voices.forEach((voice, i) => graph.push(`[${1 + i}:a]${fmt},adelay=${Math.round(voice.at * 1000)}:all=1[v${i}]`));
+    const parts = voices.map((_, i) => `[v${i}]`).join('');
+    graph.push(`${parts}amix=inputs=${voices.length}:duration=longest:normalize=0,apad=whole_dur=${D},atrim=end=${D},` +
+      `asplit=${stemOut ? 3 : 2}[vmix][vkey]${stemOut ? '[stem]' : ''}`);
+    graph.push(`[${bed}][vkey]sidechaincompress=threshold=0.02:ratio=8:attack=15:release=450[ducked]`);
+    graph.push('[ducked][vmix]amix=inputs=2:duration=first:normalize=0[mixed]');
+    mix = 'mixed';
+  }
+  graph.push(`[${mix}]atrim=end=${D},afade=t=in:d=1.5,afade=t=out:st=${n(Math.max(0, D - 3))}:d=3,alimiter=limit=0.95[a]`);
+  args.push('-filter_complex', graph.join(';'), '-map', '[v]', '-map', '[a]');
+  if (window) args.push('-ss', String(n(window.start)), '-t', String(n(window.seconds)));
+  else args.push('-t', String(D));
+  args.push('-c:v', 'libx264', '-preset', preview ? 'ultrafast' : 'veryfast', '-crf', preview ? '30' : '22',
+    '-pix_fmt', 'yuv420p', '-r', String(FPS), '-threads', '2', '-c:a', 'aac', '-b:a', preview ? '96k' : '160k',
+    '-movflags', '+faststart', out);
+  if (stemOut && voices.length) args.push('-map', '[stem]', '-c:a', 'aac', '-b:a', '128k', stemOut);
   return args;
 }
 
-function run(args, { timeoutMs = 15 * 60_000, spawnImpl = spawn } = {}) {
+function run(args, { timeoutMs = 20 * 60_000, spawnImpl = spawn } = {}) {
   return new Promise((resolve, reject) => {
     // Low priority: the same instance streams the radio, which must not stutter while an ad renders.
     const child = process.platform === 'win32' ? spawnImpl(FFMPEG(), args) : spawnImpl('nice', ['-n', '15', FFMPEG(), ...args]);
@@ -107,8 +208,14 @@ function run(args, { timeoutMs = 15 * 60_000, spawnImpl = spawn } = {}) {
 export async function audioSeconds(path, options) {
   const bytes = await run(['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', path, '-map', '0:a:0', '-vn',
     '-ac', '1', '-ar', '48000', '-f', 's16le', 'pipe:1'], { timeoutMs: 120_000, ...options });
-  if (!bytes) throw new Error('The narration has no audio');
-  return bytes / (48000 * 2);
+  if (!bytes) throw new Error('The recording has no audio');
+  return Number((bytes / (48000 * 2)).toFixed(2));
+}
+
+/** A Runway-sized JPEG of a still, for image-to-video prompts. */
+export async function stillToJpeg(path, out, options) {
+  await run(['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', path, '-vf',
+    'scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720', '-q:v', '3', '-frames:v', '1', out], options);
 }
 
 /** Whether this worker's ffmpeg can burn text into video (needs libfreetype). */
@@ -122,9 +229,14 @@ export async function canBurnCredits({ spawnImpl = spawn } = {}) {
   });
 }
 
-async function download(cid, path, fetchImpl) {
+/** Fetches an IPFS source once per worker run; spot-check previews reuse it. */
+export async function cachedIpfs(cid, fetchImpl = fetch) {
+  await mkdir(CACHE_DIR, { recursive: true });
+  const path = join(CACHE_DIR, cid);
+  try { await stat(path); const now = new Date(); await utimes(path, now, now); return path; } catch {}
   let lastError;
   for (const gateway of GATEWAYS) {
+    const temp = `${path}.${process.pid}.${Date.now()}.part`;
     try {
       const response = await fetchImpl(`${gateway}${cid}`, { redirect: 'follow', signal: AbortSignal.timeout(180_000) });
       if (!response.ok || !response.body) throw new Error(`gateway ${response.status}`);
@@ -137,45 +249,54 @@ async function download(cid, path, fetchImpl) {
           yield chunk;
         }
       };
-      await pipeline(Readable.fromWeb(response.body), limit, createWriteStream(path));
-      return;
-    } catch (error) { lastError = error; }
+      await pipeline(Readable.fromWeb(response.body), limit, createWriteStream(temp));
+      await rename(temp, path);
+      const files = await Promise.all((await readdir(CACHE_DIR)).filter(f => !f.endsWith('.part'))
+        .map(async f => ({ f, at: (await stat(join(CACHE_DIR, f))).mtimeMs })));
+      for (const { f } of files.sort((a, b) => b.at - a.at).slice(CACHE_FILES)) await rm(join(CACHE_DIR, f), { force: true });
+      return path;
+    } catch (error) { lastError = error; await rm(temp, { force: true }); }
   }
   throw new Error(`Could not fetch ipfs://${cid.slice(0, 12)}… (${lastError?.message || 'unknown'})`);
 }
 
 /**
- * Renders the draft to `out`. Scenes are `{ kind, cid }` (IPFS) or `{ kind, path }` (studio files).
- * Returns the narration length so the UI can show how the voice fits the cut.
+ * Renders a studio timeline. Scenes and takes are `{ path }` (studio files) or `{ cid }` (IPFS).
+ * `window` renders only part of the ad, low-res, for spot checks.
  */
-export async function renderAdVideo({ production, musicCid, narrationPath, scenes, creditsText = '', out,
-  fetchImpl = fetch, spawnImpl = spawn }) {
-  const work = await mkdtemp(join(tmpdir(), 'dvert-render-'));
+export async function renderAdVideo({ production, musicCid, beats, scenes, fallbackScene = null, creditsText = '',
+  out, stemOut = null, preview = false, window = null, fetchImpl = fetch, spawnImpl = spawn, measure = audioSeconds }) {
+  const local = async source => source.path || cachedIpfs(source.cid, fetchImpl);
+  const takeSeconds = {};
+  const voicePaths = {};
+  for (const beat of beats) {
+    if (!beat.take) continue;
+    voicePaths[beat.id] = await local(beat.take);
+    takeSeconds[beat.id] = beat.take.seconds || await measure(voicePaths[beat.id], { spawnImpl });
+  }
+  const plan = planTimeline({ beats, scenes, takeSeconds, posterSeconds: production.posterSeconds || 5.5, fallbackScene });
+  const scenePaths = {};
+  for (const scene of [...plan.clips.map(c => c.scene), ...plan.posters.map(p => p.scene)]) {
+    scenePaths[scene.key] ||= await local(scene);
+  }
+  const musicPath = await cachedIpfs(musicCid, fetchImpl);
+  const work = join(tmpdir(), `dvert-${process.pid}-${Date.now()}`);
+  await mkdir(work, { recursive: true });
   try {
-    const { narrationWindow, O } = renderCues(production);
-    const voiceSeconds = await audioSeconds(narrationPath, { spawnImpl });
-    if (voiceSeconds > narrationWindow + Math.min(4, O / 2)) {
-      throw new Error(`The narration runs ${voiceSeconds.toFixed(1)} s but the cut leaves ${narrationWindow} s; ` +
-        'shorten the script or the opening/finale and narrate again');
-    }
-    const musicPath = join(work, 'music');
-    await download(musicCid, musicPath, fetchImpl);
-    const local = [];
-    for (const [i, scene] of scenes.entries()) {
-      if (scene.path) { local.push(scene); continue; }
-      const path = join(work, `scene-${i}`);
-      await download(scene.cid, path, fetchImpl);
-      local.push({ kind: scene.kind, path });
-    }
     let creditsTextPath = null;
     if (creditsText) {
       creditsTextPath = join(work, 'credits.txt');
       await writeFile(creditsTextPath, creditsText);
     }
-    await run(buildAdRenderArgs({ production, musicPath, narrationPath, scenes: local, creditsTextPath, out,
-      creditChars: creditsText.length }), { spawnImpl });
+    // A beat preview starts a moment early so the crossfade and the voice entry can be judged in context.
+    const beat = window?.beat && plan.beats.find(b => b.id === window.beat);
+    const span = beat ? { start: beat.start - 1, seconds: beat.seconds + 2 } : window;
+    const clamp = span && { start: n(Math.max(0, span.start)), seconds: n(Math.min(span.seconds, plan.D - Math.max(0, span.start))) };
+    await run(buildAdRenderArgs({ plan, production, musicPath, voicePaths, scenePaths, creditsTextPath,
+      creditChars: creditsText.length, out, stemOut: preview ? null : stemOut, size: preview ? PREVIEW_SIZE : FINAL_SIZE,
+      window: clamp }), { spawnImpl });
     const { size } = await stat(out);
-    return { voiceSeconds: Number(voiceSeconds.toFixed(1)), bytes: size };
+    return { plan, takeSeconds, bytes: size, seconds: clamp ? clamp.seconds : plan.D, stem: !preview && !!stemOut && plan.voices.length > 0 };
   } finally {
     await rm(work, { recursive: true, force: true });
   }

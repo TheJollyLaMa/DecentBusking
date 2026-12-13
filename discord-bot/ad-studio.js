@@ -1,11 +1,15 @@
-// Admin AI DVert studio: brief → script → narration in the admin's cloned voice → rainforest scenes →
-// an assembled MP4 (bird loop, voice, musical finale, rolling credits) → the owner mint queue.
+// Admin AI DVert studio. An ad is a storyboard of beats: each beat has a length, a sound mode, one narration line
+// voiced on its own (so it can be redirected and re-voiced alone), and the scenes or posters shown under it.
+// Director's prompt → storyboard → per-line voice → Runway stills and motion → spot-check previews → final cut → mint queue.
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { normalizeAdCredits, rollingAdCreditText } from '../js/ad-credits.mjs';
-import { canBurnCredits, renderAdVideo } from './ad-render.js';
-import { generateRunwayArt, RUNWAY_CREDITS_PER_ART } from './community-poster.js';
+import { DEVERT_MAX_AD_SECONDS } from '../js/devert-scheduler.mjs';
+import { audioSeconds, canBurnCredits, renderAdVideo, stillToJpeg } from './ad-render.js';
+import { generateRunwayArt, generateRunwayVideo, readRunwayBalance, RUNWAY_CREDITS_PER_ART,
+  RUNWAY_CREDITS_PER_VIDEO_SECOND } from './community-poster.js';
 import { normalizeMediaCid } from './media.js';
 
 export function buildAdStudioAdminMessage({ address, origin, issuedAt }) {
@@ -19,68 +23,87 @@ export const SEED_ADS = [
   { cid: 'bafybeiazwc7dlseyqjvjhbxehcnx6uyenszhmfxduerkoqscp35bkgidxe', name: 'DMTv_Subvertisement_AllArtIsSubversive_TMc' },
 ];
 
-/** The first ad: a collaboration over withinthevacuum's "Wonderful" inviting listeners into Decent Canopy. */
+export const MUSIC_MODES = ['birds', 'bed', 'finale', 'outro'];
+export const MAX_BEATS = 12;
+export const MAX_SCENES = 16;
+const WONDERFUL = 'ipfs://bafybeigrd7kyxqvs3gw45xpzxt2wacchm5vxkgpc7g7d53223iqrbmwqry';
+const CANOPY_ART = 'ipfs://bafkreidnftk6k43uhi6cjlmjukgpqdswpuqpoj633g6ax4d6cmukp57lxq';
+const ADMIN_WALLET = '0x807061DF657A7697c04045dA7d16D941861cAABc';
+
+/** The first ad, as a reusable example: withinthevacuum's "Wonderful" under Jolly's invitation into Decent Canopy. */
 export const STARTER_AD = {
   title: 'Wonderful · Decent Canopy invite',
+  prompt: 'An 80-second DVert inviting listeners into Decent Canopy, made by TheJollyLaMa and withinthevacuum. ' +
+    'Fade in from black into a misty rainforest as the birds from the start of withinthevacuum\'s "Wonderful" come up. ' +
+    'Jolly, in his own cloned voice, narrates like a hushed, playful nature-documentary host observing the Decent Canopy ' +
+    'in the wild. He reads the invitation, then narrates a real screen recording: a newcomer follows a friend\'s referral ' +
+    'link, connects a wallet, introduces herself, supports a project and explores the Creator Map, where projects connect ' +
+    'through repositories, creators, supporters and contracts (other agencies and DAOs are coming soon, not live yet). ' +
+    'She may become a creator one day... or may already be one. Then the forest comes alive: a wild, flowing Costa Rican ' +
+    'rainforest while this week\'s posters for ways to earn (USDC, ETH, Supporter tokens and gifts through the Referral ' +
+    'and Data Pinning campaigns) each hold for about five seconds and melt into the forest. Wonderful swells louder with ' +
+    'the birds for the finale, then falls away to quiet birdsong and a fade to dark. Pace the narration slowly with room ' +
+    'to breathe; say what is on screen as it happens; never fill every second. Link: thejollylama.github.io/DecentCanopy',
   collaborators: [
-    { name: 'TheJollyLaMa', role: 'narration', wallet: '', ens: '', fileUri: '' },
-    { name: 'withinthevacuum', wallet: '0x405bb3cdf23833bb27bad6629b7cd4f01688235f', role: 'music', ens: '',
-      fileUri: 'ipfs://bafybeigrd7kyxqvs3gw45xpzxt2wacchm5vxkgpc7g7d53223iqrbmwqry' },
+    { name: 'TheJollyLaMa', role: 'narration, direction & visuals', wallet: ADMIN_WALLET, ens: '', files: [] },
+    { name: 'withinthevacuum', role: 'music', wallet: '0x405bb3cdf23833bb27bad6629b7cd4f01688235f', ens: '',
+      files: [{ uri: WONDERFUL, role: 'Wonderful (song)' }] },
   ],
-  music: { tokenId: 201, name: 'Wonderful', artist: 'withinthevacuum',
+  music: { tokenId: 201, name: 'Wonderful', artist: 'withinthevacuum', by: 'withinthevacuum',
     cid: 'bafybeigrd7kyxqvs3gw45xpzxt2wacchm5vxkgpc7g7d53223iqrbmwqry' },
   rollingCredits: true,
-  scenes: [{ uri: 'ipfs://bafkreidnftk6k43uhi6cjlmjukgpqdswpuqpoj633g6ax4d6cmukp57lxq', file: '', kind: 'image',
-    label: 'DecentCanopy art' }],
-  script: 'Listen closely... here in the Decent Canopy, ideas are taking root. The Creator Map reveals a living network: ' +
-    'our projects, their repositories and contracts, and the creators and supporters helping them grow. ' +
-    'In time, other agencies and DAOs may join this habitat. For now, you can nurture it: invite musicians and voters ' +
-    'through our Referral Campaign, or help preserve songs through our Data Pinning Campaign. Visit Decent Canopy, ' +
-    'connect your wallet, introduce yourself, and share your project. Explore the connections... find your place in the ' +
-    'forest. With TheJollyLaMa and withinthevacuum... it is all Wonderful.',
-  brief: 'A 60-second wildlife-documentary-style DVert for Decent Canopy and its Creator Map. Jolly narrates in his own ' +
-    'cloned voice. Wonderful by withinthevacuum supplies its opening birds, a bird loop beneath narration, and a louder ' +
-    'musical finale. Show projects connected through repositories, creators, supporters and contracts; other agencies ' +
-    'and DAOs are future plans, not live features. Invite participation through Referral and Data Pinning Campaigns. ' +
-    'Use real Canopy imagery and real screen recordings for the wallet/profile/project steps, inside a continuous ' +
-    'psychedelic rainforest journey. Link: https://thejollylama.github.io/DecentCanopy/?canopy=creators',
   production: {
-    durationSeconds: 60, introSeconds: 4, outroSeconds: 12, birdStart: 0, birdEnd: null, finaleStart: null,
-    narrationStyle: 'documentary',
-    visualSeedUri: 'ipfs://bafkreidnftk6k43uhi6cjlmjukgpqdswpuqpoj633g6ax4d6cmukp57lxq',
-    visualDirection: 'Follow Jolly through one lush psychedelic rainforest, using DecentCanopy artwork as visual seeds. ' +
-      'Project nodes become trees; repository and contract links become luminous vines. Keep the canopy and camera journey ' +
-      'consistent between shots. Composite real Creator Map footage and real connect-wallet, profile and project steps; ' +
-      'never ask Runway to invent UI text or buttons. End on a wide, joyful canopy as Wonderful swells with the birds.',
+    birdStart: 0, birdEnd: null, finaleStart: null, narrationStyle: 'documentary', narratorBy: 'TheJollyLaMa',
+    voice: { voiceId: '', speed: 0.9, stability: 0.7 }, posterSeconds: 5.5, visualSeedUri: CANOPY_ART,
+    visualDirection: 'One continuous lush, psychedelic rainforest journey seeded by DecentCanopy artwork. Project nodes ' +
+      'become glowing trees; repository and contract links become luminous vines. Keep the light, palette and camera ' +
+      'path consistent between shots. Real screen recordings carry every interface step; never invent UI text.',
   },
+  beats: [
+    { label: 'Fade in', seconds: 6, music: 'birds', line: '', visual: 'Dawn mist in a rainforest, light through giant trees, birds waking' },
+    { label: 'The invitation', seconds: 9, music: 'bed', visual: 'Deep canopy where giant trees are glowing project nodes joined by luminous vines',
+      line: 'Listen... [pause 1] Deep in the Decent Canopy, a new kind of forest is taking root.' },
+    { label: 'A newcomer arrives', seconds: 14, music: 'bed', visual: 'Screen recording: arriving by referral link, connecting a wallet, introducing herself',
+      line: 'And here... a newcomer. Following a friend\'s referral link, she steps carefully into the clearing, connects her wallet... and introduces herself.' },
+    { label: 'Supporting a project', seconds: 12, music: 'bed', visual: 'Screen recording: supporting a project',
+      line: 'A remarkable moment. She supports a project she believes in. Perhaps she\'ll plant her own one day... or already has.' },
+    { label: 'The Creator Map', seconds: 10, music: 'bed', visual: 'Screen recording: exploring the Creator Map',
+      line: 'From above, the Creator Map reveals it all: projects, repositories, contracts, and the people who tend them.' },
+    { label: 'The forest comes alive', seconds: 24, music: 'finale', visual: 'Wild flowing Costa Rican rainforest, waterfalls, macaws, everything in bloom; this week\'s posters',
+      line: 'Come and see what\'s growing. Invite a friend, pin a song... and watch USDC, ETH and Supporter tokens rain down on everyone who helps the canopy grow.' },
+    { label: 'Birdsong, fade to dark', seconds: 6, music: 'outro', line: '', visual: 'Quiet canopy at dusk, fading to dark' },
+  ],
+  scenes: [{ uri: CANOPY_ART, kind: 'image', label: 'DecentCanopy art', beat: 0, role: 'scene', by: 'TheJollyLaMa' }],
 };
 
-/** Story beats for Runway stills, in order: Jolly walks into the canopy and out onto the wide finale. */
-export const SCENE_BEATS = [
-  'Entering the rainforest at dawn, a small llama explorer on a mossy path, birds in the mist',
-  'Deep canopy where giant trees are glowing project nodes joined by luminous vines',
-  'A sunlit clearing where creators and supporters gather around a glowing seed being planted',
-  'Wide joyful canopy panorama at golden hour, birds rising, everything in bloom',
-];
-export const MAX_SCENES = 8;
-const SCENE_FILE = /^[0-9a-f]{12}-[0-9a-f]{8}\.(png|jpg)$/;
-const MEDIA_TYPES = { mp3: 'audio/mpeg', png: 'image/png', jpg: 'image/jpeg', mp4: 'video/mp4' };
+const BLANK_AD = {
+  title: 'New DVert', prompt: '', collaborators: [], music: null, rollingCredits: false,
+  production: { ...STARTER_AD.production, visualSeedUri: '', visualDirection: '' },
+  beats: [
+    { label: 'Opening', seconds: 5, music: 'birds', line: '', visual: '' },
+    { label: 'The message', seconds: 20, music: 'bed', line: '', visual: '' },
+    { label: 'Finale', seconds: 10, music: 'finale', line: '', visual: '' },
+    { label: 'Fade out', seconds: 4, music: 'outro', line: '', visual: '' },
+  ],
+  scenes: [],
+};
 
-export function scenePrompt(draft, nudge = '') {
-  const index = (draft.scenes || []).filter(s => s.file).length;
-  const beat = clean(nudge, 300) || SCENE_BEATS[index % SCENE_BEATS.length];
-  const tail = ` Scene: ${beat}. Cinematic 16:9 still, lush psychedelic rainforest in the colours and motifs of @canopy. ` +
-    'No text, letters, logos, user interface or screens.';
-  return `${clean(draft.production?.visualDirection, 1000 - tail.length)}${tail}`.slice(0, 1000);
-}
-
-export const SCRIPT_MAX_WORDS = 80;
-export const adScriptWordLimit = production => Math.floor(
-  (production.durationSeconds - production.introSeconds - production.outroSeconds) * 2.4);
+const STUDIO_FILE = /^[0-9a-f]{12}-[0-9a-f]{8}\.(mp3|png|jpg|mp4|m4a)$/;
+const MEDIA_TYPES = { mp3: 'audio/mpeg', png: 'image/png', jpg: 'image/jpeg', mp4: 'video/mp4', m4a: 'audio/mp4' };
 const VOICE_MODEL = 'eleven_multilingual_v2';
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
-const clean = (value, max) => String(value ?? '').replace(/[\u0000-\u0009\u000b-\u001f<>]/g, ' ').replace(/[ \t]+/g, ' ').trim().slice(0, max);
+const MAX_VIDEO_BYTES = 120 * 1024 * 1024;
 const ID = /^[0-9a-f]{12}$/;
+const BEAT_ID = /^[0-9a-f]{6}$/;
+const clean = (value, max) => String(value ?? '').replace(/[\u0000-\u0009\u000b-\u001f<>]/g, ' ').replace(/[ \t]+/g, ' ').trim().slice(0, max);
+const newId = bytes => randomBytes(bytes).toString('hex');
+const PAUSE = /\[pause\s+(\d+(?:\.\d+)?)\]/gi;
+/** Words spoken in a line; `[pause N]` marks are silence. */
+export const spokenWords = line => (String(line || '').replace(PAUSE, ' ').match(/[\p{L}\p{N}'’]+/gu) || []).length;
+/** Comfortable word budget for a beat: the voice starts 0.6 s in and leaves 0.6 s before the next beat. */
+export const beatWordBudget = (seconds, speed = 1) => Math.max(0, Math.floor((seconds - 1.2) * 2.4 * speed));
+const pauseSeconds = line => [...String(line || '').matchAll(PAUSE)].reduce((sum, m) => sum + Math.min(3, Number(m[1])), 0);
+const toSpeech = line => String(line).replace(PAUSE, (_, s) => ` <break time="${Math.min(3, Number(s))}s" /> `).replace(/\s+/g, ' ').trim();
 
 export function defaultAdStudioDir(env = process.env) {
   if (env.AD_STUDIO_DIR) return env.AD_STUDIO_DIR;
@@ -88,26 +111,58 @@ export function defaultAdStudioDir(env = process.env) {
   return new URL('./.ad-studio', import.meta.url).pathname;
 }
 
-const scriptSchema = { type: 'object', additionalProperties: false, required: ['title', 'script'],
-  properties: { title: { type: 'string' }, script: { type: 'string' } } };
+export function scenePrompt(draft, beat, nudge = '') {
+  const shot = clean(nudge, 300) || clean(beat?.visual, 300) || 'Lush rainforest canopy, birds in the light';
+  const tail = ` Scene: ${shot}. Cinematic 16:9 still${draft.production?.visualSeedUri ? ' in the colours and motifs of @seed' : ''}. ` +
+    'No text, letters, logos, user interface or screens.';
+  return `${clean(draft.production?.visualDirection, 1000 - tail.length)}${tail}`.slice(0, 1000);
+}
 
-export async function writeAdScript({ draft, apiKey, model = 'gpt-5.4-mini', fetchImpl = fetch }) {
+/** A beat's narration plan for the writer: what is on screen, how long, and how many words fit. */
+const screenPlan = draft => draft.beats.map(beat => ({ label: beat.label, seconds: beat.seconds, music: beat.music,
+  visual: beat.visual, wordBudget: beatWordBudget(beat.seconds, draft.production.voice.speed),
+  onScreen: draft.scenes.filter(s => s.beat === beat.id).map(s => [s.label, s.notes].filter(Boolean).join(': ')),
+  line: beat.line }));
+
+const storyboardSchema = { type: 'object', additionalProperties: false, required: ['title', 'beats'], properties: {
+  title: { type: 'string' },
+  beats: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['label', 'seconds', 'music', 'line', 'visual'],
+    properties: { label: { type: 'string' }, seconds: { type: 'number' }, music: { type: 'string', enum: MUSIC_MODES },
+      line: { type: 'string' }, visual: { type: 'string' } } } } } };
+const linesSchema = { type: 'object', additionalProperties: false, required: ['lines'],
+  properties: { lines: { type: 'array', items: { type: 'string' } } } };
+
+/**
+ * DBusker drafts either the whole storyboard from the director's prompt, or (mode 'lines') new narration lines
+ * for the existing beats and pictures, following the redirect note.
+ */
+export async function writeStoryboard({ draft, mode = 'storyboard', apiKey, model = 'gpt-5.4-mini', fetchImpl = fetch }) {
   if (!apiKey) throw new Error('OPENAI_API_KEY is not configured on the worker');
+  const lines = mode === 'lines';
+  const style = draft.production.narrationStyle === 'documentary'
+    ? 'a hushed, observant, playful nature-documentary narrator, in the narrator’s own voice (never an imitation of a real person)'
+    : 'a calm, warm, inviting narrator';
   const response = await fetchImpl('https://api.openai.com/v1/responses', {
-    method: 'POST', signal: AbortSignal.timeout(45_000),
+    method: 'POST', signal: AbortSignal.timeout(60_000),
     headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
     body: JSON.stringify({
-      model, store: false, max_output_tokens: 600, reasoning: { effort: 'none' },
-      instructions: `You write the spoken narration for a ${draft.production?.durationSeconds || 30}-second DVert, ` +
-        'a video advert on DecentBusking, a Base-chain busking radio by A Decent Agency. ' +
-        `Voice: calm, warm and inviting, spoken by the narrator. At most ${draft.production ? adScriptWordLimit(draft.production) : SCRIPT_MAX_WORDS} words, ` +
-        'short sentences, no stage directions, no emojis, no hashtags. Credit the collaborators naturally and name the ' +
-        'background song once. For documentary delivery, use an observant, playful nature-narrator tone in Jolly’s own voice, ' +
-        'not an imitation of any real person. Use only facts from the brief; never invent prices, dates or numbers. End with one clear ' +
-        'call to action. title: max 6 words.',
-      input: JSON.stringify({ brief: draft.brief, collaborators: draft.collaborators, backgroundSong: draft.music,
-        production: draft.production, previousScript: draft.script || undefined, change: draft.scriptNote || undefined }),
-      text: { format: { type: 'json_schema', name: 'dvert_script', strict: true, schema: scriptSchema } },
+      model, store: false, max_output_tokens: 1800, reasoning: { effort: 'low' },
+      instructions: 'You storyboard DVerts: video adverts on DecentBusking, a Base-chain busking radio by A Decent Agency. ' +
+        `Narration is spoken by ${style}. ` +
+        (lines ? 'Rewrite only the narration lines, one per given beat, in order, keeping the beats and pictures. ' +
+          'Each line must describe or react to what is on screen in that beat, and stay within its wordBudget. '
+          : `Plan ${MAX_BEATS} beats or fewer totalling at most ${DEVERT_MAX_AD_SECONDS} seconds. Each beat is 2–60 seconds with ` +
+          'music "birds" (ambience only), "bed" (birds under the voice), "finale" (the song swells) or "outro" (quiet birds to dark). ' +
+          'Start with a short silent birds beat and end with a silent outro beat. Lines must fit (seconds − 1.2) × 2.2 words. ' +
+          'visual says what is on screen (real screen recordings for any interface step; rainforest imagery otherwise). ') +
+        'Leave silence: lines may be empty, and [pause 1] adds a one-second breath. Short sentences, no stage directions, ' +
+        'no emojis or hashtags. Use only facts in the prompt; never invent prices, dates or numbers. End with one clear call to action. ' +
+        'title: at most 6 words.',
+      input: JSON.stringify({ prompt: draft.prompt, collaborators: draft.collaborators.map(p => ({ name: p.name, role: p.role })),
+        song: draft.music ? `${draft.music.name} by ${draft.music.artist}` : null, beats: screenPlan(draft),
+        redirect: draft.note || undefined }),
+      text: { format: { type: 'json_schema', name: lines ? 'dvert_lines' : 'dvert_storyboard', strict: true,
+        schema: lines ? linesSchema : storyboardSchema } },
     }),
   });
   if (!response.ok) throw new Error(`OpenAI returned ${response.status}`);
@@ -115,24 +170,68 @@ export async function writeAdScript({ draft, apiKey, model = 'gpt-5.4-mini', fet
   const text = (result.output || []).flatMap(item => item?.content || [])
     .filter(item => item?.type === 'output_text').map(item => item.text).join('');
   const out = JSON.parse(text);
-  const script = clean(out.script, 900);
-  if (!script) throw new Error('The script came back empty');
-  if (script.split(/\s+/).length > (draft.production ? adScriptWordLimit(draft.production) : SCRIPT_MAX_WORDS)) {
-    throw new Error('The drafted script is too long for the narration window; shorten the brief and retry');
+  const tokens = Number(result.usage?.total_tokens) || 0;
+  if (lines) {
+    if (!Array.isArray(out.lines) || out.lines.length !== draft.beats.length) throw new Error('DBusker returned the wrong number of lines; try again');
+    return { lines: out.lines.map(line => clean(line, 400)), tokens };
   }
-  return { title: clean(out.title, 60), script, tokens: Number(result.usage?.total_tokens) || 0 };
+  const beats = (out.beats || []).slice(0, MAX_BEATS).map(b => ({ label: clean(b.label, 60) || 'Beat',
+    seconds: Math.min(60, Math.max(2, Math.round(Number(b.seconds) * 2) / 2 || 5)),
+    music: MUSIC_MODES.includes(b.music) ? b.music : 'bed', line: clean(b.line, 400), visual: clean(b.visual, 300) }));
+  if (!beats.length) throw new Error('The storyboard came back empty');
+  return { title: clean(out.title, 60), beats, tokens };
+}
+
+/** Moves a v1 draft (one script, one voice clip) onto beats so earlier work stays usable. */
+export function migrateDraft(old) {
+  if (Array.isArray(old.beats)) return old;
+  const p = old.production || {};
+  const total = p.durationSeconds || 30;
+  const intro = p.introSeconds ?? 4;
+  const outro = p.outroSeconds ?? 8;
+  const beats = [
+    { id: newId(3), label: 'Opening birds', seconds: Math.max(2, intro), music: 'birds', line: '', visual: '', take: null },
+    { id: newId(3), label: 'Narration', seconds: Math.max(2, total - intro - outro), music: 'bed', line: clean(old.script, 400), visual: '',
+      take: old.voice?.file ? { file: old.voice.file, voiceId: old.voice.voiceId, name: old.voice.name,
+        characters: old.voice.characters, seconds: null, by: 'TheJollyLaMa' } : null },
+    { id: newId(3), label: 'Finale', seconds: Math.max(2, outro), music: 'finale', line: '', visual: '', take: null },
+  ];
+  const { script, voice, seeds, brief, scriptNote, ...rest } = old;
+  return { ...rest, prompt: clean(brief, 2000), note: '', beats,
+    collaborators: (old.collaborators || []).map(person => ({ ...person,
+      files: person.fileUri ? [{ uri: person.fileUri, role: person.role }] : [] })),
+    music: old.music ? { ...old.music, by: old.music.artist } : null,
+    production: { birdStart: p.birdStart ?? 0, birdEnd: p.birdEnd ?? null, finaleStart: p.finaleStart ?? null,
+      narrationStyle: p.narrationStyle || 'calm', narratorBy: 'TheJollyLaMa',
+      voice: { voiceId: old.voice?.voiceId || '', speed: 1, stability: p.narrationStyle === 'documentary' ? 0.7 : 0.6 },
+      posterSeconds: 5.5, visualSeedUri: p.visualSeedUri || '', visualDirection: p.visualDirection || '' },
+    scenes: (old.scenes || []).map((scene, i) => ({ ...scene, beat: beats[i ? 1 : 0].id, role: 'scene', by: '', notes: '' })),
+    render: null, preview: null };
+}
+
+function fromTemplate(template, id, at) {
+  const t = structuredClone(template);
+  const beats = t.beats.map(beat => ({ id: newId(3), ...beat, take: null }));
+  return { id, title: t.title, prompt: t.prompt, note: '', collaborators: t.collaborators, music: t.music,
+    rollingCredits: t.rollingCredits, production: t.production, beats,
+    scenes: t.scenes.map(({ beat, ...scene }) => ({ file: '', notes: '', ...scene, beat: beats[beat].id })),
+    render: null, preview: null, status: 'draft', spend: { scriptTokens: 0, voiceCharacters: 0, runwayCredits: 0 }, createdAt: at };
 }
 
 export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', elevenLabsApiKey = '',
   runwayApiKey = '', runwayReserve = 150, model = 'gpt-5.4-mini', fetchImpl = fetch, now = () => Date.now(),
-  generateArt = generateRunwayArt, render = renderAdVideo, burnCredits = canBurnCredits } = {}) {
+  generateArt = generateRunwayArt, generateVideo = generateRunwayVideo, render = renderAdVideo,
+  burnCredits = canBurnCredits, measure = audioSeconds, toJpeg = stillToJpeg, latestPoster = null } = {}) {
   const statePath = join(dir, 'state.json');
-  let state = { schemaVersion: 1, drafts: {} };
+  let state = { schemaVersion: 2, drafts: {} };
   let busy = false;
   let creditsBurn = null;
+  let balances = { at: 0, value: null };
   const ready = (async () => {
     await mkdir(dir, { recursive: true });
     try { state = JSON.parse(await readFile(statePath, 'utf8')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    for (const [id, draft] of Object.entries(state.drafts)) state.drafts[id] = migrateDraft(draft);
+    state.schemaVersion = 2;
   })();
   const save = async () => {
     const temp = `${statePath}.${process.pid}.tmp`;
@@ -142,7 +241,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
   const eleven = async (path, init = {}) => {
     if (!elevenLabsApiKey) throw new Error('ELEVENLABS_API_KEY is not configured on the worker');
     const response = await fetchImpl(`https://api.elevenlabs.io/v1/${path}`, { ...init, redirect: 'error',
-      signal: AbortSignal.timeout(60_000), headers: { 'xi-api-key': elevenLabsApiKey, ...init.headers } });
+      signal: AbortSignal.timeout(90_000), headers: { 'xi-api-key': elevenLabsApiKey, ...init.headers } });
     if (!response.ok) throw new Error(`ElevenLabs returned ${response.status}`);
     return response;
   };
@@ -151,48 +250,261 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     if (!draft) throw new Error('Unknown ad draft');
     return draft;
   };
-  const mediaUrl = file => `/api/ad-studio/media/${file}`;
-  const renderInputs = draft => createHash('sha256').update(JSON.stringify([draft.voice?.file, draft.music?.cid,
-    draft.production, draft.scenes, draft.collaborators, draft.rollingCredits])).digest('hex').slice(0, 16);
-  const view = draft => ({ ...draft,
-    voice: draft.voice ? { ...draft.voice, url: `/api/ad-studio/audio/${draft.voice.file}` } : null,
-    scenes: (draft.scenes || []).map(s => s.file ? { ...s, url: mediaUrl(s.file) } : s),
-    render: draft.render ? { ...draft.render, url: mediaUrl(draft.render.file), stale: draft.render.inputs !== renderInputs(draft) } : null });
+  const beatOf = (draft, beatId) => {
+    const beat = draft.beats.find(b => b.id === beatId);
+    if (!beat) throw new Error('Unknown beat');
+    return beat;
+  };
+  const studioFile = (draft, ext) => `${draft.id}-${newId(4)}.${ext}`;
   const forget = async file => { if (file) await unlink(join(dir, file)).catch(() => {}); };
+  const filesOf = draft => [draft.render?.file, draft.render?.stem, draft.preview?.file,
+    ...draft.beats.map(b => b.take?.file), ...draft.scenes.flatMap(s => [s.file, s.still])].filter(Boolean);
+  const mediaUrl = file => `/api/ad-studio/media/${file}`;
+  const renderInputs = draft => createHash('sha256').update(JSON.stringify([draft.beats, draft.scenes, draft.music?.cid,
+    draft.production, draft.collaborators, draft.rollingCredits])).digest('hex').slice(0, 16);
+  const view = draft => ({ ...draft,
+    beats: draft.beats.map(b => ({ ...b, words: spokenWords(b.line), budget: beatWordBudget(b.seconds, draft.production.voice.speed),
+      take: b.take ? { ...b.take, url: b.take.file ? mediaUrl(b.take.file) : null } : null })),
+    scenes: draft.scenes.map(s => ({ ...s, url: s.file ? mediaUrl(s.file) : null, stillUrl: s.still ? mediaUrl(s.still) : null })),
+    preview: draft.preview ? { ...draft.preview, url: mediaUrl(draft.preview.file) } : null,
+    render: draft.render ? { ...draft.render, url: mediaUrl(draft.render.file), stemUrl: draft.render.stem ? mediaUrl(draft.render.stem) : null,
+      stale: draft.render.inputs !== renderInputs(draft) } : null });
+  const sceneSource = s => ({ key: s.file || s.uri, kind: s.kind, role: s.role, beat: s.beat, from: s.from || 0,
+    ...(s.file ? { path: join(dir, s.file) } : { cid: normalizeMediaCid(s.uri) }) });
+  const renderBeats = draft => draft.beats.map(b => ({ id: b.id, seconds: b.seconds, music: b.music,
+    take: b.take ? { ...(b.take.file ? { path: join(dir, b.take.file) } : { cid: normalizeMediaCid(b.take.uri) }), seconds: b.take.seconds } : null }));
 
-  async function paintScene(draft, nudge) {
-    if (!runwayApiKey) throw new Error('Runway is not connected on the worker');
-    if ((draft.scenes || []).length >= MAX_SCENES) throw new Error(`Up to ${MAX_SCENES} scenes per ad; remove one first`);
-    const seed = draft.production?.visualSeedUri;
-    const art = await generateArt({ apiKey: runwayApiKey, promptText: scenePrompt(draft, nudge), ratio: '1920:1080',
-      fetchImpl, reserve: runwayReserve, tags: ['app:decentbusking', `dvert:${draft.id}`],
-      referenceImages: seed ? [{ uri: `https://gateway.pinata.cloud/ipfs/${normalizeMediaCid(seed)}`, tag: 'canopy' }] : [] });
-    const file = `${draft.id}-${randomBytes(4).toString('hex')}.${/jpe?g/.test(art.type) ? 'jpg' : 'png'}`;
-    await writeFile(join(dir, file), art.bytes);
-    const credits = Number(art.creditsSpent) || RUNWAY_CREDITS_PER_ART;
-    draft.scenes = [...(draft.scenes || []), { uri: '', file, kind: 'image',
-      label: clean(nudge, 60) || `Runway scene ${draft.scenes?.length + 1 || 1}`, credits }];
-    draft.spend.runwayCredits += credits;
+  function applyInput(draft, input) {
+    if (input.title !== undefined) draft.title = clean(input.title, 60) || 'Untitled DVert';
+    if (input.prompt !== undefined) draft.prompt = clean(input.prompt, 2000);
+    if (input.note !== undefined) draft.note = clean(input.note, 400);
+    if (input.music !== undefined) {
+      const music = input.music;
+      if (music === null) draft.music = null;
+      else {
+        if (!music || typeof music.name !== 'string' || !music.name.trim() || music.name.length > 120 ||
+            typeof music.artist !== 'string' || !music.artist.trim() || music.artist.length > 80) throw new Error('Name the song and its artist');
+        const cid = normalizeMediaCid(music.cid);
+        const changed = draft.music?.cid !== cid;
+        draft.music = { name: clean(music.name, 120), artist: clean(music.artist, 80), by: clean(music.by, 80), cid,
+          ...(!changed && draft.music?.tokenId ? { tokenId: draft.music.tokenId } : {}) };
+        if (changed) Object.assign(draft.production, { birdStart: 0, birdEnd: null, finaleStart: null });
+      }
+    }
+    if (input.collaborators !== undefined || input.rollingCredits !== undefined) {
+      const credits = normalizeAdCredits({ collaborators: input.collaborators ?? draft.collaborators,
+        rolling: input.rollingCredits ?? draft.rollingCredits ?? false });
+      for (const person of credits.collaborators) {
+        if (person.fileUri) person.fileUri = `ipfs://${normalizeMediaCid(person.fileUri)}`;
+        for (const file of person.files || []) file.uri = `ipfs://${normalizeMediaCid(file.uri)}`;
+      }
+      draft.collaborators = credits.collaborators;
+      draft.rollingCredits = credits.rolling;
+    }
+    if (input.production !== undefined) {
+      const p = input.production;
+      const time = v => v === null || Number.isFinite(v) && v >= 0 && v < 3600;
+      const v = p?.voice || {};
+      if (!p || !['calm', 'documentary'].includes(p.narrationStyle) || !time(p.birdStart) || p.birdStart === null ||
+          !time(p.birdEnd) || !time(p.finaleStart) || p.birdEnd !== null && p.birdEnd <= p.birdStart ||
+          !(Number.isFinite(v.speed) && v.speed >= 0.7 && v.speed <= 1.2) ||
+          !(Number.isFinite(v.stability) && v.stability >= 0 && v.stability <= 1) ||
+          !(Number.isFinite(p.posterSeconds) && p.posterSeconds >= 3 && p.posterSeconds <= 12) ||
+          typeof p.visualDirection !== 'string' || p.visualDirection.length > 1500) throw new Error('Invalid sound cues, voice or direction');
+      const voiceId = clean(v.voiceId, 64);
+      if (voiceId && !/^[a-zA-Z0-9]{10,64}$/.test(voiceId)) throw new Error('Choose a cloned voice');
+      // A new voice or pace only affects lines voiced from now on; existing takes stay until re-voiced.
+      draft.production = { birdStart: p.birdStart, birdEnd: p.birdEnd, finaleStart: p.finaleStart,
+        narrationStyle: p.narrationStyle, narratorBy: clean(p.narratorBy, 80),
+        voice: { voiceId, speed: Number(v.speed.toFixed(2)), stability: Number(v.stability.toFixed(2)) },
+        posterSeconds: p.posterSeconds, visualDirection: clean(p.visualDirection, 1500),
+        visualSeedUri: p.visualSeedUri ? `ipfs://${normalizeMediaCid(p.visualSeedUri)}` : '' };
+    }
+    const dropped = [];
+    if (input.beats !== undefined) {
+      if (!Array.isArray(input.beats) || !input.beats.length || input.beats.length > MAX_BEATS) throw new Error(`An ad has 1–${MAX_BEATS} beats`);
+      const old = new Map(draft.beats.map(b => [b.id, b]));
+      const beats = input.beats.map(b => {
+        if (!b || !MUSIC_MODES.includes(b.music) || !(Number.isFinite(b.seconds) && b.seconds >= 2 && b.seconds <= 60)) {
+          throw new Error('Each beat needs 2–60 seconds and a sound');
+        }
+        const before = BEAT_ID.test(b.id) ? old.get(b.id) : null;
+        const line = clean(b.line, 400);
+        let take = before?.take || null;
+        if (b.take === null) take = null;
+        else if (b.take?.uri) take = { uri: `ipfs://${normalizeMediaCid(b.take.uri)}`, by: clean(b.take.by, 80) || draft.production.narratorBy, seconds: null };
+        // A voiced take belongs to its words: rewording the line needs a fresh read; an own recording stays.
+        if (take?.file && before && before.line !== line) take = null;
+        if (before?.take?.file && take?.file !== before.take.file) dropped.push(before.take.file);
+        return { id: before ? before.id : newId(3), label: clean(b.label, 60) || 'Beat', seconds: Math.round(b.seconds * 10) / 10,
+          music: b.music, line, visual: clean(b.visual, 300), take };
+      });
+      for (const b of old.values()) if (b.take?.file && !beats.some(n => n.id === b.id)) dropped.push(b.take.file);
+      draft.beats = beats;
+    }
+    if (input.scenes !== undefined) {
+      if (!Array.isArray(input.scenes) || input.scenes.length > MAX_SCENES) throw new Error(`Up to ${MAX_SCENES} scenes per ad`);
+      const owned = new Map(draft.scenes.filter(s => s.file).map(s => [s.file, s]));
+      draft.scenes = input.scenes.map(scene => {
+        if (!scene || !['image', 'video'].includes(scene.kind) || !['scene', 'poster'].includes(scene.role || 'scene')) {
+          throw new Error('Each scene is an image or a video');
+        }
+        const common = { label: clean(scene.label, 60), notes: clean(scene.notes, 600), by: clean(scene.by, 80),
+          role: scene.role || 'scene', beat: draft.beats.some(b => b.id === scene.beat) ? scene.beat : draft.beats[0].id,
+          from: Number.isFinite(scene.from) && scene.from >= 0 ? scene.from : 0 };
+        if (scene.file) {
+          const mine = STUDIO_FILE.test(scene.file) && owned.get(scene.file);
+          if (!mine) throw new Error('Unknown studio scene');
+          return { ...mine, ...common, label: common.label || mine.label, kind: mine.kind };
+        }
+        return { uri: `ipfs://${normalizeMediaCid(scene.uri)}`, file: '', kind: scene.kind, ...common };
+      });
+      const kept = new Set(draft.scenes.map(s => s.file).filter(Boolean));
+      for (const [file, scene] of owned) if (!kept.has(file)) dropped.push(file, scene.still);
+    } else if (input.beats !== undefined) {
+      for (const scene of draft.scenes) if (!draft.beats.some(b => b.id === scene.beat)) scene.beat = draft.beats[0].id;
+    }
+    const total = draft.beats.reduce((sum, b) => sum + b.seconds, 0);
+    if (total > DEVERT_MAX_AD_SECONDS) throw new Error(`The beats add up to ${total} s; DVerts can be at most ${DEVERT_MAX_AD_SECONDS} s`);
+    return dropped;
   }
 
-  async function assemble(draft) {
-    if (!draft.voice) throw new Error('Narrate the script first');
-    if (!draft.music?.cid) throw new Error('Choose the music bed first');
-    if (!draft.production) throw new Error('Save the sound and scene cues first');
-    const scenes = (draft.scenes || []).length ? draft.scenes
-      : draft.production.visualSeedUri ? [{ uri: draft.production.visualSeedUri, kind: 'image' }] : [];
-    if (!scenes.length) throw new Error('Add at least one scene');
-    const creditsText = draft.rollingCredits && draft.collaborators?.length ? rollingAdCreditText(draft) : '';
+  async function voiceCheck(voiceId) {
+    if (!/^[a-zA-Z0-9]{10,64}$/.test(voiceId || '')) throw new Error('Choose your cloned voice');
+    const voice = await (await eleven(`voices/${voiceId}`)).json();
+    if (voice.voice_id !== voiceId || !['cloned', 'professional'].includes(voice.category) ||
+        (voice.voice_verification?.requires_verification && !voice.voice_verification?.is_verified)) {
+      throw new Error('Use your own verified cloned voice');
+    }
+    return voice;
+  }
+
+  async function voiceLines(draft, beatId, dropped) {
+    const { voice: settings, narrationStyle, narratorBy } = draft.production;
+    const targets = beatId === 'all' ? draft.beats.filter(b => b.line && !b.take) : [beatOf(draft, beatId)];
+    if (!targets.length) throw new Error(beatId === 'all' ? 'Every line already has a take' : 'Unknown beat');
+    if (targets.some(b => !b.line.replace(PAUSE, '').trim())) throw new Error('Write the line before voicing it');
+    const voice = await voiceCheck(settings.voiceId);
+    const characters = targets.reduce((sum, b) => sum + toSpeech(b.line).length, 0);
+    const quota = await (await eleven('user/subscription')).json();
+    if (![quota.character_limit, quota.character_count].every(Number.isFinite) ||
+        quota.character_limit - quota.character_count < characters) throw new Error('Not enough ElevenLabs characters left this month');
+    for (const beat of targets) {
+      const at = draft.beats.indexOf(beat);
+      const text = toSpeech(beat.line);
+      const response = await eleven(`text-to-speech/${settings.voiceId}?output_format=mp3_44100_128`, { method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'audio/mpeg' },
+        body: JSON.stringify({ model_id: VOICE_MODEL, text,
+          previous_text: toSpeech(draft.beats.slice(0, at).map(b => b.line).filter(Boolean).at(-1) || '') || undefined,
+          next_text: toSpeech(draft.beats.slice(at + 1).map(b => b.line).find(Boolean) || '') || undefined,
+          voice_settings: { stability: settings.stability, similarity_boost: 0.8, speed: settings.speed,
+            style: narrationStyle === 'documentary' ? 0.25 : 0.15 } }) });
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (!bytes.length || bytes.length > MAX_AUDIO_BYTES) throw new Error('ElevenLabs returned an unusable clip');
+      const file = studioFile(draft, 'mp3');
+      await writeFile(join(dir, file), bytes);
+      const seconds = await measure(join(dir, file)).catch(() => null);
+      if (beat.take?.file) dropped.push(beat.take.file);
+      beat.take = { file, voiceId: settings.voiceId, name: voice.name, characters: text.length, seconds,
+        settings: { speed: settings.speed, stability: settings.stability }, by: narratorBy, at: new Date(now()).toISOString() };
+      draft.spend.voiceCharacters += text.length;
+    }
+    balances.at = 0;
+    return quota.character_limit - quota.character_count - characters;
+  }
+
+  async function paintScene(draft, beatId, nudge) {
+    if (!runwayApiKey) throw new Error('Runway is not connected on the worker');
+    if (draft.scenes.length >= MAX_SCENES) throw new Error(`Up to ${MAX_SCENES} scenes per ad; remove one first`);
+    const beat = beatId ? beatOf(draft, beatId) : draft.beats[0];
+    const seed = draft.production.visualSeedUri;
+    const art = await generateArt({ apiKey: runwayApiKey, promptText: scenePrompt(draft, beat, nudge), ratio: '1920:1080',
+      fetchImpl, reserve: runwayReserve, tags: ['app:decentbusking', `dvert:${draft.id}`],
+      referenceImages: seed ? [{ uri: `https://gateway.pinata.cloud/ipfs/${normalizeMediaCid(seed)}`, tag: 'seed' }] : [] });
+    const file = studioFile(draft, /jpe?g/.test(art.type) ? 'jpg' : 'png');
+    await writeFile(join(dir, file), art.bytes);
+    const credits = Number(art.creditsSpent) || RUNWAY_CREDITS_PER_ART;
+    draft.scenes.push({ uri: '', file, kind: 'image', label: clean(nudge, 60) || `${beat.label} (Runway)`, notes: '',
+      beat: beat.id, role: 'scene', by: 'Runway for ' + (draft.production.narratorBy || 'the studio'), from: 0, credits });
+    draft.spend.runwayCredits += credits;
+    balances.at = 0;
+  }
+
+  async function animateScene(draft, file, seconds) {
+    if (!runwayApiKey) throw new Error('Runway is not connected on the worker');
+    const scene = draft.scenes.find(s => s.file === file && s.kind === 'image');
+    if (!scene) throw new Error('Animate a Runway still from this ad');
+    const beat = draft.beats.find(b => b.id === scene.beat);
+    const work = join(tmpdir(), `dvert-still-${newId(4)}.jpg`);
+    try {
+      await toJpeg(join(dir, file), work);
+      const jpeg = await readFile(work);
+      const motion = `${scene.label || beat?.visual || 'Rainforest'}. Slow, steady camera drift; leaves and mist moving gently, ` +
+        'birds crossing the light. Calm, continuous motion, no cuts, no text.';
+      const out = await generateVideo({ apiKey: runwayApiKey, promptImage: `data:image/jpeg;base64,${jpeg.toString('base64')}`,
+        promptText: motion, seconds: Number(seconds) || Math.min(10, beat?.seconds || 5), fetchImpl, reserve: runwayReserve,
+        tags: ['app:decentbusking', `dvert:${draft.id}`] });
+      if (!out.bytes.length || out.bytes.length > MAX_VIDEO_BYTES) throw new Error('Runway returned an unusable video');
+      const video = studioFile(draft, 'mp4');
+      await writeFile(join(dir, video), out.bytes);
+      Object.assign(scene, { file: video, still: file, kind: 'video', from: 0, credits: (scene.credits || 0) + out.creditsSpent });
+      draft.spend.runwayCredits += out.creditsSpent;
+      balances.at = 0;
+    } finally { await rm(work, { force: true }); }
+  }
+
+  async function importPoster(draft, beatId) {
+    if (!latestPoster) throw new Error('The weekly poster inbox is not connected');
+    const poster = await latestPoster();
+    if (!poster) throw new Error('No approved or posted weekly poster yet');
+    if (draft.scenes.length >= MAX_SCENES) throw new Error(`Up to ${MAX_SCENES} scenes per ad; remove one first`);
+    const beat = beatId ? beatOf(draft, beatId) : draft.beats.find(b => b.music === 'finale') || draft.beats.at(-1);
+    const file = studioFile(draft, 'png');
+    await writeFile(join(dir, file), poster.bytes);
+    draft.scenes.push({ uri: '', file, kind: 'image', label: `Poster ${poster.date}${poster.title ? ` · ${clean(poster.title, 30)}` : ''}`,
+      notes: '', beat: beat.id, role: 'poster', by: 'DBusker', from: 0 });
+  }
+
+  async function renderCut(draft, { preview = false, beatId = null } = {}) {
+    if (!draft.music?.cid) throw new Error('Choose the song first');
+    const creditsText = !preview && draft.rollingCredits && draft.collaborators.length ? rollingAdCreditText(draft) : '';
     if (creditsText && !await (creditsBurn ??= burnCredits())) {
       throw new Error("This worker's ffmpeg cannot draw text; turn off rolling credits or install ffmpeg with libfreetype");
     }
-    const file = `${draft.id}-${randomBytes(4).toString('hex')}.mp4`;
-    const out = await render({ production: draft.production, musicCid: normalizeMediaCid(draft.music.cid),
-      narrationPath: join(dir, draft.voice.file), creditsText, out: join(dir, file), fetchImpl,
-      scenes: scenes.map(s => s.file ? { kind: s.kind, path: join(dir, s.file) } : { kind: s.kind, cid: normalizeMediaCid(s.uri) }) });
-    await forget(draft.render?.file);
-    draft.render = { file, bytes: out.bytes, voiceSeconds: out.voiceSeconds, seconds: draft.production.durationSeconds,
-      credits: !!creditsText, scenes: scenes.length, at: new Date(now()).toISOString(), inputs: renderInputs(draft) };
+    const seed = draft.production.visualSeedUri;
+    const file = studioFile(draft, 'mp4');
+    const stem = preview ? null : studioFile(draft, 'm4a');
+    const beats = renderBeats(draft);
+    let window = null;
+    if (beatId) {
+      beatOf(draft, beatId);
+      window = { beat: beatId };
+    }
+    const out = await render({ production: draft.production, musicCid: normalizeMediaCid(draft.music.cid), beats,
+      scenes: draft.scenes.map(sceneSource), fallbackScene: seed ? { key: seed, kind: 'image', cid: normalizeMediaCid(seed) } : null,
+      creditsText, out: join(dir, file), stemOut: stem && join(dir, stem), preview, window, fetchImpl });
+    for (const b of draft.beats) if (b.take && !b.take.seconds && out.takeSeconds?.[b.id]) b.take.seconds = out.takeSeconds[b.id];
+    const at = new Date(now()).toISOString();
+    if (preview) {
+      await forget(draft.preview?.file);
+      draft.preview = { file, beat: beatId, seconds: out.seconds, at };
+    } else {
+      await forget(draft.render?.file);
+      await forget(draft.render?.stem);
+      draft.render = { file, stem: out.stem ? stem : null, bytes: out.bytes, seconds: out.plan.D, credits: !!creditsText,
+        stretched: out.plan.beats.filter(b => b.stretched > 0).map(b => ({ id: b.id, by: b.stretched })), at, inputs: renderInputs(draft) };
+      if (!out.stem) await forget(stem);
+    }
+  }
+
+  async function readBalances() {
+    if (Date.now() - balances.at < 60_000) return balances.value;
+    const [runway, eleven11] = await Promise.all([
+      runwayApiKey ? readRunwayBalance({ apiKey: runwayApiKey, fetchImpl }).catch(() => null) : null,
+      elevenLabsApiKey ? eleven('user/subscription').then(r => r.json())
+        .then(q => q.character_limit - q.character_count).catch(() => null) : null]);
+    balances = { at: Date.now(), value: { runwayCredits: runway, voiceCharacters: eleven11 } };
+    return balances.value;
   }
 
   async function voices() {
@@ -201,149 +513,83 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       .map(v => ({ voiceId: v.voice_id, name: v.name, category: v.category }));
   }
 
-  async function narrate(draft, voiceId) {
-    if (!/^[a-zA-Z0-9]{10,64}$/.test(voiceId || '')) throw new Error('Choose your cloned voice');
-    if (!draft.script) throw new Error('Write the script first');
-    const voice = await (await eleven(`voices/${voiceId}`)).json();
-    if (voice.voice_id !== voiceId || !['cloned', 'professional'].includes(voice.category) ||
-        (voice.voice_verification?.requires_verification && !voice.voice_verification?.is_verified)) {
-      throw new Error('Use your own verified cloned voice');
-    }
-    const quota = await (await eleven('user/subscription')).json();
-    if (![quota.character_limit, quota.character_count].every(Number.isFinite) ||
-        quota.character_limit - quota.character_count < draft.script.length) throw new Error('Not enough ElevenLabs characters left this month');
-    const response = await eleven(`text-to-speech/${voiceId}?output_format=mp3_44100_128`, { method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'audio/mpeg' },
-      body: JSON.stringify({ model_id: VOICE_MODEL, text: draft.script,
-        voice_settings: { stability: draft.production?.narrationStyle === 'documentary' ? 0.7 : 0.6,
-          similarity_boost: 0.8, style: 0.15 } }) });
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (!bytes.length || bytes.length > MAX_AUDIO_BYTES) throw new Error('ElevenLabs returned an unusable clip');
-    const file = `${draft.id}-${randomBytes(4).toString('hex')}.mp3`;
-    await writeFile(join(dir, file), bytes);
-    draft.voice = { voiceId, name: voice.name, file, characters: draft.script.length, at: new Date(now()).toISOString(),
-      quotaLeft: quota.character_limit - quota.character_count - draft.script.length };
-    draft.spend.voiceCharacters += draft.script.length;
-  }
-
   async function inbox() {
     await ready;
-    return { seeds: SEED_ADS, starter: STARTER_AD, scriptMaxWords: SCRIPT_MAX_WORDS,
-      capabilities: { script: !!openaiApiKey, voice: !!elevenLabsApiKey, visuals: !!runwayApiKey, assemble: true },
-      runway: { creditsPerScene: RUNWAY_CREDITS_PER_ART, reserve: runwayReserve }, sceneBeats: SCENE_BEATS,
+    return { seeds: SEED_ADS, maxSeconds: DEVERT_MAX_AD_SECONDS, maxBeats: MAX_BEATS, musicModes: MUSIC_MODES,
+      capabilities: { script: !!openaiApiKey, voice: !!elevenLabsApiKey, visuals: !!runwayApiKey, poster: !!latestPoster, assemble: true },
+      costs: { creditsPerStill: RUNWAY_CREDITS_PER_ART, creditsPerVideoSecond: RUNWAY_CREDITS_PER_VIDEO_SECOND, reserve: runwayReserve },
+      balances: await readBalances(),
       drafts: Object.values(state.drafts).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(view) };
   }
 
-  async function command({ action, id, draft: input = {}, voiceId, sceneNote } = {}) {
+  async function command({ action, id, draft: input = {}, beatId, sceneNote, template, mode, file, seconds, voiceId } = {}) {
     await ready;
     if (busy) throw new Error('The studio is busy with another step');
     busy = true;
+    const at = new Date(now()).toISOString();
     try {
-      let draft;
       if (action === 'new') {
-        id = randomBytes(6).toString('hex');
-        draft = { id, ...structuredClone(STARTER_AD), seeds: SEED_ADS.map(s => ({ cid: s.cid, images: true, audio: false })),
-          script: STARTER_AD.script, scriptNote: '', voice: null, status: 'draft',
-          spend: { scriptTokens: 0, voiceCharacters: 0, runwayCredits: 0 },
-          createdAt: new Date(now()).toISOString() };
-      } else draft = structuredClone(draftOf(id));
-      if (action === 'starter') {
-        const { scenes, ...starter } = structuredClone(STARTER_AD);
-        Object.assign(draft, starter, { voice: null });
-        if (!draft.scenes?.length) draft.scenes = scenes;
+        id = newId(6);
+        const draft = fromTemplate(template === 'blank' ? BLANK_AD : STARTER_AD, id, at);
+        draft.updatedAt = at;
+        state.drafts[id] = draft;
+        await save();
+        return view(draft);
       }
-      if (['save', 'script', 'voice', 'scene', 'render'].includes(action)) {
-        let musicChanged = false;
-        if (input.title !== undefined) draft.title = clean(input.title, 60);
-        if (input.brief !== undefined) draft.brief = clean(input.brief, 1500);
-        if (input.script !== undefined && input.script !== draft.script) { draft.script = clean(input.script, 900); draft.voice = null; }
-        if (input.scriptNote !== undefined) draft.scriptNote = clean(input.scriptNote, 300);
-        if (input.music !== undefined) {
-          const music = input.music;
-          if (!music || typeof music.name !== 'string' || !music.name.trim() || music.name.length > 120 ||
-              typeof music.artist !== 'string' || !music.artist.trim() || music.artist.length > 80) throw new Error('Name the music source and artist');
-          const cid = normalizeMediaCid(music.cid);
-          musicChanged = draft.music?.cid !== cid;
-          draft.music = { name: clean(music.name, 120), artist: clean(music.artist, 80), cid,
-            ...(!musicChanged && draft.music?.tokenId ? { tokenId: draft.music.tokenId } : {}) };
-        }
-        if (input.collaborators !== undefined || input.rollingCredits !== undefined) {
-          const credits = normalizeAdCredits({ collaborators: input.collaborators ?? draft.collaborators,
-            rolling: input.rollingCredits ?? draft.rollingCredits ?? false });
-          for (const person of credits.collaborators) {
-            if (person.fileUri) person.fileUri = `ipfs://${normalizeMediaCid(person.fileUri)}`;
-          }
-          draft.collaborators = credits.collaborators;
-          draft.rollingCredits = credits.rolling;
-        }
-        if (input.production !== undefined) {
-          const p = input.production;
-          if (!p || ![30, 45, 60].includes(p.durationSeconds) ||
-              !['calm', 'documentary'].includes(p.narrationStyle) ||
-              ![p.introSeconds, p.outroSeconds].every(n => Number.isFinite(n) && n >= 0) ||
-              p.introSeconds + p.outroSeconds >= p.durationSeconds ||
-              ![p.birdStart, p.birdEnd, p.finaleStart].every(n => n === null || Number.isFinite(n) && n >= 0) ||
-              p.birdStart === null || p.birdEnd !== null && p.birdEnd <= p.birdStart ||
-              p.visualSeedUri !== undefined && typeof p.visualSeedUri !== 'string' ||
-              typeof p.visualDirection !== 'string' || p.visualDirection.length > 1500) throw new Error('Invalid production timings or direction');
-          if (draft.production?.narrationStyle !== p.narrationStyle) draft.voice = null;
-          draft.production = { durationSeconds: p.durationSeconds, introSeconds: p.introSeconds, outroSeconds: p.outroSeconds,
-            birdStart: p.birdStart, birdEnd: p.birdEnd, finaleStart: p.finaleStart,
-            narrationStyle: p.narrationStyle, visualDirection: clean(p.visualDirection, 1500),
-            visualSeedUri: p.visualSeedUri ? `ipfs://${normalizeMediaCid(p.visualSeedUri)}` : '' };
-        }
-        if (musicChanged && draft.production) {
-          Object.assign(draft.production, { birdStart: 0, birdEnd: null, finaleStart: null });
-        }
-        if (input.scenes !== undefined) {
-          if (!Array.isArray(input.scenes) || input.scenes.length > MAX_SCENES) throw new Error(`Up to ${MAX_SCENES} scenes per ad`);
-          const owned = new Map((draft.scenes || []).filter(s => s.file).map(s => [s.file, s]));
-          const scenes = input.scenes.map(scene => {
-            if (!scene || !['image', 'video'].includes(scene.kind)) throw new Error('Each scene is an image or a video');
-            const label = clean(scene.label, 60);
-            if (scene.file) {
-              const mine = SCENE_FILE.test(scene.file) && owned.get(scene.file);
-              if (!mine) throw new Error('Unknown studio scene');
-              return { ...mine, label: label || mine.label };
-            }
-            return { uri: `ipfs://${normalizeMediaCid(scene.uri)}`, file: '', kind: scene.kind, label };
-          });
-          const kept = new Set(scenes.map(s => s.file).filter(Boolean));
-          for (const file of owned.keys()) if (!kept.has(file)) await forget(file);
-          draft.scenes = scenes;
-        }
-        if (Array.isArray(input.seeds)) draft.seeds = SEED_ADS.map(s => {
-          const pick = input.seeds.find(p => p?.cid === s.cid) || {};
-          return { cid: s.cid, images: !!pick.images, audio: !!pick.audio };
-        });
+      const draft = structuredClone(draftOf(id));
+      if (action === 'delete') {
+        for (const f of filesOf(draft)) await forget(f);
+        delete state.drafts[draft.id];
+        await save();
+        return null;
       }
+      const before = new Set(filesOf(draft));
+      const dropped = input && typeof input === 'object' ? applyInput(draft, input) : [];
       if (action === 'script') {
-        const out = await writeAdScript({ draft, apiKey: openaiApiKey, model, fetchImpl });
-        draft.script = out.script;
-        if (out.title && draft.title === STARTER_AD.title) draft.title = out.title;
+        if (!draft.prompt) throw new Error('Write the director’s prompt first');
+        const out = await writeStoryboard({ draft, mode: mode === 'lines' ? 'lines' : 'storyboard', apiKey: openaiApiKey, model, fetchImpl });
         draft.spend.scriptTokens += out.tokens;
-        draft.voice = null;
-      } else if (action === 'voice') await narrate(draft, voiceId);
-      else if (action === 'scene') await paintScene(draft, sceneNote);
-      else if (action === 'render') await assemble(draft);
-      else if (action === 'delete') {
-        for (const file of [draft.voice?.file, draft.render?.file, ...(draft.scenes || []).map(s => s.file)]) await forget(file);
-        delete state.drafts[draft.id]; await save(); return null;
-      } else if (!['new', 'save', 'starter'].includes(action)) throw new Error('Unknown studio action');
-      draft.updatedAt = new Date(now()).toISOString();
+        if (out.lines) {
+          draft.beats.forEach((beat, i) => {
+            if (beat.line !== out.lines[i] && beat.take?.file) { dropped.push(beat.take.file); beat.take = null; }
+            beat.line = out.lines[i];
+          });
+        } else {
+          // Beats keep their ids by position so pictures already placed stay attached.
+          const kept = draft.beats;
+          draft.beats = out.beats.map((b, i) => ({ id: kept[i]?.id || newId(3), ...b, take: null }));
+          for (const old of kept) if (old.take?.file) dropped.push(old.take.file);
+          for (const scene of draft.scenes) if (!draft.beats.some(b => b.id === scene.beat)) scene.beat = draft.beats.at(-1).id;
+          while (draft.beats.reduce((sum, b) => sum + b.seconds, 0) > DEVERT_MAX_AD_SECONDS) {
+            const longest = draft.beats.reduce((a, b) => (b.seconds > a.seconds ? b : a));
+            longest.seconds = Math.max(2, longest.seconds - 1);
+          }
+          if (out.title && ['New DVert', STARTER_AD.title].includes(draft.title)) draft.title = out.title;
+        }
+      } else if (action === 'voice') {
+        if (voiceId) draft.production.voice.voiceId = clean(voiceId, 64);
+        await voiceLines(draft, beatId || 'all', dropped);
+      } else if (action === 'scene') await paintScene(draft, beatId, sceneNote);
+      else if (action === 'animate') await animateScene(draft, file, seconds);
+      else if (action === 'poster') await importPoster(draft, beatId);
+      else if (action === 'preview') await renderCut(draft, { preview: true, beatId: beatId || null });
+      else if (action === 'render') await renderCut(draft);
+      else if (action !== 'save') throw new Error('Unknown studio action');
+      draft.updatedAt = at;
       state.drafts[id] = draft;
       await save();
+      const live = new Set(filesOf(draft));
+      for (const f of new Set(dropped)) if (f && before.has(f) && !live.has(f)) await forget(f);
       return view(draft);
     } finally { busy = false; }
   }
 
   async function media(file) {
     await ready;
-    const match = /^[0-9a-f]{12}-[0-9a-f]{8}\.(mp3|png|jpg|mp4)$/.exec(file);
+    const match = STUDIO_FILE.exec(file);
     if (!match) return null;
     try { return { bytes: await readFile(join(dir, file)), type: MEDIA_TYPES[match[1]] }; } catch { return null; }
   }
-  const audio = async file => /\.mp3$/.test(file) ? (await media(file))?.bytes ?? null : null;
 
-  return { ready, inbox, command, voices, audio, media };
+  return { ready, inbox, command, voices, media };
 }

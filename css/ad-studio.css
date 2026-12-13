@@ -32,7 +32,9 @@
   border: 1px dashed #806532; border-radius: 10px; opacity: .55; }
 .ads-road li span { font-size: 1.3rem; }
 .ads-road li small { font-size: .68rem; color: #c7b98f; text-align: center; }
-.ads-road li:nth-child(-n+3) { opacity: 1; border-style: solid; }
+.ads-road li { opacity: 1; border-style: solid; }
+.ads-road a { display: grid; justify-items: center; gap: 3px; color: #ffe995; text-decoration: none; }
+.ads-road a:focus-visible { outline: 2px solid #f0d26a; outline-offset: 3px; border-radius: 6px; }
 .ads-road li.done { border-color: #7fe0a0; box-shadow: inset 0 0 8px #7fe0a040; }
 .ads-body { display: grid; gap: 14px; padding: 12px 18px 4px; }
 .ads-card { display: grid; gap: 10px; padding: 14px; background: #241d0f; border: 1px solid #5a4724; border-radius: 14px; }
@@ -82,9 +84,44 @@
 .ads-scene { position: relative; display: grid; gap: 4px; margin: 0; font-size: .75rem; color: #e8dcb8; }
 .ads-scene img, .ads-scene video { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #000; border-radius: 8px; }
 .ads-scene figcaption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ads-scene .ads-btn { position: absolute; top: 4px; padding: 2px 8px; background: rgba(20, 14, 4, .75); }
-.ads-scene [data-scene-up] { left: 4px; }
-.ads-scene [data-scene-remove] { right: 4px; }
 .ads-card [data-cut] { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; }
 .ads-card details summary { cursor: pointer; color: #ffe995; font-size: .82rem; }
 .ads-row [data-scene-uri], .ads-row [data-scene-note] { flex: 1 1 260px; min-width: 0; }
+.ads-card h4 { margin: 4px 0 0; color: #ffe995; font-size: .9rem; }
+.ads-card code { color: #ffe995; }
+.ads-card output { color: #ffe995; font-weight: 700; }
+.ads-person { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+.ads-person > .ads-files, .ads-person > .ads-row { grid-column: 1 / -1; }
+.ads-files { display: grid; gap: 6px; }
+.ads-file { display: grid; grid-template-columns: 2fr 1fr auto; gap: 6px; }
+.ads-file input { min-width: 0; }
+.ads-card [data-music-player] { width: 100%; height: 34px; }
+.ads-cues .ads-row { flex-wrap: nowrap; }
+.ads-cues .ads-row input { flex: 1; }
+.ads-timeline { display: flex; align-items: stretch; gap: 3px; min-height: 46px; }
+.ads-seg { display: grid; align-content: center; min-width: 22px; padding: 4px 6px; overflow: hidden; color: #12100a;
+  border-radius: 6px; text-decoration: none; font-size: .72rem; }
+.ads-seg small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ads-seg:focus-visible { outline: 2px solid #fff; }
+.ads-seg.ads-birds, .ads-beat.ads-birds { --mode: #9ee6b8; }
+.ads-seg.ads-bed, .ads-beat.ads-bed { --mode: #f0d26a; }
+.ads-seg.ads-finale, .ads-beat.ads-finale { --mode: #ff8ad0; }
+.ads-seg.ads-outro, .ads-beat.ads-outro { --mode: #9db4ff; }
+.ads-seg { background: var(--mode); }
+.ads-total { align-self: center; padding-left: 8px; color: #c7b98f; font-size: .78rem; white-space: nowrap; }
+.ads-over { color: #ff9b8a !important; font-weight: 700; }
+.ads-beats { display: grid; gap: 10px; }
+.ads-beat { display: grid; gap: 8px; padding: 10px 12px; background: #1b160c; border: 1px solid #5a4724; border-left: 5px solid var(--mode);
+  border-radius: 12px; scroll-margin-top: 80px; }
+.ads-beat header b { display: grid; place-items: center; width: 26px; height: 26px; color: #12100a; background: var(--mode); border-radius: 50%; }
+.ads-beat header [data-b="label"] { flex: 1 1 160px; min-width: 0; }
+.ads-beat [data-b="seconds"] { width: 64px; }
+.ads-beat audio { height: 32px; max-width: 260px; }
+.ads-card label.ads-inline { display: inline-flex; align-items: center; gap: 4px; }
+.ads-spacer { flex: 1; }
+.ads-thumbs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ads-thumbs img { width: 84px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; border: 1px solid #806532; }
+.ads-scenes { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.ads-scene select, .ads-scene input, .ads-scene textarea { width: 100%; box-sizing: border-box; min-width: 0; font-size: .78rem; }
+.ads-card [data-preview-video] { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; }
+@media (max-width: 600px) { .ads-person, .ads-file { grid-template-columns: 1fr; } }

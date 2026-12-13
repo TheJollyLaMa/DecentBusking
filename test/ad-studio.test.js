@@ -11,7 +11,9 @@ const owner = Wallet.createRandom();
 const stranger = Wallet.createRandom();
 const json = body => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 
-async function studio(t, { voice = { voice_id: 'clonedvoice01', name: 'Jolly', category: 'cloned' }, quota = 10_000 } = {}) {
+const MP3 = Buffer.from('ID3fake-mp3');
+
+async function studio(t, { voice = { voice_id: 'clonedvoice01', name: 'Jolly', category: 'cloned' }, quota = 10_000, openai = null, ...options } = {}) {
   const { createAdStudio } = await import('../discord-bot/ad-studio.js');
   const dir = await mkdtemp(join(tmpdir(), 'ad-studio-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -19,107 +21,124 @@ async function studio(t, { voice = { voice_id: 'clonedvoice01', name: 'Jolly', c
   const fetchImpl = async (url, init = {}) => {
     calls.push({ url: String(url), init });
     if (String(url).includes('openai.com')) {
-      const input = JSON.parse(JSON.parse(init.body).input);
-      return json({ usage: { total_tokens: 321 }, output: [{ content: [{ type: 'output_text',
-        text: JSON.stringify({ title: 'Step Into the Canopy', script: `Hear ${input.backgroundSong.name}. Join Decent Canopy.` }) }] }] });
+      const body = JSON.parse(init.body);
+      const input = JSON.parse(body.input);
+      const out = openai ? openai(input, body) : body.text.format.name === 'dvert_lines'
+        ? { lines: input.beats.map((b, i) => (i === 1 ? 'Slower now... [pause 1] look.' : b.line)) }
+        : { title: 'Step Into the Canopy', beats: [
+          { label: 'Birds', seconds: 5, music: 'birds', line: '', visual: 'mist' },
+          { label: 'Hello', seconds: 10, music: 'bed', line: `Hear ${input.song}.`, visual: 'canopy' },
+          { label: 'Go', seconds: 8, music: 'finale', line: 'Join us.', visual: 'forest' }] };
+      return json({ usage: { total_tokens: 321 }, output: [{ content: [{ type: 'output_text', text: JSON.stringify(out) }] }] });
     }
     if (String(url).endsWith('/voices')) return json({ voices: [voice, { voice_id: 'premadevoice1', name: 'Stock', category: 'premade' }] });
     if (String(url).includes('/voices/')) return json(voice);
     if (String(url).endsWith('/user/subscription')) return json({ character_limit: quota, character_count: 0 });
-    if (String(url).includes('/text-to-speech/')) return new Response(Buffer.from('ID3fake-mp3'), { headers: { 'content-type': 'audio/mpeg' } });
+    if (String(url).includes('/text-to-speech/')) return new Response(MP3, { headers: { 'content-type': 'audio/mpeg' } });
     throw new Error(`unexpected ${url}`);
   };
-  const s = createAdStudio({ dir, openaiApiKey: 'sk-test', elevenLabsApiKey: 'el-test', fetchImpl });
-  return { s, calls, dir, createAdStudio, fetchImpl };
+  const make = (extra = {}) => createAdStudio({ dir, openaiApiKey: 'sk-test', elevenLabsApiKey: 'el-test', fetchImpl,
+    measure: async () => 4.2, ...options, ...extra });
+  return { s: make(), make, calls, dir, createAdStudio, fetchImpl };
 }
 
-test('the first ad starts from the Wonderful collaboration brief and DBusker drafts a script from it', async t => {
+test('the Canopy example is a storyboard DBusker can redraft whole or redirect line by line', async t => {
   const { s, calls } = await studio(t);
-  const draft = await s.command({ action: 'new' });
-  assert.equal(draft.music.name, 'Wonderful');
-  assert.deepEqual(draft.collaborators.map(c => c.name), ['TheJollyLaMa', 'withinthevacuum']);
-  assert.equal(draft.seeds.length, 3);
-  const { adScriptWordLimit } = await import('../discord-bot/ad-studio.js');
-  assert.match(draft.script, /here in the Decent Canopy/);
-  assert.equal(draft.production.durationSeconds, 60);
-  assert.ok(draft.script.trim().split(/\s+/).length <= adScriptWordLimit(draft.production));
-  const scripted = await s.command({ action: 'script', id: draft.id,
-    draft: { brief: 'Invite listeners into Decent Canopy.', seeds: [{ cid: draft.seeds[1].cid, images: true, audio: true }] } });
-  assert.match(scripted.script, /Wonderful/);
-  assert.equal(scripted.title, 'Step Into the Canopy');
-  assert.equal(scripted.spend.scriptTokens, 321);
-  assert.deepEqual(scripted.seeds.map(seed => [seed.images, seed.audio]), [[false, false], [true, true], [false, false]]);
-  assert.equal(JSON.parse(JSON.parse(calls[0].init.body).input).brief, 'Invite listeners into Decent Canopy.');
+  const blank = await s.command({ action: 'new', template: 'blank' });
+  assert.equal(blank.music, null);
+  let draft = await s.command({ action: 'new', template: 'canopy' });
+  assert.equal(draft.music.by, 'withinthevacuum');
+  assert.deepEqual(draft.collaborators[1].files, [{ uri: `ipfs://${draft.music.cid}`, role: 'Wonderful (song)' }]);
+  assert.deepEqual(draft.beats.map(b => b.music), ['birds', 'bed', 'bed', 'bed', 'bed', 'finale', 'outro']);
+  assert.ok(draft.beats.every(b => b.words <= b.budget), 'every starter line fits its beat at the starter pace');
+  assert.equal(draft.scenes[0].beat, draft.beats[0].id);
+  const ids = draft.beats.map(b => b.id);
+
+  draft = await s.command({ action: 'script', id: draft.id, draft: { prompt: 'Invite listeners into Decent Canopy.' } });
+  assert.deepEqual(draft.beats.map(b => b.id), ids.slice(0, 3), 'beats keep their ids by position');
+  assert.equal(draft.beats[1].line, 'Hear Wonderful by withinthevacuum.');
+  assert.equal(draft.title, 'Step Into the Canopy');
+  assert.equal(draft.scenes[0].beat, ids[0], 'pictures stay on their beat');
+  const sent = JSON.parse(JSON.parse(calls.at(-1).init.body).input);
+  assert.equal(sent.prompt, 'Invite listeners into Decent Canopy.');
+  assert.deepEqual(sent.beats[0].onScreen, ['DecentCanopy art']);
+
+  draft = await s.command({ action: 'voice', id: draft.id, beatId: 'all', voiceId: 'clonedvoice01' });
+  const kept = draft.beats[2].take.file;
+  draft = await s.command({ action: 'script', id: draft.id, mode: 'lines', draft: { note: 'slower, react to the screen' } });
+  assert.equal(draft.beats[1].line, 'Slower now... [pause 1] look.');
+  assert.equal(draft.beats[1].take, null, 'a reworded line needs a fresh read');
+  assert.equal(draft.beats[2].take.file, kept, 'unchanged lines keep their take');
+  assert.equal(JSON.parse(JSON.parse(calls.at(-1).init.body).input).redirect, 'slower, react to the screen');
+  assert.equal(draft.spend.scriptTokens, 642);
 });
 
-test('narration uses only an owned cloned voice, checks quota, survives restarts and is cleared by a new script', async t => {
-  const { s, dir, createAdStudio, fetchImpl } = await studio(t);
-  assert.deepEqual((await s.voices()).map(v => v.voiceId), ['clonedvoice01']);
-  const draft = await s.command({ action: 'new' });
-  await s.command({ action: 'save', id: draft.id, draft: { script: '' } });
-  await assert.rejects(s.command({ action: 'voice', id: draft.id, voiceId: 'clonedvoice01' }), /script first/);
-  await s.command({ action: 'script', id: draft.id });
-  const voiced = await s.command({ action: 'voice', id: draft.id, voiceId: 'clonedvoice01' });
-  assert.match(voiced.voice.url, /^\/api\/ad-studio\/audio\/[0-9a-f]{12}-[0-9a-f]{8}\.mp3$/);
-  assert.equal(String(await s.audio(voiced.voice.file)), 'ID3fake-mp3');
-  const reopened = createAdStudio({ dir, fetchImpl, elevenLabsApiKey: 'el-test' });
-  assert.equal((await reopened.inbox()).drafts[0].voice.file, voiced.voice.file);
-  const edited = await s.command({ action: 'save', id: draft.id, draft: { script: 'A new line.' } });
-  assert.equal(edited.voice, null);
+test('each line is voiced alone with pace, pauses and neighbours, and an own recording can replace it', async t => {
+  const { s, make, calls } = await studio(t);
+  let draft = await s.command({ action: 'new' });
+  const beat = draft.beats[1];
+  const production = { ...draft.production, voice: { voiceId: 'clonedvoice01', speed: 0.85, stability: 0.8 } };
+  draft = await s.command({ action: 'voice', id: draft.id, beatId: beat.id, draft: { production } });
+  const request = JSON.parse(calls.find(c => c.url.includes('/text-to-speech/')).init.body);
+  assert.equal(request.text, 'Listen... <break time="1s" /> Deep in the Decent Canopy, a new kind of forest is taking root.');
+  assert.equal(request.voice_settings.speed, 0.85);
+  assert.match(request.next_text, /^And here\.\.\. a newcomer/);
+  assert.equal(request.previous_text, undefined);
+  const take = draft.beats[1].take;
+  assert.equal(take.seconds, 4.2);
+  assert.equal(take.by, 'TheJollyLaMa');
+  assert.equal(String((await s.media(take.file)).bytes), 'ID3fake-mp3');
+  assert.equal(draft.spend.voiceCharacters, request.text.length);
+  assert.equal((await make().inbox()).drafts[0].beats[1].take.file, take.file, 'takes survive a restart');
+
+  const own = 'ipfs://bafybeiafj7ws74dbx5qvoci6tfyaxopzi5bgsqo6i2qwp3el3bpommsdim';
+  const beats = draft.beats.map(b => (b.id === beat.id ? { ...b, take: { uri: own } } : b));
+  draft = await s.command({ action: 'save', id: draft.id, draft: { beats } });
+  assert.deepEqual(draft.beats[1].take, { uri: own, by: 'TheJollyLaMa', seconds: null, url: null });
+  assert.equal(await s.media(take.file), null, 'the replaced voice clip is deleted');
+  draft = await s.command({ action: 'save', id: draft.id, draft: { beats: draft.beats.map(b => ({ ...b, line: `${b.line} Edited.`, take: undefined })) } });
+  assert.equal(draft.beats[1].take.uri, own, 'an own recording survives rewording');
 
   const premade = await studio(t, { voice: { voice_id: 'premadevoice1', name: 'Stock', category: 'premade' } });
   const other = await premade.s.command({ action: 'new' });
-  await premade.s.command({ action: 'script', id: other.id });
-  await assert.rejects(premade.s.command({ action: 'voice', id: other.id, voiceId: 'premadevoice1' }), /own verified cloned voice/);
-  const broke = await studio(t, { quota: 3 });
+  await assert.rejects(premade.s.command({ action: 'voice', id: other.id, beatId: 'all', voiceId: 'premadevoice1' }), /own verified cloned voice/);
+  const broke = await studio(t, { quota: 30 });
   const third = await broke.s.command({ action: 'new' });
-  await broke.s.command({ action: 'script', id: third.id });
-  await assert.rejects(broke.s.command({ action: 'voice', id: third.id, voiceId: 'clonedvoice01' }), /Not enough ElevenLabs/);
+  await assert.rejects(broke.s.command({ action: 'voice', id: third.id, beatId: 'all', voiceId: 'clonedvoice01' }), /Not enough ElevenLabs/);
+  await assert.rejects(s.command({ action: 'save', id: draft.id, draft: { production: { ...production, voice: { ...production.voice, speed: 2 } } } }),
+    /Invalid sound cues/);
+  await assert.rejects(s.command({ action: 'save', id: draft.id, draft: { beats: draft.beats.map(b => ({ ...b, seconds: 30, take: undefined })) } }),
+    /at most 120 s/);
 });
 
-test('collaborators, source files and credit-strip choice can be edited or removed without changing royalty shares', async t => {
-  const { s, createAdStudio, dir } = await studio(t);
-  const { normalizeAdCredits, rollingAdCreditText } = await import('../js/ad-credits.mjs');
-  const draft = await s.command({ action: 'new' });
-  const people = [{ name: 'Visual artist', ens: 'artist.eth', role: 'Rainforest visuals',
-    fileUri: draft.collaborators[1].fileUri }];
-  const edited = await s.command({ action: 'save', id: draft.id, draft: { collaborators: people, rollingCredits: false } });
-  assert.deepEqual(edited.collaborators, normalizeAdCredits({ collaborators: people, rolling: false }).collaborators);
-  assert.equal(edited.rollingCredits, false);
-  assert.equal(edited.creatorSplits, undefined);
-  assert.equal(rollingAdCreditText({ collaborators: people }), 'Rainforest visuals: Visual artist (artist.eth)');
-  const reopened = createAdStudio({ dir });
-  assert.deepEqual((await reopened.inbox()).drafts[0].collaborators, edited.collaborators);
-  await assert.rejects(s.command({ action: 'save', id: draft.id, draft: {
-    title: 'Do not keep this failed edit', collaborators: [{ ...people[0], wallet: '0x123' }] } }), /complete collaborator wallet/);
-  assert.equal((await s.inbox()).drafts[0].title, edited.title);
-  const removed = await s.command({ action: 'save', id: draft.id, draft: { collaborators: [] } });
-  assert.deepEqual(removed.collaborators, []);
-  const loaded = await s.command({ action: 'starter', id: draft.id });
-  assert.equal(loaded.collaborators.length, 2);
-  assert.equal(loaded.production.birdEnd, null, 'source cue points are not guessed');
-});
+test('people carry several files, music changes reset cues and old one-script drafts migrate onto beats', async t => {
+  const { normalizeAdCredits } = await import('../js/ad-credits.mjs');
+  const uri = 'ipfs://bafybeiafj7ws74dbx5qvoci6tfyaxopzi5bgsqo6i2qwp3el3bpommsdim';
+  assert.deepEqual(normalizeAdCredits({ rolling: true, collaborators: [{ name: 'A', role: 'visuals',
+    files: [{ uri, role: 'loop' }, { uri, role: 'still' }] }] }).collaborators[0].files.map(f => f.role), ['loop', 'still']);
+  assert.equal(normalizeAdCredits({ rolling: true, collaborators: [{ name: 'A', role: 'x', files: [] }] }).collaborators[0].files, undefined);
+  assert.throws(() => normalizeAdCredits({ rolling: true, collaborators: [{ name: 'A', role: 'x', files: [{ uri: 'https://x', role: '' }] }] }), /ipfs:\/\/CID/);
 
-test('production timings are validated and narration uses current unsaved words', async t => {
-  const { s, calls } = await studio(t);
-  const draft = await s.command({ action: 'new' });
-  const production = { ...draft.production, birdEnd: 3, finaleStart: 90 };
-  await s.command({ action: 'voice', id: draft.id, voiceId: 'clonedvoice01',
-    draft: { script: 'Listen to the birds. Welcome to our Canopy.', production } });
-  const request = calls.find(call => call.url.includes('/text-to-speech/'));
-  assert.equal(JSON.parse(request.init.body).text, 'Listen to the birds. Welcome to our Canopy.');
-  assert.equal((await s.inbox()).drafts[0].production.finaleStart, 90);
-  await assert.rejects(s.command({ action: 'save', id: draft.id,
-    draft: { production: { ...production, introSeconds: 50, outroSeconds: 20 } } }), /Invalid production timings/);
-  await assert.rejects(s.command({ action: 'save', id: draft.id,
-    draft: { production: { ...production, birdEnd: 0 } } }), /Invalid production timings/);
-  const changed = await s.command({ action: 'save', id: draft.id,
-    draft: { music: { name: 'Next weekly song', artist: 'Another artist',
-      cid: 'bafybeiafj7ws74dbx5qvoci6tfyaxopzi5bgsqo6i2qwp3el3bpommsdim' }, production } });
-  assert.equal(changed.music.name, 'Next weekly song');
-  assert.equal(changed.music.tokenId, undefined);
-  assert.equal(changed.production.birdEnd, null);
-  assert.equal(changed.production.finaleStart, null, 'cue points from Wonderful must not trim a different source');
+  const { s, dir, make } = await studio(t);
+  let draft = await s.command({ action: 'new' });
+  draft = await s.command({ action: 'save', id: draft.id, draft: { production: { ...draft.production, birdEnd: 6, finaleStart: 90 } } });
+  draft = await s.command({ action: 'save', id: draft.id, draft: { music: { name: 'Next', artist: 'Someone', by: 'Someone', cid: uri } } });
+  assert.equal(draft.music.tokenId, undefined);
+  assert.deepEqual([draft.production.birdEnd, draft.production.finaleStart], [null, null]);
+
+  const fs = require('node:fs/promises');
+  await fs.writeFile(join(dir, 'state.json'), JSON.stringify({ schemaVersion: 1, drafts: { aaaaaaaaaaaa: {
+    id: 'aaaaaaaaaaaa', title: 'Old', brief: 'Old brief', script: 'Old words.', updatedAt: '2026-01-01T00:00:00.000Z',
+    voice: { voiceId: 'clonedvoice01', name: 'Jolly', file: 'aaaaaaaaaaaa-00000000.mp3', characters: 10 },
+    collaborators: [{ name: 'J', role: 'voice', wallet: '', ens: '', fileUri: uri }], rollingCredits: false,
+    production: { durationSeconds: 30, introSeconds: 4, outroSeconds: 8, birdStart: 0, birdEnd: null, finaleStart: null,
+      narrationStyle: 'calm', visualDirection: '', visualSeedUri: '' }, scenes: [], spend: { scriptTokens: 0, voiceCharacters: 0, runwayCredits: 0 } } } }));
+  const old = (await make().inbox()).drafts.find(d => d.id === 'aaaaaaaaaaaa');
+  assert.deepEqual(old.beats.map(b => [b.seconds, b.music]), [[4, 'birds'], [18, 'bed'], [8, 'finale']]);
+  assert.equal(old.beats[1].line, 'Old words.');
+  assert.equal(old.beats[1].take.file, 'aaaaaaaaaaaa-00000000.mp3');
+  assert.equal(old.prompt, 'Old brief');
+  assert.deepEqual(old.collaborators[0].files, [{ uri, role: 'voice' }]);
 });
 
 test('signed collaborator credits survive submission, the admin queue and both minted metadata paths', async t => {
@@ -196,87 +215,117 @@ test('only the owner wallet can open the ad studio', async t => {
   assert.equal(again.inbox.drafts.length, 1);
 });
 
-test('the render plan loops the birds under the voice, swells the finale and burns in rolling credits only when asked', async () => {
-  const { buildAdRenderArgs, renderCues } = await import('../discord-bot/ad-render.js');
-  const { STARTER_AD } = await import('../discord-bot/ad-studio.js');
-  const production = STARTER_AD.production;
-  assert.deepEqual(renderCues(production), { D: 60, I: 4, O: 12, birdStart: 0, birdEnd: 8, finaleStart: 48, narrationWindow: 44 });
-  const scenes = [{ kind: 'image', path: '/a.png' }, { kind: 'video', path: '/b.mp4' }, { kind: 'image', path: '/c.png' }];
+test('the timeline stretches beats to their takes, continues recordings and places posters to melt', async () => {
+  const { planTimeline, buildAdRenderArgs } = await import('../discord-bot/ad-render.js');
+  const beats = [{ id: 'a', seconds: 4, music: 'birds' }, { id: 'b', seconds: 6, music: 'bed' },
+    { id: 'c', seconds: 5, music: 'bed' }, { id: 'd', seconds: 12, music: 'finale' }, { id: 'e', seconds: 4, music: 'outro' }];
+  const scenes = [{ key: 'art', kind: 'image', beat: 'a' }, { key: 'rec', kind: 'video', beat: 'b', from: 2 },
+    { key: 'rec', kind: 'video', beat: 'c' }, { key: 'p1', kind: 'image', role: 'poster', beat: 'd' },
+    { key: 'p2', kind: 'image', role: 'poster', beat: 'd' }];
+  const plan = planTimeline({ beats, scenes, takeSeconds: { b: 7 }, posterSeconds: 5 });
+  assert.deepEqual(plan.beats.map(b => [b.start, b.seconds]), [[0, 4], [4, 8.2], [12.2, 5], [17.2, 12], [29.2, 4]]);
+  assert.equal(plan.D, 33.2);
+  assert.deepEqual(plan.clips.map(c => [c.scene.key, c.seconds, c.from ?? null]), [['art', 4, null], ['rec', 8.2, 2], ['rec', 21, 10.2]]);
+  assert.deepEqual(plan.posters.map(p => p.start), [17.7, 22.7]);
+  assert.deepEqual(plan.voices, [{ beat: 'b', at: 4.6 }]);
+  assert.throws(() => planTimeline({ beats, scenes: [] }), /first beat a scene/);
+
   const graph = args => args[args.indexOf('-filter_complex') + 1];
-  const plain = buildAdRenderArgs({ production, musicPath: '/m', narrationPath: '/v.mp3', scenes, out: '/o.mp4' });
-  assert.doesNotMatch(graph(plain), /drawtext/);
-  assert.match(graph(plain), /xfade=transition=fade:duration=1:offset=19\.667/);
-  assert.match(graph(plain), /aloop=loop=-1:size=352800/);
-  assert.match(graph(plain), /if\(lt\(t,4\),1,if\(lt\(t,48\),0\.22,0\.85\)\)/);
-  assert.match(graph(plain), /\[m2\]atrim=start=48:end=60.*adelay=48000/);
-  assert.match(graph(plain), /\[1:a\].*adelay=4000/);
-  assert.deepEqual(plain.slice(plain.indexOf('-t') + 1, plain.indexOf('-t') + 2), ['21.167']);
-  const credited = buildAdRenderArgs({ production: { ...production, birdStart: 2, birdEnd: 6.5, finaleStart: 95 },
-    musicPath: '/m', narrationPath: '/v.mp3', scenes, out: '/o.mp4', creditsTextPath: '/tmp/credits.txt', creditChars: 60 });
-  assert.match(graph(credited), /drawtext=fontfile='[^']+WorkSans\.ttf':textfile='\/tmp\/credits\.txt'.*x='w-mod\(t\*\d+,w\+tw\)'/);
-  assert.match(graph(credited), /atrim=start=2:end=6\.5.*size=198450/);
-  assert.match(graph(credited), /\[m2\]atrim=start=95:end=107/);
+  const scenePaths = { art: '/a.png', rec: '/r.mp4', p1: '/p1.png', p2: '/p2.png' };
+  const production = { birdStart: 2, birdEnd: 6.5, finaleStart: 95 };
+  const args = buildAdRenderArgs({ plan, production, musicPath: '/m', voicePaths: { b: '/v.mp3' }, scenePaths, out: '/o.mp4', stemOut: '/s.m4a' });
+  assert.match(graph(args), /xfade=transition=fade:duration=1:offset=4\[x1\].*offset=12\.2\[x2\]/);
+  assert.match(graph(args), /atrim=start=2:end=6\.5.*size=198450/);
+  assert.match(graph(args), /\[m2\]atrim=start=95:end=110.*adelay=17200/);
+  assert.match(graph(args), /sidechaincompress/);
+  assert.match(graph(args), /colorchannelmixer=aa=0\.16,fade=t=in:st=22\.7/);
+  assert.doesNotMatch(graph(args), /drawtext/);
+  assert.deepEqual(args.slice(-7), ['-map', '[stem]', '-c:a', 'aac', '-b:a', '128k', '/s.m4a']);
+  assert.ok(args.includes('-ss') && args[args.indexOf('-ss') + 1] === '2', 'the recording starts at its chosen point');
+  const windowed = buildAdRenderArgs({ plan, production, musicPath: '/m', voicePaths: { b: '/v.mp3' }, scenePaths, out: '/o.mp4',
+    window: { start: 11.2, seconds: 7 }, creditsTextPath: '/c.txt', creditChars: 40, size: { width: 640, height: 360 } });
+  assert.match(graph(windowed), /drawtext=fontfile='[^']+WorkSans\.ttf':textfile='\/c\.txt'/);
+  assert.deepEqual(windowed.slice(windowed.lastIndexOf('-ss'), windowed.lastIndexOf('-ss') + 4), ['-ss', '11.2', '-t', '7']);
+  assert.ok(windowed.includes('ultrafast'));
 });
 
-test('ffmpeg renders a playable cut with credits from the plan', async t => {
+test('ffmpeg renders a playable cut, a narration stem and a single-beat preview', async t => {
   const { spawnSync } = require('node:child_process');
   const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
   if (spawnSync(ffmpeg, ['-version']).status !== 0) { t.skip('ffmpeg is not installed'); return; }
-  const { renderAdVideo, canBurnCredits } = await import('../discord-bot/ad-render.js');
+  const { renderAdVideo } = await import('../discord-bot/ad-render.js');
   const dir = await mkdtemp(join(tmpdir(), 'ad-render-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const make = (...args) => assert.equal(spawnSync(ffmpeg, ['-loglevel', 'error', '-y', ...args]).status, 0);
   make('-f', 'lavfi', '-i', 'sine=f=440:d=40', '-ac', '2', join(dir, 'music.wav'));
-  make('-f', 'lavfi', '-i', 'sine=f=220:d=10', join(dir, 'voice.wav'));
+  make('-f', 'lavfi', '-i', 'sine=f=220:d=6', join(dir, 'voice.wav'));
   make('-f', 'lavfi', '-i', 'color=c=green:s=320x180', '-frames:v', '1', join(dir, 'art.png'));
-  make('-f', 'lavfi', '-i', 'testsrc=s=320x180:r=30:d=2', '-pix_fmt', 'yuv420p', join(dir, 'clip.mp4'));
-  const credits = await canBurnCredits();
-  const out = join(dir, 'cut.mp4');
+  make('-f', 'lavfi', '-i', 'testsrc=s=320x180:r=30:d=4', '-pix_fmt', 'yuv420p', join(dir, 'clip.mp4'));
   const musicBytes = require('node:fs').readFileSync(join(dir, 'music.wav'));
-  const result = await renderAdVideo({ production: { durationSeconds: 30, introSeconds: 3, outroSeconds: 8,
-    birdStart: 0, birdEnd: null, finaleStart: null }, musicCid: 'bafytest', narrationPath: join(dir, 'voice.wav'),
-    scenes: [{ kind: 'image', path: join(dir, 'art.png') }, { kind: 'video', path: join(dir, 'clip.mp4') }],
-    creditsText: credits ? 'music: withinthevacuum' : '', out, fetchImpl: async () => new Response(musicBytes) });
-  assert.equal(result.voiceSeconds, 10);
-  assert.ok(result.bytes > 10_000);
-  const probe = spawnSync(ffmpeg, ['-i', out, '-f', 'null', '-'], { encoding: 'utf8' });
-  assert.match(probe.stderr, /Video: h264.*1280x720/);
-  assert.match(probe.stderr, /Audio: aac/);
-  assert.match(probe.stderr, /Duration: 00:00:30\.0/);
+  const job = { production: { birdStart: 0, birdEnd: null, finaleStart: null, posterSeconds: 3 },
+    musicCid: `bafytest${Date.now()}`, fetchImpl: async () => new Response(musicBytes),
+    beats: [{ id: 'a', seconds: 3, music: 'birds' }, { id: 'b', seconds: 5, music: 'bed', take: { path: join(dir, 'voice.wav') } },
+      { id: 'c', seconds: 6, music: 'finale' }, { id: 'd', seconds: 3, music: 'outro' }],
+    scenes: [{ key: 'art', kind: 'image', beat: 'a', path: join(dir, 'art.png') }, { key: 'clip', kind: 'video', beat: 'b', path: join(dir, 'clip.mp4') },
+      { key: 'p', kind: 'image', role: 'poster', beat: 'c', path: join(dir, 'art.png') }] };
+  const out = join(dir, 'cut.mp4');
+  const result = await renderAdVideo({ ...job, out, stemOut: join(dir, 'stem.m4a') });
+  assert.equal(result.takeSeconds.b, 6);
+  assert.equal(result.plan.D, 19.2, 'the voiced beat grows to fit its 6 s take');
+  assert.equal(result.stem, true);
+  const probe = file => spawnSync(ffmpeg, ['-i', file, '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+  assert.match(probe(out), /Video: h264.*1280x720/);
+  assert.match(probe(out), /Duration: 00:00:19\.2/);
+  assert.match(probe(join(dir, 'stem.m4a')), /Audio: aac/);
+  const preview = await renderAdVideo({ ...job, out: join(dir, 'preview.mp4'), preview: true, window: { beat: 'b' } });
+  assert.equal(preview.seconds, 9.2);
+  assert.match(probe(join(dir, 'preview.mp4')), /Video: h264.*640x360/);
 });
 
-test('the studio paints Runway scenes from the Canopy art, renders the cut and flags edits since the render', async t => {
-  const { createAdStudio, STARTER_AD } = await import('../discord-bot/ad-studio.js');
-  const { fetchImpl, dir } = await studio(t);
-  const painted = [];
-  const rendered = [];
-  const s = createAdStudio({ dir, elevenLabsApiKey: 'el-test', runwayApiKey: 'rw-test', fetchImpl,
+test('the studio paints, animates, imports the poster, previews and renders, and cleans up its files', async t => {
+  const { STARTER_AD } = await import('../discord-bot/ad-studio.js');
+  const writeFile = require('node:fs/promises').writeFile;
+  const painted = [], animated = [], rendered = [];
+  const { s } = await studio(t, { runwayApiKey: 'rw-test', burnCredits: async () => true,
     generateArt: async options => { painted.push(options); return { bytes: Buffer.from('png'), type: 'image/png', creditsSpent: 8 }; },
-    render: async options => { rendered.push(options); await require('node:fs/promises').writeFile(options.out, 'mp4');
-      return { bytes: 3, voiceSeconds: 41.2 }; },
-    burnCredits: async () => true });
+    generateVideo: async options => { animated.push(options); return { bytes: Buffer.from('mp4'), seconds: 5, creditsSpent: 25 }; },
+    toJpeg: async (from, to) => writeFile(to, 'jpg'),
+    latestPoster: async () => ({ date: '2026-12-14', bytes: Buffer.from('poster'), title: 'Rain Down' }),
+    render: async options => { rendered.push(options); await writeFile(options.out, 'mp4');
+      if (options.stemOut) await writeFile(options.stemOut, 'm4a');
+      return { bytes: 3, seconds: options.preview ? 9 : 81, takeSeconds: {}, stem: !!options.stemOut,
+        plan: { D: 81, beats: [{ id: 'x', stretched: 0 }] } }; } });
   let draft = await s.command({ action: 'new' });
-  assert.deepEqual(draft.scenes.map(x => x.label), ['DecentCanopy art']);
-  await assert.rejects(s.command({ action: 'render', id: draft.id }), /Narrate the script first/);
-  draft = await s.command({ action: 'scene', id: draft.id, sceneNote: '' });
-  assert.equal(draft.spend.runwayCredits, 8);
-  assert.match(painted[0].promptText, /Entering the rainforest/);
-  assert.deepEqual(painted[0].referenceImages, [{ uri: `https://gateway.pinata.cloud/ipfs/${STARTER_AD.scenes[0].uri.slice(7)}`, tag: 'canopy' }]);
-  const runway = draft.scenes[1];
-  assert.match(runway.url, /^\/api\/ad-studio\/media\/[0-9a-f]{12}-[0-9a-f]{8}\.png$/);
-  assert.equal((await s.media(runway.file)).type, 'image/png');
-  await assert.rejects(s.command({ action: 'save', id: draft.id, draft: { scenes: [{ file: '000000000000-00000000.png', kind: 'image' }] } }),
-    /Unknown studio scene/);
-  draft = await s.command({ action: 'voice', id: draft.id, voiceId: 'clonedvoice01' });
+  const finale = draft.beats[5];
+  draft = await s.command({ action: 'scene', id: draft.id, beatId: finale.id });
+  assert.match(painted[0].promptText, /Costa Rican rainforest/);
+  assert.deepEqual(painted[0].referenceImages, [{ uri: `https://gateway.pinata.cloud/ipfs/${STARTER_AD.production.visualSeedUri.slice(7)}`, tag: 'seed' }]);
+  const still = draft.scenes[1];
+  assert.equal(still.beat, finale.id);
+  draft = await s.command({ action: 'animate', id: draft.id, file: still.file, seconds: 5 });
+  assert.match(animated[0].promptImage, /^data:image\/jpeg;base64,/);
+  const moving = draft.scenes[1];
+  assert.equal(moving.kind, 'video');
+  assert.equal(moving.still, still.file, 'the still is kept as the cover');
+  assert.equal(draft.spend.runwayCredits, 33);
+  draft = await s.command({ action: 'poster', id: draft.id });
+  assert.deepEqual([draft.scenes[2].role, draft.scenes[2].beat, draft.scenes[2].label], ['poster', finale.id, 'Poster 2026-12-14 · Rain Down']);
+
+  draft = await s.command({ action: 'preview', id: draft.id, beatId: draft.beats[2].id });
+  assert.deepEqual([rendered[0].preview, rendered[0].window, rendered[0].creditsText], [true, { beat: draft.beats[2].id }, '']);
+  assert.equal(draft.preview.beat, draft.beats[2].id);
   draft = await s.command({ action: 'render', id: draft.id });
-  assert.equal(rendered[0].creditsText, 'narration: TheJollyLaMa  •  music: withinthevacuum');
-  assert.deepEqual(rendered[0].scenes.map(x => x.cid || x.path.endsWith(runway.file)),
-    ['bafkreidnftk6k43uhi6cjlmjukgpqdswpuqpoj633g6ax4d6cmukp57lxq', true]);
-  assert.equal(rendered[0].musicCid, STARTER_AD.music.cid);
+  assert.equal(rendered[1].creditsText, 'narration, direction & visuals: TheJollyLaMa  •  music: withinthevacuum');
+  assert.deepEqual(rendered[1].scenes.map(x => x.role), ['scene', 'scene', 'poster']);
+  assert.equal(rendered[1].fallbackScene.cid, STARTER_AD.production.visualSeedUri.slice(7));
+  assert.match(draft.render.stemUrl, /\.m4a$/);
+  assert.equal((await s.media(draft.render.stem)).type, 'audio/mp4');
   assert.equal(draft.render.stale, false);
-  assert.equal((await s.media(draft.render.file)).type, 'video/mp4');
-  draft = await s.command({ action: 'save', id: draft.id, draft: { scenes: [draft.scenes[1], draft.scenes[0]] } });
+  draft = await s.command({ action: 'save', id: draft.id, draft: { scenes: draft.scenes.slice(0, 1) } });
   assert.equal(draft.render.stale, true);
-  draft = await s.command({ action: 'save', id: draft.id, draft: { scenes: [draft.scenes[1]] } });
-  assert.equal(await s.media(runway.file), null, 'a removed Runway still is deleted from disk');
+  assert.equal(await s.media(moving.file), null, 'a removed animation is deleted');
+  assert.equal(await s.media(still.file), null, 'with its still');
+  const files = [draft.render.file, draft.render.stem, draft.preview.file];
+  await s.command({ action: 'delete', id: draft.id });
+  for (const file of files) assert.equal(await s.media(file), null);
 });

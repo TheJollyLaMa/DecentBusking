@@ -1,4 +1,6 @@
 export const MAX_AD_COLLABORATORS = 20;
+export const MAX_COLLABORATOR_FILES = 12;
+const IPFS_URI = /^ipfs:\/\/(?:b[a-z2-7]{20,120}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/;
 
 export function normalizeAdCredits(value) {
   if (!value || !Array.isArray(value.collaborators) || value.collaborators.length > MAX_AD_COLLABORATORS ||
@@ -19,10 +21,16 @@ export function normalizeAdCredits(value) {
     if (!name || !role) throw new Error('Each collaborator needs a name and contribution');
     if (wallet && !/^0x[0-9a-fA-F]{40}$/.test(wallet)) throw new Error('Enter a complete collaborator wallet');
     if (ens && (!ens.includes('.') || /\s|[/:\\?#]/.test(ens))) throw new Error('Enter an ENS name, not a URL');
-    if (fileUri && !/^ipfs:\/\/(?:b[a-z2-7]{20,120}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/.test(fileUri)) {
-      throw new Error('Enter the contributed file as ipfs://CID');
+    if (fileUri && !IPFS_URI.test(fileUri)) throw new Error('Enter the contributed file as ipfs://CID');
+    if (person.files !== undefined && (!Array.isArray(person.files) || person.files.length > MAX_COLLABORATOR_FILES)) {
+      throw new Error(`Up to ${MAX_COLLABORATOR_FILES} files per collaborator`);
     }
-    return { name, role, wallet, ens, fileUri };
+    const files = (person.files || []).map(file => {
+      const uri = text(file?.uri, 170, 'file');
+      if (!IPFS_URI.test(uri)) throw new Error('Enter each contributed file as ipfs://CID');
+      return { uri, role: text(file.role || '', 60, 'file role') };
+    });
+    return { name, role, wallet, ens, fileUri, ...(files.length ? { files } : {}) };
   });
   return { collaborators, rolling: value.rolling };
 }
