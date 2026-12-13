@@ -1,4 +1,5 @@
 import { JsonRpcProvider, Network, ensNormalize } from 'ethers';
+import { PROJECT_ART_KEYS } from '../js/project-art.mjs';
 
 const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
 const RECORD_KEYS = ['avatar', 'banner', 'header'];
@@ -44,7 +45,7 @@ export function createEnsResolver({
     throw lastError || new Error('ENS lookup unavailable');
   }
 
-  function cached(key, load, isEmpty) {
+  function cached(key, load, isEmpty, lifetime = ttlMs) {
     const hit = cache.get(key);
     if (hit && (hit.pending || hit.expiresAt > now())) {
       cache.delete(key);
@@ -52,7 +53,7 @@ export function createEnsResolver({
       return hit.pending || Promise.resolve(hit.value);
     }
     const pending = load().then(value => {
-      cache.set(key, { value, expiresAt: now() + (isEmpty(value) ? negativeTtlMs : ttlMs) });
+      cache.set(key, { value, expiresAt: now() + (isEmpty(value) ? Math.min(negativeTtlMs, lifetime) : lifetime) });
       while (cache.size > maxEntries) cache.delete(cache.keys().next().value);
       return value;
     }, error => {
@@ -82,21 +83,25 @@ export function createEnsResolver({
     }), value => !value.name);
   }
 
-  async function records(rawName) {
+  async function records(rawName, { projectArt = false } = {}) {
     const name = normalizeEnsName(rawName);
-    return cached(`records:${name}`, () => withProviders(async provider => {
+    const keys = projectArt ? PROJECT_ART_KEYS : RECORD_KEYS;
+    return cached(`records:${name}${projectArt ? ':art' : ''}`, () => withProviders(async provider => {
       const resolver = await provider.getResolver(name);
       if (!resolver) return { name, avatar: '', texts: {} };
-      const [avatar, ...texts] = await Promise.all([
-        resolver.getAvatar().catch(() => null),
-        ...RECORD_KEYS.map(key => resolver.getText(key).catch(() => '')),
+      const [avatar, ...texts] = await Promise.allSettled([
+        resolver.getAvatar(),
+        ...keys.map(key => resolver.getText(key)),
       ]);
+      const errors = Object.fromEntries(texts.flatMap((result, index) => result.status === 'rejected' ? [[keys[index], 'unavailable']] : []));
+      if (avatar.status === 'rejected') errors.resolvedAvatar = 'unavailable';
       return {
         name,
-        avatar: typeof avatar === 'string' ? avatar : avatar?.url || '',
-        texts: Object.fromEntries(RECORD_KEYS.map((key, index) => [key, texts[index] || ''])),
+        avatar: avatar.status === 'fulfilled' ? (typeof avatar.value === 'string' ? avatar.value : avatar.value?.url || '') : '',
+        texts: Object.fromEntries(keys.map((key, index) => [key, texts[index].status === 'fulfilled' ? texts[index].value || '' : ''])),
+        ...(Object.keys(errors).length ? { errors } : {}),
       };
-    }), () => false);
+    }), value => !!value.errors, projectArt ? 60_000 : ttlMs);
   }
 
   return { lookupAddress, resolveName, records, urls };

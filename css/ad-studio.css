@@ -69,6 +69,12 @@
 .ads-person label { min-width: 0; }
 .ads-person input[type="file"] { max-width: 100%; }
 .ads-card label.ads-check { display: flex; align-items: center; gap: 8px; }
+[data-project-art], [data-project-library] { display: grid; gap: 10px; min-width: 0; }
+[data-project-art] input:not([type="checkbox"]), [data-project-art] textarea { min-width: 0; width: 100%; box-sizing: border-box; }
+[data-project-art] .ads-row > label { flex: 1 1 140px; min-width: 0; }
+[data-project-images] { max-height: 480px; overflow-y: auto; }
+[data-project-images] figcaption label { display: flex; align-items: center; gap: 6px; }
+[data-project-publication] { overflow-wrap: anywhere; }
 .ads-cues { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
 .ads-cues input { min-width: 0; }
 .ads-reference { max-width: 180px; max-height: 180px; border: 1px solid #806532; border-radius: 10px; }

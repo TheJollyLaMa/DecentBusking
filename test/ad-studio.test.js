@@ -520,3 +520,21 @@ test('public art matches Base project tags, retains attribution and fails explic
   assert.match(library.warning, /partial/);
   await assert.rejects(loadAdArtLibrary(async () => new Response('', { status: 503 })), /Artwork source .* unavailable \(503\)/);
 });
+
+test('project art manifests persist with the draft and do not leak into the next production', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'studio-art-library-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { createAdStudio } = await import('../discord-bot/ad-studio.js');
+  const studio = createAdStudio({ dir });
+  const ad = await studio.command({ action: 'new' });
+  const projectArt = { source: 'garden.eth', uri: '', manifest: {
+    format: 'decent-project-art', version: 1, project: { name: 'Garden', ens: 'garden.eth' }, style: 'Keep the logo intact.',
+    assets: [{ uri: 'ipfs://QmSrWH6EcmXsPfjfTa99G3D2xCqgXWSyLK6o5B1m7Smu3A/logo.png', name: 'Artist', label: 'Logo' }],
+  } };
+  await studio.command({ action: 'save', id: ad.id, draft: { projectArt } });
+  const restored = (await createAdStudio({ dir }).inbox()).drafts[0];
+  assert.equal(restored.projectArt.manifest.assets[0].uri, projectArt.manifest.assets[0].uri);
+  assert.equal((await studio.command({ action: 'new' })).projectArt, undefined);
+  await assert.rejects(studio.command({ action: 'save', id: ad.id,
+    draft: { projectArt: { ...projectArt, manifest: { ...projectArt.manifest, version: 99 } } } }), /Unsupported/);
+});

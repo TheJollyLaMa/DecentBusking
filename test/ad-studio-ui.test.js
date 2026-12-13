@@ -21,9 +21,36 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   const second = await studio.command({ action: 'new' });
   await studio.command({ action: 'save', id: second.id, draft: { title: 'Canopy Connections' } });
   const root = resolve(__dirname, '..');
+  const artRoot = 'ipfs://bafybeicl2yyesg7fxgbnoks4mvs6yr6gbgqevp6z22qdvgodm4dwt7mr5i';
+  const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j8i8AAAAASUVORK5CYII=', 'base64');
+  const uploads = [];
+  let pins = 0;
+  const pinnedCids = [artRoot.slice(7), STARTER_AD.music.cid,
+    'bafkreidnftk6k43uhi6cjlmjukgpqdswpuqpoj633g6ax4d6cmukp57lxq', 'QmS3cQE9PmfXR6aW7hovbomEic3qb57S8iK2jrF6uCWQki'];
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
+      if (url.pathname === '/api/ens/records') {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ name: 'decentcanopy.decentagency.eth', texts: {
+          header: `${artRoot}/decentcanopy-header.png`, avatar: `${artRoot}/decentcanopy-avatar.png`,
+        } })); return;
+      }
+      if (url.pathname.startsWith('/api/ipfs/')) {
+        let raw = '';
+        for await (const chunk of req) raw += chunk;
+        const input = JSON.parse(raw);
+        uploads.push(input);
+        const target = `http://127.0.0.1:${server.address().port}/pin`;
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify(input.files ? { urls: input.files.map(() => target) } : { url: target }));
+        return;
+      }
+      if (url.pathname === '/pin') {
+        for await (const chunk of req) void chunk;
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ cid: pinnedCids[pins++] })); return;
+      }
       if (url.pathname === '/api/ad-studio') {
         let raw = '';
         for await (const chunk of req) raw += chunk;
@@ -58,12 +85,21 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   });
   browser = await chromium.launch({ executablePath, channel: 'chrome', headless: true, timeout: 15000 });
   const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
+  page.setDefaultTimeout(7000);
+  const waitForArt = async locator => {
+    try { await locator.waitFor(); }
+    catch (error) {
+      throw new Error(`${locator}: Project art UI: ${await page.locator('[data-project-status]').innerText()}; Studio: ${await page.locator('[data-status]').innerText()}; ${error.message}`);
+    }
+  };
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => dialog.accept());
   const seed = STARTER_AD.production.visualSeedUri;
   await page.route('https://**/*', async route => {
     const url = route.request().url();
+    if (pinnedCids.some(cid => url.includes(cid))) return route.fulfill({ contentType: 'image/png', body: imageBytes,
+      headers: { 'access-control-allow-origin': '*' } });
     const feeds = {
       'supporter-dnfts.json': { generatedAt: '2026-12-13', chains: { 8453: { status: 'partial' } }, tokens: [{
         chainId: 8453, totalMinted: '1', tokenId: '79', image: seed, metadataStatus: 'stale',
@@ -88,6 +124,17 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   assert.equal(await page.locator('[data-credit-preview]').isVisible(), true);
   await page.locator('[data-cue="narrationStyle"]').selectOption('storyteller');
   assert.equal(await page.locator('[data-cue="speed"]').inputValue(), '0.9');
+  await page.locator('[data-project-source]').fill('decentcanopy.decentagency.eth');
+  await page.locator('[data-project-load]').click();
+  await waitForArt(page.locator('[data-project-palette="1"]'));
+  await page.locator('[data-project-credit]').selectOption('TheJollyLaMa');
+  await page.locator('[data-project-palette="0"]').click();
+  await page.waitForFunction(uri => document.querySelector('[data-cue="visualSeedUri"]').value === uri &&
+    document.querySelector('[data-status]').textContent === '', artRoot);
+  const ensAd = (await studio.inbox()).drafts.find(d => d.id === first.id);
+  assert.equal(ensAd.scenes[0].uri, artRoot, 'replaces the unwanted matching default reference');
+  assert.equal(ensAd.scenes[1].by, 'withinthevacuum', 'does not reassign unrelated artwork');
+  assert.equal(ensAd.projectArt.manifest.assets[0].uri, `${artRoot}/decentcanopy-header.png`);
   await page.locator('[data-field="title"]').fill('Our first ad, preserved');
   await page.getByRole('button', { name: '＋ Website', exact: true }).click();
   await page.locator('[data-link-url]').fill('https://example.org/canopy');
@@ -109,7 +156,7 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   await page.locator('[data-status]').filter({ hasText: /^$/ }).waitFor();
   assert.equal(await page.locator('[data-person="identity"]').inputValue(), STARTER_AD.collaborators[1].wallet);
   await page.locator('[data-field="prompt"]').fill('DecentCanopy pinning invitation');
-  await page.getByText('🌐 Project imagery library', { exact: false }).first().click();
+  await page.getByText('🌐 More public Supporter art', { exact: false }).first().click();
   await page.getByRole('button', { name: 'Find matching project art' }).click();
   await page.locator('[data-art="0"]').waitFor();
   await page.locator('[data-art="0"]').click();
@@ -118,6 +165,32 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   const saved = (await studio.inbox()).drafts.find(d => d.id === currentId);
   assert.equal(saved.scenes[0].by, 'TheJollyLaMa');
   assert.equal(saved.collaborators[1].files[0].uri, `ipfs://${normalizeMediaCid(seed)}`);
+  const folder = join(dir, 'brand-images');
+  await fs.mkdir(folder);
+  await fs.writeFile(join(folder, 'banner.png'), imageBytes);
+  await fs.writeFile(join(folder, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="gold"/></svg>');
+  await fs.writeFile(join(folder, 'Artizen-tree.png'), imageBytes);
+  await fs.writeFile(join(folder, 'README.md'), 'Not a public image');
+  await page.locator('[data-project-folder]').setInputFiles(folder);
+  await page.waitForFunction(() => document.querySelectorAll('[data-project-selected]').length === 2);
+  await page.locator('[data-project-credit]').selectOption('TheJollyLaMa');
+  await page.locator('[data-project-ens]').fill('decentcanopy.decentagency.eth');
+  await page.locator('[data-project-release]').fill('v2');
+  await page.locator('[data-project-style]').fill('Keep the gold logo intact.\nSlow green camera moves.');
+  await page.locator('[data-project-publish]').click();
+  await waitForArt(page.getByRole('link', { name: 'Review ENS art record in Canopy' }));
+  assert.equal(uploads.find(input => input.files).files.every(file => file.type === 'image/png'), true, 'SVG is rasterized before batch authorization');
+  assert.equal(uploads.filter(input => input.files).length, 1, 'one image-batch authorization, not a signature per image');
+  await page.locator('[data-project-place]').click();
+  await waitForArt(page.locator('[data-project-status]').filter({ hasText: /Selected images placed/ }));
+  await page.locator('[data-project-style-use]').click();
+  await waitForArt(page.locator('[data-project-status]').filter({ hasText: /Project style applied/ }));
+  const withLibrary = (await studio.inbox()).drafts.find(d => d.id === currentId);
+  assert.equal(withLibrary.scenes.length, 3);
+  assert.equal(withLibrary.scenes[0].uri, saved.scenes[0].uri, 'existing scene is not overwritten by automatic placement');
+  assert.equal(withLibrary.projectArt.manifest.assets.length, 2);
+  assert.equal(withLibrary.production.visualDirection, 'Keep the gold logo intact.\nSlow green camera moves.');
+  assert.ok(withLibrary.collaborators.find(person => person.name === 'TheJollyLaMa').files.some(file => file.uri === withLibrary.projectArt.uri));
   await page.getByRole('button', { name: 'Archive', exact: true }).click();
   await page.locator(`[data-restore="${currentId}"]`).waitFor({ state: 'attached' });
   assert.equal((await studio.inbox()).drafts.length, 3, 'archive did not delete work');

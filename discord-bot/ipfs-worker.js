@@ -1551,7 +1551,7 @@ export function createWorkerRequestHandler({
           lookup = () => ensResolver.resolveName(name);
         } else if (kind === 'records') {
           const name = requestUrl.searchParams.get('name');
-          lookup = () => ensResolver.records(name);
+          lookup = () => ensResolver.records(name, { projectArt: requestUrl.searchParams.get('art') === '1' });
         } else {
           throw new Error('Unknown ENS route');
         }
@@ -1960,8 +1960,9 @@ export function createWorkerRequestHandler({
           throw new Error('Incomplete metadata batch authorization');
         }
         if (files.some(file => !file || typeof file.name !== 'string' || !file.name || file.name.length > 160 ||
-            !Number.isInteger(file.size) || file.size < 1 || file.size > MAX_UPLOAD_BYTES || file.type !== 'application/json')) {
-          throw new Error('Metadata batch must contain valid JSON files no larger than 250 MB');
+            !Number.isInteger(file.size) || file.size < 1 || file.size > MAX_UPLOAD_BYTES ||
+            !['application/json', 'image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type))) {
+          throw new Error('Metadata and artwork batches require JSON, PNG, JPEG, WebP or GIF files no larger than 250 MB');
         }
         const issuedAtMs = Date.parse(issuedAt);
         if (!Number.isFinite(issuedAtMs) || Math.abs(now() - issuedAtMs) > MAX_UPLOAD_SIGNATURE_AGE_MS) {

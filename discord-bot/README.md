@@ -14,6 +14,47 @@ The website named-playlist library is separate from Discord `/radio` and `/jukeb
 
 ## DVert Ad Studio
 
+**Project art & style** loads the project's ENS `header`, `banner`, `com.twitter.header`
+and `avatar` without copying hashes by hand, including `ipfs://CID/path.png`.
+Use the exact project name (for example `decentcanopy.decentagency.eth`), not its
+creator's name. ENS control is not proof of artwork authorship: choose a contributor
+for unnamed records. **Use as palette** replaces the palette and matching reference
+scenes, not unrelated images or screen recordings. Only images actually used are
+credited into the ad; a pinned source manifest is also retained in contributor files.
+
+**Choose art folder** previews supported PNG/JPEG/WebP/GIF/SVG files from a selected
+local project checkout. Hidden files, non-images and retired Artizen/banyan/Season-7
+paths are excluded. Review the checkboxes before **Pin selected library publicly**.
+Up to 64 images, 20 MB each; SVGs are rasterized to PNG. Existing owner-authorized
+upload batches cover up to 20 images per signature, followed by the manifest upload.
+This is not an automatic scan or publication of a repository. Keep exact logos as
+original image layers; generative video cannot promise exact lettering.
+
+The portable manifest is `{"format":"decent-project-art","version":1,
+"project":{"name":"Garden","ens":"garden.eth","repo":"owner/repository"},
+"release":"v2","style":"Palette, camera and logo guidance","assets":[
+{"uri":"ipfs://CID/logo.png","label":"Logo","name":"Artist","wallet":"0x...",
+"role":"visual art","license":"Agreed permission","tags":["logo"]}]}`.
+`wallet`, `ens`, `repo`, `release` and `tags` may be omitted; example placeholders
+must be replaced or omitted. Canonical validation lives in `js/project-art.mjs`.
+Publish its immutable IPFS URI in ENS text record **`eth.decentagency.assets`**.
+The Studio also accepts a manifest URL directly. Worker artwork records refresh
+after at most one minute; failed records are reported as unavailable, not absent.
+
+**Place selected on empty beats** preserves occupied beats and existing recordings;
+existing 16-scene and contributor-file limits still apply. **Use this style** changes
+future scene prompts, never already-generated video. Runway's existing per-beat
+reference-image path then uses the chosen art; generation remains an explicit paid action.
+
+The Canopy review link prepares the ENS art pointer, not a transaction by itself.
+Canopy's confirmed Supporter-edition review includes the same pointer on the project,
+current Supporter role and version child. ENS writes remain owner-approved Ethereum
+transactions, separate from Base minting. No payment address or contenthash is changed.
+Reuse: existing `ens-client.mjs`, `ens-resolver.js`, `ipfs-upload.js` and
+Canopy `ens-project-tree.mjs` / `prepareTreeStep`; path-bearing ENS artwork is
+materialized as a file CID only when the Studio needs it. The manifest validator is
+vendored unchanged into Canopy; test both receivers when this contract changes.
+
 The owner-only Studio opens saved productions. **New ad** starts a blank production;
 opening the Studio does not create one. Switching drafts saves first. **Archive** keeps
 files and takes and is reversible. Legacy Canopy-template requests reopen the existing

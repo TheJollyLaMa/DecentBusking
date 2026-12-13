@@ -771,14 +771,14 @@ test('worker returns a readable 403 for disallowed upload origins and exposes a 
   });
 });
 
-test('worker grants one owner signature a one-use set of metadata upload URLs', async () => {
+test('worker grants one owner signature a one-use set of metadata and artwork upload URLs', async () => {
   const { buildUploadBatchAuthorizationMessage, createWorkerRequestHandler } = await import(moduleUrl);
   const owner = Wallet.createRandom();
   const origin = 'https://busking.example';
   const issuedAt = '2026-10-01T12:00:00.000Z';
   const files = [
     { name: 'first.json', size: 12, type: 'application/json' },
-    { name: 'second.json', size: 18, type: 'application/json' },
+    { name: 'logo.png', size: 18, type: 'image/png' },
   ];
   const authorization = { address: owner.address, origin, issuedAt, files };
   const signature = await owner.signMessage(buildUploadBatchAuthorizationMessage(authorization));
@@ -799,11 +799,12 @@ test('worker grants one owner signature a one-use set of metadata upload URLs', 
       'https://uploads.pinata.example/1', 'https://uploads.pinata.example/2',
     ]);
     assert.equal(pinataFiles.length, 2);
-    assert.deepEqual(pinataFiles.map(file => file.filename), ['first.json', 'second.json']);
-    assert.equal(pinataFiles.every(file => file.allow_mime_types[0] === 'application/json'), true);
+    assert.deepEqual(pinataFiles.map(file => file.filename), ['first.json', 'logo.png']);
+    assert.deepEqual(pinataFiles.map(file => file.allow_mime_types[0]), ['application/json', 'image/png']);
     assert.equal((await request({ ...authorization, signature })).status, 400);
     const changed = { ...authorization, files: [{ ...files[0], size: 13 }, files[1]], signature };
     assert.equal((await request(changed)).status, 400);
+    assert.equal((await request({ ...authorization, files: [{ ...files[0], type: 'text/html' }], signature })).status, 400);
   });
 });
 
