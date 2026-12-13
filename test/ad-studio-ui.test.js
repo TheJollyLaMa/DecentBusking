@@ -167,12 +167,37 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   assert.equal(saved.collaborators[1].files[0].uri, `ipfs://${normalizeMediaCid(seed)}`);
   const folder = join(dir, 'brand-images');
   await fs.mkdir(folder);
-  await fs.writeFile(join(folder, 'banner.png'), imageBytes);
+  await fs.writeFile(join(folder, 'canopy-supporter-v0.1.0-front-with-a-long-descriptive-artwork-filename.png'), imageBytes);
   await fs.writeFile(join(folder, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="gold"/></svg>');
   await fs.writeFile(join(folder, 'Artizen-tree.png'), imageBytes);
   await fs.writeFile(join(folder, 'README.md'), 'Not a public image');
   await page.locator('[data-project-folder]').setInputFiles(folder);
   await page.waitForFunction(() => document.querySelectorAll('[data-project-selected]').length === 2);
+  for (const width of [1024, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const gallery = page.locator('[data-project-images]');
+    assert.equal(await gallery.evaluate(el => el.scrollWidth <= el.clientWidth), true, `artwork fits at ${width}px`);
+    for (const checkbox of await gallery.getByRole('checkbox').all()) {
+      await checkbox.scrollIntoViewIfNeeded();
+      const size = await checkbox.evaluate(el => {
+        const control = el.getBoundingClientRect(), label = el.parentElement.getBoundingClientRect();
+        const caption = el.closest('figcaption');
+        return { width: control.width, height: control.height, targetHeight: label.height,
+          contained: control.left >= label.left && control.right <= label.right,
+          captionFits: caption.scrollWidth <= caption.clientWidth };
+      });
+      assert.ok(size.width >= 24 && size.height >= 24 && size.targetHeight >= 44, `usable selection target at ${width}px: ${JSON.stringify(size)}`);
+      assert.ok(size.contained && size.captionFits, `checkbox and long filename are not clipped at ${width}px`);
+      const checked = await checkbox.isChecked();
+      await checkbox.locator('..').click();
+      assert.equal(await checkbox.isChecked(), !checked, 'clicking the filename toggles this image');
+      await checkbox.focus();
+      await checkbox.press('Space');
+      assert.equal(await checkbox.isChecked(), checked, 'Space restores selection without changing other artwork');
+    }
+    assert.equal(await gallery.locator('input:checked').count(), 2);
+  }
+  await page.setViewportSize({ width: 1024, height: 900 });
   await page.locator('[data-project-credit]').selectOption('TheJollyLaMa');
   await page.locator('[data-project-ens]').fill('decentcanopy.decentagency.eth');
   await page.locator('[data-project-release]').fill('v2');

@@ -25,6 +25,8 @@ credited into the ad; a pinned source manifest is also retained in contributor f
 **Choose art folder** previews supported PNG/JPEG/WebP/GIF/SVG files from a selected
 local project checkout. Hidden files, non-images and retired Artizen/banyan/Season-7
 paths are excluded. Review the checkboxes before **Pin selected library publicly**.
+Each image has a fixed-size checkbox and a clickable filename row; long filenames
+wrap, selected cards have a gold border, and keyboard users can toggle with Space.
 Up to 64 images, 20 MB each; SVGs are rasterized to PNG. Existing owner-authorized
 upload batches cover up to 20 images per signature, followed by the manifest upload.
 This is not an automatic scan or publication of a repository. Keep exact logos as

@@ -73,7 +73,13 @@
 [data-project-art] input:not([type="checkbox"]), [data-project-art] textarea { min-width: 0; width: 100%; box-sizing: border-box; }
 [data-project-art] .ads-row > label { flex: 1 1 140px; min-width: 0; }
 [data-project-images] { max-height: 480px; overflow-y: auto; }
-[data-project-images] figcaption label { display: flex; align-items: center; gap: 6px; }
+[data-project-images] .ads-scene { min-width: 0; align-content: start; padding: 8px; border: 1px solid #806532; border-radius: 10px; }
+[data-project-images] .ads-scene:has(input:checked) { border-color: #f0d26a; background: #f0d26a12; }
+[data-project-images] .ads-scene figcaption { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+[data-project-images] figcaption label { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; line-height: 1.4; }
+[data-project-images] input[type="checkbox"] { flex: none; width: 24px; height: 24px; min-width: 24px; margin: 0; padding: 0;
+  accent-color: #f0d26a; color-scheme: dark; cursor: pointer; }
+[data-project-images] figcaption label:focus-within { outline: 2px solid #f0d26a; outline-offset: 2px; border-radius: 4px; }
 [data-project-publication] { overflow-wrap: anywhere; }
 .ads-cues { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
 .ads-cues input { min-width: 0; }
