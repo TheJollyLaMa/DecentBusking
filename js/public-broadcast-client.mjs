@@ -1,5 +1,7 @@
 import { roomRequest } from './live-audio-client.mjs';
 import { sharedPageListenerTelemetry, warnTelemetryUnavailable } from './live-listener-telemetry.mjs?v=20261117-lease-recovery';
+import { broadcastProgramAt, catchUpAtBroadcastGap } from './radio-broadcast.mjs';
+export { broadcastProgramAt, catchUpAtBroadcastGap } from './radio-broadcast.mjs';
 
 let sdkPromise;
 let audibleBroadcast = null;
@@ -25,27 +27,6 @@ export function loadHlsSdk(serviceUrl) {
     document.head.append(script);
   });
   return sdkPromise;
-}
-
-export function broadcastProgramAt(history, at) {
-  if (!Number.isFinite(at)) return null;
-  return history?.findLast(entry => Number.isFinite(entry.at) && entry.at <= at) || null;
-}
-
-export function catchUpAtBroadcastGap({ hls, audio, program, history, at, latencyLimitSeconds = 8 }) {
-  if (!hls || !audio || !String(program?.playId || '').startsWith('gap:')) return false;
-  const end = history?.find(entry => Number.isFinite(entry.at) && entry.at > program.at)?.at;
-  // Unknown gap ends are not permission to jump into music. Allow for timestamp rounding.
-  if (!Number.isFinite(at) || !Number.isFinite(end) || at < program.at + 250 || at >= end) return false;
-  const latency = Number(hls.latency);
-  const livePosition = Number(hls.liveSyncPosition);
-  if (!Number.isFinite(latency) || !Number.isFinite(livePosition) ||
-      latency <= latencyLimitSeconds || !Number.isFinite(audio.currentTime) ||
-      livePosition <= audio.currentTime) return false;
-  const target = Math.min(livePosition, audio.currentTime + (end - at - 250) / 1000);
-  if (target <= audio.currentTime + 0.25) return false;
-  audio.currentTime = target;
-  return true;
 }
 
 export function createPublicBroadcastListener({ audio, serviceUrl, onStatus, onProgram,

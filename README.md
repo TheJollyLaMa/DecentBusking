@@ -1,5 +1,12 @@
 # DecentBusking
 
+The standalone [DBusk widget](widget.html) follows the selected public HLS
+broadcast, including complete songs and the producer's gong gaps. It shares the
+main radio's timing helpers: playback stays at normal speed and catches up only
+inside a known gong gap, never by seeking across music. Control-request failures
+do not stop an already playing song. Copy `js/radio-broadcast.mjs` along with
+the widget and `js/radio-client.mjs` when embedding without a bundler.
+
 **Drop a track. Join the loop. Mint it when you’re ready.**
 
 DecentBusking is a community listening room, a 3D timeline of music NFTs, and a Discord radio built around the people who make the music. Listen, explore the archive, tip a performer, or bring a track into JukeLoop.
