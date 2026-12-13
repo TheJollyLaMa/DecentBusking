@@ -1075,9 +1075,10 @@ may cache earlier previews. ENS/IPFS snapshots need a separate site publication;
 metadata alone does not update an existing immutable snapshot.
 # Watch-party billing and fund attribution
 
-The configured Base escrow `0x0B8D553157cCe9cCc596f9433d72Eb09C23F092A` is immutable **legacy v1**:
+The former Base escrow `0x0B8D553157cCe9cCc596f9433d72Eb09C23F092A` is immutable **legacy v1**:
 $1 per started five minutes, with proportional aired-time refunds. Existing bookings retain those terms.
-The replacement DecentMarket `WatchPartyEscrow` v2 starts at $1 per five minutes. It bills
+The [BaseScan-verified `WatchPartyEscrow` v2](https://basescan.org/address/0xB3dcFF996EB00E0b59b05D9748e75A7B6CD4B90e#code),
+`watch-party-escrow.decentbusking.decentagency.eth`, starts at $1 per five minutes. It bills
 `max(180, ceil(videoSeconds / 10) * 10)` seconds, then rounds the total price upward once:
 `ceil(billableSeconds * unitPrice / 300)` USDC micro-units.
 180 seconds costs $0.60; 300 costs $1; 301 bills 310 seconds and costs $1.033334.
