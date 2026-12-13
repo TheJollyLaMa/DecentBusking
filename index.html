@@ -81,10 +81,10 @@
       "./js/live-bookings.mjs?v=20261114-tip-provenance":"./js/live-bookings.mjs?v=20261117-booking-assets",
       "./js/radio-programming-calendar.mjs":"./js/radio-programming-calendar.mjs?v=20261215-watch-party-votes",
       "./js/radio-programming-calendar.mjs?v=20261213-video-length":"./js/radio-programming-calendar.mjs?v=20261215-watch-party-votes",
-      "./js/watch-party-plan.mjs":"./js/watch-party-plan.mjs?v=20261219-wp-refresh",
+      "./js/watch-party-plan.mjs":"./js/watch-party-plan.mjs?v=20261219-wp-rates",
       "./js/youtube-video.mjs":"./js/youtube-video.mjs?v=20261215-watch-party-votes",
-      "./js/watch-party-booking.mjs":"./js/watch-party-booking.mjs?v=20261219-wp-refresh",
-      "./js/watch-party-scheduler.mjs":"./js/watch-party-scheduler.mjs?v=20261219-wp-refresh",
+      "./js/watch-party-booking.mjs":"./js/watch-party-booking.mjs?v=20261219-wp-rates",
+      "./js/watch-party-scheduler.mjs":"./js/watch-party-scheduler.mjs?v=20261219-wp-rates",
       "./js/radio-programming-calendar.mjs?v=20261212-watch-party":"./js/radio-programming-calendar.mjs?v=20261215-watch-party-votes",
       "./js/radio-programming-calendar.mjs?v=20261203-busking-calendar":"./js/radio-programming-calendar.mjs?v=20261215-watch-party-votes",
       "./js/radio-programming-calendar.mjs?v=20261201-cal-announce":"./js/radio-programming-calendar.mjs?v=20261215-watch-party-votes",
@@ -146,9 +146,10 @@
       "./js/eth-usd-quote.mjs?v=20261126-eth-gifts":"./js/eth-usd-quote.mjs?v=20261128-pinner-eth",
       "./js/mint.js?v=20261030-ad-cutoff":"./js/mint.js?v=20261212-patient-upload",
       "./js/ipfs-upload.js?v=20261015-mime-sniff":"./js/ipfs-upload.js?v=20261212-patient-upload",
-      "./js/fund-display.mjs?v=20261024-djuke-labels":"./js/fund-display.mjs?v=20261208-fund-source-names",
-      "./js/fund-display.mjs?v=20261124-lazy-funds":"./js/fund-display.mjs?v=20261208-fund-source-names",
-      "./js/fund-display.mjs":"./js/fund-display.mjs?v=20261208-fund-source-names",
+      "./js/fund-display.mjs?v=20261024-djuke-labels":"./js/fund-display.mjs?v=20261219-wp-ledger",
+      "./js/fund-display.mjs?v=20261124-lazy-funds":"./js/fund-display.mjs?v=20261219-wp-ledger",
+      "./js/fund-display.mjs?v=20261208-fund-source-names":"./js/fund-display.mjs?v=20261219-wp-ledger",
+      "./js/fund-display.mjs":"./js/fund-display.mjs?v=20261219-wp-ledger",
       "./js/settlement-funds.mjs":"./js/settlement-funds.mjs?v=20261206-fund-return",
       "./js/settlement-funds.mjs?v=20261124-fund-bunny":"./js/settlement-funds.mjs?v=20261206-fund-return",
       "./js/settlement-funds.mjs?v=20261116-promotions":"./js/settlement-funds.mjs?v=20261206-fund-return",
@@ -172,8 +173,8 @@
       "./js/referral-campaign-editor.mjs?v=20261124-admin-funds":"./js/referral-campaign-editor.mjs?v=20261205-referrer-visible",
       "./js/referral-campaign-editor.mjs?v=20261203-mixed-referrals":"./js/referral-campaign-editor.mjs?v=20261205-referrer-visible",
       "./js/referral-campaign-editor.mjs?v=20261203-compact-referrals":"./js/referral-campaign-editor.mjs?v=20261205-referrer-visible",
-      "./js/fund-header.mjs?v=20261124-visible-payments":"./js/fund-header.mjs?v=20261208-fund-source-names",
-      "./js/fund-header.mjs?v=20261126-playback-help":"./js/fund-header.mjs?v=20261208-fund-source-names",
+      "./js/fund-header.mjs?v=20261124-visible-payments":"./js/fund-header.mjs?v=20261219-wp-ledger",
+      "./js/fund-header.mjs?v=20261126-playback-help":"./js/fund-header.mjs?v=20261219-wp-ledger",
       "./js/fund-contribution.mjs":"./js/fund-contribution.mjs?v=20261206-fund-return",
       "./js/fund-contribution.mjs?v=20261124-verified-funds":"./js/fund-contribution.mjs?v=20261206-fund-return",
       "./js/fund-contribution.mjs?v=20261124-fund-bunny":"./js/fund-contribution.mjs?v=20261206-fund-return",
@@ -189,7 +190,7 @@
       "./js/eth-usd-quote.mjs":"./js/eth-usd-quote.mjs?v=20261128-pinner-eth"
     }}
   </script>
-  <link rel="stylesheet" href="css/radio-programming.css?v=20261212-watch-party-preset" />
+  <link rel="stylesheet" href="css/radio-programming.css?v=20261219-wp-rates" />
   <link rel="stylesheet" href="css/dbusk-calendar.css?v=20261203-busking-calendar" />
   <link rel="stylesheet" href="css/fund-admin.css?v=20261129-pinner-fund-load" />
   <link rel="stylesheet" href="css/profile-inbox.css?v=20261215-admin-handoff" />
@@ -202,7 +203,7 @@
   <script src="https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 
   <!-- App config — must load before modules -->
-  <script src="decent.config.js?v=20261215-watch-party-votes"></script>
+  <script src="decent.config.js?v=20261219-wp-rates"></script>
 </head>
 <body>
 
@@ -1183,6 +1184,14 @@
     </div>
     <div id="radio-programming-status" class="admin-status" role="status"></div>
     <section id="admin-radio-schedule" class="hidden" aria-label="Radio programming calendar">
+        <form id="admin-watch-party-rate" class="radio-calendar-actions" hidden>
+          <div class="admin-field">
+            <label for="admin-watch-party-rate-units">📺 Watch-party rate · USDC per 5 minutes</label>
+            <input id="admin-watch-party-rate-units" inputmode="decimal" maxlength="11" required disabled>
+          </div>
+          <button id="admin-watch-party-rate-save" class="admin-btn admin-btn-secondary" type="submit" disabled>Update rate on Base</button>
+          <p id="admin-watch-party-rate-status" class="admin-status" role="status"></p>
+        </form>
         <div id="admin-programming-calendar"></div>
         <p id="admin-radio-schedule-status" class="admin-status" role="status"></p>
         <div id="admin-radio-schedule-events" class="radio-calendar-announcement-anchor" hidden></div>
@@ -1532,7 +1541,7 @@
   <script type="module" src="js/campaign-claim-notifications.mjs?v=20261203-payroll-apps"></script>
   <script type="module" src="js/live-performance-admin.mjs?v=20261202-live-gift-escrow"></script>
   <link rel="stylesheet" href="css/promotions.css?v=20261127-pinner-campaign">
-  <script type="module" src="js/admin.js?v=20261212-ad-credits"></script>
+  <script type="module" src="js/admin.js?v=20261219-wp-rates"></script>
   <link rel="stylesheet" href="css/content-review.css?v=20261107-flags">
   <script type="module" src="js/content-review-ui.mjs?v=20261107-flags"></script>
   <script type="module" src="js/community-poster-ui.mjs?v=20261209-poster-direction"></script>
@@ -1545,7 +1554,7 @@
   <script type="module" src="js/radio-history.js?v=20261127-history-repair"></script>
   <script type="module" src="js/radio-schedule-ui.mjs?v=20261216-promotion-dcal"></script>
   <link rel="stylesheet" href="css/fund-tour.css?v=20261206-fund-return">
-  <script type="module" src="js/fund-header.mjs?v=20261208-fund-source-names"></script>
+  <script type="module" src="js/fund-header.mjs?v=20261219-wp-ledger"></script>
   <script type="module" src="js/fund-tour.mjs?v=20261124-visible-payments"></script>
   <script type="module" src="js/top-ten-board.mjs?v=20261206-fund-return"></script>
   <script type="module" src="js/djuke.mjs?v=20261112-playlist-continuity"></script>

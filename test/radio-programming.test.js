@@ -15,6 +15,8 @@ function programmingPanelFixture() {
   const html = load(readFileSync(require.resolve('../index.html'), 'utf8'));
   const elements = new Map(), listeners = new Map(), requests = [];
   let mounted = 0, calendarOptions, allowRole = true, roleCheck = Promise.resolve(), promotionsCheck = Promise.resolve();
+  let escrowOwner, watchPartyRate = 1_000_000n;
+  const rateUpdates = [];
   const element = classes => {
     const names = new Set((classes || '').split(/\s+/));
     return { open: false, textContent: '', events: {}, children: [],
@@ -32,9 +34,17 @@ function programmingPanelFixture() {
       addEventListener: (name, handler) => listeners.set(name, handler) },
     window: { _wallet: { address: owner, chainId: 8453, signer: {} },
       DecentConfig: { ipfsUploadServiceUrl: 'https://worker.test' } },
-    ethers: { Contract: function () { return {
+    ethers: { ...require('../discord-bot/node_modules/ethers').ethers, Contract: function (address) { return {
       DEFAULT_ADMIN_ROLE: async () => { await roleCheck; return 'admin'; }, hasRole: async () => allowRole,
+      owner: async () => escrowOwner || owner, pricingVersion: async () => 2n, unitPrice: async () => watchPartyRate,
+      setUnitPrice: async rate => {
+        rateUpdates.push({ address, rate });
+        return { wait: async () => { watchPartyRate = rate; return { status: 1, blockNumber: 10 }; } };
+      },
     }; } },
+    WATCH_PARTY_V2_ESCROW_ABI: [],
+    validWatchPartyRate: rate => Number.isInteger(rate) && rate > 0 && rate <= 0xffffffff,
+    ensureBaseNetwork: async () => {},
     PRODUCT_BATCH_ABI: [], clearMintQueueAuthorization() {}, mountAdminPromotions() {}, mountPublicPromotion() {},
     isAdminWallet: address => (address || context.window._wallet?.address) === owner,
     renderWallet: (node, address) => { if (node) node.textContent = address; },
@@ -43,6 +53,9 @@ function programmingPanelFixture() {
     fetch: async url => {
       requests.push(url);
       if (url.endsWith('/api/promotions')) await promotionsCheck;
+      if (url.endsWith('/api/watch-party/bookings')) return { ok: true, json: async () => ({
+        pricingVersion: 2, escrowAddress: context.window.DecentConfig.watchPartyEscrowAddress,
+      }) };
       return { ok: true, json: async () => ({ ready: true, events: [], campaigns: [], entries: [] }) };
     },
   };
@@ -52,6 +65,7 @@ function programmingPanelFixture() {
   return { html, elements, requests, context, mounted: () => mounted, calendar: () => calendarOptions,
     dispatch: (name, detail) => listeners.get(name)({ detail }),
     role: value => { allowRole = value; }, waitForRole: promise => { roleCheck = promise; },
+    rateUpdates, escrowOwner: value => { escrowOwner = value; },
     waitForPromotions: promise => { promotionsCheck = promise; } };
 }
 
@@ -66,6 +80,29 @@ test('opening Admin preserves the pending NFT badge until the queue changes, whi
   f.context.window._wallet = {};
   f.dispatch('wallet-disconnected');
   assert.equal(badge.hidden, true);
+});
+
+test('only the connected escrow owner can save a new future watch-party rate', async () => {
+  const f = programmingPanelFixture();
+  const address = '0x' + '34'.repeat(20);
+  f.context.window.DecentConfig.watchPartyEscrowAddress = address;
+  const form = f.elements.get('admin-watch-party-rate');
+  const input = f.elements.get('admin-watch-party-rate-units');
+  const status = f.elements.get('admin-watch-party-rate-status');
+  const submit = () => form.events.submit({ preventDefault() {} });
+  f.escrowOwner('0x' + '56'.repeat(20));
+  await f.dispatch('open-radio-programming');
+  assert.equal(input.disabled, true);
+  assert.match(status.textContent, /only the escrow owner/i);
+  await submit();
+  assert.deepEqual(f.rateUpdates, []);
+  f.escrowOwner(f.context.window._wallet.address);
+  await f.dispatch('open-radio-programming');
+  assert.equal(input.disabled, false);
+  input.value = '1.25';
+  await submit();
+  assert.deepEqual(f.rateUpdates, [{ address, rate: 1_250_000n }]);
+  assert.match(status.textContent, /New bookings: 1.25 USDC/);
 });
 
 test('left-ankh programming opens its own authorized calendar, not Admin or its other services', async () => {

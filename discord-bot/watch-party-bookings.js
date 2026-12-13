@@ -3,7 +3,8 @@ import { Contract, Interface, getAddress, id as hashText, isAddress } from 'ethe
 import {
   WATCH_PARTY_ESCROW_ABI, WATCH_PARTY_BOOKING_TYPES, WATCH_PARTY_HOLD_MS, WATCH_PARTY_BOOKING_EVENT_PREFIX,
   watchPartyBookingDomain, watchPartyBookingEvent, watchPartyBookingRuleError, watchPartyBusyWindows,
-  watchPartyPriceUnits, watchPartyVideoKey,
+  watchPartyPriceUnits, watchPartyVideoKey, watchPartyBillableSeconds, watchPartyEscrowAbi,
+  validWatchPartyRate, WATCH_PARTY_V2_BOOKING_TYPES, WATCH_PARTY_UNIT_PRICE_UNITS,
 } from '../js/watch-party-booking.mjs';
 import { watchPartyVideoFields } from '../js/watch-party-plan.mjs';
 import { defaultRadioSchedule, upsertLivePerformanceEvent, validateRadioProgrammingConflicts } from '../js/radio-schedule.mjs';
@@ -20,12 +21,13 @@ const badRequest = message => Object.assign(new Error(message), { statusCode: 40
 /**
  * Public, paid YouTube watch parties. A listener asks for a signed quote, pays the escrow, then reports the
  * transaction; the worker verifies it on-chain and adds the party to the calendar. After the party, the seconds
- * that aired are charged (half Playback, half Top10) and the rest is refunded by the contract.
+ * that aired are charged at the escrow's versioned billing rules (half Playback, half Top10); the rest is refunded.
  */
 export function createWatchPartyBookings({ escrowAddress, provider, signer, restore = async () => null, save,
-  getSchedule, saveSchedule, confirmations = 2, now = Date.now, log = console, escrow }) {
+  getSchedule, saveSchedule, confirmations = 2, now = Date.now, log = console, escrow, pricingVersion = 1 }) {
   if (!isAddress(escrowAddress || '')) throw new Error('Invalid watch party escrow address');
-  const reader = escrow || new Contract(escrowAddress, WATCH_PARTY_ESCROW_ABI, provider);
+  if (![1, 2].includes(pricingVersion)) throw new Error('Unsupported watch party pricing version');
+  const reader = escrow || new Contract(escrowAddress, watchPartyEscrowAbi(pricingVersion), provider);
   const writer = signer ? (escrow || reader.connect(signer)) : null;
   let state = { schemaVersion: 1, revision: 0, bookings: [] };
   let initialized;
@@ -58,13 +60,23 @@ export function createWatchPartyBookings({ escrowAddress, provider, signer, rest
     }
   }
 
+  async function currentRate() {
+    if (pricingVersion === 1) return WATCH_PARTY_UNIT_PRICE_UNITS;
+    const [version, rate] = await Promise.all([reader.pricingVersion(), reader.unitPrice()]);
+    if (Number(version) !== pricingVersion || !validWatchPartyRate(Number(rate))) {
+      throw Object.assign(new Error('Watch party pricing configuration does not match the payment contract.'), { statusCode: 503 });
+    }
+    return Number(rate);
+  }
+
   async function publicState() {
     await initialize();
     const schedule = await getSchedule();
     const at = now();
     const occurrences = schedule.ready === false ? [] : radioCalendarOccurrences({ events: schedule.events || [],
       schedule: defaultRadioSchedule(schedule.weeklySchedule || {}) }, { now: at, days: 15, pastDays: 0 });
-    return { enabled: Boolean(writer), escrowAddress, ready: schedule.ready !== false, serverTime: at,
+    const [unitPrice, paused] = await Promise.all([currentRate(), reader.paused()]);
+    return { enabled: Boolean(writer) && !paused, escrowAddress, pricingVersion, unitPrice, ready: schedule.ready !== false, serverTime: at,
       busy: watchPartyBusyWindows(occurrences, at),
       bookings: state.bookings.filter(item => Date.parse(item.endUtc) > at - 24 * 60 * 60_000).map(item => ({
         eventId: item.eventId, startUtc: item.startUtc, endUtc: item.endUtc, videoTitle: item.videoTitle,
@@ -85,23 +97,33 @@ export function createWatchPartyBookings({ escrowAddress, provider, signer, rest
     const ruleError = watchPartyBookingRuleError({ startUtc, videoSeconds: seconds }, at);
     if (ruleError) throw badRequest(ruleError);
     if (await reader.paused()) throw Object.assign(new Error('Watch party booking is paused.'), { statusCode: 503 });
+    const unitPrice = await currentRate();
+    const amountUnits = watchPartyPriceUnits(seconds, pricingVersion, unitPrice);
+    if (BigInt(await reader.priceFor(seconds)) !== BigInt(amountUnits)) {
+      throw Object.assign(new Error('Watch party pricing changed or does not match the payment contract. Refresh and try again.'), { statusCode: 503 });
+    }
     const bookingId = `0x${randomBytes(32).toString('hex')}`;
     const event = watchPartyBookingEvent({ bookingId, ...video, videoTitle: title, videoSeconds: seconds, startUtc });
     const conflict = slotError(await readySchedule(), event, at);
     if (conflict) throw badRequest(conflict);
     const authorization = { payer: getAddress(payer), bookingId, videoHash: hashText(watchPartyVideoKey(video)),
       startAt: Math.floor(Date.parse(event.startUtc) / 1000), videoSeconds: seconds,
+      ...(pricingVersion === 2 ? { unitPrice } : {}),
       // The payment must land before the slot starts, so the calendar can still accept it.
       deadline: Math.floor(Math.min(at + WATCH_PARTY_HOLD_MS, Date.parse(event.startUtc) - 60_000) / 1000) };
-    const signature = await signer.signTypedData(watchPartyBookingDomain(escrowAddress), WATCH_PARTY_BOOKING_TYPES, authorization);
-    return { ...authorization, signature, escrowAddress, amountUnits: String(watchPartyPriceUnits(seconds)),
+    const signature = await signer.signTypedData(watchPartyBookingDomain(escrowAddress, pricingVersion),
+      pricingVersion === 2 ? WATCH_PARTY_V2_BOOKING_TYPES : WATCH_PARTY_BOOKING_TYPES, authorization);
+    return { ...authorization, signature, escrowAddress, pricingVersion,
+      billableSeconds: pricingVersion === 2 ? watchPartyBillableSeconds(seconds) : Math.ceil(seconds / 300) * 300,
+      amountUnits: String(amountUnits),
       ...video, videoTitle: title, startUtc: event.startUtc, endUtc: event.endUtc };
   }
 
   async function onchainBooking(bookingId) {
     const booking = await reader.bookings(bookingId);
     return { payer: booking.payer, startAt: Number(booking.startAt), videoSeconds: Number(booking.videoSeconds),
-      amount: booking.amount, videoHash: booking.videoHash, status: BigInt(booking.status) };
+      amount: booking.amount, videoHash: booking.videoHash, status: BigInt(booking.status),
+      unitPrice: pricingVersion === 2 ? Number(booking.unitPrice) : WATCH_PARTY_UNIT_PRICE_UNITS };
   }
 
   /** Called by the listener after paying. Idempotent; a slot lost to someone faster is refunded at once. */
@@ -123,12 +145,21 @@ export function createWatchPartyBookings({ escrowAddress, provider, signer, rest
       if (!video || hashText(watchPartyVideoKey(video)) !== booked.args.videoHash) throw badRequest('The video does not match the payment.');
       const onchain = await onchainBooking(bookingId);
       if (onchain.status !== HELD) throw badRequest('This booking is no longer held.');
+      const expected = watchPartyPriceUnits(onchain.videoSeconds, pricingVersion, onchain.unitPrice);
+      if (expected === null || onchain.amount !== BigInt(expected) || onchain.amount !== booked.args.amount) {
+        throw badRequest('The booking price does not match this escrow version.');
+      }
       const startUtc = new Date(onchain.startAt * 1000).toISOString();
       const event = watchPartyBookingEvent({ bookingId, ...video, videoTitle: cleanTitle(videoTitle) || 'Watch party',
         videoSeconds: onchain.videoSeconds, startUtc });
       const record = { bookingId, eventId: event.id, payer: lower(onchain.payer), ...video, videoTitle: event.videoTitle,
         videoSeconds: onchain.videoSeconds, startUtc, endUtc: event.endUtc, amountUnits: onchain.amount.toString(),
+        escrowAddress, pricingVersion, ...(pricingVersion === 2 ? { unitPrice: onchain.unitPrice } : {}),
+        billableSeconds: pricingVersion === 2 ? watchPartyBillableSeconds(onchain.videoSeconds) : Math.ceil(onchain.videoSeconds / 300) * 300,
         bookingTx: txHash, status: 'booked', createdAt: new Date(now()).toISOString() };
+      Object.assign(event, { watchPartyPayment: { bookingId, payer: record.payer, escrowAddress,
+        pricingVersion, ...(pricingVersion === 2 ? { unitPrice: record.unitPrice } : {}),
+        billableSeconds: record.billableSeconds, amountUnits: record.amountUnits, bookingTx: txHash } });
       const schedule = await readySchedule();
       let events;
       try { events = withEvent(schedule, event, now()); } catch (error) {

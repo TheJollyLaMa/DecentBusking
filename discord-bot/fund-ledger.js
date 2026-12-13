@@ -2,6 +2,7 @@ import { Contract, Interface, id } from 'ethers';
 import { DEVERT_QUEUE_ABI, devertQueueAbi } from '../js/devert-queue.mjs';
 import { BASE_USDC_ADDRESS, configuredSettlementFunds } from '../js/settlement-funds.mjs';
 import { normalizeKnownAddress } from '../js/known-addresses.mjs';
+import { WATCH_PARTY_ESCROW_ABI, WATCH_PARTY_LEGACY_ESCROW, watchPartyEscrowAbi } from '../js/watch-party-booking.mjs';
 
 const FUND_EVENT_ABI = [
   'event FundFunded(bytes32 indexed fundId, address indexed asset, address indexed funder, uint256 amount)',
@@ -16,6 +17,8 @@ const campaignInterface = new Interface([
 const CAMPAIGN_TOPIC = campaignInterface.getEvent('CampaignCreated').topicHash;
 const paidAdvertInterface = new Interface(DEVERT_QUEUE_ABI);
 const PAID_AD_TOPIC = paidAdvertInterface.getEvent('AdFulfilled').topicHash;
+const watchPartyInterface = new Interface(WATCH_PARTY_ESCROW_ABI);
+const WATCH_PARTY_SETTLED_TOPIC = watchPartyInterface.getEvent('WatchPartySettled').topicHash;
 
 function normalizeAddress(value) {
   return String(value || '').toLowerCase();
@@ -64,6 +67,10 @@ export function createFundLedger({
   const txCache = new Map();
   const receiptCache = new Map();
   const paidAdAddress = normalizeAddress(config.devertQueueContractAddress);
+  const watchPartyAddresses = new Set([WATCH_PARTY_LEGACY_ESCROW,
+    normalizeAddress(config.watchPartyEscrowAddress)].filter(Boolean));
+  const watchPartyReaders = new Map([...watchPartyAddresses].map(address =>
+    [address, new Contract(address, watchPartyEscrowAbi(address === WATCH_PARTY_LEGACY_ESCROW ? 1 : config.watchPartyPricingVersion), provider)]));
   const paidAdQueues = new Map();
   const legacyAdAddress = '0x9ebf98367319e6c8b15b5517d808ccfeb3ddda61';
   paidAdQueues.set(legacyAdAddress, new Contract(legacyAdAddress, devertQueueAbi(1), provider));
@@ -110,6 +117,50 @@ export function createFundLedger({
     const funder = normalizeAddress(entry.funder);
     const txHash = normalizeAddress(entry.txHash);
     const amount = toBigIntString(entry.amountUnits);
+    if (watchPartyAddresses.has(funder)) {
+      const base = { ...entry, slug: fund.slug, label: fund.label, description: fund.description,
+        kind: 'watch-party', attributionStatus: 'unavailable' };
+      delete base.originalPayer;
+      delete base.route;
+      delete base.bookingId;
+      try {
+        let receipt = receiptCache.get(txHash);
+        if (!receipt) {
+          receipt = await provider.getTransactionReceipt(txHash);
+          if (receipt?.status !== 1) return base;
+          receiptCache.set(txHash, receipt);
+        }
+        const position = item => Number(item.index ?? item.logIndex);
+        const settlements = receipt.logs.filter(item => normalizeAddress(item.address) === funder &&
+          item.topics[0] === WATCH_PARTY_SETTLED_TOPIC).sort((a, b) => position(a) - position(b));
+        const settlement = settlements.find(item => position(item) > entry.logIndex);
+        if (!settlement) return base;
+        const previous = settlements.filter(item => position(item) < position(settlement)).at(-1);
+        const deposits = receipt.logs.filter(item => normalizeAddress(item.address) === routerAddress &&
+          item.topics[0] === FUNDED_TOPIC && position(item) > (previous ? position(previous) : -1) &&
+          position(item) < position(settlement)).map(item => ({ index: position(item), args: eventInterface.parseLog(item).args }))
+          .filter(item => normalizeAddress(item.args.funder) === funder);
+        const { args } = watchPartyInterface.parseLog(settlement);
+        const expected = new Map([[normalizeAddress(id('dbusk-playback')), args.playback],
+          [normalizeAddress(id('dbusk-top10')), args.topTen]]);
+        if (deposits.length !== [...expected.values()].filter(value => value > 0n).length ||
+            !deposits.some(item => item.index === entry.logIndex && normalizeAddress(item.args.fundId) === fundId &&
+              item.args.amount.toString() === amount) ||
+            [...expected].some(([key, units]) => {
+              const matches = deposits.filter(item => normalizeAddress(item.args.fundId) === key &&
+                normalizeAddress(item.args.asset) === normalizeAddress(asset.address) && item.args.amount === units);
+              return matches.length !== (units > 0n ? 1 : 0);
+            })) return base;
+        const booking = await watchPartyReaders.get(funder).bookings(args.bookingId, { blockTag: entry.blockNumber });
+        if (BigInt(booking.status) !== 2n || booking.amount !== args.playback + args.topTen + args.refunded ||
+            !/^0x[0-9a-f]{40}$/i.test(booking.payer) || /^0x0{40}$/i.test(booking.payer)) return base;
+        return { ...base, attributionStatus: 'verified', originalPayer: booking.payer,
+          bookingId: args.bookingId, route: { payer: booking.payer, contract: entry.funder, fundId: entry.fundId, slug: fund.slug } };
+      } catch (error) {
+        log.warn?.(`[fund-ledger] Watch party attribution unavailable: ${txHash}:${entry.logIndex}`);
+        return base;
+      }
+    }
     const paidAdQueue = paidAdQueues.get(funder);
     if (paidAdQueue) {
       let receipt = receiptCache.get(txHash);
@@ -274,7 +325,8 @@ export function createFundLedger({
           djuke: readDjukeState ? await readDjukeState().catch(() => null) : null,
         };
         for (let index = 0; index < sources.length; index++) {
-          if (sources[index].kind === 'advert' && !sources[index].advertiser) {
+          if ((sources[index].kind === 'advert' && !sources[index].advertiser) ||
+              (watchPartyAddresses.has(normalizeAddress(sources[index].funder)) && sources[index].attributionStatus !== 'verified')) {
             const updated = await classifySource(sources[index], snapshots);
             if (JSON.stringify(updated) !== JSON.stringify(sources[index])) {
               sources[index] = updated;

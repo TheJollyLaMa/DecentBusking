@@ -1,10 +1,13 @@
 // Public paid watch parties: rules shared by the DMTv scheduler and the worker that signs and settles bookings.
-import { WATCH_PARTY_TYPE, watchPartyEndUtc, watchPartyVideoFields, watchPartyVideoKey } from './watch-party-plan.mjs';
+import { WATCH_PARTY_TYPE, watchPartyEndUtc, watchPartyVideoFields, watchPartyVideoKey, validWatchPartyRate } from './watch-party-plan.mjs';
 
-export { watchPartyVideoKey };
+export { watchPartyVideoKey, validWatchPartyRate };
 
 export const WATCH_PARTY_UNIT_SECONDS = 300;
 export const WATCH_PARTY_UNIT_PRICE_UNITS = 1_000_000;
+export const WATCH_PARTY_BILLING_SECONDS = 10;
+export const WATCH_PARTY_MIN_BILLABLE_SECONDS = 180;
+export const WATCH_PARTY_LEGACY_ESCROW = '0x0b8d553157cce9ccc596f9433d72eb09c23f092a';
 export const WATCH_PARTY_BOOKING_MAX_SECONDS = 2 * 60 * 60;
 // Videos this long must be booked well ahead, so a takeover never surprises the radio's regular listeners.
 export const WATCH_PARTY_LONG_VIDEO_SECONDS = 30 * 60;
@@ -15,32 +18,55 @@ export const WATCH_PARTY_HORIZON_MS = 14 * 24 * 60 * 60_000;
 export const WATCH_PARTY_HOLD_MS = 10 * 60_000;
 export const WATCH_PARTY_BOOKING_EVENT_PREFIX = 'watch-party-booking:';
 
-export const WATCH_PARTY_ESCROW_ABI = [
+const escrowCommonAbi = [
   'function paused() view returns(bool)',
   'function worker() view returns(address)',
   'function paymentToken() view returns(address)',
-  'function priceFor(uint256) pure returns(uint256)',
+  'function priceFor(uint256) view returns(uint256)',
+  'function pricingVersion() view returns(uint256)',
   'function heldBookings() view returns(bytes32[])',
-  'function bookings(bytes32) view returns(address payer,uint64 startAt,uint32 videoSeconds,uint96 amount,bytes32 videoHash,uint8 status)',
-  'function book(bytes32,bytes32,uint64,uint32,uint256,bytes)',
   'function settle(bytes32,uint32)',
   'function refund(bytes32)',
   'event WatchPartyBooked(bytes32 indexed bookingId,address indexed payer,bytes32 indexed videoHash,uint64 startAt,uint32 videoSeconds,uint256 amount)',
   'event WatchPartySettled(bytes32 indexed bookingId,uint32 playedSeconds,uint256 playback,uint256 topTen,uint256 refunded)',
   'event WatchPartyRefunded(bytes32 indexed bookingId,address indexed payer,address indexed by,uint256 amount)',
 ];
-export const WATCH_PARTY_BOOKING_TYPES = { WatchPartyBooking: [
+const bookingFields = 'address payer,uint64 startAt,uint32 videoSeconds,uint96 amount,bytes32 videoHash,uint8 status';
+export const WATCH_PARTY_ESCROW_ABI = [...escrowCommonAbi,
+  `function bookings(bytes32) view returns(${bookingFields})`,
+  'function book(bytes32,bytes32,uint64,uint32,uint256,bytes)',
+];
+export const WATCH_PARTY_V2_ESCROW_ABI = [...escrowCommonAbi,
+  `function bookings(bytes32) view returns(${bookingFields},uint32 unitPrice)`,
+  'function book(bytes32,bytes32,uint64,uint32,uint32,uint256,bytes)',
+  'function owner() view returns(address)',
+  'function unitPrice() view returns(uint32)',
+  'function setUnitPrice(uint32)',
+];
+export const watchPartyEscrowAbi = version => version === 2 ? WATCH_PARTY_V2_ESCROW_ABI : WATCH_PARTY_ESCROW_ABI;
+const bookingTypeFields = [
   { name: 'payer', type: 'address' }, { name: 'bookingId', type: 'bytes32' }, { name: 'videoHash', type: 'bytes32' },
-  { name: 'startAt', type: 'uint64' }, { name: 'videoSeconds', type: 'uint32' }, { name: 'deadline', type: 'uint256' },
+  { name: 'startAt', type: 'uint64' }, { name: 'videoSeconds', type: 'uint32' },
+];
+export const WATCH_PARTY_BOOKING_TYPES = { WatchPartyBooking: [...bookingTypeFields, { name: 'deadline', type: 'uint256' }] };
+export const WATCH_PARTY_V2_BOOKING_TYPES = { WatchPartyBooking: [
+  ...bookingTypeFields, { name: 'unitPrice', type: 'uint32' }, { name: 'deadline', type: 'uint256' },
 ] };
-export const watchPartyBookingDomain = verifyingContract => ({
-  name: 'DecentBuskingWatchParty', version: '1', chainId: 8453, verifyingContract,
+export const watchPartyBookingDomain = (verifyingContract, pricingVersion = 1) => ({
+  name: 'DecentBuskingWatchParty', version: String(pricingVersion), chainId: 8453, verifyingContract,
 });
 
-export function watchPartyPriceUnits(videoSeconds) {
+export function watchPartyBillableSeconds(videoSeconds) {
+  return Math.max(WATCH_PARTY_MIN_BILLABLE_SECONDS,
+    Math.ceil(videoSeconds / WATCH_PARTY_BILLING_SECONDS) * WATCH_PARTY_BILLING_SECONDS);
+}
+
+export function watchPartyPriceUnits(videoSeconds, pricingVersion = 2, unitPrice = WATCH_PARTY_UNIT_PRICE_UNITS) {
   const seconds = Number(videoSeconds);
   if (!Number.isInteger(seconds) || seconds < 1 || seconds > WATCH_PARTY_BOOKING_MAX_SECONDS) return null;
-  return Math.ceil(seconds / WATCH_PARTY_UNIT_SECONDS) * WATCH_PARTY_UNIT_PRICE_UNITS;
+  if (pricingVersion === 1) return Math.ceil(seconds / WATCH_PARTY_UNIT_SECONDS) * WATCH_PARTY_UNIT_PRICE_UNITS;
+  if (pricingVersion !== 2 || !validWatchPartyRate(unitPrice)) return null;
+  return Math.ceil(watchPartyBillableSeconds(seconds) * unitPrice / WATCH_PARTY_UNIT_SECONDS);
 }
 
 export function earliestWatchPartyStart(videoSeconds, now = Date.now()) {

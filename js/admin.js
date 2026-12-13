@@ -21,6 +21,8 @@ import { renderAdminRadioAnnouncements, requestRadioAnnouncement } from './admin
 import { removeDevertCampaign } from './devert-campaigns.mjs';
 import { renderWallet } from './wallet-label.mjs';
 import { renderCreatorSplitPie } from './creator-split-pie.mjs?v=20261123-split-admin-pies';
+import { WATCH_PARTY_V2_ESCROW_ABI, validWatchPartyRate } from './watch-party-booking.mjs';
+import { ensureBaseNetwork } from './base-chain.mjs';
 
 const ROLE_GRANT_ABI = [
   'function DEFAULT_ADMIN_ROLE() view returns (bytes32)',
@@ -58,6 +60,8 @@ let _radioSchedule = null;
 let _programmingCalendar = null;
 let _openRadioAnnouncement = null;
 let _walletCheckId = 0;
+let _watchPartyRateEscrow = null;
+let _watchPartyRateSaving = false;
 const _artworkPreviewUrls = new Map();
 const _artworkPreviewGenerations = new Map();
 let _artworkPreviewId = 0;
@@ -111,7 +115,9 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   document.getElementById('admin-devert-refresh')?.addEventListener('click', _loadDevertCampaigns);
   _mintMoreBtn?.addEventListener('click', () => _loadMintQueue({ reset: false }));
-  document.getElementById('admin-radio-schedule-refresh')?.addEventListener('click', _loadRadioSchedule);
+  document.getElementById('admin-radio-schedule-refresh')?.addEventListener('click',
+    () => Promise.all([_loadRadioSchedule(), _loadWatchPartyRate()]));
+  document.getElementById('admin-watch-party-rate')?.addEventListener('submit', _saveWatchPartyRate);
   document.getElementById('admin-radio-event-reset')?.addEventListener('click', _resetRadioScheduleForm);
   _radioWeeklyForm?.addEventListener('submit', _saveRadioWeeklySchedule);
   _radioScheduleForm?.addEventListener('submit', _saveRadioScheduleEvent);
@@ -239,7 +245,7 @@ async function _connectWallet() {
     _setStatus('');
     if (_radioOpen) {
       _radioScheduleSection?.classList.remove('hidden');
-      await _loadRadioSchedule();
+      await Promise.all([_loadRadioSchedule(), _loadWatchPartyRate()]);
       return;
     }
     document.getElementById('admin-connected-role')?.removeAttribute('hidden');
@@ -257,6 +263,10 @@ function _resetAdminWallet() {
   clearMintQueueAuthorization();
   _adminSigner = null;
   _adminAddress = null;
+  _watchPartyRateEscrow = null;
+  _watchPartyRateSaving = false;
+  const rateForm = document.getElementById('admin-watch-party-rate');
+  if (rateForm) rateForm.hidden = true;
   _mintQueue = [];
   _mintQueueOffset = 0;
   _mintQueueNextOffset = null;
@@ -376,6 +386,88 @@ async function _loadRadioSchedule() {
     if (weeklyButton) weeklyButton.disabled = payload.ready !== true;
   } catch (error) {
     if (checkId === _walletCheckId) _setRadioScheduleStatus(`❌ ${error.message}`, true);
+  }
+}
+
+function _showWatchPartyRateStatus(text, error = false) {
+  const status = document.getElementById('admin-watch-party-rate-status');
+  status.textContent = text;
+  status.classList.toggle('error', error);
+}
+
+async function _loadWatchPartyRate() {
+  const form = document.getElementById('admin-watch-party-rate');
+  const cfg = window.DecentConfig;
+  const address = cfg?.watchPartyEscrowAddress;
+  const signer = _adminSigner;
+  const checkId = _walletCheckId;
+  if (!form || !_radioOpen || !signer || !/^0x[0-9a-f]{40}$/i.test(address || '') || _watchPartyRateSaving) return;
+  const field = document.getElementById('admin-watch-party-rate-units');
+  const save = document.getElementById('admin-watch-party-rate-save');
+  _watchPartyRateEscrow = null;
+  form.hidden = false;
+  field.disabled = save.disabled = true;
+  field.value = '';
+  _showWatchPartyRateStatus('Reading the active Base escrow…');
+  try {
+    const response = await fetch(`${cfg.ipfsUploadServiceUrl.replace(/\/$/, '')}/api/watch-party/bookings`, { cache: 'no-store' });
+    const data = await response.json();
+    if (checkId !== _walletCheckId) return;
+    if (!response.ok) throw new Error(data.error || 'Watch party pricing unavailable');
+    if (data.escrowAddress?.toLowerCase() !== address.toLowerCase()) throw new Error('The site and worker are not on the same escrow yet.');
+    if (data.pricingVersion !== 2) {
+      _showWatchPartyRateStatus('The current escrow has a fixed rate. Editing opens after the escrow upgrade.');
+      return;
+    }
+    const escrow = new ethers.Contract(address, WATCH_PARTY_V2_ESCROW_ABI, signer);
+    const [owner, rate, version] = await Promise.all([escrow.owner(), escrow.unitPrice(), escrow.pricingVersion()]);
+    if (checkId !== _walletCheckId) return;
+    if (Number(version) !== 2 || !validWatchPartyRate(Number(rate))) throw new Error('Could not verify the active escrow price.');
+    field.value = ethers.formatUnits(rate, 6);
+    if (owner.toLowerCase() !== _adminAddress.toLowerCase()) {
+      _showWatchPartyRateStatus('Only the escrow owner can change this rate.');
+      return;
+    }
+    _watchPartyRateEscrow = escrow;
+    field.disabled = save.disabled = false;
+    _showWatchPartyRateStatus('Changes apply only to new bookings.');
+  } catch (error) {
+    if (checkId === _walletCheckId) _showWatchPartyRateStatus(error.shortMessage || error.message, true);
+  }
+}
+
+async function _saveWatchPartyRate(event) {
+  event.preventDefault();
+  const escrow = _watchPartyRateEscrow;
+  const signer = _adminSigner;
+  const checkId = _walletCheckId;
+  if (!_radioOpen || !escrow || !signer || _watchPartyRateSaving) return;
+  const field = document.getElementById('admin-watch-party-rate-units');
+  const save = document.getElementById('admin-watch-party-rate-save');
+  _watchPartyRateSaving = field.disabled = save.disabled = true;
+  try {
+    const text = field.value.trim();
+    if (!/^(?:\d{1,4}(?:\.\d{1,6})?|\.\d{1,6})$/.test(text)) throw new Error('Enter a positive USDC rate with up to six decimals.');
+    const rate = ethers.parseUnits(text, 6);
+    if (!validWatchPartyRate(Number(rate))) throw new Error('Enter a rate from 0.000001 to 4294.967295 USDC.');
+    await ensureBaseNetwork(signer.provider);
+    const previous = await escrow.unitPrice();
+    if (checkId !== _walletCheckId || signer !== _adminSigner) return;
+    if (rate === previous) { _showWatchPartyRateStatus('That rate is already active.'); return; }
+    _showWatchPartyRateStatus('Confirm the rate update in your wallet.');
+    const tx = await escrow.setUnitPrice(rate);
+    if (checkId === _walletCheckId) _showWatchPartyRateStatus('Waiting for Base confirmation…');
+    const receipt = await tx.wait();
+    if (receipt?.status !== 1) throw new Error('Price update did not confirm.');
+    const confirmed = await escrow.unitPrice({ blockTag: receipt.blockNumber });
+    if (confirmed !== rate) throw new Error('The new rate could not be confirmed. Refresh before retrying.');
+    if (checkId !== _walletCheckId) return;
+    field.value = ethers.formatUnits(confirmed, 6);
+    _showWatchPartyRateStatus(`New bookings: ${field.value} USDC per 5 minutes.`);
+  } catch (error) {
+    if (checkId === _walletCheckId) _showWatchPartyRateStatus(error.shortMessage || error.message, true);
+  } finally {
+    if (checkId === _walletCheckId) _watchPartyRateSaving = field.disabled = save.disabled = false;
   }
 }
 

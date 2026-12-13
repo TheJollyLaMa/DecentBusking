@@ -1,12 +1,13 @@
-// Public watchParty scheduler: drop a YouTube or Internet Archive link on a free slot, pay $1 per 5 minutes, and the radio hands over.
+// Public watchParty scheduler: drop a video link on a free slot and pay the current Base USDC rate.
 import { ensureBaseNetwork, approvalNotice, waitForAllowance } from './base-chain.mjs';
 import { BASE_USDC_ADDRESS } from './settlement-funds.mjs';
 import { watchPartyVideo, watchPartyVideoKey, watchPartyEndUtc } from './watch-party-plan.mjs';
 import { formatVideoLength, parseVideoLength, youtubeDurationFromPlayer, droppedYoutubeLink, archiveVideoInfo, watchPartyThumbnail,
   watchPartyVideoLink } from './youtube-video.mjs';
 import {
-  WATCH_PARTY_ESCROW_ABI, WATCH_PARTY_BOOKING_MAX_SECONDS, WATCH_PARTY_HORIZON_MS, WATCH_PARTY_SLOT_STEP_MS, WATCH_PARTY_UNIT_SECONDS,
+  WATCH_PARTY_BOOKING_MAX_SECONDS, WATCH_PARTY_HORIZON_MS, WATCH_PARTY_SLOT_STEP_MS, WATCH_PARTY_UNIT_SECONDS,
   watchPartyPriceUnits, watchPartySlotStarts, watchPartyQuickStarts, watchPartyBookingRuleError, watchPartyNextStart,
+  validWatchPartyRate, watchPartyEscrowAbi,
 } from './watch-party-booking.mjs';
 
 const USDC_ABI = ['function allowance(address,address) view returns(uint256)', 'function approve(address,uint256) returns(bool)',
@@ -25,7 +26,8 @@ function node(tag, text, className) {
   if (className) element.className = className;
   return element;
 }
-const dollars = units => `$${(Number(units) / 1e6).toFixed(0)}`;
+export const watchPartyDollars = units => `$${(Number(units) / 1e6).toFixed(6).replace(/\.?0+$/, '')}`;
+const dollars = watchPartyDollars;
 
 export function initWatchPartyScheduler({ button, base, escrowAddress }) {
   if (!button || !base || !/^0x[0-9a-f]{40}$/i.test(escrowAddress || '')) return;
@@ -35,6 +37,8 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
   document.body.append(dialog);
 
   let state = null;
+  const priceUnits = seconds => state?.pricingVersion === 2 && !validWatchPartyRate(state.unitPrice)
+    ? null : watchPartyPriceUnits(seconds, state?.pricingVersion ?? 1, state?.unitPrice);
   let video = null;
   let page = 0;
   let chosen = null;
@@ -58,11 +62,12 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
 
   const info = node('div', undefined, 'wps-popup');
   info.hidden = true;
+  const pricingInfo = node('p', '💵 Legacy pricing: $1 per started 5 minutes, up to 2 hours.');
+  info.append(pricingInfo);
   for (const [icon, text] of [
-    ['💵', '$1 for every 5 minutes of video, up to 2 hours.'],
     ['🏛️', 'YouTube links, or public-domain films and clips from archive.org.'],
     ['🎵', 'The song on air finishes, then your video plays for everyone. Videos over 10 minutes get one commercial before and after.'],
-    ['↩️', 'If the party is cut short, you get back the part that did not play. Cancelled parties are refunded in full.'],
+    ['↩️', 'Aired time is charged at your booked pricing rules; the rest is refunded. Cancelled parties are refunded in full.'],
     ['🔟', 'After the party, half goes to the Top 10 fund and half to the Playback fund.'],
     ['🕛', 'Videos of 30 minutes or more need 12 hours notice. Book up to 14 days ahead.'],
   ]) info.append(node('p', `${icon} ${text}`));
@@ -300,7 +305,7 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
     } else if (!pickStillFree()) chosen = null;
     renderSoon();
     renderWeek();
-    const units = seconds() ? watchPartyPriceUnits(seconds()) : null;
+    const units = seconds() ? priceUnits(seconds()) : null;
     stepItems[0].classList.toggle('done', Boolean(video && seconds()));
     stepItems[1].classList.toggle('done', Boolean(chosen));
     const ready = Boolean(video && units && chosen && state?.enabled && !busy);
@@ -316,10 +321,11 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
     if (!video) return;
     thumb.src = watchPartyThumbnail(video);
     cardTitle.textContent = video.title || (video.archiveId ? 'Internet Archive video' : 'YouTube video');
-    const units = seconds() ? watchPartyPriceUnits(seconds()) : null;
+    const units = seconds() ? priceUnits(seconds()) : null;
     cardMeta.textContent = video.embeddable === false
       ? (video.archiveId ? '⛔ No playable video file in this item' : '⛔ This video cannot play on other sites')
-      : seconds() ? `⏱ ${formatVideoLength(seconds())} · ${units ? dollars(units) : 'over 2 hours'}` : '⏱ Enter the length';
+      : seconds() ? `⏱ ${formatVideoLength(seconds())} · ${units ? dollars(units)
+        : seconds() > WATCH_PARTY_BOOKING_MAX_SECONDS ? 'over 2 hours' : 'price unavailable'}` : '⏱ Enter the length';
     lengthInput.hidden = Boolean(seconds()) && !video.manualLength;
   }
 
@@ -389,6 +395,12 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'The scheduler is offline.');
       state = body;
+      pricingInfo.textContent = body.pricingVersion === 2
+        ? validWatchPartyRate(body.unitPrice)
+          ? `💵 ${dollars(body.unitPrice)} USDC per 5 minutes; 10-second billing increments, 3-minute minimum. Up to 2 hours.`
+          : '💵 Watch party pricing is unavailable.'
+        : '💵 Legacy pricing: $1 per started 5 minutes, up to 2 hours.';
+      showVideo();
       if (!quiet) scrollGrid = !chosen;
       if (!body.enabled) say('Watch party booking opens soon.');
     } catch (error) {
@@ -446,6 +458,10 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
 
   async function book() {
     if (busy || !video || !chosen) return;
+    const version = state?.pricingVersion ?? 1;
+    const unitPrice = state?.unitPrice;
+    const expectedAmount = priceUnits(seconds());
+    if (expectedAmount === null) { say('Watch party pricing is unavailable. Refresh and try again.', true); return; }
     if (chosenNext) chosen = nextStart()?.startUtc || chosen;
     busy = true;
     render();
@@ -460,17 +476,25 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
       const quote = await postJson('/api/watch-party/quote', { payer, youtubeId: video.youtubeId,
         archiveId: video.archiveId, archiveFile: video.archiveFile, videoTitle: video.title || 'Watch party', videoSeconds: seconds(), startUtc: chosen });
       const amount = BigInt(quote.amountUnits);
+      if (quote.escrowAddress?.toLowerCase() !== escrowAddress.toLowerCase() ||
+          amount !== BigInt(expectedAmount) || quote.pricingVersion !== version || (version === 2 && quote.unitPrice !== unitPrice)) {
+        throw new Error('Watch party pricing changed. Review the new price before paying.');
+      }
+      const escrow = new ethers.Contract(escrowAddress, watchPartyEscrowAbi(version), signer);
+      if (BigInt(await escrow.priceFor(quote.videoSeconds)) !== amount) throw new Error('The payment contract price changed; refresh before paying.');
       const usdc = new ethers.Contract(BASE_USDC_ADDRESS, USDC_ABI, signer);
       if (await usdc.balanceOf(payer) < amount) throw new Error(`You need ${dollars(amount)} USDC on Base.`);
       if (await usdc.allowance(payer, escrowAddress) < amount) {
-        say(`1/2 · ${approvalNotice(`${dollars(amount).slice(1)}.00`, { workerContribution: false })}`);
+        say(`1/2 · ${approvalNotice(dollars(amount).slice(1), { workerContribution: false })}`);
         const approval = await usdc.approve(escrowAddress, amount);
         await approval.wait();
         await waitForAllowance(usdc, payer, escrowAddress, amount);
       }
       say(`2/2 · Pay ${dollars(amount)} USDC to book.`);
-      const escrow = new ethers.Contract(escrowAddress, WATCH_PARTY_ESCROW_ABI, signer);
-      const tx = await escrow.book(quote.bookingId, quote.videoHash, quote.startAt, quote.videoSeconds, quote.deadline, quote.signature);
+      const terms = [quote.bookingId, quote.videoHash, quote.startAt, quote.videoSeconds];
+      const tx = version === 2
+        ? await escrow.book(...terms, unitPrice, quote.deadline, quote.signature)
+        : await escrow.book(...terms, quote.deadline, quote.signature);
       localStorage.setItem(PENDING_KEY, JSON.stringify({ txHash: tx.hash, youtubeId: quote.youtubeId,
         archiveId: quote.archiveId, archiveFile: quote.archiveFile, videoTitle: quote.videoTitle }));
       say('Confirming your payment…');
@@ -479,6 +503,7 @@ export function initWatchPartyScheduler({ button, base, escrowAddress }) {
       chosenNext = false;
       await refresh();
     } catch (error) {
+      await refresh({ quiet: true });
       say(error.shortMessage || error.reason || error.message, true);
     } finally {
       busy = false;

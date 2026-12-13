@@ -9,6 +9,8 @@ export const WATCH_PARTY_SLACK_MS = 15 * 60_000;
 // How long a phase waits for a commercial before moving on without one.
 export const WATCH_PARTY_AD_WAIT_MS = 45_000;
 export const WATCH_PARTY_AD_MIN_SECONDS = 10 * 60;
+export const WATCH_PARTY_MAX_UNIT_PRICE = 0xffffffff;
+export const validWatchPartyRate = units => Number.isInteger(units) && units > 0 && units <= WATCH_PARTY_MAX_UNIT_PRICE;
 export const watchPartyHasAds = event => Number(event?.videoSeconds) > WATCH_PARTY_AD_MIN_SECONDS;
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 
@@ -84,7 +86,23 @@ export function normalizeWatchPartyFields(event) {
   const videoTitle = String(event.videoTitle || '').trim();
   if (!video || !Number.isInteger(videoSeconds) || videoSeconds < 1 || videoSeconds > WATCH_PARTY_MAX_VIDEO_SECONDS ||
     !videoTitle || videoTitle.length > 200) throw new Error('Invalid watch party video');
-  return { ...video, videoTitle, videoSeconds };
+  let watchPartyPayment;
+  if (event.watchPartyPayment !== undefined) {
+    const payment = event.watchPartyPayment;
+    if (!payment || !/^0x[0-9a-f]{64}$/i.test(payment.bookingId || '') ||
+        !/^0x[0-9a-f]{64}$/i.test(payment.bookingTx || '') ||
+        !/^0x[0-9a-f]{40}$/i.test(payment.payer || '') ||
+        !/^0x[0-9a-f]{40}$/i.test(payment.escrowAddress || '') ||
+        ![1, 2].includes(payment.pricingVersion) ||
+        (payment.pricingVersion === 2 && !validWatchPartyRate(payment.unitPrice)) ||
+        !Number.isInteger(payment.billableSeconds) ||
+        payment.billableSeconds < videoSeconds || payment.billableSeconds > WATCH_PARTY_MAX_VIDEO_SECONDS ||
+        !/^[1-9][0-9]*$/.test(payment.amountUnits || '')) throw new Error('Invalid watch party payment metadata');
+    const { bookingId, bookingTx, payer, escrowAddress, pricingVersion, unitPrice, billableSeconds, amountUnits } = payment;
+    watchPartyPayment = { bookingId, bookingTx, payer, escrowAddress, pricingVersion,
+      ...(pricingVersion === 2 ? { unitPrice } : {}), billableSeconds, amountUnits };
+  }
+  return { ...video, videoTitle, videoSeconds, ...(watchPartyPayment ? { watchPartyPayment } : {}) };
 }
 
 const live = event => event?.type === WATCH_PARTY_TYPE && event.status !== 'cancelled';

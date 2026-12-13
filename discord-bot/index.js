@@ -1544,6 +1544,8 @@ async function main() {
     router: payflowRouter,
     config: { ...payrollAssets, devertContractAddress: process.env.DEVERT_CONTRACT_ADDRESS,
       devertQueueContractAddress: process.env.DEVERT_QUEUE_CONTRACT_ADDRESS,
+      watchPartyEscrowAddress: process.env.WATCH_PARTY_ESCROW_ADDRESS,
+      watchPartyPricingVersion: Number(process.env.WATCH_PARTY_PRICING_VERSION || 1),
       devertQueueVersion: Number(process.env.DEVERT_QUEUE_VERSION || 1) },
     getWeeklyPayflow: () => payflow.getState(),
     readDevertState: () => readDevertState?.(),
@@ -2202,6 +2204,7 @@ async function main() {
   const watchPartyBookings = watchPartyBookingStore ? (() => {
     const provider = getRpcRouter().provider('critical', 'watch-party-escrow');
     return createWatchPartyBookings({ escrowAddress: watchPartyEscrowAddress, provider,
+      pricingVersion: Number(process.env.WATCH_PARTY_PRICING_VERSION || 1),
       signer: process.env.WATCH_PARTY_BOOKINGS_ENABLED === 'true' && process.env.DJUKE_FULFILLER_PRIVATE_KEY
         ? workerSigning.wallet(process.env.DJUKE_FULFILLER_PRIVATE_KEY, provider) : null,
       restore: watchPartyBookingStore.restore, save: watchPartyBookingStore.save,
