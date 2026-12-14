@@ -397,6 +397,16 @@ test('the timeline stretches beats to their takes, continues recordings and plac
     [[10, 5], [20, 5], [30, 5]], 'with no readable gap they run over the recording rather than being cut off');
   assert.deepEqual(planCredits({ cards: three, from: 36, to: 40 }).map(c => [c.start, c.seconds]), [[34, 2], [36, 2], [38, 2]],
     'a short finale starts them early enough to finish');
+  const spans = [{ start: 10, end: 20, by: 'Jolly' }, { start: 20, end: 32, by: 'Vac' }, { start: 32, end: 40, by: 'Runway' }];
+  const aligned = planCredits({ from: 10, to: 40, spans,
+    cards: [{ role: 'visuals', name: 'Runway' }, { role: 'music & artwork', name: 'Vac (vac.eth)' }, { name: 'ElevenLabs' }, { name: 'Jolly' }] });
+  assert.deepEqual(aligned.map(c => [c.name, c.start, c.seconds]),
+    [['Jolly', 10, 5], ['Vac (vac.eth)', 20, 5], ['Runway', 32, 4], ['ElevenLabs', 36, 4]],
+    "each person's card shows over their own work; the AI marks keep off it, so they never read as its maker");
+  const tight = planCredits({ from: 10, to: 30, cards: [{ name: 'Runway' }, { name: 'Vac' }],
+    spans: [{ start: 10, end: 20, by: 'Jolly' }, { start: 20, end: 30, by: 'Vac', art: true }] });
+  assert.deepEqual(tight.map(c => [c.name, c.start]), [['Runway', 10], ['Vac', 20]],
+    "with no neutral moment an AI mark goes over a recording rather than over someone's picture");
   const framed = planTimeline({ beats, scenes: scenes.map(s => s.key === 'rec' ? { ...s, protectedDemo: true } : s) });
   const framedArgs = buildAdRenderArgs({ plan: framed, production, musicPath: '/m', scenePaths, framePath: '/forest.webp', out: '/o.mp4' });
   const frameInputs = framedArgs.flatMap((arg, i) => arg === '-i' && framedArgs[i + 1] === '/forest.webp' ? [framedArgs.slice(i - 6, i)] : []);
@@ -611,7 +621,7 @@ test('motion moves between credited images one paid segment at a time, resumes, 
     draft = await s.command({ action: 'render', id: draft.id, draft: { revision: `pass ${i}` } });
   }
   const job = rendered[0];
-  assert.deepEqual(job.backdrop, { path: join(dir, draft.motion.file), seconds: 23.9 });
+  assert.deepEqual([job.backdrop.path, job.backdrop.seconds, job.backdrop.seeds.length], [join(dir, draft.motion.file), 23.9, 4]);
   assert.deepEqual(job.scenes.filter(x => x.kind === 'backdrop').map(x => draft.beats.findIndex(b => b.id === x.beat)), [1, 0, 2, 3],
     'the empty opening, finale and outro play the journey, and so does a still whose image is on the camera path');
   assert.deepEqual(job.scenes.filter(x => x.protectedDemo).map(x => [x.key, x.plain]), [[seeds[1], true]]);

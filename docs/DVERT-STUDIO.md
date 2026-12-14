@@ -142,6 +142,7 @@ Costs are shown before anything paid runs. Nothing paid runs without your click 
 | The screen recording looked like a square overlay | 🖥 recordings blend into the backdrop at the edges and in dark areas |
 | Credits covered the title; credits looked boxy | Credits start at the finale, in a style that suits the ad |
 | The credits ticker showed only its tail | Each credit is its own title card, timed to fit, lit by the scene behind it |
+| An AI credit over an artist's picture looked like the AI made it | A person's card shows over their own work; ElevenLabs and Runway cards keep off people's pictures |
 | Narration fell behind the screen recording | A recording slows down while its line is read, so the next line starts on its own step |
 | Opening and finale stills stayed frozen | A still whose image is on the camera path plays the moving backdrop |
 | Song competed with the voice | The song stays quiet under the voice and swells after the last line |

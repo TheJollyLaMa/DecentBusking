@@ -30,7 +30,7 @@ export const FINALE_SONG = 10;
 const HOOK_GAP = 0.4;
 const LOOP_SEAM = 1;
 /** Changes when the renderer's look or mix changes, so earlier cuts show as needing a re-render. */
-export const RENDER_STYLE = 3;
+export const RENDER_STYLE = 4;
 // The Canopy tutorial was captured with Playwright's action captions in its top band. Its local-demo label sits
 // in the bottom-left corner (about 1–29 % across, 94–98 % down) and stays fully opaque.
 const DEMO_CAPTION_BAND = 0.065;
@@ -75,37 +75,69 @@ export function creditCards(text, width = 38) {
   return cards;
 }
 
+const CREDIT_ROBOT = /^(elevenlabs|runway)\b/i;
+
 /**
  * Gives every card its own moment between `from` and `to`, outside the `blocked` stretches (screen recordings).
- * When those gaps are too short for a readable hold, the cards run over the recordings instead of being cut off.
+ * `spans` say whose work is on screen when ({ start, end, by, art }): a person's card shows over their own work, and an
+ * AI tool's card keeps off work a person made (their pictures first of all: `art`), so it never reads as the maker
+ * of someone's art. When the open time
+ * is too short for a readable hold, the cards run over the recordings instead of being cut off.
  */
-export function planCredits({ cards, from, to, blocked = [] }) {
+export function planCredits({ cards, from, to, blocked = [], spans = [] }) {
   if (!cards.length || to <= from) return [];
+  const cut = (windows, holes) => {
+    let out = windows;
+    for (const [a, b] of holes) out = out.flatMap(([start, end]) => b <= start || a >= end ? [[start, end]] : [[start, a], [b, end]]);
+    return out.filter(([start, end]) => end - start >= CREDIT_HOLD.min);
+  };
   // Cards are spread over the open time; one never stays longer than CREDIT_HOLD.max, so long finales get pauses between them.
-  const place = (windows, slot) => {
+  const place = (list, windows, slot) => {
     const out = [];
     for (const [start, end] of windows) {
-      for (let t = start; out.length < cards.length && end - t >= Math.min(slot, CREDIT_HOLD.max) - 0.001; t += slot) {
-        out.push({ ...cards[out.length], start: n(t), seconds: n(Math.min(slot, CREDIT_HOLD.max)) });
+      for (let t = start; out.length < list.length && end - t >= Math.min(slot, CREDIT_HOLD.max) - 0.001; t += slot) {
+        out.push({ ...list[out.length], start: n(t), seconds: n(Math.min(slot, CREDIT_HOLD.max)) });
       }
     }
     return out;
   };
-  let windows = [];
-  let at = from;
-  for (const [start, end] of [...blocked].sort((a, b) => a[0] - b[0])) {
-    if (start > at) windows.push([at, Math.min(start, to)]);
-    at = Math.max(at, end);
+  const fill = (list, windows) => {
+    const open = windows.reduce((sum, [start, end]) => sum + end - start, 0);
+    for (let slot = open / list.length; slot >= CREDIT_HOLD.min; slot *= 0.95) {
+      const placed = place(list, windows, slot);
+      if (placed.length === list.length) return placed;
+    }
+    return null;
+  };
+  const open = cut([[from, to]], blocked);
+  const placed = [];
+  const put = (list, ...choices) => {
+    for (const windows of choices) {
+      const out = fill(list, cut(windows, placed.map(card => [card.start, card.start + card.seconds])));
+      if (out) return placed.push(...out);
+    }
+    return 0;
+  };
+  const within = holes => open.flatMap(([start, end]) => holes.map(([a, b]) => [Math.max(start, a), Math.min(end, b)]));
+  const owned = spans.filter(span => span.by && !CREDIT_ROBOT.test(span.by));
+  const rest = [], groups = new Map();
+  for (const card of cards) {
+    const maker = !CREDIT_ROBOT.test(card.name) && owned.find(span => card.name.toLowerCase().includes(span.by.toLowerCase()))?.by;
+    if (maker) groups.set(maker, [...groups.get(maker) || [], card]);
+    else rest.push(card);
   }
-  if (at < to) windows.push([at, to]);
-  windows = windows.filter(([start, end]) => end - start >= CREDIT_HOLD.min);
-  const open = windows.reduce((sum, [start, end]) => sum + end - start, 0);
-  for (let slot = open / cards.length; slot >= CREDIT_HOLD.min; slot *= 0.95) {
-    const placed = place(windows, slot);
-    if (placed.length === cards.length) return placed;
+  let ok = true;
+  for (const [maker, list] of groups) {
+    if (!put(list, within(owned.filter(span => span.by === maker).map(span => [span.start, span.end])))) rest.push(...list);
   }
+  const others = cut(open, owned.map(span => [span.start, span.end]));
+  const offArt = cut(open, owned.filter(span => span.art).map(span => [span.start, span.end]));
+  const robots = rest.filter(card => CREDIT_ROBOT.test(card.name)), people = rest.filter(card => !CREDIT_ROBOT.test(card.name));
+  if (robots.length) ok &&= !!put(robots, others, offArt, open);
+  if (people.length) ok &&= !!put(people, others, offArt, open);
+  if (ok) return placed.sort((a, b) => a.start - b.start);
   const start = Math.max(0, Math.min(from, to - cards.length * CREDIT_HOLD.min));
-  return place([[start, to]], (to - start) / cards.length);
+  return place(cards, [[start, to]], (to - start) / cards.length);
 }
 
 /** Piecewise-linear level over time as an ffmpeg expression: [[t, level], ...] sorted by t. */
@@ -315,7 +347,17 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
     graph.push(`[${video}][logo${i}]overlay=x=${Math.round(W * 0.02) + i * (height + 12)}:y=H-${Math.round(H * 0.085)}:format=auto${shown}[brand${i}]`);
     video = `brand${i}`;
   });
-  const cards = planCredits({ cards: credits, from: creditFrom, to: n(D - 1.5),
+  // Whose work is on screen when. The moving backdrop is Runway's between images and each image maker's around their image.
+  const spans = clips.flatMap((clip, i) => {
+    const start = starts[i], end = n(start + clip.seconds);
+    const makers = backdrop?.seeds || [];
+    if (clip.scene.kind !== 'backdrop' || makers.length < 2) return [{ start, end, by: clip.scene.by || '', art: clip.scene.kind === 'image' }];
+    const move = backdrop.seconds * stretch / (makers.length - 1);
+    const edges = makers.flatMap((seed, k) => [[k * move - move * 0.35, seed.by || ''], [k * move + move * 0.35, 'Runway']]);
+    return edges.map(([at, by], k) => ({ start: n(Math.max(start, at)), end: n(Math.min(end, edges[k + 1]?.[0] ?? end)), by, art: true }))
+      .filter(span => span.end > span.start);
+  });
+  const cards = planCredits({ cards: credits, from: creditFrom, to: n(D - 1.5), spans,
     blocked: clearIntervals.map(text => text.match(/[\d.]+/g).map(Number)) });
   if (cards.length) {
     // Each credit is a title card in the lower third: it fades in, rises a little and sways, then makes room for the next.
@@ -526,7 +568,7 @@ export async function renderAdVideo({ production, musicCid, beats, scenes, fallb
     if (scene.kind !== 'backdrop') scenePaths[scene.key] ||= await local(scene);
   }
   const moving = backdrop && (plan.clips.some(c => c.scene.kind === 'backdrop' || c.scene.protectedDemo || c.scene.vision))
-    ? { path: await local(backdrop), seconds: backdrop.seconds } : null;
+    ? { path: await local(backdrop), seconds: backdrop.seconds, seeds: backdrop.seeds } : null;
   const musicPath = await cachedIpfs(musicCid, fetchImpl);
   const work = join(tmpdir(), `dvert-${process.pid}-${Date.now()}`);
   await mkdir(work, { recursive: true });

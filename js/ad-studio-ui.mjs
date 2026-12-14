@@ -1,10 +1,10 @@
 import { isAdminWallet } from './admin-access.mjs';
-import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261216-cards';
+import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261216-makers';
 import { VOICE_DELIVERIES, VOICE_READING } from './ad-voice-guide.mjs';
 import { openReadingRecorder } from './ad-reading-recorder.mjs';
-import { CANOPY_DEMO, CANOPY_FOREST, demoBeats, needsLockedTake } from './ad-canopy-cut.mjs?v=20261216-cards';
+import { CANOPY_DEMO, CANOPY_FOREST, demoBeats, needsLockedTake } from './ad-canopy-cut.mjs?v=20261216-makers';
 import { loadAdArtLibrary, matchAdArt } from './ad-art-library.mjs';
-import { mountProjectArt, pinProjectImage } from './ad-project-art-ui.mjs?v=20261216-cards';
+import { mountProjectArt, pinProjectImage } from './ad-project-art-ui.mjs?v=20261216-makers';
 import { MAX_AD_LINKS, normalizeAdLinks } from './ad-links.mjs';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
 import { submitMediaForApproval } from './mint-submission.js?v=20261213-ad-links';
@@ -111,7 +111,7 @@ function studioDialog() {
         <div class="ads-cues" data-credit-tools hidden>
           <label>Credits text ${i('Blank uses everyone above and the AI tools actually used. With no people yet, it shows the ad title and DVert Studio. Custom text changes the credits shown in the video, not the saved contributor records. Put • between credits; “role: name” shows the role above the name.')}
             <textarea data-cue="creditText" rows="2" maxlength="600"></textarea></label>
-          <label>Credits style ${i('From the finale on, each credit appears as its own title card, so none is cut off. Readable: plain white. Flourish: bold lettering lit by the scene behind it. Wild and Untamed: vine lettering lit by the scene, swaying more. New paintings also ask Runway for matching lettering (may be imperfect).')}
+          <label>Credits style ${i('From the finale on, each credit appears as its own title card, so none is cut off. A person’s card shows while their own work is on screen, and the ElevenLabs and Runway cards keep off pictures a person made. Readable: plain white. Flourish: bold lettering lit by the scene behind it. Wild and Untamed: vine lettering lit by the scene, swaying more. New paintings also ask Runway for matching lettering (may be imperfect).')}
             <select data-cue="creditStyle">${Object.entries(CREDIT_STYLES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select></label>
         </div>
         <div class="ads-credit-preview" data-credit-preview aria-label="Credit strip preview" hidden><span></span></div>

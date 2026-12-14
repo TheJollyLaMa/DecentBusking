@@ -166,7 +166,10 @@ last spoken line; a voiced finale stretches to keep at least 10 s of full song a
 For Wonderful, the starter cues are loop 0.3–6 s (birds only, before the guitar) and climax 56.4 s;
 older Canopy drafts still on the default cues are migrated once. From the finale on, each credit
 shows as its own title card in the lower third (role above name), timed to fit the time left and
-to wait out screen recordings, so the opening title stays clear and no credit is cut off. Flourish,
+to wait out screen recordings, so the opening title stays clear and no credit is cut off. A person's card shows while their own
+work is on screen (a scene they are credited for, or their image on the backdrop's camera path); the
+ElevenLabs and Runway cards go to neutral or Runway-made moments, then recordings, and over a person's
+picture only when nothing else is free. Flourish,
 Wild and Untamed letters are cut from the scene behind them with a soft dark halo; Readable is plain white. Empty credit text
 uses contributors, then the AI tools actually used, with a Studio/title fallback if no names exist.
 Optional provider marks are composed cleanly in the bottom-left corner, not hallucinated by Runway.
