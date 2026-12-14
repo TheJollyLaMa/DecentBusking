@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
 import { buildPosterAdminMessage } from './community-poster.js';
 import { buildAdStudioAdminMessage } from './ad-studio.js';
+import { MAX_READING_BYTES } from '../js/ad-voice-guide.mjs';
 import { normalizeAdCredits } from '../js/ad-credits.mjs';
 import { normalizeAdLinks } from '../js/ad-links.mjs';
 import { readFile } from 'node:fs/promises';
@@ -612,7 +613,7 @@ export function createWorkerRequestHandler({
         response.writeHead(uploadRoute ? 204 : (preflightOrigin ? 204 : 403), {
           ...(uploadRoute || preflightOrigin ? { 'access-control-allow-origin': preflightOrigin || origin || '*', vary: 'origin' } : {}),
           'access-control-allow-methods': 'GET, POST, OPTIONS',
-          'access-control-allow-headers': 'content-type, range',
+          'access-control-allow-headers': requestUrl.pathname.startsWith('/api/ad-studio/reading/') ? 'content-type, authorization' : 'content-type, range',
         });
         response.end();
         return;
@@ -1643,6 +1644,18 @@ export function createWorkerRequestHandler({
       }
       if (requestUrl.pathname.startsWith('/api/ad-studio')) {
         if (!adStudio) throw new Error('The DVert ad studio is not configured');
+        const readingMatch = /^\/api\/ad-studio\/reading\/([0-9a-f]{12})\/([0-9a-f]{6})\/(revoice-reading|lock-reading)\/([a-f0-9-]{36})$/.exec(requestUrl.pathname);
+        if (request.method === 'POST' && readingMatch) {
+          if (!corsOrigin) throw new Error('Origin is not allowed');
+          const session = ownerSession({ session: /^Bearer ([a-f0-9]{48})$/.exec(request.headers.authorization || '')?.[1] },
+            buildAdStudioAdminMessage, 'the DVert ad studio');
+          if (!session) return;
+          const [, id, beatId, action, requestId] = readingMatch;
+          const reading = { type: String(request.headers['content-type'] || '').split(';')[0], bytes: await readRawBody(request, MAX_READING_BYTES) };
+          const draft = await adStudio.command({ id, beatId, action, requestId, reading });
+          sendJson(response, 200, { draft, inbox: await adStudio.inbox() }, corsOrigin, 'no-store');
+          return;
+        }
         const mediaMatch = requestUrl.pathname.match(/^\/api\/ad-studio\/(?:audio|media)\/([0-9a-f]{12}-[0-9a-f]{8}\.(?:mp3|png|jpg|mp4|m4a))$/);
         if (request.method === 'GET' && mediaMatch) {
           const file = await adStudio.media(mediaMatch[1]);

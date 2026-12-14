@@ -68,7 +68,7 @@ test('the Canopy example is a storyboard DBusker can redraft whole or redirect l
   assert.equal(draft.scenes[0].beat, ids[0], 'pictures stay on their beat');
   const sent = JSON.parse(JSON.parse(calls.at(-1).init.body).input);
   assert.equal(sent.prompt, 'Invite listeners into Decent Canopy.');
-  assert.deepEqual(sent.beats[0].onScreen, ['DecentCanopy Supporter artwork']);
+  assert.deepEqual(sent.beats[0].onScreen, ['DecentCanopy ENS banner']);
 
   draft = await s.command({ action: 'voice', id: draft.id, beatId: 'all', voiceId: 'clonedvoice01' });
   const kept = draft.beats[2].take.file;
@@ -205,7 +205,7 @@ test('signed collaborator credits survive submission, the admin queue and both m
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const adCredits = normalizeAdCredits({ collaborators: STARTER_AD.collaborators, rolling: true });
-  const adLinks = [{ url: 'https://example.org/canopy', label: 'Canopy' }];
+  const adLinks = STARTER_AD.adLinks;
   const payload = { address: owner.address, origin: ORIGIN, issuedAt: new Date().toISOString(), title: 'Canopy in the wild',
     artist: 'Jolly & withinthevacuum', ipfsCid: STARTER_AD.music.cid, mediaType: 'video/mp4', filename: 'canopy.mp4',
     recipient: owner.address, isDevertAd: true, adCredits, adLinks };
@@ -263,13 +263,32 @@ test('ad website destinations are validated, persisted and matched to the exact 
   assert.equal(playingAdNft(null, [nft]), null);
 });
 
-test('only the owner wallet can open the ad studio', async t => {
+test('only an owner session can send a mic reading, re-voice one beat and lock a voice for the rest', { timeout: 20000 }, async t => {
   const { createWorkerRequestHandler } = await import('../discord-bot/ipfs-worker.js');
   const { buildAdStudioAdminMessage } = await import('../discord-bot/ad-studio.js');
-  const { s } = await studio(t);
+  const { s: initial, make, fetchImpl, calls, dir } = await studio(t);
+  await initial.ready;
+  const recorded = Buffer.from('OggSprivate-mic-sample');
+  const lockedId = 'recordedvoice01';
+  let verified = false, locks = 0, conversions = 0;
+  const s = make({ fetchImpl: async (url, init) => {
+    if (url.endsWith('/voices/add')) {
+      locks++;
+      assert.deepEqual(Buffer.from(await init.body.get('files').arrayBuffer()), recorded);
+      return json({ voice_id: lockedId, requires_verification: true });
+    }
+    if (url.endsWith(`/voices/${lockedId}`)) return json({ voice_id: lockedId, name: 'Locked voice', category: 'cloned',
+      voice_verification: { requires_verification: true, is_verified: verified } });
+    if (url.includes('/voice-changer/')) {
+      conversions++;
+      assert.deepEqual(Buffer.from(await init.body.get('audio').arrayBuffer()), recorded);
+      return new Response(MP3, { headers: { 'character-cost': '25' } });
+    }
+    return fetchImpl(url, init);
+  } });
   const server = http.createServer(createWorkerRequestHandler({ ownerWallet: owner.address, allowedOrigins: [ORIGIN], adStudio: s }));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise(resolve => server.close(resolve)));
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
   const url = `http://127.0.0.1:${server.address().port}/api/ad-studio`;
   const send = body => fetch(url, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const signed = async wallet => {
@@ -284,6 +303,35 @@ test('only the owner wallet can open the ad studio', async t => {
   assert.equal(opened.draft.music.name, 'Wonderful');
   const again = await (await send({ action: 'inbox', session: opened.session })).json();
   assert.equal(again.inbox.drafts.length, 1);
+  const { id, beats } = opened.draft;
+  await s.command({ action: 'save', id, draft: { production: { ...opened.draft.production,
+    voice: { ...opened.draft.production.voice, voiceId: 'clonedvoice01' } } } });
+  const requestId = 'a0b0c0d0-0101-4101-8101-010101010101';
+  const mic = (action, session = opened.session, body = recorded) => fetch(`${url}/reading/${id}/${beats[1].id}/${action}/${requestId}`, {
+    method: 'POST', headers: { origin: ORIGIN, authorization: `Bearer ${session}`, 'content-type': 'audio/ogg' }, body });
+  assert.equal((await mic('revoice-reading', 'invalid')).status, 401);
+  assert.notEqual((await mic('lock-reading', opened.session, Buffer.from('not audio'))).status, 200);
+  assert.equal(locks + conversions, 0);
+  const voiced = await (await mic('revoice-reading')).json();
+  assert.equal(voiced.draft.beats[1].take.fromReading, true);
+  assert.equal(voiced.draft.beats[1].take.contributor.name, 'TheJollyLaMa');
+  assert.equal(voiced.draft.spend.voiceCharacters, 25);
+  assert.equal(voiced.draft.beats.filter(b => b.take).length, 1);
+  assert.equal((await mic('revoice-reading')).status, 200);
+  const locked = await (await mic('lock-reading')).json();
+  assert.equal(locked.draft.readingVoice.verificationPending, true);
+  assert.equal(locked.draft.production.voice.voiceId, lockedId);
+  assert.equal((await mic('lock-reading')).status, 200);
+  assert.deepEqual([locks, conversions], [1, 1], 'retry does not buy a second take or create another clone');
+  await assert.rejects(s.command({ action: 'voice', id, beatId: 'all' }), /verification is pending/);
+  verified = true;
+  const done = await s.command({ action: 'voice', id, beatId: 'all' });
+  assert.equal(done.beats[1].take.file, voiced.draft.beats[1].take.file);
+  assert.ok(calls.filter(c => c.url.includes('/text-to-speech/')).every(c => c.url.includes(lockedId)));
+  assert.ok(done.beats.filter(b => b.line && b.id !== beats[1].id).every(b => b.take.voiceId === lockedId));
+  const fs = require('node:fs/promises');
+  for (const name of await fs.readdir(dir)) assert.equal((await fs.readFile(join(dir, name))).includes(recorded), false);
+  assert.equal((await make().inbox()).drafts[0].production.voice.voiceId, lockedId);
 });
 
 test('the timeline stretches beats to their takes, continues recordings and places posters to melt', async () => {
@@ -477,6 +525,47 @@ test('migration corrects only the known misattribution and retains the first ad 
   assert.equal(repaired.render.stale, true);
   assert.ok(repaired.collaborators[1].files.some(file => file.uri === withinArt));
   assert.equal((await make().inbox()).drafts[0].scenes.length, repaired.scenes.length, 'repair persists without another copy');
+});
+
+test('only legacy Canopy defaults migrate: CIDv0/v1, custom work, signed destinations and a one-time save', async t => {
+  const { s, dir, make } = await studio(t);
+  const { normalizeMediaCid } = await import('../discord-bot/media.js');
+  const cid = 'QmSrWH6EcmXsPfjfTa99G3D2xCqgXWSyLK6o5B1m7Smu3A';
+  const fresh = await s.command({ action: 'new', template: 'canopy' });
+  const banner = fresh.production.visualSeedUri, [site, supporter] = fresh.adLinks;
+  assert.equal(fresh.scenes[0].uri, banner);
+  assert.ok(fresh.collaborators[0].files.some(f => f.uri === banner));
+  assert.match(site.icon, /bafybeid7n2d6bnznsxqzqjfi6nsurs6wynes45oaedjnajpwuu3o7vxawm$/);
+  assert.ok(supporter.icon.endsWith(cid));
+  const old = structuredClone(fresh), label = 'DecentCanopy Supporter artwork';
+  delete old.template;
+  old.adLinks = [{ url: 'https://example.org/', label: 'My site' }];
+  Object.assign(old.scenes[0], { uri: `ipfs://${cid}`, label });
+  Object.assign(old.collaborators[0].files[1], { uri: `ipfs://${normalizeMediaCid(cid)}`, role: label });
+  old.production.visualSeedUri = old.collaborators[0].files[1].uri;
+  const custom = structuredClone(old), neutral = structuredClone(old);
+  custom.id = 'abcd12340001'; custom.production.visualSeedUri = custom.scenes[1].uri;
+  Object.assign(custom.scenes[0], { uri: custom.scenes[1].uri, label: 'Custom opening' });
+  custom.adLinks = Array.from({ length: 7 }, (_, n) => ({ url: `https://example.org/${n}`, label: `Page ${n}` }));
+  neutral.id = 'abcd12340002'; neutral.title = 'Different project with the same song';
+  neutral.scenes = [neutral.scenes[0]]; neutral.collaborators = [];
+  await writeFile(join(dir, 'state.json'), JSON.stringify({ schemaVersion: 3, drafts: {
+    [old.id]: old, [custom.id]: custom, [neutral.id]: neutral,
+  } }));
+  const restarted = make(), drafts = (await restarted.inbox()).drafts;
+  const repaired = drafts.find(d => d.id === old.id), kept = drafts.find(d => d.id === custom.id);
+  assert.equal(repaired.production.visualSeedUri, banner);
+  assert.equal(repaired.scenes[0].uri, banner);
+  assert.deepEqual(repaired.collaborators, fresh.collaborators);
+  assert.deepEqual(repaired.scenes.slice(1), old.scenes.slice(1));
+  assert.deepEqual(repaired.adLinks, [...old.adLinks, site, supporter]);
+  assert.equal(kept.production.visualSeedUri, custom.production.visualSeedUri);
+  assert.deepEqual(kept.scenes, custom.scenes);
+  assert.deepEqual(kept.collaborators, custom.collaborators);
+  assert.deepEqual(kept.adLinks, [...custom.adLinks, supporter], 'never displace a director’s existing links');
+  assert.deepEqual(drafts.find(d => d.id === neutral.id), neutral);
+  await restarted.command({ action: 'save', id: old.id, draft: { adLinks: [] } });
+  assert.deepEqual((await make().inbox()).drafts.find(d => d.id === old.id).adLinks, [], 'intentionally removed buttons stay removed');
 });
 
 test('delivery controls affect new takes and retain their owner; blank credits and contribution terms are preserved', async t => {

@@ -1,3 +1,6 @@
+export const MAX_READING_BYTES = 4 * 1024 * 1024;
+export const MAX_READING_SECONDS = 120;
+
 export const VOICE_DELIVERIES = Object.freeze({
   documentary: { label: 'Observant documentary', speed: 0.9, stability: 0.7, style: 0.25,
     direction: 'hushed, curious and playful; notice what is on screen and leave space for discovery' },
