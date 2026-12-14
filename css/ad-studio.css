@@ -177,7 +177,16 @@
 .ads-sale-fields input[type="number"], .ads-sale-fields [data-sale-price] { width: 8.5em; }
 .ads-sale-shares { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .ads-sale-shares input { width: 5.5em; }
-.ads-topup { display: inline-block; padding: 3px 10px; border: 1px solid #ffe995; border-radius: 999px; background: #ffe995; color: #1b160c; font-weight: 700; text-decoration: none; }
+.ads-dreach-banner { position: relative; display: block; width: 100%; margin-top: 14px; padding: 0; border: 1px solid #5a4724; border-radius: 14px; overflow: hidden; background: #0d1410; cursor: pointer; }
+.ads-dreach-banner img { display: block; width: 100%; height: 96px; object-fit: cover; opacity: .85; }
+.ads-dreach-banner span { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 14px; background: linear-gradient(transparent, #000c); color: #ffe995; font-weight: 700; text-align: left; }
+.ads-dreach-banner:hover img, .ads-dreach-banner:focus-visible img { opacity: 1; }
+.ads-dreach-banner:focus-visible { outline: 2px solid #ffe995; outline-offset: 2px; }
+.ads-dreach-panel { display: grid; gap: 10px; margin-top: 10px; }
+.ads-dreach-panel textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: .82rem; }
+.ads-dreach-panel iframe { width: 100%; height: min(78vh, 760px); border: 1px solid #5a4724; border-radius: 12px; background: #fff; }
+.ads-promote-run { align-items: center; }
+.ad-studio a.ads-topup, .ads-topup { display: inline-block; padding: 3px 10px; border: 1px solid #ffe995; border-radius: 999px; background: #ffe995; color: #1b160c; font-weight: 700; text-decoration: none; }
 .ads-topup:hover, .ads-topup:focus-visible { background: #fff6cf; outline: 2px solid #fff; outline-offset: 2px; }
 .ads-danger { color: #ff9b8a !important; border-color: #ff9b8a !important; }
 .ads-quick { display: grid; gap: 8px; padding: 12px; background: #0f0c06; border: 1px solid #f0d26a; border-radius: 12px; }

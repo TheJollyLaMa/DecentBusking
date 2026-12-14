@@ -454,7 +454,21 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
   const mediaUrl = file => `/api/ad-studio/media/${file}`;
   const renderInputs = draft => createHash('sha256').update(JSON.stringify([RENDER_STYLE, draft.beats, draft.scenes, draft.music?.cid,
     draft.production, draft.collaborators, draft.rollingCredits, ...(draft.motion?.file ? [draft.motion.file] : [])])).digest('hex').slice(0, 16);
-  const view = draft => ({ ...draft,
+  // Whether the submitted cut has been minted, read from the owner mint queue's own record of that file.
+  // An ad submitted before submissions were recorded is found by its title: the newest DVert request with that name.
+  const submittedTrack = draft => {
+    const ads = getTracks().filter(t => t.isDevertAd && t.ipfsCid);
+    if (draft.submission?.cid) return ads.find(t => t.ipfsCid === draft.submission.cid) || null;
+    return ads.filter(t => t.title === draft.title && t.mintRequestedAt)
+      .sort((a, b) => Date.parse(b.mintRequestedAt) - Date.parse(a.mintRequestedAt))[0] || null;
+  };
+  const mintView = draft => {
+    const track = submittedTrack(draft);
+    return { submission: draft.submission || (track ? { cid: track.ipfsCid, at: track.mintRequestedAt } : null),
+      minted: track ? { status: track.mintStatus, tokenId: track.tokenId ? String(track.tokenId) : null,
+        contract: track.nftReferences?.[0]?.contractAddress || null } : null };
+  };
+  const view = draft => ({ ...draft, ...mintView(draft),
     beats: draft.beats.map(b => ({ ...b, words: spokenWords(b.line), budget: beatWordBudget(b.seconds, draft.production.voice.speed),
       take: b.take ? { ...b.take, url: b.take.file ? mediaUrl(b.take.file) : null } : null })),
     scenes: draft.scenes.map(s => ({ ...s, url: s.file ? mediaUrl(s.file) : null, stillUrl: s.still ? mediaUrl(s.still) : null })),
@@ -478,6 +492,9 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     }
     if (input.adLinks !== undefined) draft.adLinks = normalizeAdLinks(input.adLinks);
     if (input.sale !== undefined) draft.sale = input.sale === null ? null : normalizeAdSale(input.sale);
+    if (input.submission !== undefined) {
+      draft.submission = input.submission === null ? null : { cid: normalizeMediaCid(input.submission.cid), at: new Date(now()).toISOString() };
+    }
     if (input.title !== undefined) draft.title = clean(input.title, 60) || 'Untitled DVert';
     if (input.prompt !== undefined) draft.prompt = clean(input.prompt, 2000);
     if (input.note !== undefined) draft.note = clean(input.note, 400);
@@ -957,7 +974,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         const copy = { ...structuredClone(draft), id: newId(6), template: 'copy', copiedFrom: draft.id,
           title: `${draft.title.slice(0, 52)} · next`, render: null, preview: null, cuts: [], status: 'draft', archived: false,
           spend: { scriptTokens: 0, voiceCharacters: 0, runwayCredits: 0 }, createdAt: at, updatedAt: at };
-        for (const key of ['canopySample', 'creationKey', 'notice', 'revision', 'weeklyHighlights', 'weeklyFacts']) delete copy[key];
+        for (const key of ['canopySample', 'creationKey', 'notice', 'revision', 'weeklyHighlights', 'weeklyFacts', 'submission']) delete copy[key];
         state.drafts[copy.id] = copy;
         await save();
         return view(copy);

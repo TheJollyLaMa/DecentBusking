@@ -114,3 +114,47 @@ test('For You shows each collaborator their own share and withdraws only theirs'
   assert.equal(button.hidden, true);
   await assert.rejects(withdrawCollabShare({ ethers, signer: {}, claim: claims[0], wallet: A }), /Nothing to withdraw/);
 });
+
+test('Promote opens once the submitted cut is minted, and the opener names the ad, its makers and its token sale', async t => {
+  const { mkdtemp, rm } = require('node:fs/promises');
+  const { tmpdir } = require('node:os');
+  const { join } = require('node:path');
+  const { createAdStudio } = await import('../discord-bot/ad-studio.js');
+  const { adKitText, mountDReachHost } = await import('../js/ad-promote.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'ad-promote-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cid = 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi', other = 'bafybeibwzifw52ttrkqlikfzext5akxu7lz4xiwjgwzmqcpdzmp3n5vnbe';
+  const tracks = [];
+  const studio = createAdStudio({ dir, getTracks: () => tracks });
+  let ad = await studio.command({ action: 'new' });
+  ad = await studio.command({ action: 'save', id: ad.id, draft: { title: 'Canopy invite' } });
+  assert.deepEqual([ad.submission, ad.minted], [null, null]);
+  tracks.push({ isDevertAd: true, ipfsCid: other, title: 'Canopy invite', mintStatus: 'requested', mintRequestedAt: '2026-12-14T10:00:00Z' });
+  ad = (await studio.inbox()).drafts.find(d => d.id === ad.id);
+  assert.deepEqual([ad.submission.cid, ad.minted.status], [other, 'requested'], 'a cut submitted before this was recorded is found by its title');
+  ad = await studio.command({ action: 'save', id: ad.id, draft: { submission: { cid } } });
+  assert.equal(ad.minted, null, 'only the recorded cut counts once there is one');
+  tracks.push({ isDevertAd: true, ipfsCid: cid, title: 'Canopy invite', mintStatus: 'minted', tokenId: 250,
+    nftReferences: [{ contractAddress: '0x64D5aDc50E5513975EfF7e9ba366B7eE58586fa3' }] });
+  ad = (await studio.inbox()).drafts.find(d => d.id === ad.id);
+  assert.deepEqual(ad.minted, { status: 'minted', tokenId: '250', contract: '0x64D5aDc50E5513975EfF7e9ba366B7eE58586fa3' });
+  const copy = await studio.command({ action: 'copy', id: ad.id });
+  assert.equal(copy.submission, null, 'next week\'s ad starts unsubmitted');
+
+  const kit = adKitText({ title: 'Canopy invite', cid, gateway: 'https://gateway.pinata.cloud/ipfs/', contract: ad.minted.contract, tokenId: '250',
+    collaborators: [{ name: 'TheJollyLaMa' }, { name: 'withinthevacuum' }], sale: figures(),
+    links: [{ url: 'https://thejollylama.github.io/DecentCanopy/', label: 'DecentCanopy website' },
+      { url: 'https://thejollylama.github.io/DecentMarket/?supporters=1', label: 'Supporter token' }] });
+  assert.equal(kit, [
+    '🎬 Canopy invite, made by TheJollyLaMa and withinthevacuum',
+    `Watch: https://gateway.pinata.cloud/ipfs/${cid}`,
+    '🪙 Buy a commemorative edition of this collaboration (10 USDC on Base, 4,444 available): https://thejollylama.github.io/DecentMarket/?chainId=8453&contract=0x64D5aDc50E5513975EfF7e9ba366B7eE58586fa3&tokenId=250',
+    '🔗 DecentCanopy website: https://thejollylama.github.io/DecentCanopy/',
+  ].join('\n'));
+
+  const events = [], win = { _wallet: { address: '0xABC' }, dispatchEvent: event => events.push(event.type) }, listeners = {};
+  const host = mountDReachHost(win, { addEventListener: (name, run) => { listeners[name] = run; } });
+  assert.deepEqual(host.identity, { address: '0xabc', ens: '' });
+  listeners['wallet-disconnected']();
+  assert.deepEqual(events, ['decentcanopy:wallet-change'], 'the widget hears wallet changes from Busking');
+});

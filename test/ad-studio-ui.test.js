@@ -31,7 +31,8 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   }, getTracks: () => [{
     mintStatus: 'minted', mintRecipient: STARTER_AD.collaborators[1].wallet,
     ipfsCid: STARTER_AD.music.cid, title: 'Wonderful', uploader: 'withinthevacuum',
-  }] });
+  }, { isDevertAd: true, mintStatus: 'minted', tokenId: 250, title: 'Canopy Connections', mintRequestedAt: '2026-12-14T10:00:00Z',
+    ipfsCid: 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi' }] });
   const first = await studio.command({ action: 'new', template: 'canopy' });
   await studio.command({ action: 'save', id: first.id, draft: { beats: first.beats.map((b, i) => i === 3 ?
     { ...b, take: { uri: `ipfs://${first.music.cid}`, by: 'withinthevacuum' } } : b) } });
@@ -158,6 +159,11 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   await page.getByRole('button', { name: 'Studio', exact: true }).click();
   await page.locator('[data-draft] option').nth(1).waitFor({ state: 'attached' });
   assert.equal(await page.getByRole('button', { name: /Canopy example/ }).count(), 0);
+  // A minted ad opens Promote with its token and a ready opener for outreach.
+  await page.locator('[data-draft]').selectOption(second.id);
+  await page.locator('#ads-promote:not(.ads-locked)').waitFor({ state: 'attached' });
+  assert.match(await page.locator('[data-promote-state]').innerText(), /Token #250/);
+  assert.match(await page.locator('[data-adkit]').inputValue(), /^🎬 Canopy Connections\nWatch: .*\n🪙 Buy a commemorative edition.*tokenId=250/);
   await page.locator('[data-draft]').selectOption(first.id);
   await page.waitForFunction(title => document.querySelector('[data-field="title"]').value === title, first.title);
   const micBeat = first.beats.find(b => b.line);
@@ -246,6 +252,8 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
     set('[data-sale-price]', '10');
     return [incomplete, document.querySelector('[data-sale-pool]').value, document.querySelector('[data-sale-summary]').textContent];
   });
+  assert.equal(await page.locator('#ads-promote.ads-locked').count(), 1, 'Promote stays locked until the ad is minted');
+  assert.equal(await page.locator('[data-dreach-frame][src]').count(), 0, 'the OutReach widget is not loaded until it is opened');
   assert.match(saleSummary[0], /⚠️ Enter the price in USDC/);
   assert.equal(saleSummary[1], '4444');
   assert.match(saleSummary[2], /8,888 editions: 4,444 for sale together at 10 USDC each; TheJollyLaMa keeps 2,222 and 50%/);
