@@ -1108,6 +1108,15 @@ test('verifies the owner transaction and EditionMinted event on Base', async () 
   });
 
   assert.deepEqual(await verify({ tokenId: '42', txHash }), { recipient, amount: '1', contractAddress: contract });
+  const pool = '0x4444444444444444444444444444444444444444';
+  const second = iface.encodeEventLog(iface.getEvent('EditionMinted'), [42, pool, 4444, owner]);
+  const pooled = createMintTransactionVerifier({ contractAddress: contract, ownerWallet: owner, provider: {
+    getTransaction: async () => ({ from: owner, to: contract }),
+    getTransactionReceipt: async () => ({ status: 1, logs: [{ address: contract, topics: encoded.topics, data: encoded.data },
+      { address: contract, topics: second.topics, data: second.data }] }) } });
+  await assert.rejects(pooled({ tokenId: '42', txHash }), /exactly one/, 'an ordinary mint still needs exactly one edition event');
+  assert.deepEqual((await pooled({ tokenId: '42', txHash, allowMany: true })).editions.map(edition => [edition.recipient, edition.amount]),
+    [[recipient, '1'], [pool, '4444']], 'a pooled DVert mint reports every recipient');
 });
 
 test('mint reconciliation accepts owner EditionMinted events from either configured NFT collection', async () => {

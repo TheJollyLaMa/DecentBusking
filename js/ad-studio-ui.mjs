@@ -7,7 +7,8 @@ import { loadAdArtLibrary, matchAdArt } from './ad-art-library.mjs';
 import { mountProjectArt, pinProjectImage } from './ad-project-art-ui.mjs?v=20261216-makers';
 import { MAX_AD_LINKS, normalizeAdLinks } from './ad-links.mjs';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
-import { submitMediaForApproval } from './mint-submission.js?v=20261213-ad-links';
+import { submitMediaForApproval } from './mint-submission.js?v=20261216-ad-sale';
+import { describeAdSale, evenShares, normalizeAdSale } from './ad-sale.mjs?v=20261216-ad-sale';
 
 const GATEWAY = 'https://gateway.pinata.cloud/ipfs/';
 const SESSION_KEY = 'decent-ad-studio-session';
@@ -237,7 +238,20 @@ function studioDialog() {
       </section>
       <section class="ads-card" id="ads-mint">
         <h3>🪙 Mint queue ${i('Pins the cut and the narration stem, then sends the DVert to the owner mint queue with every collaborator’s files credited.')}</h3>
-        <p class="ads-how">Submit the cut you like. The owner approves it before anything is minted.</p>
+        <p class="ads-how">① Set the editions and sale. ② Submit the cut you like. The owner approves it before anything is minted.</p>
+        <fieldset class="ads-sale">
+          <legend>🪙 Editions &amp; sale ${i('Choose these figures for each ad. Some editions are sold together from one pool; the rest go to the collaborators by their shares. Sale income and resale royalties (10%) collect in one shared wallet on Base, and each collaborator withdraws their own share whenever they like. Buyers get a collectible edition with permission to display and promote the ad, not copyright or a share of income.')}</legend>
+          <label class="ads-check"><input type="checkbox" data-sale-on> Sell editions together and share the income</label>
+          <div class="ads-sale-fields" data-sale-fields hidden>
+            <div class="ads-row">
+              <label>Total editions <input data-sale-supply type="number" min="2" max="1000000" step="1" value="100"></label>
+              <label>For sale together <input data-sale-pool type="number" min="1" step="1" value="50"></label>
+              <label>Price each (USDC) <input data-sale-price inputmode="decimal" value="5" maxlength="14"></label>
+            </div>
+            <div class="ads-sale-shares" data-sale-shares></div>
+          </div>
+          <p class="ads-meta" data-sale-summary role="status"></p>
+        </fieldset>
         <button type="button" class="ads-btn" data-submit-render>📨 Submit this cut for approval</button>
         <details><summary>Use a finished MP4 from elsewhere</summary>
           <input type="file" data-final accept="video/mp4" aria-label="Finished advert MP4">
@@ -360,6 +374,55 @@ export function mountAdStudio(button) {
       creditStyle: cue('creditStyle') || 'readable', creditText: cue('creditText').trim(),
       targetSeconds: target === '' ? null : Math.min(120, Math.max(15, Math.round(Number(target)) || 15)) };
   };
+  // Sale figures (step 7). Shares belong to credited people who have a wallet; they start even.
+  const saleWallets = () => readPeople().filter(person => person.name && /^0x[0-9a-fA-F]{40}$/.test(person.wallet));
+  const drawSaleShares = () => {
+    const people = saleWallets(), box = $('[data-sale-shares]');
+    // Rebuilt only when the people change, so typing a share keeps its focus.
+    const key = people.map(person => `${person.wallet.toLowerCase()}=${person.name}`).join('|');
+    if (box.dataset.people === key && box.childElementCount) return;
+    box.dataset.people = key;
+    const typed = new Map([...box.querySelectorAll('[data-sale-share]')].map(input => [input.dataset.saleShare, input.value]));
+    const saved = new Map((current?.sale?.shares || []).map(share => [share.wallet.toLowerCase(), String(share.bps / 100)]));
+    const even = evenShares(Math.max(1, people.length));
+    box.innerHTML = people.map((person, n) => {
+      const wallet = person.wallet.toLowerCase();
+      return `<label class="ads-inline">${esc(person.name)} <input data-sale-share="${esc(wallet)}" data-sale-name="${esc(person.name)}"
+        type="number" min="0.01" max="100" step="0.01" value="${esc(typed.get(wallet) ?? saved.get(wallet) ?? String(even[n] / 100))}" aria-label="Share for ${esc(person.name)} in percent"> %</label>`;
+    }).join('') || '<p class="ads-meta">Add a Base wallet to at least one person in People, art &amp; music.</p>';
+  };
+  const readSale = () => $('[data-sale-on]').checked ? {
+    supply: Number($('[data-sale-supply]').value), pool: Number($('[data-sale-pool]').value), priceUsdc: $('[data-sale-price]').value.trim(),
+    shares: [...dialog.querySelectorAll('[data-sale-share]')].map(input => ({ name: input.dataset.saleName, wallet: input.dataset.saleShare,
+      bps: Math.round(Number(input.value) * 100) })),
+  } : null;
+  /** The checked figures, `null` when the sale is off, or `undefined` (with the reason shown) while they are incomplete. */
+  const checkedSale = () => {
+    const on = $('[data-sale-on]').checked, summary = $('[data-sale-summary]');
+    $('[data-sale-fields]').hidden = !on;
+    if (!on) { summary.textContent = 'Off: one edition is minted to you, as before.'; return null; }
+    drawSaleShares();
+    const unpaid = readPeople().filter(person => person.name && !/^0x[0-9a-fA-F]{40}$/.test(person.wallet)).map(person => person.name);
+    try {
+      const sale = normalizeAdSale(readSale());
+      summary.textContent = describeAdSale(sale) + (unpaid.length ? ` ${unpaid.join(', ')} ${unpaid.length > 1 ? 'have' : 'has'} no wallet in People, so no share.` : '') +
+        ' The owner confirms twice when minting.';
+      return sale;
+    } catch (error) { summary.textContent = `⚠️ ${error.message}`; return undefined; }
+  };
+  const fillSale = () => {
+    const sale = current.sale;
+    $('[data-sale-on]').checked = !!sale;
+    if (sale) {
+      $('[data-sale-supply]').value = sale.supply;
+      $('[data-sale-pool]').value = sale.pool;
+      $('[data-sale-price]').value = sale.priceUsdc;
+    }
+    $('[data-sale-shares]').innerHTML = '';
+    delete $('[data-sale-shares]').dataset.people;
+    checkedSale();
+  };
+
   const collect = async () => {
     const music = { name: $('[data-music-field="name"]').value, artist: $('[data-music-field="artist"]').value,
       by: $('[data-music-field="by"]').value, cid: $('[data-music-field="cid"]').value.trim() };
@@ -370,7 +433,9 @@ export function mountAdStudio(button) {
       $('[data-music-file]').value = '';
     }
     const credits = normalizeAdCredits({ collaborators: readPeople(), rolling: $('[data-rolling]').checked });
-    return { title: $('[data-field="title"]').value, prompt: $('[data-field="prompt"]').value, note: $('[data-field="note"]').value,
+    // Incomplete sale figures are not saved over the last good ones; the summary line says what is missing.
+    const sale = checkedSale();
+    return { ...(sale !== undefined ? { sale } : {}), title: $('[data-field="title"]').value, prompt: $('[data-field="prompt"]').value, note: $('[data-field="note"]').value,
       revision: $('[data-field="revision"]').value, weeklyNote: $('[data-weekly-note]').value, projectArt: current.projectArt || null,
       adLinks: normalizeAdLinks([...dialog.querySelectorAll('[data-ad-link]')].map(row => ({
         url: row.querySelector('[data-link-url]').value, label: row.querySelector('[data-link-label]').value,
@@ -468,6 +533,7 @@ export function mountAdStudio(button) {
       : '';
     $('[data-people]').innerHTML = (current.collaborators || []).map(personRow).join('');
     $('[data-rolling]').checked = current.rollingCredits === true;
+    fillSale();
     $('[data-cue="creditStyle"]').value = p.creditStyle || 'readable';
     for (const field of ['birdStart', 'birdEnd', 'finaleStart', 'narrationStyle', 'visualDirection', 'visualSeedUri', 'creditText', 'deliveryNote', 'targetSeconds']) {
       $(`[data-cue="${field}"]`).value = p[field] ?? '';
@@ -1277,6 +1343,8 @@ export function mountAdStudio(button) {
       return normalizeAdCredits(people);
     };
     const submitCut = async (file, label, stem = null) => {
+      const adSale = checkedSale();
+      if (adSale === undefined) { say('Finish the editions and sale figures above, or turn the sale off, then submit.'); return; }
       busy(true);
       try {
         say('Pinning the finished advert…');
@@ -1288,8 +1356,10 @@ export function mountAdStudio(button) {
           address: window._wallet.address, origin: location.origin,
           media: { title: current.title, artist: current.collaborators.map(p => p.name).join(' & ').slice(0, 80) || 'DVert Studio',
             ipfsCid: cidOf(uri), filename: file.name, mediaType: 'video/mp4',
-            recipient: window._wallet.address, isDevertAd: true, adCredits, adLinks: current.adLinks || [] } });
-        say(`${label} submitted to the owner mint queue (${result.status}). Every collaborator’s files and credits travel with it.`);
+            recipient: window._wallet.address, isDevertAd: true, adCredits, adLinks: current.adLinks || [],
+            ...(adSale ? { adSale } : {}) } });
+        say(`${label} submitted to the owner mint queue (${result.status}). Every collaborator’s files and credits travel with it.` +
+          (adSale ? ` Sale: ${describeAdSale(adSale)}` : ''));
       } catch (error) { say(error.message); }
       finally { busy(false); }
     };
@@ -1314,6 +1384,13 @@ export function mountAdStudio(button) {
       finally { busy(false); }
       await submitCut(cut, 'The rendered cut', stem);
     });
+    // Changing the total keeps "half for sale" until the pool is edited by hand.
+    let poolTouched = false;
+    $('[data-sale-pool]').addEventListener('input', () => { poolTouched = true; });
+    $('[data-sale-supply]').addEventListener('input', () => {
+      if (!poolTouched) $('[data-sale-pool]').value = Math.max(1, Math.floor(Number($('[data-sale-supply]').value) / 2));
+    });
+    $('#ads-mint .ads-sale').addEventListener('input', () => { checkedSale(); });
     $('[data-submit]').addEventListener('click', async () => {
       const file = $('[data-final]').files[0];
       if (!file || !/\.mp4$/i.test(file.name) || file.size > MAX_UPLOAD) { say('Choose a finished MP4 no larger than 250 MB.'); return; }

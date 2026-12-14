@@ -28,7 +28,7 @@ export function normalizeMediaCid(value) {
 
 export function buildSubmissionAuthorizationMessage(payload) {
   const { address, origin, issuedAt, title, artist, ipfsCid, mediaType, filename,
-    recipient, artworkCid = '', tipWallet = '', parentTokenId = 0, isDevertAd = false, creatorSplits, adCredits, adLinks } = payload;
+    recipient, artworkCid = '', tipWallet = '', parentTokenId = 0, isDevertAd = false, creatorSplits, adCredits, adLinks, adSale } = payload;
   return [
     'DecentBusking media submission for owner approval',
     `Wallet: ${address.toLowerCase()}`,
@@ -37,6 +37,7 @@ export function buildSubmissionAuthorizationMessage(payload) {
     JSON.stringify({ title, artist, ipfsCid, mediaType, filename, recipient, artworkCid, tipWallet, parentTokenId, isDevertAd,
       ...(creatorSplits !== undefined ? { creatorSplits } : {}),
       ...(adCredits !== undefined ? { adCredits } : {}),
-      ...(adLinks !== undefined ? { adLinks } : {}) }),
+      ...(adLinks !== undefined ? { adLinks } : {}),
+      ...(adSale !== undefined ? { adSale } : {}) }),
   ].join('\n');
 }

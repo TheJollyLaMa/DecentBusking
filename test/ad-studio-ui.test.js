@@ -234,11 +234,30 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   await page.getByRole('button', { name: '＋ Website', exact: true }).click();
   await page.locator('[data-ad-link]').last().getByRole('button', { name: 'Remove website' }).click();
   assert.equal(await page.locator('[data-ad-link]').count(), 3);
+  // Step 7 sale figures are this ad's own: half for sale follows the total until it is edited, and shares start even.
+  const saleSummary = await page.evaluate(() => {
+    const set = (selector, value) => { const input = document.querySelector(selector);
+      if (input.type === 'checkbox') input.checked = value; else input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true })); };
+    set('[data-sale-on]', true);
+    set('[data-sale-price]', '');
+    const incomplete = document.querySelector('[data-sale-summary]').textContent;
+    set('[data-sale-supply]', '8888');
+    set('[data-sale-price]', '10');
+    return [incomplete, document.querySelector('[data-sale-pool]').value, document.querySelector('[data-sale-summary]').textContent];
+  });
+  assert.match(saleSummary[0], /⚠️ Enter the price in USDC/);
+  assert.equal(saleSummary[1], '4444');
+  assert.match(saleSummary[2], /8,888 editions: 4,444 for sale together at 10 USDC each; TheJollyLaMa keeps 2,222 and 50%/);
   await page.getByRole('button', { name: '＋ New ad', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('[data-field="title"]').value === 'New DVert');
   assert.equal((await studio.inbox()).drafts.find(d => d.id === first.id).title, 'Our first ad, preserved');
   assert.deepEqual((await studio.inbox()).drafts.find(d => d.id === first.id).adLinks,
     [...STARTER_AD.adLinks, { url: 'https://example.org/canopy', label: 'Canopy' }]);
+  const savedSale = (await studio.inbox()).drafts.find(d => d.id === first.id).sale;
+  assert.deepEqual([savedSale.supply, savedSale.pool, savedSale.priceUsdc, savedSale.shares.map(share => [share.name, share.bps])],
+    [8888, 4444, '10', [['TheJollyLaMa', 5000], ['withinthevacuum', 5000]]]);
+  assert.equal(await page.locator('[data-sale-on]').isChecked(), false, 'a new ad starts with the sale off');
   assert.equal(await page.locator('[data-ad-link]').count(), 0, 'new ads do not inherit website destinations');
   assert.equal(await page.locator('.ads-person').count(), 0);
   assert.equal(await page.locator('[data-cue="visualSeedUri"]').inputValue(), '');

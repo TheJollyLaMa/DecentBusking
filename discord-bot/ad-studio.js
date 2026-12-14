@@ -10,6 +10,7 @@ import { MAX_READING_BYTES, VOICE_DELIVERIES } from '../js/ad-voice-guide.mjs';
 import { CANOPY_DEMO, CANOPY_FOREST, CANOPY_MAP_AT, canopyDemoBeats, demoBeats, needsLockedTake } from '../js/ad-canopy-cut.mjs';
 import { detectSubmissionMedia, mediaFilename } from '../js/submission-media.mjs';
 import { MAX_AD_LINKS, normalizeAdLinks } from '../js/ad-links.mjs';
+import { normalizeAdSale } from '../js/ad-sale.mjs';
 import { supporterAdLink } from '../js/ad-supporter-link.mjs';
 import { CANOPY_REFERRAL_GIFT } from '../js/canopy-referral-split.mjs';
 import { normalizeDraftArt, projectArtUrl } from '../js/project-art.mjs';
@@ -476,6 +477,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       }
     }
     if (input.adLinks !== undefined) draft.adLinks = normalizeAdLinks(input.adLinks);
+    if (input.sale !== undefined) draft.sale = input.sale === null ? null : normalizeAdSale(input.sale);
     if (input.title !== undefined) draft.title = clean(input.title, 60) || 'Untitled DVert';
     if (input.prompt !== undefined) draft.prompt = clean(input.prompt, 2000);
     if (input.note !== undefined) draft.note = clean(input.note, 400);
