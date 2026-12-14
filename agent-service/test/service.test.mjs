@@ -733,7 +733,7 @@ test('multisig self-review starts deep, retains the server-signature blocker and
   assert.equal(response.body.abstained, true);
   assert.equal(response.body.routing.task, 'sensitive');
   assert.ok(inputs[0].instructions.includes('not a checkbox'));
-  assert.ok(inputs[0].sources.some(source => source.text.includes('Only the owner wallet may manage live bookings')));
+  assert.ok(inputs[0].sources.some(source => source.text.includes('Admin authorization is not from the mint owner')));
   assert.equal(inputs[0].tools, undefined);
 });
 

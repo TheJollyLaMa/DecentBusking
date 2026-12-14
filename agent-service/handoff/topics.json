@@ -10,7 +10,7 @@
   {
     "id": "multisig",
     "entryFiles": ["js/admin.js", "discord-bot/ipfs-worker.js"],
-    "entryEvidence": { "js/admin.js": "function grantRole(bytes32 role, address account)", "discord-bot/ipfs-worker.js": "Only the owner wallet may manage live bookings" },
+    "entryEvidence": { "js/admin.js": "function grantRole(bytes32 role, address account)", "discord-bot/ipfs-worker.js": "Admin authorization is not from the mint owner" },
     "aliases": ["multisig", "multi sig", "multi signature", "safe wallet", "safe contract", "erc1271", "erc 1271", "decentralize", "decentralized", "decentralisation", "decentralization", "governance", "transfer ownership", "admin roles"],
     "terms": ["owner expectedOwner verifyMessage DEFAULT_ADMIN_ROLE grantRole permissions worker scheduler signature"],
     "files": ["docs/CONTRACTS.md", "docs/PAYROLL.md", "js/admin.js", "discord-bot/ipfs-worker.js", "discord-bot/README.md", "js/settlement-funds.mjs"]
@@ -49,7 +49,7 @@
   {
     "id": "pinning",
     "entryFiles": ["wiki/Earn-by-Pinning.md", "js/pinner-rewards.mjs"],
-    "entryEvidence": { "wiki/Earn-by-Pinning.md": ["Every song on DecentBusking lives on IPFS", "90% of them passed"] },
+    "entryEvidence": { "wiki/Earn-by-Pinning.md": ["DecentBusking publishes a list of music to keep on IPFS", "at least 90% passing"] },
     "aliases": ["ipfs", "pinning", "pinner", "pinners", "pin content", "keep a copy", "preserve music", "earn by pinning", "pinning rewards", "become a pinner"],
     "terms": ["pinning pinner rewards active admin approval node ownership reachability availability weekly Base USDC payout IPFS Desktop newcomer"],
     "files": ["wiki/Earn-by-Pinning.md", "docs/PINNER-NETWORK.md", "js/pinner-rewards.mjs", "js/community-pinning.mjs", "js/pinner-rewards-ui.mjs", "discord-bot/community-pinner-client.js", "test/pinner-rewards.test.js"]
@@ -83,6 +83,14 @@
     "aliases": ["dvert", "devert", "advert", "advertising", "ad campaign", "ads", "promote my"],
     "terms": ["DVert campaign funding history priority purchase settlement"],
     "files": ["docs/DVERT-PAID-QUEUE.md", "js/devert-history.mjs", "js/devert-campaigns.mjs", "js/devert-tab.mjs"]
+  },
+  {
+    "id": "dvert-studio",
+    "entryFiles": ["docs/DVERT-STUDIO.md"],
+    "entryEvidence": { "docs/DVERT-STUDIO.md": "until the step before it is done" },
+    "aliases": ["ad studio", "dvert studio", "devert studio", "advert studio", "make an ad", "make a dvert", "make a devert", "make an advert", "next ad", "debut ad", "announcement ad", "storyboard", "moving backdrop", "motion backdrop", "lock my reading"],
+    "terms": ["DVert Ad Studio playbook steps direct people art voice storyboard scenes motion backdrop preview render cut mint queue costs"],
+    "files": ["docs/DVERT-STUDIO.md", "discord-bot/README.md", "js/ad-studio-ui.mjs"]
   },
   {
     "id": "jukebox",
@@ -159,7 +167,7 @@
     "entryFiles": ["docs/PROMOTIONS.md", "docs/NEWCOMERS.md"],
     "entryEvidence": {
       "docs/PROMOTIONS.md": ["### Who brought you here? (inviters)", "Referral enrollment is automatic", "correct-inviter"],
-      "docs/NEWCOMERS.md": "### Join a referral campaign with the bunny"
+      "docs/NEWCOMERS.md": ["### Join a referral campaign with the bunny", "anonymous old votes cannot"]
     },
     "aliases": ["who brought you here", "who invited you", "invite link", "invitation link", "referral link", "my inviter", "inviter", "referrer", "referral", "referrals", "referral campaign", "refer a musician", "refer a friend", "referred", "that s them", "thats them", "copy invite", "musician referral", "invited me"],
     "terms": ["referral inviter referrer invitation campaign minted song mintRecipient signed radio votes enroll automatic claim review Base DCal For you Copy invite set-inviter"],
