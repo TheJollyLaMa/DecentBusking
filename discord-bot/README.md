@@ -87,9 +87,12 @@ finished recording through the existing public upload flow.
 **Canopy first cut** appears on drafts containing the real newcomer tutorial on a narrated beat.
 With a locked reading, preview one narrated demo; then choose **Use this voice & render the ad**
 to voice the remaining scripted lines, including ones with another narrator, and render the MP4.
-Successful paid takes are saved per line so a retry can reuse them. The preset fits the whole
-recording, without cropping, inside the project's pinned Canopy Art A frame; demo beats keep
-their screen time and overlays stay off the instructions. An otherwise empty opening, finale
+Successful paid takes are saved per line so a retry can reuse them. The preset sets the
+recording inside the project's pinned Canopy Art A frame: Playwright's caption bar is trimmed,
+the edges feather into the forest, dark page backgrounds let the forest through while text,
+cards and the local-demo label stay solid, and later chapters sink a little deeper. Demo beats keep
+their screen time and overlays stay off the instructions. The finale adds a short, label-free
+"vision" of the Canopy map (recording time 37 s) that dissolves into the jungle. An otherwise empty opening, finale
 or outro uses the forest instead of accidentally continuing the demo. Other scenes, source offsets, links,
 music and the director's script are unchanged. This composition does not call Runway. Normal
 editing, previews, credit review and the separate mint queue are still available.
@@ -121,7 +124,13 @@ recording guidance; cloning is completed in ElevenLabs, then **Refresh voice lib
 
 Runway paints stills and animates generated stills, not existing videos. A credited image
 on a beat supplies that beat's seed before the default palette. Preview beats/the full cut
-without AI charges; final rendering mixes the audio and burns the credits. Empty credit text
+without AI charges; final rendering mixes the audio and burns the credits. The source loop's
+tail crossfades into its head, so it repeats without a skip. The song enters softly (30%) from
+the first `bed` beat, never replaying the stretch the loop is cut from, ducks under the voice, and reaches the climax cue 0.4 s after the finale's
+last spoken line; a voiced finale stretches to keep at least 10 s of full song after that line.
+For Wonderful, the starter cues are loop 0.3–6 s (birds only, before the guitar) and climax 56.4 s;
+older Canopy drafts still on the default cues are migrated once. Credits roll in from the finale,
+so the opening title stays clear. Empty credit text
 uses contributors, then the AI tools actually used, with a Studio/title fallback if no names exist.
 Optional provider marks are composed cleanly above the ticker, not hallucinated by Runway.
 Preview renders omit the ticker and marks. A final MP4 and per-contributor generated takes

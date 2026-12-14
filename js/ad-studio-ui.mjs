@@ -75,7 +75,7 @@ function studioDialog() {
         <p data-canopy-summary></p>
         <div class="ads-row"><button type="button" class="ads-btn" data-canopy-sample>1 · Preview one rainforest demo beat</button>
           <button type="button" class="ads-btn" data-canopy-cut>2 · Use this voice &amp; render the ad</button></div>
-        <small>Canopy Art A frames the real recording. No Runway spend. ElevenLabs charges for new lines; the full cut replaces other voices on scripted lines. Nothing is minted or published.</small>
+        <small>The real recording sits in Canopy Art A: caption bar trimmed, edges and dark backgrounds blended into the forest, text kept crisp; the finale fades the map into jungle. No Runway spend. ElevenLabs charges for new lines; the full cut replaces other voices on scripted lines. Nothing is minted or published.</small>
       </section>
       <section class="ads-card" id="ads-direct">
         <h3>🎬 Direct ${i('Tell DBusker the whole idea, like you would tell an editor: the story, the feeling, the order of things, the call to action. The storyboard is drafted from this.')}</h3>
@@ -111,7 +111,7 @@ function studioDialog() {
         <div class="ads-cues" data-credit-tools hidden>
           <label>Credits text ${i('Blank uses everyone above and the AI tools actually used. With no people yet, it shows the ad title and DVert Studio. Custom text changes the ticker, not the saved contributor records.')}
             <textarea data-cue="creditText" rows="2" maxlength="600"></textarea></label>
-          <label>Credits style ${i('Readable keeps text out of the art. Flourish requests a lettered ribbon; Wild and Untamed blend words into the scene. Generated lettering may be imperfect. The clean ticker remains readable in every style. Applies only to new paintings.')}
+          <label>Credits style ${i('Credits roll in at the finale, so opening titles stay clear. Readable: a plain white ticker. Flourish, Wild and Untamed: cream hand lettering on moss that gently sways, and new paintings ask Runway for matching lettering (may be imperfect).')}
             <select data-cue="creditStyle">${Object.entries(CREDIT_STYLES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select></label>
         </div>
         <div class="ads-credit-preview" data-credit-preview aria-label="Credit strip preview" hidden><span></span></div>
@@ -129,9 +129,9 @@ function studioDialog() {
         </div>
         <audio data-music-player controls preload="none" hidden></audio>
         <div class="ads-cues">
-          ${[['birdStart', 'Source loop starts', 'For Wonderful, choose the birds. For another song, choose a suitable instrumental or ambient section.'],
-            ['birdEnd', 'Source loop ends', 'Blank uses eight seconds from the loop start.'],
-            ['finaleStart', 'Song climax starts at', 'Choose the source-song timestamp. Blank follows the timeline position plus the loop start; listen and set this explicitly for a deliberate climax.']]
+          ${[['birdStart', 'Source loop starts', 'For Wonderful, choose the birds. For another song, choose an instrumental or ambient stretch. The loop\'s end crossfades into its start, so it repeats without a skip.'],
+            ['birdEnd', 'Source loop ends', 'End before any instrument enters, or its first notes get cut off on every repeat. Blank uses eight seconds from the loop start.'],
+            ['finaleStart', 'Song climax starts at', 'The source-song moment for the climax. The song plays softly under the narration, lands here 0.4 s after the finale\'s last spoken line and plays full for at least 10 s. Blank follows the timeline from the loop start.']]
             .map(([cue, label, help]) => `<label><span>${label} ${i(help)}</span><span class="ads-row">
               <input data-cue="${cue}" type="number" min="0" step=".1"><button type="button" class="ads-btn ads-ghost" data-cue-time="${cue}" title="Use the player position">⏱</button></span></label>`).join('')}
         </div>

@@ -346,7 +346,7 @@ test('the timeline stretches beats to their takes, continues recordings and plac
   assert.equal(plan.D, 33.2);
   assert.deepEqual(plan.clips.map(c => [c.scene.key, c.seconds, c.from ?? null]), [['art', 4, null], ['rec', 8.2, 2], ['rec', 21, 10.2]]);
   assert.deepEqual(plan.posters.map(p => p.start), [17.7, 22.7]);
-  assert.deepEqual(plan.voices, [{ beat: 'b', at: 4.6 }]);
+  assert.deepEqual(plan.voices, [{ beat: 'b', at: 4.6, seconds: 7 }]);
   assert.throws(() => planTimeline({ beats, scenes: [] }), /first beat a scene/);
   const jump = planTimeline({ beats, scenes: [...scenes.slice(0, 2), { ...scenes[2], from: 30 }] });
   assert.deepEqual(jump.clips.map(c => c.from ?? null), [null, 2, 30], 'a set start time skips ahead instead of playing on');
@@ -356,16 +356,29 @@ test('the timeline stretches beats to their takes, continues recordings and plac
   const production = { birdStart: 2, birdEnd: 6.5, finaleStart: 95 };
   const args = buildAdRenderArgs({ plan, production, musicPath: '/m', voicePaths: { b: '/v.mp3' }, scenePaths, out: '/o.mp4', stemOut: '/s.m4a' });
   assert.match(graph(args), /xfade=transition=fade:duration=1:offset=4\[x1\].*offset=12\.2\[x2\]/);
-  assert.match(graph(args), /atrim=start=2:end=6\.5.*size=198450/);
-  assert.match(graph(args), /\[m2\]atrim=start=95:end=110.*adelay=17200/);
+  assert.match(graph(args), /atrim=start_sample=88200:end_sample=286650.*afade=t=out:ns=44100:curve=qsin.*concat=n=2:v=0:a=1,aloop=loop=-1:size=154350/,
+    'the bird loop crossfades its tail into its head, so it repeats without a skip');
+  assert.match(graph(args), /\[m2\]atrim=start=81\.8:end=110.*adelay=4000.*volume='if\(lt\(t,4\),0,if\(lt\(t,8\),0\+0\.3/,
+    'the song comes in quietly under the narration from the first bed beat');
+  const climax = planTimeline({ beats, scenes, takeSeconds: { b: 7, d: 5 } });
+  assert.deepEqual(climax.beats.map(b => b.seconds), [4, 8.2, 5, 16, 4], 'a voiced finale keeps 10 s for the song after its line');
+  const climaxGraph = graph(buildAdRenderArgs({ plan: climax, production: { ...production, creditStyle: 'untamed' }, musicPath: '/m',
+    voicePaths: { b: '/v.mp3', d: '/d.mp3' }, scenePaths, out: '/o.mp4', creditsTextPath: '/c.txt', creditChars: 40 }));
+  assert.match(climaxGraph, /\[m2\]atrim=start=75\.8:.*if\(lt\(t,23\.2\),0\.3,if\(lt\(t,24\.7\),0\.3\+0\.65/,
+    'the finale cue lands 0.4 s after the last spoken line, then the song rises');
+  assert.match(climaxGraph, /drawtext=fontfile='[^']+Shrikhand[^']*'.*x='w-mod\(\(t-17\.2\)\*\d+,w\+tw\)'.*enable='gte\(t,17\.2\)'/,
+    'credits wait for the finale, so the opening title stays clear');
+  assert.doesNotMatch(climaxGraph, /black@0\.5/);
   assert.match(graph(args), /sidechaincompress/);
   assert.match(graph(args), /colorchannelmixer=aa=0\.16,fade=t=in:st=22\.7/);
   assert.doesNotMatch(graph(args), /drawtext/);
   assert.deepEqual(args.slice(-7), ['-map', '[stem]', '-c:a', 'aac', '-b:a', '128k', '/s.m4a']);
   assert.ok(args.includes('-ss') && args[args.indexOf('-ss') + 1] === '2', 'the recording starts at its chosen point');
+  assert.deepEqual(args.slice(args.indexOf('-ss') - 2, args.indexOf('-ss')), ['-threads', '2'], 'video decoding stays within the 1-CPU memory budget');
+  assert.equal(args[args.indexOf('-filter_complex_threads') + 1], '2');
   const windowed = buildAdRenderArgs({ plan, production, musicPath: '/m', voicePaths: { b: '/v.mp3' }, scenePaths, out: '/o.mp4',
     window: { start: 11.2, seconds: 7 }, creditsTextPath: '/c.txt', creditChars: 40, size: { width: 640, height: 360 } });
-  assert.match(graph(windowed), /drawtext=fontfile='[^']+WorkSans\.ttf':textfile='\/c\.txt'/);
+  assert.match(graph(windowed), /drawtext=fontfile='[^']+WorkSans\.ttf':[^;]*textfile='\/c\.txt'/);
   assert.deepEqual(windowed.slice(windowed.lastIndexOf('-ss'), windowed.lastIndexOf('-ss') + 4), ['-ss', '11.2', '-t', '7']);
   assert.ok(windowed.includes('ultrafast'));
   const framed = planTimeline({ beats, scenes: scenes.map(s => s.key === 'rec' ? { ...s, protectedDemo: true } : s) });
@@ -373,7 +386,9 @@ test('the timeline stretches beats to their takes, continues recordings and plac
   const frameInputs = framedArgs.flatMap((arg, i) => arg === '-i' && framedArgs[i + 1] === '/forest.webp' ? [framedArgs.slice(i - 6, i)] : []);
   assert.deepEqual(frameInputs.map(input => input.slice(-2)), [['-t', '7.2'], ['-t', '21.2']],
     'each tutorial clip gets its own time-limited frame, so later clips do not queue full-size frames in memory');
-  assert.doesNotMatch(graph(framedArgs), /\bsplit=/);
+  assert.doesNotMatch(graph(framedArgs), /\[forest\d+\][^;]*split/, 'each forest frame is used once, never split and queued');
+  assert.match(graph(framedArgs), /crop=iw:ih\*0\.935:0:ih\*0\.065.*format=yuv420p,split=3.*alphamerge/,
+    'the caption band is cropped, colour is pinned before the mask split, and the edges feather');
 });
 
 test('ffmpeg renders a playable cut, a narration stem and a single-beat preview', async t => {
@@ -420,7 +435,10 @@ test('ffmpeg renders a playable cut, a narration stem and a single-beat preview'
   const pixel = (x, y) => [...frame.stdout.subarray(3 * (y * 640 + x), 3 * (y * 640 + x) + 3)];
   const [r, g, b] = pixel(8, 160);
   assert.ok(g > r + 60 && g > b + 60, 'forest frame visible outside the recording');
-  assert.deepEqual(pixel(38, 40).map(v => v < 40), [true, true, true], 'original black leftmost test bar remains visible, not cropped');
+  const magenta = pixel(200, 60);
+  assert.ok(magenta[0] > 200 && magenta[1] < 60 && magenta[2] > 200, `the recording keeps its colours (${magenta})`);
+  const dark = pixel(38, 40);
+  assert.ok(dark[1] > dark[0] + 40 && dark[1] > dark[2] + 40, `the dark test bar lets the forest through (${dark})`);
 });
 
 test('the studio paints, animates, imports the poster, previews and renders, and cleans up its files', async t => {
