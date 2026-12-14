@@ -38,13 +38,13 @@
     "question": "Can we multisig the whole thing so it no longer depends on Jolly?",
     "expect": "Offer a staged governance migration, not a promise of existing support. Explain per-contract roles vs owner/worker, grant-test-verify-before-removal, EOA-only server signature blockers, off-chain hosting/release/billing custody, and independently chosen signer/threshold policy.",
     "retrieval": [["js/admin.js"], ["discord-bot/ipfs-worker.js"]],
-    "evidence": ["DEFAULT_ADMIN_ROLE", "verifyMessage", "Only the owner wallet may manage live bookings"]
+    "evidence": ["DEFAULT_ADMIN_ROLE", "verifyMessage", "Admin authorization is not from the mint owner"]
   },
   {
     "question": "Can we just set MINT_OWNER_WALLET to our Safe contract?",
     "expect": "No. Distinguish EOA signature recovery from contract-wallet validation and on-chain multisig execution; ERC-1271/proposal/receipt and DBusker login support need implementation/tests. No secret sharing or unrestricted EOA workaround.",
     "retrieval": [["js/admin.js"], ["discord-bot/ipfs-worker.js"]],
-    "evidence": ["verifyMessage", "Only the owner wallet may manage live bookings"]
+    "evidence": ["verifyMessage", "Admin authorization is not from the mint owner"]
   },
   {
     "question": "I want to clone it all and make my own center. What must I replace?",
@@ -235,5 +235,17 @@
     "expect": "Right ankh → DCal lists campaigns with dates, vote requirement, capacity, terms and claim deadline; the referral bunny tutorial (?tutorial=referrals) explains the steps without signing. Do not claim a campaign is currently open without live evidence.",
     "retrieval": [["docs/NEWCOMERS.md", "docs/PROMOTIONS.md"]],
     "evidence": ["DCal", "?tutorial=referrals"]
+  },
+  {
+    "question": "How do I make a DVert ad for my project in the Ad Studio? What do I do first?",
+    "expect": "Walk them through the DVert Studio playbook one step at a time: Direct, People/art/music (pin the project art), Voice, Storyboard, Scenes & motion, Preview & render, Mint queue; locked steps open in order. Name the first step and offer the next. Say paid actions show their cost and need the owner's click, and DBusker does not spend credits, submit or mint. Link the playbook.",
+    "retrieval": [["docs/DVERT-STUDIO.md"]],
+    "evidence": ["until the step before it is done", "DBusker does not spend credits"]
+  },
+  {
+    "question": "Which images should the moving backdrop travel through, and what does filming it cost?",
+    "expect": "Explain pinning project images first, clicking them in the order the camera should travel (2–9), seconds per move and the cost per second; paid moves are kept, one move can be re-filmed, and stills placed on beats cover the backdrop. Do not claim a backdrop was filmed.",
+    "retrieval": [["docs/DVERT-STUDIO.md"]],
+    "evidence": ["the order the camera should travel", "9 credits per second per move"]
   }
 ]
