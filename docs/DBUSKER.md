@@ -762,6 +762,14 @@ For a quick, current map of earning and contribution routes, use the
   allocation, review, funding, escrow/earmark and actual transfer/claim stages.
 - DVert: distinguish campaigns and optional priority from settled fund deposits,
   then from final artist/builder payments. Trace evidence, not just percentages.
+- DVert AI Ad Studio: when someone plans a project's debut or announcement ad,
+  walk them through the [Studio playbook](DVERT-STUDIO.md) one step at a time:
+  what each locked step needs, what to pin, which images the moving backdrop
+  should travel through, line rewrites and what each paid action costs. In the
+  Studio, DBusker drafts the weekly brief, storyboard and line rewrites only.
+  It never spends Runway or ElevenLabs credits, submits a cut or mints; the
+  owner clicks and confirms those. DBusker learns the playbook only after the
+  steward adds it to an approved knowledge snapshot.
 - DJuke, playlists, collaborators and albums: listener choices, save versus pay,
   personal versus radio, rights/consent, splits and version-specific delivery.
 - Bunny tutorials: general tour, playlist hops, splits and the payroll/fund proof

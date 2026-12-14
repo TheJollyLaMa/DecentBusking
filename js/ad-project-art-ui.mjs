@@ -50,8 +50,9 @@ export async function pinProjectImage(asset, upload) {
 
 export function mountProjectArt(dialog, { people, draft, saveLibrary, place, applyStyle, upload, busy, say }) {
   const root = dialog.querySelector('[data-project-art]');
-  root.innerHTML = `<h4>Project art &amp; style</h4>
-    <p class="ads-meta">Load your ENS avatar/banner and art library, or choose an art folder from your project checkout. Nothing is published just by loading it.</p>
+  root.innerHTML = `<h4>🎨 Project art &amp; style</h4>
+    <p class="ads-how">① Load the project ENS or choose its art folder. ② Tick the images to use and credit unnamed ones. ③ 📌 Pin them so the ad, the moving backdrop and the mint can use them. ④ 🎨 Copy the style guidance into Look &amp; feel. ⑤ 🖼 Place images on empty beats.</p>
+    <p class="ads-meta">Nothing is published just by loading.</p>
     <label>Project ENS or manifest URL<input data-project-source maxlength="2048" placeholder="yourproject.decentagency.eth or ipfs://..."></label>
     <div class="ads-row"><button type="button" class="ads-btn" data-project-load>Load project art</button>
       <label class="ads-btn ads-ghost">Choose art folder<input type="file" data-project-folder webkitdirectory multiple hidden></label></div>
@@ -63,9 +64,9 @@ export function mountProjectArt(dialog, { people, draft, saveLibrary, place, app
       <label>Style guidance<textarea data-project-style rows="3" maxlength="1500" placeholder="Palette, mood, camera movement, and how your logos must be treated"></textarea></label>
       <p class="ads-meta">Credits are declarations, not a license. Keep logos as original image layers for exact lettering; AI can distort them. Folder SVGs become PNGs for video.</p>
       <div class="ads-scenes" data-project-images></div>
-      <div class="ads-row"><button type="button" class="ads-btn" data-project-place>Place selected on empty beats</button>
-        <button type="button" class="ads-btn ads-ghost" data-project-style-use>Use this style</button>
-        <button type="button" class="ads-btn ads-ghost" data-project-publish>Pin selected library publicly</button></div>
+      <div class="ads-row"><button type="button" class="ads-btn" data-project-publish title="Pins the ticked images and a manifest on IPFS so they can be used and credited">③ 📌 Pin selected library</button>
+        <button type="button" class="ads-btn ads-ghost" data-project-style-use title="Copies the style guidance into Look &amp; feel, which every painted scene and backdrop move follows">④ 🎨 Use this style</button>
+        <button type="button" class="ads-btn ads-ghost" data-project-place title="Puts each ticked image on a beat that has no picture yet">⑤ 🖼 Place selected on empty beats</button></div>
       <p class="ads-meta" data-project-publication></p>
     </div><p class="ads-meta" data-project-status role="status" aria-live="polite"></p>`;
   const $ = selector => root.querySelector(selector);

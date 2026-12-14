@@ -1,10 +1,10 @@
 import { isAdminWallet } from './admin-access.mjs';
-import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261213-reusable';
+import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261215-flow';
 import { VOICE_DELIVERIES, VOICE_READING } from './ad-voice-guide.mjs';
 import { openReadingRecorder } from './ad-reading-recorder.mjs';
-import { canopyDemoBeats, needsLockedTake } from './ad-canopy-cut.mjs';
+import { CANOPY_DEMO, CANOPY_FOREST, demoBeats, needsLockedTake } from './ad-canopy-cut.mjs?v=20261215-flow';
 import { loadAdArtLibrary, matchAdArt } from './ad-art-library.mjs';
-import { mountProjectArt, pinProjectImage } from './ad-project-art-ui.mjs';
+import { mountProjectArt, pinProjectImage } from './ad-project-art-ui.mjs?v=20261215-flow';
 import { MAX_AD_LINKS, normalizeAdLinks } from './ad-links.mjs';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
 import { submitMediaForApproval } from './mint-submission.js?v=20261213-ad-links';
@@ -19,11 +19,22 @@ const asUri = value => { const v = String(value || '').trim(); return v && !v.st
 const spoken = line => (String(line || '').replace(/\[pause\s+[\d.]+\]/gi, ' ').match(/[\p{L}\p{N}'’]+/gu) || []).length;
 const budget = (seconds, speed) => Math.max(0, Math.floor((seconds - 1.2) * 2.4 * speed));
 const SOUND = { birds: '🌿 source loop', bed: '🎙️ loop under voice', finale: '🎵 song finale', outro: '🌙 loop to dark' };
-const LONG = ['render', 'preview', 'scene', 'animate', 'voice', 'script', 'canopy-sample', 'canopy-cut'];
+const LONG = ['render', 'preview', 'scene', 'animate', 'voice', 'script', 'sample', 'cut', 'motion'];
+const PLAYBOOK = 'https://github.com/TheJollyLaMa/DecentBusking/blob/main/docs/DVERT-STUDIO.md';
 const STEPS = [
   ['direct', '🎬', 'Direct'], ['people', '🤝', 'People, art & music'], ['voice', '🎙️', 'Voice'], ['board', '🗺️', 'Storyboard'],
-  ['scenes', '🎨', 'Scenes'], ['cut', '🎞️', 'Preview & render'], ['mint', '🪙', 'Mint queue'],
+  ['scenes', '🎨', 'Scenes & motion'], ['cut', '🎞️', 'Preview & render'], ['mint', '🪙', 'Mint queue'],
 ];
+// What each step needs before it opens: [readiness key, step that provides it, what to do there].
+const NEEDS = {
+  people: [['direction', 'direct', 'Give the ad a title and a director’s prompt']],
+  voice: [['people', 'people', 'Credit at least one person; the narrator must be credited']],
+  board: [['direction', 'direct', 'Write the director’s prompt; the storyboard is drafted from it']],
+  scenes: [['lines', 'board', 'Draft the storyboard so pictures have beats to sit on']],
+  cut: [['music', 'people', 'Choose the song'], ['lines', 'board', 'Write at least one narrated line']],
+  mint: [['cut', 'cut', 'Render a final cut that includes your latest changes']],
+};
+const singleCid = uri => /^ipfs:\/\/[^/?#]+$/.test(uri || '');
 
 export function adStudioMessage({ address, origin, issuedAt }) {
   return ['DecentBusking DVert ad studio', `Wallet: ${address.toLowerCase()}`,
@@ -62,23 +73,19 @@ function studioDialog() {
       <h2 id="ad-studio-title">🎬 DVert Ad Studio</h2>
       <select data-draft aria-label="Ad draft"></select>
       <button type="button" class="ads-btn ads-ghost" data-new="blank">＋ New ad</button>
+      <button type="button" class="ads-btn ads-ghost" data-copy title="Start the next ad from this one: people, voice, song, art, beats and backdrop come along; renders and spend start fresh">⧉ Copy as next ad</button>
       <button type="button" class="ads-btn ads-ghost" data-archive>Archive</button>
+      <a class="ads-btn ads-ghost" href="${PLAYBOOK}" target="_blank" rel="noopener noreferrer" title="The step-by-step playbook, checklist and fixes">📖 Playbook</a>
       <button type="button" class="ads-close" data-close aria-label="Close studio">✕</button>
     </div>
     <p class="ads-meta ads-draft-notice" data-draft-notice></p>
     <details class="ads-archive" data-archives hidden><summary>Archived ads</summary><div data-archive-list></div></details>
     <ol class="ads-road" aria-label="Steps">${STEPS.map(([id, icon, label], n) =>
-      `<li data-road="${id}"><a href="#ads-${id}"><span>${icon}</span><small>${n + 1} · ${label}</small></a></li>`).join('')}</ol>
+      `<li data-road="${id}"><a href="#ads-${id}"><span>${icon}</span><small>${n + 1} · ${label}</small><em data-road-state></em></a></li>`).join('')}</ol>
     <div class="ads-body" data-body hidden>
-      <section class="ads-card" data-canopy-guide hidden>
-        <h3>🌿 Canopy first cut</h3>
-        <p data-canopy-summary></p>
-        <div class="ads-row"><button type="button" class="ads-btn" data-canopy-sample>1 · Preview one rainforest demo beat</button>
-          <button type="button" class="ads-btn" data-canopy-cut>2 · Use this voice &amp; render the ad</button></div>
-        <small>The real recording sits in Canopy Art A: caption bar trimmed, edges and dark backgrounds blended into the forest, text kept crisp; the finale fades the map into jungle. No Runway spend. ElevenLabs charges for new lines; the full cut replaces other voices on scripted lines. Nothing is minted or published.</small>
-      </section>
       <section class="ads-card" id="ads-direct">
         <h3>🎬 Direct ${i('Tell DBusker the whole idea, like you would tell an editor: the story, the feeling, the order of things, the call to action. The storyboard is drafted from this.')}</h3>
+        <p class="ads-how">Name the ad, say what it announces, and add the buttons viewers can click while it plays.</p>
         <div class="ads-weekly">
           <h4>💬 What’s new this week?</h4>
           <label>What should we announce? <span class="ads-meta">Optional direction; DBusker also checks this week’s public activity.</span>
@@ -88,23 +95,16 @@ function studioDialog() {
         </div>
         <label>Title<input data-field="title" maxlength="60"></label>
         <label>Director’s prompt<textarea data-field="prompt" rows="9" maxlength="2000" placeholder="What happens, in order: how it opens, what is on screen, what the narrator says, how the music moves, how it ends."></textarea></label>
-        <h4>Playback buttons ${i('Websites and project Supporter tokens appear beside the separate purchase icon for the playing DVert in DBusk and DMTv. A purchase requires an active listing. Use a website favicon or an HTTPS icon. Find public Supporter art below to add a token button without using its art in the video. These are player controls, not part of the MP4.')}</h4>
+        <label class="ads-inline-label"><span>Target length ${i('Optional. DBusker storyboards beats adding up to about this many seconds. Every DVert can be at most 120 seconds. Leave blank to let the story decide.')}</span>
+          <span class="ads-row"><input data-cue="targetSeconds" type="number" min="15" max="120" step="5" placeholder="any" aria-label="Target length in seconds"> seconds</span></label>
+        <h4>Playback buttons ${i('Websites and project Supporter tokens appear beside the separate purchase icon for the playing DVert in DBusk and DMTv. A purchase requires an active listing. Use a website favicon or an HTTPS icon. Find public Supporter art in People, art & music to add a token button without using its art in the video. These are player controls, not part of the MP4.')}</h4>
         <div data-ad-links></div>
         <button type="button" class="ads-btn ads-ghost" data-add-link>＋ Website</button>
-        <section data-project-art></section>
-        <label><span>Look &amp; feel for painted scenes ${i('Runway uses this direction. An image on the beat is its reference; otherwise it uses the palette below. This does not restyle existing videos.')}</span>
-          <textarea data-cue="visualDirection" rows="3" maxlength="1500"></textarea></label>
-        <div class="ads-row"><label>Default palette CID<input data-cue="visualSeedUri" maxlength="170" placeholder="ipfs://CID"></label>
-          <img data-visual-reference class="ads-reference" alt="Reference art" hidden></div>
-        <p class="ads-meta">Credit palette art in People, art &amp; music too. Use a beat’s image for a different reference later in the ad.</p>
-        <details><summary>🌐 More public Supporter art ${i('Matches prompt words to public Base Supporter artwork and project tags. Suggestions are not a copyright license. Nothing is generated or charged until you choose a scene action.')}</summary>
-          <button type="button" class="ads-btn ads-ghost" data-find-art>Find matching project art</button>
-          <label>Place selected artwork on<select data-art-beat></select></label>
-          <p class="ads-meta" data-art-status></p><div class="ads-scenes" data-art-results></div>
-        </details>
       </section>
       <section class="ads-card" id="ads-people">
         <h3>🤝 People, art &amp; music ${i('Name each contributor and attach their sources. Credits and contribution terms travel with the DVert. Terms record an agreement; they do not pay fees, split royalties or transfer copyright.')}</h3>
+        <p class="ads-how">① Credit everyone who made something. ② Load the project’s art and style. ③ Choose the song.</p>
+        <h4>👥 Who made it</h4>
         <div class="ads-people" data-people></div>
         <div class="ads-row"><button type="button" class="ads-btn ads-ghost" data-add-person>＋ Person</button>
           <label class="ads-check"><input type="checkbox" data-rolling> Rolling credits along the bottom</label></div>
@@ -118,6 +118,17 @@ function studioDialog() {
         <label class="ads-check"><input type="checkbox" data-cue="robotLogos" checked> Include logos for AI tools used</label>
         <div class="ads-robot-logos" data-robot-logos></div>
         <p class="ads-meta">Robot acknowledgement is not endorsement or an earning share. Contributor fees and royalties are not paid by this panel.</p>
+        <section data-project-art></section>
+        <label><span>Look &amp; feel for painted scenes and motion ${i('Runway uses this direction for painted scenes and the moving backdrop. An image on the beat is its reference; otherwise it uses the palette below. This does not restyle existing videos.')}</span>
+          <textarea data-cue="visualDirection" rows="3" maxlength="1500"></textarea></label>
+        <div class="ads-row"><label>Default palette CID<input data-cue="visualSeedUri" maxlength="170" placeholder="ipfs://CID"></label>
+          <img data-visual-reference class="ads-reference" alt="Reference art" hidden></div>
+        <p class="ads-meta">The palette is the backdrop for screen recordings when there is no moving backdrop. Credit its artist above.</p>
+        <details><summary>🌐 More public Supporter art ${i('Matches prompt words to public Base Supporter artwork and project tags. Suggestions are not a copyright license. Nothing is generated or charged until you choose a scene action.')}</summary>
+          <button type="button" class="ads-btn ads-ghost" data-find-art>Find matching project art</button>
+          <label>Place selected artwork on<select data-art-beat></select></label>
+          <p class="ads-meta" data-art-status></p><div class="ads-scenes" data-art-results></div>
+        </details>
         <h4>🎵 Song</h4>
         <label>From the platform<select data-platform-song><option value="">Choose a minted track…</option></select></label>
         <div class="ads-cues">
@@ -138,6 +149,7 @@ function studioDialog() {
       </section>
       <section class="ads-card" id="ads-voice">
         <h3>🎙️ Voice ${i('Redo one beat without replacing the rest. Pace changes speed; steadiness reduces variation; expression exaggerates the clone’s style. The source recording still matters.')}</h3>
+        <p class="ads-how">Choose a cloned voice, or press 🎤 on any storyboard beat, read it once and lock it. One locked reading voices the whole ad.</p>
         <div class="ads-cues">
           <label>Cloned voice<select data-voice><option value="">Choose a voice…</option></select></label>
           <label>Narrated by<select data-cue="narratorBy" data-people-select></select></label>
@@ -162,6 +174,7 @@ function studioDialog() {
       </section>
       <section class="ads-card" id="ads-board">
         <h3>🗺️ Storyboard ${i('Beats play in order. Each has a length, a sound, one narration line and the pictures under it. A beat grows if its voiced line runs long.')}</h3>
+        <p class="ads-how">✨ Draft beats from your prompt, edit the lines, then voice them (🎙️ one at a time, or all at once below).</p>
         <div class="ads-timeline" data-timeline></div>
         <div class="ads-row">
           <button type="button" class="ads-btn" data-script="storyboard">✨ Storyboard from prompt</button>
@@ -174,7 +187,8 @@ function studioDialog() {
           <button type="button" class="ads-btn" data-voice-all>🎙️ Voice every un-voiced line</button></div>
       </section>
       <section class="ads-card" id="ads-scenes">
-        <h3>🎨 Scenes ${i('Pictures and recordings are placed on beats. A recording continues across consecutive beats unless a start offset is set. Posters fade into a faint background layer; generative morphing is not automatic.')}</h3>
+        <h3>🎨 Scenes &amp; motion ${i('Pictures and recordings are placed on beats. A recording continues across consecutive beats unless a start offset is set. Posters fade into a faint background layer.')}</h3>
+        <p class="ads-how">Put a picture or recording on each beat. Tick 🖥 on screen recordings so they melt into the backdrop. Optionally film a moving backdrop below.</p>
         <div class="ads-scenes" data-scenes></div>
         <div class="ads-row">
           <input data-scene-uri maxlength="170" placeholder="ipfs://CID of art or a recording" aria-label="Scene CID">
@@ -185,18 +199,45 @@ function studioDialog() {
         </div>
         <div class="ads-row" data-seed-ads></div>
         <p class="ads-meta" data-scene-meta></p>
+        <div class="ads-motion" data-motion>
+          <h4>🌿 Moving backdrop ${i('Runway (Kling) films one slow camera move from each image to the next, using both images as its first and last frames. The moves are stitched into one backdrop that plays across the whole ad: behind 🖥 screen recordings (their edges and dark backgrounds blend in) and on the opening, finale and closing beats that have no picture. Images must be pinned single files with a credited artist.')}</h4>
+          <p class="ads-how">① Click images in the order the camera should travel. ② Choose seconds per move. ③ 🎬 Film the moves. Paid moves are kept; changing the order only films new pairs.</p>
+          <div class="ads-motion-pick" data-motion-pick></div>
+          <ol class="ads-motion-seeds" data-motion-seeds></ol>
+          <div class="ads-row">
+            <label class="ads-inline">Seconds per move <input data-motion-seconds type="number" min="3" max="15" step="1" value="8"></label>
+            <input data-motion-note maxlength="400" placeholder="Camera direction, e.g. drift slowly up through the leaves" aria-label="Camera direction">
+          </div>
+          <p class="ads-meta" data-motion-cost></p>
+          <div class="ads-row"><button type="button" class="ads-btn" data-motion-go>🎬 Film the moves</button>
+            <button type="button" class="ads-btn ads-ghost" data-motion-clear>✕ Remove backdrop</button></div>
+          <div class="ads-motion-segments" data-motion-segments></div>
+          <video data-motion-video controls muted playsinline preload="metadata" hidden></video>
+        </div>
       </section>
       <section class="ads-card" id="ads-cut">
-        <h3>🎞️ Preview &amp; render ${i('Spot-check one beat (👀 on its card) or the whole ad in low resolution first; previews cost no AI credits. Render the final cut when it feels right.')}</h3>
-        <div class="ads-row"><button type="button" class="ads-btn ads-ghost" data-preview>👀 Quick preview of the whole ad</button>
-          <button type="button" class="ads-btn" data-render>🎞️ Render the final cut</button></div>
+        <h3>🎞️ Preview &amp; render ${i('Spot-check one beat (👀 on its card) or the whole ad in low resolution first; previews cost no AI credits. Render the final cut when it feels right. Each new final cut keeps the earlier ones below, so a revision never loses a version you liked.')}</h3>
+        <p class="ads-how">Preview, render, watch, note what to change, render again. Earlier cuts stay below.</p>
+        <div class="ads-quick" data-quick hidden>
+          <h4>⚡ One-voice cut</h4>
+          <p data-quick-summary></p>
+          <div class="ads-row"><button type="button" class="ads-btn" data-quick-sample>① Hear one beat in my locked voice</button>
+            <button type="button" class="ads-btn" data-quick-cut>② Voice the rest &amp; render the ad</button></div>
+          <small class="ads-meta">① voices only the first 🖥 screen-recording beat (or the first spoken beat) and previews it. ② voices every other scripted line in the same voice and renders. No Runway spend; ElevenLabs charges for new lines. Nothing is minted or published.</small>
+        </div>
+        <div class="ads-row"><button type="button" class="ads-btn ads-ghost" data-preview>👀 Quick preview of the whole ad</button></div>
         <video data-preview-video controls playsinline preload="metadata" hidden></video>
         <p class="ads-meta" data-preview-meta></p>
+        <label><span>📝 Notes for this version ${i('What you changed or want to check. The note is saved with the next final cut, so the history below says what each version tried.')}</span>
+          <textarea data-field="revision" rows="2" maxlength="600" placeholder="e.g. quieter song under the voice, longer jungle finale"></textarea></label>
+        <div class="ads-row"><button type="button" class="ads-btn" data-render>🎞️ Render the final cut</button></div>
         <video data-cut controls playsinline preload="metadata" hidden></video>
         <p class="ads-meta" data-cut-meta></p>
+        <div class="ads-cut-history" data-cut-history hidden></div>
       </section>
       <section class="ads-card" id="ads-mint">
         <h3>🪙 Mint queue ${i('Pins the cut and the narration stem, then sends the DVert to the owner mint queue with every collaborator’s files credited.')}</h3>
+        <p class="ads-how">Submit the cut you like. The owner approves it before anything is minted.</p>
         <button type="button" class="ads-btn" data-submit-render>📨 Submit this cut for approval</button>
         <details><summary>Use a finished MP4 from elsewhere</summary>
           <input type="file" data-final accept="video/mp4" aria-label="Finished advert MP4">
@@ -205,6 +246,10 @@ function studioDialog() {
       <p class="ads-costs" data-costs></p>
     </div>
     <p class="ads-status" data-status role="status" aria-live="polite"></p>`;
+  // A locked step stays visible but inert; its banner sits outside it so the "go there" buttons still work.
+  for (const [id] of STEPS) if (NEEDS[id]) {
+    dialog.querySelector(`#ads-${id}`).insertAdjacentHTML('beforebegin', `<div class="ads-lock" data-lock="${id}" hidden></div>`);
+  }
   document.body.append(dialog);
   return dialog;
 }
@@ -221,6 +266,8 @@ export function mountAdStudio(button) {
   let dirty = false;
   let closeRecorder;
   let projectArtPanel = null;
+  let motionEdit = null;
+  let busyNow = false;
   const $ = selector => dialog.querySelector(selector);
   const say = text => { $('[data-status]').textContent = text; };
   const linkRow = link => `<div class="ads-link-row" data-ad-link>
@@ -283,7 +330,7 @@ export function mountAdStudio(button) {
   const updateCredits = () => {
     const preview = $('[data-credit-preview]'), on = $('[data-rolling]').checked;
     const auto = adCreditText({ title: $('[data-field="title"]').value, music: current?.music,
-      collaborators: readPeople().filter(p => p.name && p.role), beats: current?.beats, scenes: current?.scenes });
+      collaborators: readPeople().filter(p => p.name && p.role), beats: current?.beats, scenes: current?.scenes, motion: current?.motion });
     $('[data-credit-tools]').hidden = !on;
     $('[data-cue="creditText"]').placeholder = auto;
     preview.hidden = !on;
@@ -296,12 +343,14 @@ export function mountAdStudio(button) {
   const readProduction = () => {
     const cue = field => $(`[data-cue="${field}"]`).value;
     const time = field => cue(field) === '' ? null : Number(cue(field));
+    const target = cue('targetSeconds').trim();
     return { birdStart: Number(cue('birdStart')) || 0, birdEnd: time('birdEnd'), finaleStart: time('finaleStart'),
       narrationStyle: cue('narrationStyle'), narratorBy: cue('narratorBy'), posterSeconds: current.production.posterSeconds || 5.5,
       voice: { voiceId: $('[data-voice]').value, speed: speed(), stability: Number(cue('stability')), style: Number(cue('style')) },
       deliveryNote: cue('deliveryNote'), robotLogos: $('[data-cue="robotLogos"]').checked,
       visualDirection: cue('visualDirection'), visualSeedUri: asUri(cue('visualSeedUri')),
-      creditStyle: cue('creditStyle') || 'readable', creditText: cue('creditText').trim() };
+      creditStyle: cue('creditStyle') || 'readable', creditText: cue('creditText').trim(),
+      targetSeconds: target === '' ? null : Math.min(120, Math.max(15, Math.round(Number(target)) || 15)) };
   };
   const collect = async () => {
     const music = { name: $('[data-music-field="name"]').value, artist: $('[data-music-field="artist"]').value,
@@ -314,7 +363,7 @@ export function mountAdStudio(button) {
     }
     const credits = normalizeAdCredits({ collaborators: readPeople(), rolling: $('[data-rolling]').checked });
     return { title: $('[data-field="title"]').value, prompt: $('[data-field="prompt"]').value, note: $('[data-field="note"]').value,
-      weeklyNote: $('[data-weekly-note]').value, projectArt: current.projectArt || null,
+      revision: $('[data-field="revision"]').value, weeklyNote: $('[data-weekly-note]').value, projectArt: current.projectArt || null,
       adLinks: normalizeAdLinks([...dialog.querySelectorAll('[data-ad-link]')].map(row => ({
         url: row.querySelector('[data-link-url]').value, label: row.querySelector('[data-link-label]').value,
         icon: row.querySelector('[data-link-icon]').value,
@@ -323,14 +372,18 @@ export function mountAdStudio(button) {
       music: music.cid ? music : null,
       beats: current.beats.map(({ id, label, seconds, music: sound, line, visual, ...rest }) => ({ id, label, seconds, music: sound, line, visual,
         ...('pending' in rest ? { take: rest.pending } : {}) })),
-      scenes: current.scenes.map(({ uri, file, kind, label, notes, beat, role, by, from }) => ({ uri, file, kind, label, notes, beat, role, by, from })) };
+      scenes: current.scenes.map(({ uri, file, kind, label, notes, beat, role, by, from, screen }) => ({ uri, file, kind, label, notes, beat, role, by, from,
+        ...(screen ? { screen: true } : {}) })),
+      // Only an edited order is sent; fewer than two images keeps the saved backdrop until it is removed on purpose.
+      ...(motionEdit && motionEdit.seeds.length >= 2 ? { motion: motionEdit } : {}) };
   };
 
   const timeline = () => {
     const total = current.beats.reduce((sum, b) => sum + Math.max(b.seconds, b.take?.seconds ? b.take.seconds + 1.2 : 0), 0);
+    const target = Number($('[data-cue="targetSeconds"]').value) || 0;
     $('[data-timeline]').innerHTML = current.beats.map((b, n) => `<a href="#beat-${b.id}" class="ads-seg ads-${b.music}" style="flex:${b.seconds}"
       title="${esc(`${n + 1}. ${b.label} · ${b.seconds}s · ${SOUND[b.music]}`)}"><b>${n + 1}</b><small>${esc(b.label)}</small></a>`).join('') +
-      `<span class="ads-total${total > inbox.maxSeconds ? ' ads-over' : ''}">${Math.round(total)} s / ${inbox.maxSeconds} s</span>`;
+      `<span class="ads-total${total > inbox.maxSeconds ? ' ads-over' : ''}" title="Beats grow when a voiced line runs long">${Math.round(total)} s${target ? ` · aim ${target} s` : ''} · max ${inbox.maxSeconds} s</span>`;
   };
   const beatCard = (beat, n) => {
     const words = spoken(beat.line);
@@ -365,7 +418,8 @@ export function mountAdStudio(button) {
     <select data-s="beat" aria-label="Beat">${current.beats.map((b, k) => `<option value="${b.id}"${b.id === scene.beat ? ' selected' : ''}>${k + 1}. ${esc(b.label)}</option>`).join('')}</select>
     <select data-s="role" aria-label="Use as"><option value="scene"${scene.role !== 'poster' ? ' selected' : ''}>scene</option><option value="poster"${scene.role === 'poster' ? ' selected' : ''}>poster (hold, then melt)</option></select>
     <select data-s="by" data-value="${esc(scene.by)}" aria-label="Made by">${peopleOptions(scene.by)}${scene.by && !readPeople().some(p => p.name === scene.by) ? `<option selected>${esc(scene.by)}</option>` : ''}</select>
-    ${scene.kind === 'video' ? `<label class="ads-inline" title="Jump to this second of the video. 0 keeps playing on from the last beat that used it.">starts at <input data-s="from" type="number" min="0" step=".5" value="${scene.from || 0}"> s</label>
+    ${scene.kind === 'video' ? `<label class="ads-check ads-screen" title="Blends the recording's edges and dark background into the backdrop, keeping its text crisp"><input type="checkbox" data-s="screen"${scene.screen || scene.uri === CANOPY_DEMO ? ' checked' : ''}${scene.uri === CANOPY_DEMO ? ' disabled' : ''}> 🖥 Screen recording</label>
+      <label class="ads-inline" title="Jump to this second of the video. 0 keeps playing on from the last beat that used it.">starts at <input data-s="from" type="number" min="0" step=".5" value="${scene.from || 0}"> s</label>
       <textarea data-s="notes" rows="2" maxlength="600" placeholder="Shot list: 0–6s connects wallet…">${esc(scene.notes)}</textarea>` : ''}
     <div class="ads-row">${scene.file && scene.kind === 'image' ? '<button type="button" class="ads-btn ads-ghost" data-animate>✨ Animate</button>' : ''}
       <button type="button" class="ads-btn ads-ghost" data-scene-remove aria-label="Remove scene">✕</button></div></figure>`;
@@ -376,14 +430,20 @@ export function mountAdStudio(button) {
     $('[data-draft]').innerHTML = drafts.filter(d => !d.archived).map(d => `<option value="${d.id}">${esc(d.title)} · ${d.id.slice(-4)}</option>`).join('');
     $('[data-archives]').hidden = !drafts.some(d => d.archived);
     $('[data-archive-list]').innerHTML = drafts.filter(d => d.archived).map(d =>
-      `<button type="button" class="ads-btn ads-ghost" data-restore="${d.id}">Restore ${esc(d.title)} · ${d.id.slice(-4)}</button>`).join('');
-    $('[data-draft-notice]').textContent = current?.notice || (current ? 'New ad starts a separate blank production. Archive keeps a draft and its files for later.' : 'Choose New ad to begin, or restore an archived draft.');
+      `<div class="ads-row"><button type="button" class="ads-btn ads-ghost" data-restore="${d.id}">Restore ${esc(d.title)} · ${d.id.slice(-4)}</button>
+        <button type="button" class="ads-btn ads-ghost ads-danger" data-delete="${d.id}" aria-label="Delete ${esc(d.title)} permanently">🗑 Delete</button></div>`).join('');
+    const source = current?.copiedFrom && drafts.find(d => d.id === current.copiedFrom);
+    $('[data-draft-notice]').textContent = current?.notice || (current?.copiedFrom
+      ? `Copied from “${source?.title || 'an earlier ad'}”. Change the title, prompt and anything new; takes, art and the backdrop are reused until you change them.`
+      : current ? 'New ad starts blank. ⧉ Copy as next ad starts from this one. Archive keeps a draft and its files for later.' : 'Choose New ad to begin, or restore an archived draft.');
     if (current) $('[data-draft]').value = current.id;
     $('[data-body]').hidden = !current;
     $('[data-archive]').disabled = !current;
+    $('[data-copy]').disabled = !current;
     if (!current) return;
+    motionEdit = null;
     const p = current.production;
-    for (const field of ['title', 'prompt', 'note']) $(`[data-field="${field}"]`).value = current[field] || '';
+    for (const field of ['title', 'prompt', 'note', 'revision']) $(`[data-field="${field}"]`).value = current[field] || '';
     $('[data-weekly-note]').value = current.weeklyNote || '';
     fillLinks(current.adLinks || []);
     const facts = current.weeklyFacts;
@@ -401,7 +461,7 @@ export function mountAdStudio(button) {
     $('[data-people]').innerHTML = (current.collaborators || []).map(personRow).join('');
     $('[data-rolling]').checked = current.rollingCredits === true;
     $('[data-cue="creditStyle"]').value = p.creditStyle || 'readable';
-    for (const field of ['birdStart', 'birdEnd', 'finaleStart', 'narrationStyle', 'visualDirection', 'visualSeedUri', 'creditText', 'deliveryNote']) {
+    for (const field of ['birdStart', 'birdEnd', 'finaleStart', 'narrationStyle', 'visualDirection', 'visualSeedUri', 'creditText', 'deliveryNote', 'targetSeconds']) {
       $(`[data-cue="${field}"]`).value = p[field] ?? '';
     }
     $('[data-cue="robotLogos"]').checked = p.robotLogos !== false;
@@ -448,9 +508,12 @@ export function mountAdStudio(button) {
     const caps = inbox.capabilities || {};
     const costs = inbox.costs || {};
     $('[data-scene-meta]').textContent = caps.visuals
-      ? `Runway: ~${costs.creditsPerStill} credits per painted still, ${costs.creditsPerVideoSecond} credits per animated second (a 5 s motion ≈ ${5 * costs.creditsPerVideoSecond}). It stops at the ${costs.reserve}-credit reserve. Paint and check a still before animating it.`
+      ? `Runway: ~${costs.creditsPerStill} credits per painted still, ${costs.creditsPerVideoSecond} credits per animated second (a 5 s motion ≈ ${5 * costs.creditsPerVideoSecond}), ${costs.creditsPerMotionSecond} credits per second of moving backdrop. It stops at the ${costs.reserve}-credit reserve. Paint and check a still before animating it.`
       : 'Runway is not connected on the worker; add art and recordings by CID or upload.';
     $('[data-poster]').hidden = !caps.poster;
+    $('[data-motion-seconds]').value = current.motion?.seconds || 8;
+    $('[data-motion-note]').value = current.motion?.note || '';
+    drawMotion();
     const preview = current.preview;
     const pv = $('[data-preview-video]');
     pv.hidden = !preview;
@@ -465,10 +528,15 @@ export function mountAdStudio(button) {
       : `${cut.seconds}s · credits ${cut.credits ? 'rolling' : 'off'} · ${(cut.bytes / 1048576).toFixed(1)} MB` +
         (cut.stretched?.length ? ` · stretched ${cut.stretched.map(s => `${beatName(s.id)} +${s.by}s`).join(', ')}` : '') +
         (cut.stemUrl ? ` · <a href="${service()}${cut.stemUrl}" download>narration stem</a>` : '') +
-        (cut.stale ? ' · ⚠️ edited since this render; render again to include the changes' : '');
-    const done = { direct: !!current.prompt, people: !!current.music && current.collaborators.length > 0,
-      voice: !!p.voice.voiceId, board: current.beats.some(b => b.take), scenes: current.scenes.length > 0, cut: !!cut && !cut.stale };
-    dialog.querySelectorAll('[data-road]').forEach(li => li.classList.toggle('done', !!done[li.dataset.road]));
+        (cut.note ? ` · 📝 ${esc(cut.note)}` : '') +
+        (cut.stale ? cut.restoredAt ? ' · ↩ an earlier cut you chose; edits made after it are not in it'
+          : ' · ⚠️ edited since this render; render again to include the changes' : '');
+    const cuts = current.cuts || [];
+    $('[data-cut-history]').hidden = !cuts.length;
+    $('[data-cut-history]').innerHTML = cuts.length ? `<h4>🗂 Earlier cuts ${i(`The last ${inbox.maxCuts || 3} final cuts are kept beside the current one. Using one swaps it with the current cut; nothing is deleted. The oldest is removed when a newer render would make more than ${inbox.maxCuts || 3}.`)}</h4>
+      <div class="ads-scenes">${cuts.map(c => `<figure class="ads-scene"><video src="${service()}${c.url}" preload="none" controls playsinline></video>
+        <figcaption>${esc(when(c.at))} · ${c.seconds}s</figcaption>${c.note ? `<small>📝 ${esc(c.note)}</small>` : ''}
+        <button type="button" class="ads-btn ads-ghost" data-restore-cut="${esc(c.file)}">↩ Use this cut</button></figure>`).join('')}</div>` : '';
     const s = current.spend || {};
     const b = inbox.balances || {};
     $('[data-costs]').textContent = `🧾 This ad: DBusker ${s.scriptTokens || 0} tokens (< $0.01) · ElevenLabs ${s.voiceCharacters || 0} characters${s.unmeteredReadings ? ` + ${s.unmeteredReadings} re-voice(s) with cost not reported` : ''} · Runway ${s.runwayCredits || 0} credits (~$${((s.runwayCredits || 0) / 100).toFixed(2)})` +
@@ -476,21 +544,120 @@ export function mountAdStudio(button) {
     projectArtPanel?.sync();
     gate();
   };
+  const when = at => at ? new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+
+  // Moving backdrop: an ordered camera path through credited, single-file images.
+  let motionChoices = [];
+  let motionKey = '';
+  const motionPlan = () => motionEdit || { seeds: (current.motion?.seeds || []).map(seed => ({ ...seed })),
+    seconds: current.motion?.seconds || 8, note: current.motion?.note || '' };
+  const motionCandidates = () => {
+    const seen = new Set(), list = [];
+    const add = (uri, label) => {
+      if (!singleCid(uri) || seen.has(uri)) return;
+      seen.add(uri);
+      list.push({ uri, label: String(label || 'image').slice(0, 60) });
+    };
+    for (const asset of current.projectArt?.manifest.assets || []) add(asset.uri, asset.label);
+    for (const scene of current.scenes) if (scene.kind === 'image' && scene.by) add(scene.uri, scene.label);
+    const credited = new Set(current.collaborators.flatMap(person => (person.files || []).map(file => file.uri)));
+    for (const [uri, label] of [[current.production.visualSeedUri, 'Palette'], [CANOPY_FOREST, 'Canopy Art A · rainforest']]) {
+      if (credited.has(uri)) add(uri, label);
+    }
+    return list;
+  };
+  const motionCost = plan => {
+    const filmed = (from, to) => (current.motion?.segments || []).some(seg => seg && seg.from === from && seg.to === to && seg.seconds === plan.seconds);
+    const moves = plan.seeds.slice(1).map((to, k) => filmed(plan.seeds[k].uri, to.uri));
+    const toFilm = moves.filter(done => !done).length;
+    return { moves: moves.length, toFilm, credits: toFilm * plan.seconds * (inbox.costs?.creditsPerMotionSecond || 9) };
+  };
+  const drawMotion = () => {
+    const plan = motionPlan(), max = inbox.maxMotionSeeds || 9, rate = inbox.costs?.creditsPerMotionSecond || 9;
+    motionChoices = motionCandidates();
+    const m = current.motion;
+    const key = JSON.stringify([plan, m, motionChoices]);
+    if (key === motionKey) return;
+    motionKey = key;
+    $('[data-motion-pick]').innerHTML = motionChoices.length ? motionChoices.map((c, n) =>
+      `<button type="button" class="ads-motion-choice" data-motion-add="${n}" title="Add ${esc(c.label)} to the camera path">
+        <img src="${GATEWAY}${esc(cidOf(c.uri))}" alt="" loading="lazy"><span>＋ ${esc(c.label)}</span></button>`).join('')
+      : '<p class="ads-meta">No credited single-file images yet. Pin the project art library in People, art &amp; music, or place images on beats.</p>';
+    $('[data-motion-seeds]').innerHTML = plan.seeds.map((seed, n) => `<li data-motion-seed="${n}">
+      <img src="${GATEWAY}${esc(cidOf(seed.uri))}" alt="" loading="lazy"><span>${esc(seed.label || 'image')}</span>
+      <button type="button" class="ads-btn ads-ghost" data-motion-up aria-label="Move ${esc(seed.label || 'image')} earlier">↑</button>
+      <button type="button" class="ads-btn ads-ghost" data-motion-remove aria-label="Remove ${esc(seed.label || 'image')}">✕</button></li>`).join('');
+    const cost = motionCost(plan);
+    $('[data-motion-cost]').textContent = plan.seeds.length < 2 ? `Choose at least 2 images, up to ${max}.`
+      : `${cost.moves} move${cost.moves === 1 ? '' : 's'} × ${plan.seconds} s = ${cost.moves * plan.seconds} s of backdrop · ` +
+        (cost.toFilm ? `${cost.toFilm} to film ≈ ${cost.credits} Runway credits (~$${(cost.credits / 100).toFixed(2)})` : 'nothing new to film') +
+        (cost.moves > cost.toFilm ? ` · ${cost.moves - cost.toFilm} already filmed and kept` : '') +
+        '. It plays slower or faster to span the whole ad.';
+    const pairs = m ? m.seeds.slice(1).map((to, k) => ({ from: m.seeds[k], to, seg: m.segments[k] })) : [];
+    $('[data-motion-segments]').innerHTML = pairs.map(({ from, to, seg }, k) => `<figure class="ads-scene" data-segment="${k}">
+      ${seg ? `<video src="${service()}${seg.url}" preload="metadata" muted playsinline controls></video>` : '<div class="ads-pending">⏳ not filmed yet</div>'}
+      <figcaption>${k + 1}. ${esc(from.label || 'image')} → ${esc(to.label || 'image')}</figcaption>
+      ${seg ? `<button type="button" class="ads-btn ads-ghost" data-motion-redo="${k}">🔁 Film again · ~${seg.seconds * rate} credits</button>` : ''}</figure>`).join('');
+    const backdrop = $('[data-motion-video]');
+    backdrop.hidden = !m?.url;
+    if (m?.url && backdrop.getAttribute('src') !== `${service()}${m.url}`) backdrop.src = `${service()}${m.url}`;
+  };
+  const editMotion = change => {
+    motionEdit ||= structuredClone(motionPlan());
+    change(motionEdit);
+    dirty = true;
+    drawMotion();
+    gate();
+  };
+
+  const STEP_ICON = Object.fromEntries(STEPS.map(([id, icon]) => [id, icon]));
+  const readiness = () => {
+    const value = selector => $(selector).value.trim();
+    const lines = current.beats.some(b => b.line.trim());
+    const cut = current.render;
+    return { direction: !!(value('[data-field="title"]') && value('[data-field="prompt"]')),
+      people: readPeople().some(p => p.name), music: !!value('[data-music-field="cid"]'), lines,
+      voice: !!$('[data-voice]').value || !!current.readingVoice,
+      takes: lines && current.beats.every(b => !b.line.trim() || !!(b.pending === null ? null : b.pending || b.take)),
+      scenes: current.scenes.length > 0 || !!current.motion?.file,
+      cut: !!cut && (!cut.stale || !!cut.restoredAt) };
+  };
   const gate = () => {
-    if (!current || !inbox) { $('[data-archive]').disabled = true; return; }
+    if (!current || !inbox) { $('[data-archive]').disabled = true; $('[data-copy]').disabled = true; return; }
     const caps = inbox.capabilities || {};
-    const demo = canopyDemoBeats(current)[0];
-    $('[data-canopy-guide]').hidden = !demo;
-    if (demo) {
+    const has = readiness();
+    const done = { direct: has.direction, people: has.people && has.music, voice: has.voice, board: has.takes, scenes: has.scenes, cut: has.cut };
+    let next = null;
+    for (const [id, , label] of STEPS) {
+      const missing = (NEEDS[id] || []).filter(([need]) => !has[need]);
+      const section = $(`#ads-${id}`);
+      section.inert = missing.length > 0;
+      section.classList.toggle('ads-locked', missing.length > 0);
+      const banner = $(`[data-lock="${id}"]`);
+      const html = missing.length ? `<span>🔒 ${esc(label)} opens after:</span> ${missing.map(([, step, text]) =>
+        `<button type="button" class="ads-btn ads-ghost" data-jump="${step}">${STEP_ICON[step]} ${esc(text)}</button>`).join('')}` : '';
+      if (banner && banner.dataset.html !== html) { banner.dataset.html = html; banner.innerHTML = html; banner.hidden = !html; }
+      const li = $(`[data-road="${id}"]`);
+      li.classList.toggle('done', !!done[id]);
+      li.classList.toggle('locked', missing.length > 0);
+      li.title = missing.length ? `First: ${missing.map(m => m[2]).join('; ')}` : done[id] ? 'Done' : '';
+      li.querySelector('[data-road-state]').textContent = missing.length ? '🔒' : done[id] ? '✓' : '';
+      if (!next && !missing.length && !done[id]) next = id;
+    }
+    dialog.querySelectorAll('[data-road]').forEach(li => li.classList.toggle('next', li.dataset.road === next));
+    const lines = current.beats.filter(b => b.line.trim());
+    $('[data-quick]').hidden = !lines.length;
+    if (lines.length) {
+      const demo = demoBeats(current)[0] || lines[0];
       const locked = current.readingVoice;
-      const production = readProduction();
-      const pending = current.beats.filter(b => needsLockedTake(b, production, locked?.id));
+      const pending = current.beats.filter(b => needsLockedTake(b, readProduction(), locked?.id));
       const ready = !!locked && current.canopySample?.beat === demo.id && current.canopySample?.file === demo.take?.file && !pending.includes(demo);
-      $('[data-canopy-sample]').disabled = !caps.voice || !locked;
-      $('[data-canopy-cut]').disabled = !caps.voice || !ready;
-      $('[data-canopy-summary]').textContent = !locked ? 'Record and lock a reading first. No need to read every line.' :
-        `Locked voice: ${locked.name} · Sample: ${demo.label}. ${ready ? `${pending.length} scripted line(s) need this delivery for the full cut.` :
-          'Audition one line before generating the rest.'}`;
+      $('[data-quick-sample]').disabled = !caps.voice || !locked;
+      $('[data-quick-cut]').disabled = !caps.voice || !ready;
+      $('[data-quick-summary]').textContent = !locked
+        ? 'Record one reading first: press 🎤 on any storyboard beat, read it, then “Lock my reading”. You don’t need to read every line.'
+        : `Locked voice: ${locked.name} · Sample beat: ${demo.label}. ${ready ? `${pending.length} scripted line(s) will be voiced the same way.`
+          : 'Hear ① first; then ② makes the whole ad.'}`;
     }
     dialog.querySelectorAll('[data-script]').forEach(el => { el.disabled = !caps.script; });
     $('[data-weekly-brief]').disabled = !caps.weeklyBrief;
@@ -498,9 +665,20 @@ export function mountAdStudio(button) {
     dialog.querySelectorAll('[data-record-beat]').forEach(el => { el.disabled = !caps.voice; });
     $('[data-voice-all]').disabled = !caps.voice;
     dialog.querySelectorAll('[data-paint-beat], [data-animate]').forEach(el => { el.disabled = !caps.visuals; });
-    $('[data-submit-render]').disabled = !current.render || current.render.stale;
+    dialog.querySelectorAll('[data-s="screen"]').forEach(el => {
+      el.disabled = current.scenes[Number(el.closest('[data-index]').dataset.index)]?.uri === CANOPY_DEMO;
+    });
+    const plan = motionPlan(), cost = motionCost(plan);
+    dialog.querySelectorAll('[data-motion-add]').forEach(el => { el.disabled = plan.seeds.length >= (inbox.maxMotionSeeds || 9); });
+    dialog.querySelectorAll('[data-motion-up]').forEach((el, n) => { el.disabled = n === 0; });
+    dialog.querySelectorAll('[data-motion-redo]').forEach(el => { el.disabled = !caps.visuals; });
+    $('[data-motion-go]').disabled = !caps.visuals || plan.seeds.length < 2 || (!cost.toFilm && !!current.motion?.file && !motionEdit);
+    $('[data-motion-go]').title = caps.visuals ? '' : 'Runway is not connected on the worker';
+    $('[data-motion-clear]').hidden = !current.motion && !motionEdit?.seeds.length;
+    $('[data-submit-render]').disabled = !has.cut;
   };
   const busy = on => {
+    busyNow = on;
     dialog.querySelectorAll('button, select, input, textarea').forEach(el => { if (!el.matches('[data-close]')) el.disabled = on; });
     if (!on) gate();
   };
@@ -640,10 +818,18 @@ export function mountAdStudio(button) {
         if (!await act('save', 'Saving project artwork and contributor credits…')) throw new Error('Artwork changes were not saved; keep the Studio open and retry Save');
       },
     });
-    dialog.addEventListener('input', () => { dirty = true; });
-    dialog.addEventListener('change', () => { dirty = true; });
+    // Locks and step badges follow typing; while a request runs, busy() owns the disabled state.
+    dialog.addEventListener('input', () => { dirty = true; if (!busyNow) gate(); });
+    dialog.addEventListener('change', () => { dirty = true; if (!busyNow) gate(); });
     dialog.addEventListener('close', () => { closeRecorder?.(); closeRecorder = null; });
     dialog.addEventListener('click', event => {
+      const jump = event.target.closest('[data-jump]');
+      if (jump) {
+        const target = $(`#ads-${jump.dataset.jump}`);
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        target.querySelector('input:not([type="hidden"]), textarea, select')?.focus({ preventScroll: true });
+        return;
+      }
       const help = event.target.closest('[data-help]');
       if (!help) return;
       event.preventDefault();
@@ -667,7 +853,20 @@ export function mountAdStudio(button) {
     $('[data-archive]').addEventListener('click', async () => {
       if (current && confirm(`Archive “${current.title}”? Its work and files are kept; you can restore it below.`)) await act('archive', 'Archiving without deleting…');
     });
+    $('[data-copy]').addEventListener('click', async () => {
+      if (!current || !await act('save', 'Saving this ad before copying it…')) return;
+      await run({ action: 'copy', id: current.id }, 'Copying this ad as the start of the next one…');
+      $('[data-field="title"]').focus();
+    });
     $('[data-archive-list]').addEventListener('click', async event => {
+      const gone = event.target.closest('[data-delete]')?.dataset.delete;
+      if (gone) {
+        const title = inbox.drafts.find(d => d.id === gone)?.title || 'this ad';
+        if (confirm(`Delete “${title}” permanently? Its takes, renders and backdrop are removed unless another ad still uses them. This cannot be undone.`)) {
+          await run({ action: 'delete', id: gone }, 'Deleting the archived ad…');
+        }
+        return;
+      }
       const id = event.target.closest('[data-restore]')?.dataset.restore;
       if (!id) return;
       if (current && !await act('save', 'Saving this ad…')) return;
@@ -921,10 +1120,11 @@ export function mountAdStudio(button) {
       const tile = event.target.closest('[data-index]');
       const field = event.target.dataset.s;
       if (!tile || !field) return;
-      current.scenes[Number(tile.dataset.index)][field] = field === 'from' ? Number(event.target.value) || 0 : event.target.value;
+      current.scenes[Number(tile.dataset.index)][field] = field === 'from' ? Number(event.target.value) || 0
+        : field === 'screen' ? event.target.checked : event.target.value;
     });
     $('[data-scenes]').addEventListener('change', event => {
-      if (['beat', 'role'].includes(event.target.dataset.s)) void act('save', 'Placing the scene…');
+      if (['beat', 'role', 'screen'].includes(event.target.dataset.s)) void act('save', 'Placing the scene…');
     });
     $('[data-scenes]').addEventListener('click', event => {
       const index = Number(event.target.closest('[data-index]')?.dataset.index);
@@ -969,16 +1169,68 @@ export function mountAdStudio(button) {
     });
     $('[data-poster]').addEventListener('click', () => void act('poster', 'Bringing in this week’s poster…'));
 
+    // Moving backdrop.
+    $('[data-motion-pick]').addEventListener('click', event => {
+      const choice = motionChoices[Number(event.target.closest('[data-motion-add]')?.dataset.motionAdd)];
+      if (choice) editMotion(plan => { plan.seeds.push({ ...choice }); });
+    });
+    $('[data-motion-seeds]').addEventListener('click', event => {
+      const n = Number(event.target.closest('[data-motion-seed]')?.dataset.motionSeed);
+      if (event.target.closest('[data-motion-up]') && n > 0) editMotion(plan => { plan.seeds.splice(n - 1, 0, ...plan.seeds.splice(n, 1)); });
+      else if (event.target.closest('[data-motion-remove]')) editMotion(plan => { plan.seeds.splice(n, 1); });
+    });
+    $('[data-motion-seconds]').addEventListener('change', event => editMotion(plan => {
+      plan.seconds = Math.min(15, Math.max(3, Math.round(Number(event.target.value)) || 8));
+      event.target.value = plan.seconds;
+    }));
+    $('[data-motion-note]').addEventListener('change', event => editMotion(plan => { plan.note = event.target.value; }));
+    $('[data-motion-go]').addEventListener('click', async () => {
+      const plan = motionPlan(), cost = motionCost(plan);
+      const left = inbox.balances?.runwayCredits;
+      if (cost.toFilm && !confirm(`Film ${cost.toFilm} move${cost.toFilm === 1 ? '' : 's'} with Runway (${plan.seconds} s each)? About ${cost.credits} credits (~$${(cost.credits / 100).toFixed(2)})` +
+        `${left == null ? '' : `; ${left} left`}. Each move is saved as soon as it is filmed, so stopping part-way loses nothing.`)) return;
+      for (let k = 1; k <= Math.max(1, cost.toFilm); k++) {
+        if (!await act('motion', cost.toFilm ? `Runway is filming move ${k} of ${cost.toFilm} (a few minutes each)…` : 'Joining the moves…')) return;
+        if (current.motion?.file) break;
+      }
+      if (current.motion?.file) {
+        say('Backdrop ready. It plays behind beats without a picture and under screen recordings; render to see it in the ad.');
+        $('[data-motion-video]').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+    $('[data-motion-segments]').addEventListener('click', event => {
+      const k = Number(event.target.closest('[data-motion-redo]')?.dataset.motionRedo);
+      if (!Number.isInteger(k)) return;
+      const cost = current.motion.seconds * (inbox.costs?.creditsPerMotionSecond || 9);
+      if (confirm(`Film move ${k + 1} again? About ${cost} Runway credits (~$${(cost / 100).toFixed(2)}). The current take of this move is replaced.`)) {
+        void act('motion', `Runway is filming move ${k + 1} again…`, { segment: k });
+      }
+    });
+    $('[data-motion-clear]').addEventListener('click', async () => {
+      if (!current.motion) { motionEdit = null; motionKey = ''; drawMotion(); gate(); return; }
+      if (!confirm('Remove the moving backdrop? Its filmed moves are deleted unless a copied ad still uses them, and filming again costs credits.')) return;
+      motionEdit = null;
+      const draft = await collect();
+      await run({ action: 'save', id: current.id, draft: { ...draft, motion: null } }, 'Removing the backdrop…');
+    });
+
     // Cut and mint.
     for (const [selector, action, player, message] of [
-      ['[data-canopy-sample]', 'canopy-sample', '[data-preview-video]', 'Preparing one framed demo with your locked voice…'],
-      ['[data-canopy-cut]', 'canopy-cut', '[data-cut]', 'Voicing the remaining scripted lines and rendering the complete ad…'],
+      ['[data-quick-sample]', 'sample', '[data-preview-video]', 'Voicing one beat with your locked reading and framing it…'],
+      ['[data-quick-cut]', 'cut', '[data-cut]', 'Voicing the remaining scripted lines and rendering the complete ad…'],
     ]) $(selector).addEventListener('click', async () => {
       const result = await act(action, message);
       if (result) $(player).scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
     $('[data-preview]').addEventListener('click', () => void act('preview', 'Rendering a quick low-res preview…'));
-    $('[data-render]').addEventListener('click', () => void act('render', 'Rendering the final cut (a few minutes)…'));
+    $('[data-render]').addEventListener('click', async () => {
+      const result = await act('render', 'Rendering the final cut (a few minutes)…');
+      if (result) $('[data-cut]').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    $('[data-cut-history]').addEventListener('click', async event => {
+      const file = event.target.closest('[data-restore-cut]')?.dataset.restoreCut;
+      if (file) await act('restore-cut', 'Making that earlier cut the current one…', { file });
+    });
     const creditedFiles = async stemUri => {
       const people = normalizeAdCredits({ collaborators: current.collaborators, rolling: current.rollingCredits });
       const give = (name, uri, role) => {
@@ -1040,7 +1292,9 @@ export function mountAdStudio(button) {
     };
     $('[data-submit-render]').addEventListener('click', async () => {
       if (dirty && !await act('save', 'Saving the latest credits and direction…')) return;
-      if (!current.render || current.render.stale) { say('Render the latest cut first.'); return; }
+      const render = current.render;
+      if (!render || (render.stale && !render.restoredAt)) { say('Render the latest cut first.'); return; }
+      if (render.stale && !confirm('This is an earlier cut you chose; later edits are not in it. Credits come from the current People list, so check that everyone in this cut is still credited. Submit it?')) return;
       const base = current.title.replace(/[^\w-]+/g, '_').slice(0, 50) || 'dvert';
       busy(true);
       let cut, stem = null;

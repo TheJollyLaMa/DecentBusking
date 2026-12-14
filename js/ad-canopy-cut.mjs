@@ -9,6 +9,13 @@ export function canopyDemoBeats(draft) {
   return draft.beats.filter(b => ids.has(b.id) && b.line.trim());
 }
 
+/** Narrated beats that carry a screen recording, in any project's ad (the Canopy tutorial counts as one). */
+export function demoBeats(draft) {
+  const ids = new Set(draft.scenes.filter(s => s.kind === 'video' && s.role !== 'poster' && (s.screen || s.uri === CANOPY_DEMO))
+    .map(s => s.beat));
+  return draft.beats.filter(b => ids.has(b.id) && b.line.trim());
+}
+
 export function needsLockedTake(beat, production, lockedId) {
   if (!beat.line.trim()) return false;
   const take = beat.take;

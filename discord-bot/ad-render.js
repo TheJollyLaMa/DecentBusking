@@ -111,9 +111,10 @@ export function planTimeline({ beats, scenes, takeSeconds = {}, posterSeconds = 
  * A tutorial recording set into the rainforest frame. Playwright's caption band is cropped, the edges feather into
  * the forest and later steps (depth 0 → 1) sink further in, a little greener and more see-through, while the
  * local-demo label stays fully opaque. A vision (the finale's last look at the map) also loses the label band,
- * because it shows no transaction, and dissolves into the forest.
+ * because it shows no transaction, and dissolves into the forest. Any other project's `plain` recording keeps its
+ * whole picture: it has no caption band or demo label to protect.
  */
-function screenInForest({ i, W, H, depth, vision, length }) {
+function screenInForest({ i, W, H, depth, vision, length, plain = false }) {
   const even = x => Math.max(2, Math.floor(x / 2) * 2);
   const scale = vision ? 0.9 : 0.94 - 0.08 * depth;
   const side = vision ? 0.14 : 0.035 + 0.035 * depth;
@@ -122,8 +123,10 @@ function screenInForest({ i, W, H, depth, vision, length }) {
   // The tutorial's dark page background lets the forest through; text, cards and buttons stay solid.
   const floor = Math.round(255 * (vision ? 0.35 : 0.75 - 0.3 * depth));
   const tint = vision ? 1.4 : depth;
-  const keep = 1 - DEMO_CAPTION_BAND - (vision ? DEMO_LABEL.h : 0);
-  const screen = [`crop=iw:ih*${n(keep)}:0:ih*${DEMO_CAPTION_BAND}`,
+  const band = plain ? 0 : DEMO_CAPTION_BAND;
+  const keep = 1 - band - (vision && !plain ? DEMO_LABEL.h : 0);
+  const labelled = !vision && !plain;
+  const screen = [...(keep < 1 ? [`crop=iw:ih*${n(keep)}:0:ih*${band}`] : []),
     `scale=${even(W * scale)}:${even(H * scale)}:force_original_aspect_ratio=decrease:force_divisible_by=2`, 'setsar=1', `fps=${FPS}`];
   if (tint) screen.push(`colorbalance=rs=${n(-0.015 * tint)}:gs=${n(0.02 * tint)}:bs=${n(-0.01 * tint)}:` +
     `rm=${n(-0.02 * tint)}:gm=${n(0.03 * tint)}:rh=${n(0.04 * tint)}:gh=${n(0.03 * tint)}:bh=${n(-0.05 * tint)}`);
@@ -132,26 +135,39 @@ function screenInForest({ i, W, H, depth, vision, length }) {
   const label = `drawbox=x=0:y=ih*${n(1 - DEMO_LABEL.h)}:w=iw*${DEMO_LABEL.w}:h=ih*${DEMO_LABEL.h}:color=white:t=fill`;
   const frame = ['lut=c0=0', `drawbox=x=iw*${n(side)}:y=ih*${edge}:w=iw*${n(1 - 2 * side)}:h=ih*${n(1 - 2 * edge)}:color=white:t=fill`,
     `lut=c0='if(gt(val,127),${alpha},0)'`];
-  if (!vision) frame.push(label);
+  if (labelled) frame.push(label);
   frame.push(`gblur=sigma=${n(W * scale * side / 2.2)}:sigmaV=${n(H * scale * edge / 2.2)}`);
   const dissolve = vision ? `,fade=t=out:st=${n(length * 0.3)}:d=${n(length * 0.55)}:alpha=1` : '';
   return `${screen.join(',')},split=3[scr${i}][lum${i}][box${i}];` +
-    `[lum${i}]format=gray,lut=c0='if(lt(val,${DARK_UI}),${floor}+(255-${floor})*val/${DARK_UI},255)'${vision ? '' : `,${label}`}[key${i}];` +
+    `[lum${i}]format=gray,lut=c0='if(lt(val,${DARK_UI}),${floor}+(255-${floor})*val/${DARK_UI},255)'${labelled ? `,${label}` : ''}[key${i}];` +
     `[box${i}]format=gray,${frame.join(',')}[edge${i}];[key${i}][edge${i}]blend=all_mode=multiply[mask${i}];` +
     `[scr${i}][mask${i}]alphamerge${dissolve}[sa${i}];[forest${i}][sa${i}]overlay=(W-w)/2:(H-h)/2:shortest=1`;
 }
 
 /** ffmpeg arguments for a planned timeline; paths come from `files` keyed by scene key / beat id. */
 export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}, scenePaths, framePath = null, creditsTextPath = null,
-  creditChars = 0, creditLogos = [], out, stemOut = null, size = FINAL_SIZE, window = null, fontPath = CREDIT_FONT }) {
+  creditChars = 0, creditLogos = [], out, stemOut = null, size = FINAL_SIZE, window = null, fontPath = CREDIT_FONT, backdrop = null }) {
   const { D, beats, clips, posters, voices } = plan;
   const { width: W, height: H } = size;
   const preview = size.width < FINAL_SIZE.width;
   const args = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', musicPath];
   for (const voice of voices) args.push('-i', voicePaths[voice.beat]);
   const firstClip = 1 + voices.length;
+  const starts = clips.map((_, i) => n(clips.slice(0, i).reduce((sum, c) => sum + c.seconds, 0)));
+  // A motion backdrop's whole journey maps onto the whole ad (slowed, or at most twice as fast), so every picture that
+  // uses it reads the matching stretch and the scenery keeps moving on behind each step. Each use is its own short input.
+  const stretch = backdrop ? Math.max(0.5, D / backdrop.seconds) : 1;
+  const backdropInput = (start, length) => ['-threads', '2', '-ss', String(n(Math.min(start / stretch, Math.max(0, backdrop.seconds - 1)))),
+    '-t', String(n(length / stretch + 0.5)), '-i', backdrop.path];
+  const backdropMove = length => `setpts=(PTS-STARTPTS)*${n(stretch)},fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=increase,` +
+    `crop=${W}:${H},tpad=stop_mode=clone:stop_duration=${n(length)}`;
   clips.forEach((clip, i) => {
     const length = n(clip.seconds + (i < clips.length - 1 ? FADE : 0) + 0.2);
+    if (clip.scene.kind === 'backdrop') {
+      if (!backdrop) throw new Error('The motion backdrop is unavailable');
+      args.push(...backdropInput(starts[i], length));
+      return;
+    }
     args.push(...(clip.scene.kind === 'video' ? ['-threads', '2', '-ss', String(clip.from), '-stream_loop', '-1']
       : ['-loop', '1', '-framerate', String(FPS)]), '-t', String(length), '-i', scenePaths[clip.scene.key]);
   });
@@ -169,8 +185,9 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
   const inForest = clip => clip.scene.protectedDemo || clip.scene.vision;
   clips.forEach((clip, i) => {
     if (!inForest(clip)) return;
-    if (!framePath) throw new Error('Canopy frame artwork is unavailable');
-    args.push('-loop', '1', '-framerate', String(FPS), '-t', String(n(clip.seconds + (i < clips.length - 1 ? FADE : 0) + 0.2)), '-i', framePath);
+    if (!framePath && !backdrop) throw new Error('The backdrop for the screen recordings is unavailable');
+    const length = n(clip.seconds + (i < clips.length - 1 ? FADE : 0) + 0.2);
+    args.push(...(backdrop ? backdropInput(starts[i], length) : ['-loop', '1', '-framerate', String(FPS), '-t', String(length), '-i', framePath]));
     frameInputs.set(i, nextFrame++);
   });
   const demos = clips.filter(c => c.scene.protectedDemo);
@@ -182,13 +199,15 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
   clips.forEach((clip, i) => {
     const length = n(clip.seconds + (i < clips.length - 1 ? FADE : 0));
     const frames = Math.max(1, Math.ceil(length * FPS));
-    // Stills drift slowly in or out so the forest keeps breathing; recordings keep their own motion.
-    let move = clip.scene.kind === 'video' ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}` : drift(i, frames);
+    // Stills drift slowly in or out so the forest keeps breathing; recordings and the backdrop keep their own motion.
+    let move = clip.scene.kind === 'video' ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}`
+      : clip.scene.kind === 'backdrop' ? backdropMove(length) : drift(i, frames);
     if (inForest(clip)) {
       const vision = !clip.scene.protectedDemo;
-      graph.push(`[${frameInputs.get(i)}:v]${vision ? drift(i, frames) : `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`},setsar=1[forest${i}]`);
+      const forest = backdrop ? backdropMove(length) : vision ? drift(i, frames) : `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`;
+      graph.push(`[${frameInputs.get(i)}:v]${forest},setsar=1[forest${i}]`);
       const depth = vision ? 1 : demos.length > 1 ? demos.indexOf(clip) / (demos.length - 1) : 0;
-      move = screenInForest({ i, W, H, depth, vision, length });
+      move = screenInForest({ i, W, H, depth, vision, length, plain: !!clip.scene.plain });
       if (!vision) clearIntervals.push(`between(t,${n(clipStart)},${n(clipStart + length)})`);
     }
     clipStart += clip.seconds;
@@ -349,6 +368,20 @@ export async function stillToJpeg(path, out, options) {
     'scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720', '-q:v', '3', '-frames:v', '1', out], options);
 }
 
+/**
+ * Joins motion segments (each ends on the keyframe the next one starts from) into one silent backdrop. The repeated
+ * keyframe is dropped at each join so the journey never pauses.
+ */
+export async function stitchMotion(paths, out, options) {
+  const args = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y'];
+  for (const path of paths) args.push('-threads', '2', '-i', path);
+  const parts = paths.map((_, i) => `[${i}:v]${i ? 'trim=start_frame=1,setpts=PTS-STARTPTS,' : ''}scale=1280:720:force_original_aspect_ratio=increase,` +
+    `crop=1280:720,setsar=1,fps=${FPS},format=yuv420p[m${i}]`);
+  args.push('-filter_complex', `${parts.join(';')};${paths.map((_, i) => `[m${i}]`).join('')}concat=n=${paths.length}:v=1:a=0[v]`,
+    '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-movflags', '+faststart', out);
+  await run(args, options);
+}
+
 /** Whether this worker's ffmpeg can burn text into video (needs libfreetype). */
 export async function canBurnCredits({ spawnImpl = spawn } = {}) {
   return new Promise(resolve => {
@@ -395,7 +428,7 @@ export async function cachedIpfs(cid, fetchImpl = fetch) {
  * Renders a studio timeline. Scenes and takes are `{ path }` (studio files) or `{ cid }` (IPFS).
  * `window` renders only part of the ad, low-res, for spot checks.
  */
-export async function renderAdVideo({ production, musicCid, beats, scenes, fallbackScene = null, demoFrame = null, creditsText = '',
+export async function renderAdVideo({ production, musicCid, beats, scenes, fallbackScene = null, demoFrame = null, backdrop = null, creditsText = '',
   creditLogos = [], out, stemOut = null, preview = false, window = null, fetchImpl = fetch, spawnImpl = spawn, measure = audioSeconds }) {
   const local = async source => source.path || cachedIpfs(source.cid, fetchImpl);
   const takeSeconds = {};
@@ -408,8 +441,10 @@ export async function renderAdVideo({ production, musicCid, beats, scenes, fallb
   const plan = planTimeline({ beats, scenes, takeSeconds, posterSeconds: production.posterSeconds || 5.5, fallbackScene });
   const scenePaths = {};
   for (const scene of [...plan.clips.map(c => c.scene), ...plan.posters.map(p => p.scene)]) {
-    scenePaths[scene.key] ||= await local(scene);
+    if (scene.kind !== 'backdrop') scenePaths[scene.key] ||= await local(scene);
   }
+  const moving = backdrop && (plan.clips.some(c => c.scene.kind === 'backdrop' || c.scene.protectedDemo || c.scene.vision))
+    ? { path: await local(backdrop), seconds: backdrop.seconds } : null;
   const musicPath = await cachedIpfs(musicCid, fetchImpl);
   const work = join(tmpdir(), `dvert-${process.pid}-${Date.now()}`);
   await mkdir(work, { recursive: true });
@@ -423,8 +458,8 @@ export async function renderAdVideo({ production, musicCid, beats, scenes, fallb
     const beat = window?.beat && plan.beats.find(b => b.id === window.beat);
     const span = beat ? { start: beat.start - 1, seconds: beat.seconds + 2 } : window;
     const clamp = span && { start: n(Math.max(0, span.start)), seconds: n(Math.min(span.seconds, plan.D - Math.max(0, span.start))) };
-    const framePath = plan.clips.some(c => c.scene.protectedDemo) && demoFrame ? await local(demoFrame) : null;
-    await run(buildAdRenderArgs({ plan, production, musicPath, voicePaths, scenePaths, framePath, creditsTextPath,
+    const framePath = !moving && plan.clips.some(c => c.scene.protectedDemo) && demoFrame ? await local(demoFrame) : null;
+    await run(buildAdRenderArgs({ plan, production, musicPath, voicePaths, scenePaths, framePath, creditsTextPath, backdrop: moving,
       creditChars: creditsText.length, creditLogos: preview ? [] : creditLogos, out, stemOut: preview ? null : stemOut, size: preview ? PREVIEW_SIZE : FINAL_SIZE,
       window: clamp }), { spawnImpl });
     const { size } = await stat(out);
