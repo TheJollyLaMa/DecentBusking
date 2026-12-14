@@ -36,6 +36,9 @@ Each ad chooses its own figures under **🪙 Editions & sale**:
 - **For sale together**: how many go into one shared pool. It follows half of the total until you edit it.
 - **Price each (USDC)**: the price of one edition from the pool, on Base.
 - **Shares**: each credited person with a Base wallet in People gets a share; they start even and must add up to 100%.
+- **🎁 Donate 10% to A Decent Agency** (optional): 10% of all the editions go to decentagency.eth at the mint. The
+  number for sale stays as entered and the collaborators keep the rest. It is a gift of tokens only; sale income
+  and royalties are still shared between the collaborators.
 
 The line under the fields says exactly what will happen. The editions not for sale go to the collaborators by
 their shares. Sale income and the 10% resale royalty collect in one shared wallet for this ad; each collaborator

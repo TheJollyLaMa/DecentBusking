@@ -3,7 +3,7 @@
 //      collaborator's kept editions plus the pool, which goes straight to the pooled sale contract.
 //   2. One pooled-sale multicall creates the collaboration wallet and opens the sale at the agreed price.
 // Progress is kept per queue item, so a retry after confirmation 1 never registers or mints twice.
-import { adSalePlan, POOLED_SALE } from './ad-sale.mjs';
+import { adSalePlan, POOLED_SALE } from './ad-sale.mjs?v=20261217-agency';
 
 export const POOLED_NFT_ABI = [
   'function nextTokenId() view returns (uint256)',
@@ -24,7 +24,7 @@ export const POOLED_SALE_ABI = [
 ];
 
 /** Public sale record stored in the token metadata. */
-export const adSaleMetadata = (sale, split) => ({ ...sale, chainId: POOLED_SALE.chainId, saleContract: POOLED_SALE.sale,
+export const adSaleMetadata = (sale, split) => ({ ...sale, ...(sale.agencyBps ? { agencyWallet: POOLED_SALE.agency } : {}), chainId: POOLED_SALE.chainId, saleContract: POOLED_SALE.sale,
   payToken: POOLED_SALE.usdc, royaltyBps: POOLED_SALE.royaltyBps, split, buyerRights: POOLED_SALE.buyerRights });
 
 export async function mintPooledAd({ ethers, signer, admin, nftAddress, track, uploadMetadata, say = () => {}, storage = globalThis.localStorage }) {
@@ -47,6 +47,7 @@ export async function mintPooledAd({ ethers, signer, admin, nftAddress, track, u
     const calls = [
       nft.interface.encodeFunctionData('registerToken', [sale.supply, metadataUrl, 0, split, POOLED_SALE.royaltyBps]),
       ...plan.kept.map(row => nft.interface.encodeFunctionData('mintProduct', [row.wallet, tokenId, row.amount])),
+      ...(plan.donation ? [nft.interface.encodeFunctionData('mintProduct', [plan.donation.wallet, tokenId, plan.donation.amount])] : []),
       nft.interface.encodeFunctionData('mintProduct', [POOLED_SALE.sale, tokenId, plan.pool]),
     ];
     say(`Minting ${sale.supply.toLocaleString('en-US')} editions of ${track.title} — confirm 1 of 2…`);
