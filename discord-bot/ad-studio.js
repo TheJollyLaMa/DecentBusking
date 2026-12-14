@@ -836,11 +836,17 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     const frame = canopy ? CANOPY_FOREST : seed;
     // A still whose image is on the camera path comes alive: the moving backdrop plays on its beat instead.
     const alive = new Set(backdrop ? draft.motion.seeds.map(seed => seed.uri) : []);
+    // Who made what is on screen, so each credit can show over its maker's work and AI marks keep off people's own art.
+    const sameFile = (a, b) => { try { return !!a && !!b && normalizeMediaCid(a) === normalizeMediaCid(b); } catch { return false; } };
+    const maker = (uri, by = '') => draft.collaborators.find(p => sameFile(p.fileUri, uri) || p.files?.some(f => sameFile(f.uri, uri)))?.name ||
+      by || draft.scenes.find(s => s.by && sameFile(s.uri, uri))?.by || '';
+    if (backdrop) backdrop.seeds = draft.motion.seeds.map(seed => ({ by: maker(seed.uri) }));
     const scenes = draft.scenes.map(s => {
       if (s.kind === 'image' && s.role !== 'poster' && alive.has(s.uri)) return { key: 'backdrop', kind: 'backdrop', beat: s.beat, role: 'scene' };
       const tutorial = s.uri === WALKTHROUGH;
       const protectedDemo = !!(backdrop || frame) && s.kind === 'video' && s.role !== 'poster' && (canopy && tutorial || !!s.screen);
-      return { ...sceneSource(s), protectedDemo, ...(protectedDemo && !tutorial ? { plain: true } : {}) };
+      const by = s.provider === 'runway' || /^Runway\b/.test(s.by || '') ? 'Runway' : maker(s.uri, s.by);
+      return { ...sceneSource(s), by, protectedDemo, ...(protectedDemo && !tutorial ? { plain: true } : {}) };
     });
     if (canopy) {
       const finale = beats.find(b => b.music === 'finale');
@@ -854,7 +860,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       for (const [index, beat] of beats.entries()) {
         if ((index === 0 || ['finale', 'outro'].includes(beat.music)) && !scenes.some(s => s.beat === beat.id && s.role !== 'poster')) {
           scenes.push(backdrop ? { key: 'backdrop', kind: 'backdrop', beat: beat.id, role: 'scene' }
-            : { key: CANOPY_FOREST, cid: normalizeMediaCid(CANOPY_FOREST), beat: beat.id, kind: 'image', role: 'scene' });
+            : { key: CANOPY_FOREST, cid: normalizeMediaCid(CANOPY_FOREST), beat: beat.id, kind: 'image', role: 'scene', by: maker(CANOPY_FOREST) });
         }
       }
     }
