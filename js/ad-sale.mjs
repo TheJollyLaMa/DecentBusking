@@ -5,6 +5,9 @@ export const POOLED_SALE = Object.freeze({
   sale: '0x01718253239f2C94913da8Ace63CbA0B64668791',
   usdc: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
   royaltyBps: 1000,
+  // decentagency.eth: receives the optional donation of editions (tokens only, never a share of income).
+  agency: '0xcAeEd8422fB5682C298B7F0971906d446fFd4e7a',
+  agencyDonationBps: 1000,
   buyerRights: 'Collectible edition with permission to display and promote the finished ad. No copyright, source files or share of income.',
 });
 export const AD_SALE_LIMITS = Object.freeze({ maxSupply: 1_000_000, maxPayees: 20, maxPriceUsdc: 1_000_000 });
@@ -43,27 +46,41 @@ export function normalizeAdSale(value) {
     return { name, wallet, bps: share.bps };
   });
   if (shares.reduce((sum, share) => sum + share.bps, 0) !== 10_000) throw new Error('The shares must add up to 100%');
-  const kept = supply - pool;
-  if (adSalePlan({ supply, pool, priceUsdc, shares }).kept.some(row => row.amount < 1)) {
-    throw new Error(`${kept.toLocaleString('en-US')} kept editions cannot give every collaborator at least one; raise the total or lower the number for sale`);
+  if (value.agencyBps !== undefined && value.agencyBps !== 0 && value.agencyBps !== POOLED_SALE.agencyDonationBps) {
+    throw new Error('The donation to A Decent Agency is 10% of the editions, or none');
   }
-  return { supply, pool, priceUsdc, shares };
+  const sale = { supply, pool, priceUsdc, shares, ...(value.agencyBps ? { agencyBps: value.agencyBps } : {}) };
+  if (shares.some(share => share.wallet.toLowerCase() === POOLED_SALE.agency.toLowerCase()) && sale.agencyBps) {
+    throw new Error('A Decent Agency already holds a share; turn the donation off or remove that share');
+  }
+  const plan = adSalePlan(sale);
+  if (sale.agencyBps && plan.donation.amount < 1) throw new Error('Raise the total editions so 10% is at least one edition');
+  const kept = supply - pool - (plan.donation?.amount || 0);
+  if (kept < 1 || plan.kept.some(row => row.amount < 1)) {
+    throw new Error(`${Math.max(0, kept).toLocaleString('en-US')} kept editions cannot give every collaborator at least one; raise the total or lower the number for sale`);
+  }
+  return sale;
 }
 
-/** What the mint sends where. Kept editions follow the shares; any indivisible remainder goes to the largest share. */
+/**
+ * What the mint sends where. An optional donation of 10% of all editions goes to A Decent Agency first; the pool is
+ * as entered; the rest is kept by the collaborators by their shares, any indivisible remainder going to the largest.
+ */
 export function adSalePlan(sale) {
-  const kept = sale.supply - sale.pool;
+  const donation = sale.agencyBps ? { wallet: POOLED_SALE.agency, amount: Math.floor(sale.supply * sale.agencyBps / 10_000) } : null;
+  const kept = sale.supply - sale.pool - (donation?.amount || 0);
   const rows = sale.shares.map(share => ({ ...share, amount: Math.floor(kept * share.bps / 10_000) }));
   const largest = rows.reduce((best, row) => row.bps > best.bps ? row : best, rows[0]);
   largest.amount += kept - rows.reduce((sum, row) => sum + row.amount, 0);
-  return { pool: sale.pool, kept: rows, priceUnits: usdcUnits(sale.priceUsdc), payees: rows.map(row => row.wallet), bps: rows.map(row => row.bps) };
+  return { pool: sale.pool, kept: rows, ...(donation ? { donation } : {}), priceUnits: usdcUnits(sale.priceUsdc), payees: rows.map(row => row.wallet), bps: rows.map(row => row.bps) };
 }
 
 /** Whether a mint's editions ({ recipient, amount }) are exactly this sale's plan: each collaborator's kept editions and the pool. */
 export function mintedMatchesSale(sale, editions) {
   const plan = adSalePlan(sale);
   const list = rows => rows.map(([wallet, amount]) => `${String(wallet).toLowerCase()}:${amount}`).sort().join();
-  return list([...plan.kept.map(row => [row.wallet, row.amount]), [POOLED_SALE.sale, plan.pool]]) ===
+  return list([...plan.kept.map(row => [row.wallet, row.amount]), [POOLED_SALE.sale, plan.pool],
+    ...(plan.donation ? [[plan.donation.wallet, plan.donation.amount]] : [])]) ===
     list(editions.map(edition => [edition.recipient, edition.amount]));
 }
 
@@ -78,5 +95,6 @@ export function describeAdSale(sale) {
   const plan = adSalePlan(sale);
   const n = value => value.toLocaleString('en-US');
   return `${n(sale.supply)} editions: ${n(sale.pool)} for sale together at ${sale.priceUsdc} USDC each; ` +
+    (plan.donation ? `${n(plan.donation.amount)} donated to A Decent Agency; ` : '') +
     plan.kept.map(row => `${row.name} keeps ${n(row.amount)} and ${row.bps / 100}% of sales and royalties`).join('; ') + '.';
 }

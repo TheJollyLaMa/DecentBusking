@@ -23,8 +23,8 @@ import { renderWallet } from './wallet-label.mjs';
 import { renderCreatorSplitPie } from './creator-split-pie.mjs?v=20261123-split-admin-pies';
 import { WATCH_PARTY_V2_ESCROW_ABI, validWatchPartyRate } from './watch-party-booking.mjs';
 import { ensureBaseNetwork } from './base-chain.mjs';
-import { describeAdSale } from './ad-sale.mjs';
-import { mintPooledAd } from './ad-sale-mint.mjs';
+import { describeAdSale } from './ad-sale.mjs?v=20261217-agency';
+import { mintPooledAd } from './ad-sale-mint.mjs?v=20261217-agency';
 
 const ROLE_GRANT_ABI = [
   'function DEFAULT_ADMIN_ROLE() view returns (bytes32)',

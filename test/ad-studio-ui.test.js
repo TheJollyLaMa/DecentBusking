@@ -250,13 +250,17 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
     const incomplete = document.querySelector('[data-sale-summary]').textContent;
     set('[data-sale-supply]', '8888');
     set('[data-sale-price]', '10');
-    return [incomplete, document.querySelector('[data-sale-pool]').value, document.querySelector('[data-sale-summary]').textContent];
+    set('[data-sale-agency]', true);
+    const donated = document.querySelector('[data-sale-summary]').textContent;
+    set('[data-sale-agency]', false);
+    return [incomplete, document.querySelector('[data-sale-pool]').value, document.querySelector('[data-sale-summary]').textContent, donated];
   });
   assert.equal(await page.locator('#ads-promote.ads-locked').count(), 1, 'Promote stays locked until the ad is minted');
   assert.equal(await page.locator('[data-dreach-frame][src]').count(), 0, 'the OutReach widget is not loaded until it is opened');
   assert.match(saleSummary[0], /⚠️ Enter the price in USDC/);
   assert.equal(saleSummary[1], '4444');
   assert.match(saleSummary[2], /8,888 editions: 4,444 for sale together at 10 USDC each; TheJollyLaMa keeps 2,222 and 50%/);
+  assert.match(saleSummary[3], /888 donated to A Decent Agency; TheJollyLaMa keeps 1,778 and 50%/, 'the optional donation is shown before submitting');
   await page.getByRole('button', { name: '＋ New ad', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('[data-field="title"]').value === 'New DVert');
   assert.equal((await studio.inbox()).drafts.find(d => d.id === first.id).title, 'Our first ad, preserved');

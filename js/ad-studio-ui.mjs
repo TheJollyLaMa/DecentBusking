@@ -7,8 +7,8 @@ import { loadAdArtLibrary, matchAdArt } from './ad-art-library.mjs';
 import { mountProjectArt, pinProjectImage } from './ad-project-art-ui.mjs?v=20261216-makers';
 import { MAX_AD_LINKS, normalizeAdLinks } from './ad-links.mjs';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
-import { submitMediaForApproval } from './mint-submission.js?v=20261216-ad-sale';
-import { describeAdSale, evenShares, normalizeAdSale } from './ad-sale.mjs?v=20261216-ad-sale';
+import { submitMediaForApproval } from './mint-submission.js?v=20261217-agency';
+import { describeAdSale, evenShares, normalizeAdSale } from './ad-sale.mjs?v=20261217-agency';
 import { adKitText, adSaleUrl, DREACH_BANNER_URL, DREACH_WIDGET_URL, mountDReachHost } from './ad-promote.mjs?v=20261217-promote';
 import { DEVERT_BROWSER_ABI, DEVERT_USDC_ABI, DEVERT_USDC_ADDRESS, purchaseDevertCampaign } from './devert-tab.mjs?v=20261107-review';
 
@@ -252,6 +252,7 @@ function studioDialog() {
               <label>Price each (USDC) <input data-sale-price inputmode="decimal" value="5" maxlength="14"></label>
             </div>
             <div class="ads-sale-shares" data-sale-shares></div>
+            <label class="ads-check"><input type="checkbox" data-sale-agency> 🎁 Donate 10% of the editions to A Decent Agency ${i('Sends 10% of all the editions to decentagency.eth when the ad is minted. The number for sale stays as entered; the collaborators keep the rest. It is a gift of tokens only: sale income and royalties are still shared between the collaborators.')}</label>
           </div>
           <p class="ads-meta" data-sale-summary role="status"></p>
         </fieldset>
@@ -417,6 +418,7 @@ export function mountAdStudio(button) {
     supply: Number($('[data-sale-supply]').value), pool: Number($('[data-sale-pool]').value), priceUsdc: $('[data-sale-price]').value.trim(),
     shares: [...dialog.querySelectorAll('[data-sale-share]')].map(input => ({ name: input.dataset.saleName, wallet: input.dataset.saleShare,
       bps: Math.round(Number(input.value) * 100) })),
+    ...($('[data-sale-agency]').checked ? { agencyBps: 1000 } : {}),
   } : null;
   /** The checked figures, `null` when the sale is off, or `undefined` (with the reason shown) while they are incomplete. */
   const checkedSale = () => {
@@ -435,6 +437,7 @@ export function mountAdStudio(button) {
   const fillSale = () => {
     const sale = current.sale;
     $('[data-sale-on]').checked = !!sale;
+    $('[data-sale-agency]').checked = !!sale?.agencyBps;
     if (sale) {
       $('[data-sale-supply]').value = sale.supply;
       $('[data-sale-pool]').value = sale.pool;

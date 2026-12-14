@@ -22,6 +22,17 @@ test('each ad sets its own editions, pool, price and shares, and unfair or unset
     [{ shares: [{ name: 'Jolly', wallet: '', bps: 10000 }] }, /Base wallet for Jolly/],
     [{ supply: 3, pool: 2 }, /at least one/]]) assert.throws(() => normalizeAdSale(figures(change)), error);
 
+  const gift = normalizeAdSale(figures({ agencyBps: 1000 }));
+  assert.deepEqual([adSalePlan(gift).donation, adSalePlan(gift).pool, adSalePlan(gift).kept.map(row => row.amount)],
+    [{ wallet: POOLED_SALE.agency, amount: 888 }, 4444, [1778, 1778]], '10% of all editions go to the Agency; the pool is unchanged');
+  assert.match(describeAdSale(gift), /4,444 for sale together at 10 USDC each; 888 donated to A Decent Agency; Jolly keeps 1,778 and 50%/);
+  assert.equal(mintedMatchesSale(gift, [{ recipient: A, amount: '1778' }, { recipient: B, amount: '1778' },
+    { recipient: POOLED_SALE.agency, amount: '888' }, { recipient: POOLED_SALE.sale, amount: '4444' }]), true);
+  assert.equal(mintedMatchesSale(gift, [{ recipient: A, amount: '2222' }, { recipient: B, amount: '2222' }, { recipient: POOLED_SALE.sale, amount: '4444' }]),
+    false, 'a mint that leaves out the promised donation is not accepted');
+  assert.throws(() => normalizeAdSale(figures({ agencyBps: 500 })), /10% of the editions, or none/);
+  assert.throws(() => normalizeAdSale(figures({ supply: 9, pool: 4, agencyBps: 1000 })), /at least one edition/);
+  assert.equal('agencyBps' in sale, false);
   const minted = [{ recipient: B, amount: '2222' }, { recipient: POOLED_SALE.sale.toLowerCase(), amount: '4444' }, { recipient: A, amount: '2222' }];
   assert.equal(mintedMatchesSale(sale, minted), true);
   assert.equal(mintedMatchesSale(sale, [{ recipient: A, amount: '8888' }]), false, 'a mint that skips the pool or a collaborator is not accepted');
