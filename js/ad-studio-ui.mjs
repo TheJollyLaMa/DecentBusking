@@ -9,6 +9,8 @@ import { MAX_AD_LINKS, normalizeAdLinks } from './ad-links.mjs';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
 import { submitMediaForApproval } from './mint-submission.js?v=20261216-ad-sale';
 import { describeAdSale, evenShares, normalizeAdSale } from './ad-sale.mjs?v=20261216-ad-sale';
+import { adKitText, adSaleUrl, DREACH_BANNER_URL, DREACH_WIDGET_URL, mountDReachHost } from './ad-promote.mjs?v=20261217-promote';
+import { DEVERT_BROWSER_ABI, DEVERT_USDC_ABI, DEVERT_USDC_ADDRESS, purchaseDevertCampaign } from './devert-tab.mjs?v=20261107-review';
 
 const GATEWAY = 'https://gateway.pinata.cloud/ipfs/';
 const SESSION_KEY = 'decent-ad-studio-session';
@@ -24,7 +26,7 @@ const LONG = ['render', 'preview', 'scene', 'animate', 'voice', 'script', 'sampl
 const PLAYBOOK = 'https://github.com/TheJollyLaMa/DecentBusking/blob/main/docs/DVERT-STUDIO.md';
 const STEPS = [
   ['direct', '🎬', 'Direct'], ['people', '🤝', 'People, art & music'], ['voice', '🎙️', 'Voice'], ['board', '🗺️', 'Storyboard'],
-  ['scenes', '🎨', 'Scenes & motion'], ['cut', '🎞️', 'Preview & render'], ['mint', '🪙', 'Mint queue'],
+  ['scenes', '🎨', 'Scenes & motion'], ['cut', '🎞️', 'Preview & render'], ['mint', '🪙', 'Mint queue'], ['promote', '📣', 'Promote'],
 ];
 // What each step needs before it opens: [readiness key, step that provides it, what to do there].
 const NEEDS = {
@@ -34,6 +36,7 @@ const NEEDS = {
   scenes: [['lines', 'board', 'Draft the storyboard so pictures have beats to sit on']],
   cut: [['music', 'people', 'Choose the song'], ['lines', 'board', 'Write at least one narrated line']],
   mint: [['cut', 'cut', 'Render a final cut that includes your latest changes']],
+  promote: [['minted', 'mint', 'Submit the cut; it opens once the owner has minted it']],
 };
 const singleCid = uri => /^ipfs:\/\/[^/?#]+$/.test(uri || '');
 
@@ -256,6 +259,25 @@ function studioDialog() {
         <details><summary>Use a finished MP4 from elsewhere</summary>
           <input type="file" data-final accept="video/mp4" aria-label="Finished advert MP4">
           <button type="button" class="ads-btn ads-ghost" data-submit>📨 Submit that MP4</button></details>
+        <p class="ads-meta" data-mint-state role="status"></p>
+      </section>
+      <section class="ads-card" id="ads-promote">
+        <h3>📣 Promote ${i('Once the ad is minted: run it on DVert radio for 5 USDC a week, and take it to Decent OutReach to voice-email your contacts. Each is its own choice; neither sends or spends anything until you confirm it.')}</h3>
+        <p class="ads-how">① Run the ad on DVert radio. ② Open Decent OutReach and send it to your contacts.</p>
+        <p class="ads-meta" data-promote-state></p>
+        <div class="ads-row ads-promote-run">
+          <label class="ads-inline">Weeks <input data-promote-weeks type="number" min="1" max="12" step="1" value="1"></label>
+          <button type="button" class="ads-btn" data-promote-run>▶ Run on DVert radio · 5 USDC</button>
+        </div>
+        <p class="ads-meta" data-promote-run-status role="status"></p>
+        <button type="button" class="ads-dreach-banner" data-dreach-toggle aria-expanded="false" aria-controls="ads-dreach-panel">
+          <img src="${DREACH_BANNER_URL}" alt="" loading="lazy"><span>☿ Decent OutReach · voice-email this ad to your contacts</span></button>
+        <div class="ads-dreach-panel" id="ads-dreach-panel" data-dreach-panel hidden>
+          <p class="ads-how">① Copy the opener. ② In OutReach add your contacts and projects, then paste the opener at the top of your campaign message. Your contacts and email stay in OutReach, on your side.</p>
+          <textarea data-adkit rows="5" readonly aria-label="Ad opener for your outreach message"></textarea>
+          <button type="button" class="ads-btn ads-ghost" data-adkit-copy>📋 Copy the ad opener</button>
+          <iframe data-dreach-frame title="Decent OutReach workspace" data-src="${DREACH_WIDGET_URL}" loading="lazy"></iframe>
+        </div>
       </section>
       <p class="ads-costs" data-costs></p>
     </div>
@@ -421,6 +443,24 @@ export function mountAdStudio(button) {
     $('[data-sale-shares]').innerHTML = '';
     delete $('[data-sale-shares]').dataset.people;
     checkedSale();
+  };
+
+  // Step 8. The minted token, its sale page and the opener to paste into an outreach message.
+  const promoteContract = () => current.minted?.contract || window.DecentConfig?.contractAddress || '';
+  const drawPromote = () => {
+    const minted = current.minted, on = minted?.status === 'minted';
+    $('[data-mint-state]').textContent = !current.submission ? '' : on ? `✅ Minted as token #${minted.tokenId}. Promote is open below.`
+      : '⏳ Submitted. Waiting for the owner to mint it in the Admin panel mint queue.';
+    const state = $('[data-promote-state]'), key = JSON.stringify([minted, current.submission, current.sale, current.title]);
+    if (state.dataset.key === key) return;
+    state.dataset.key = key;
+    state.textContent = on ? `Token #${minted.tokenId} · ` : '';
+    if (!on) return;
+    const sale = Object.assign(document.createElement('a'), { className: 'ads-topup', href: adSaleUrl(promoteContract(), minted.tokenId),
+      target: '_blank', rel: 'noopener', textContent: '🛒 Sale page' });
+    state.append(sale);
+    $('[data-adkit]').value = adKitText({ title: current.title, cid: current.submission.cid, gateway: GATEWAY, contract: promoteContract(),
+      tokenId: minted.tokenId, collaborators: current.collaborators, links: current.adLinks || [], sale: current.sale });
   };
 
   const collect = async () => {
@@ -694,13 +734,15 @@ export function mountAdStudio(button) {
       voice: !!$('[data-voice]').value || !!current.readingVoice,
       takes: lines && current.beats.every(b => !b.line.trim() || !!(b.pending === null ? null : b.pending || b.take)),
       scenes: current.scenes.length > 0 || !!current.motion?.file,
-      cut: !!cut && (!cut.stale || !!cut.restoredAt) };
+      cut: !!cut && (!cut.stale || !!cut.restoredAt), minted: current.minted?.status === 'minted' };
   };
   const gate = () => {
     if (!current || !inbox) { $('[data-archive]').disabled = true; $('[data-copy]').disabled = true; return; }
     const caps = inbox.capabilities || {};
     const has = readiness();
-    const done = { direct: has.direction, people: has.people && has.music, voice: has.voice, board: has.takes, scenes: has.scenes, cut: has.cut };
+    const done = { direct: has.direction, people: has.people && has.music, voice: has.voice, board: has.takes, scenes: has.scenes, cut: has.cut,
+      mint: !!current.submission };
+    drawPromote();
     let next = null;
     for (const [id, , label] of STEPS) {
       const missing = (NEEDS[id] || []).filter(([need]) => !has[need]);
@@ -1358,6 +1400,8 @@ export function mountAdStudio(button) {
             ipfsCid: cidOf(uri), filename: file.name, mediaType: 'video/mp4',
             recipient: window._wallet.address, isDevertAd: true, adCredits, adLinks: current.adLinks || [],
             ...(adSale ? { adSale } : {}) } });
+        // Remember which file was submitted, so this ad knows when it has been minted and can open Promote.
+        await run({ action: 'save', id: current.id, draft: { submission: { cid: cidOf(uri) } } }, 'Saving the submission…');
         say(`${label} submitted to the owner mint queue (${result.status}). Every collaborator’s files and credits travel with it.` +
           (adSale ? ` Sale: ${describeAdSale(adSale)}` : ''));
       } catch (error) { say(error.message); }
@@ -1383,6 +1427,43 @@ export function mountAdStudio(button) {
       } catch (error) { say(error.message); return; }
       finally { busy(false); }
       await submitCut(cut, 'The rendered cut', stem);
+    });
+    const weeksOf = () => Math.min(12, Math.max(1, Math.round(Number($('[data-promote-weeks]').value)) || 1));
+    $('[data-promote-weeks]').addEventListener('input', () => {
+      $('[data-promote-run]').textContent = `▶ Run on DVert radio · ${weeksOf() * 5} USDC`;
+    });
+    $('[data-promote-run]').addEventListener('click', async () => {
+      const status = $('[data-promote-run-status]'), button = $('[data-promote-run]'), cfg = window.DecentConfig || {};
+      if (!cfg.devertContractAddress) { status.textContent = 'The DVert campaign contract is not configured.'; return; }
+      if (!window._wallet?.signer) { status.textContent = 'Connect your wallet in the page header first.'; return; }
+      const weeks = weeksOf();
+      if (!confirm(`Run “${current.title}” on DVert radio for ${weeks} week${weeks > 1 ? 's' : ''}? ${weeks * 5} USDC on Base.`)) return;
+      button.disabled = true;
+      try {
+        const signer = window._wallet.signer;
+        const hash = await purchaseDevertCampaign({ signer, weeks, title: current.title, audioURI: `ipfs://${current.submission.cid}`,
+          contract: new window.ethers.Contract(cfg.devertContractAddress, DEVERT_BROWSER_ABI, signer),
+          usdc: new window.ethers.Contract(DEVERT_USDC_ADDRESS, DEVERT_USDC_ABI, signer),
+          contractVersion: cfg.devertContractVersion || '0.1', onStep: message => { status.textContent = message; },
+          readCampaigns: async () => {
+            const response = await fetch(`${service()}/api/devert`, { cache: 'no-store', signal: AbortSignal.timeout(12_000) });
+            const state = await response.json();
+            if (!response.ok) throw new Error(state.error || 'Campaign availability could not be verified');
+            return state;
+          } });
+        status.textContent = `✅ Running on DVert radio for ${weeks} week${weeks > 1 ? 's' : ''}. Receipt: ${hash}`;
+      } catch (error) { status.textContent = error.shortMessage || error.reason || error.message; }
+      finally { button.disabled = false; }
+    });
+    $('[data-dreach-toggle]').addEventListener('click', () => {
+      const panel = $('[data-dreach-panel]'), frame = $('[data-dreach-frame]'), open = panel.hidden;
+      panel.hidden = !open;
+      $('[data-dreach-toggle]').setAttribute('aria-expanded', String(open));
+      if (open && !frame.hasAttribute('src')) { mountDReachHost(); frame.src = frame.dataset.src; }
+    });
+    $('[data-adkit-copy]').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText($('[data-adkit]').value); say('Ad opener copied. Paste it at the top of your OutReach message.'); }
+      catch { $('[data-adkit]').select(); say('Select the opener text and copy it.'); }
     });
     // Changing the total keeps "half for sale" until the pool is edited by hand.
     let poolTouched = false;

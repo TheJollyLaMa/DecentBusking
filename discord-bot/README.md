@@ -69,8 +69,10 @@ beats, scenes and backdrop into a new draft (title + " · next", `copiedFrom`), 
 previews or spend. Legacy Canopy-template requests reopen the existing
 Wonderful production instead of repeatedly copying it. Existing duplicate drafts are not deleted.
 
-The seven steps (Direct → People, art & music → Voice → Storyboard → Scenes & motion →
-Preview & render → Mint queue) open in order. A step whose prerequisite is missing is `inert`
+The eight steps (Direct → People, art & music → Voice → Storyboard → Scenes & motion →
+Preview & render → Mint queue → Promote) open in order. Promote opens when the submitted cut's queue record is
+minted; it buys the ordinary 5 USDC/week DVert campaign for that file and embeds the hosted DReach widget, which
+reads the connected wallet from this page. The Studio hands DReach only a copyable text opener. A step whose prerequisite is missing is `inert`
 with a 🔒 banner above it naming the missing step, and a button jumps there. These locks are
 guidance in the browser; the worker still enforces its own checks. An optional target length
 (15–120 s) is passed to the storyboard draft; the timeline shows the current, aimed and maximum

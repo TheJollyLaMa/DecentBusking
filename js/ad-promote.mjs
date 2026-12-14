@@ -1,0 +1,35 @@
+// Step 8 of the DVert Studio: after the mint, run the ad on DVert radio and take it to Decent OutReach (DReach).
+export const DREACH_WIDGET_URL = 'https://thejollylama.github.io/DecentCanopy/dreach/web/index.html';
+export const DREACH_BANNER_URL = 'https://thejollylama.github.io/DecentCanopy/dreach/web/assets/dreach-ens-banner.webp';
+export const MARKET_URL = 'https://thejollylama.github.io/DecentMarket/';
+
+export const adSaleUrl = (contract, tokenId) => `${MARKET_URL}?${new URLSearchParams({ chainId: '8453', contract, tokenId: String(tokenId) })}`;
+
+/**
+ * The opener for an outreach message: the ad to watch, who made it, and where to buy its commemorative token.
+ * Plain text, so it can be pasted into a DReach campaign or read aloud in a voice-email.
+ */
+export function adKitText({ title, cid, gateway, contract, tokenId, collaborators = [], links = [], sale = null }) {
+  const names = collaborators.map(person => person.name).filter(Boolean);
+  const by = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] || '';
+  return [
+    `🎬 ${title}${by ? `, made by ${by}` : ''}`,
+    `Watch: ${gateway}${cid}`,
+    ...(tokenId ? [`🪙 Buy a commemorative edition of this collaboration${sale ? ` (${sale.priceUsdc} USDC on Base, ${sale.pool.toLocaleString('en-US')} available)` : ''}: ${adSaleUrl(contract, tokenId)}`] : []),
+    ...links.filter(link => !/DecentMarket\/?\?/.test(link.url)).map(link => `🔗 ${link.label}: ${link.url}`),
+  ].join('\n');
+}
+
+/**
+ * The hosted DReach widget asks its same-origin host for the connected wallet through `CanopyDReach.identity` and
+ * listens for `decentcanopy:wallet-change` (names kept from its first host, DecentCanopy). This gives it the Busking wallet.
+ */
+export function mountDReachHost(win = window, doc = document) {
+  if (!win.CanopyDReach) {
+    win.CanopyDReach = { get identity() { return { address: (win._wallet?.address || '').toLowerCase(), ens: '' }; } };
+    for (const name of ['wallet-connected', 'wallet-disconnected']) {
+      doc.addEventListener(name, () => win.dispatchEvent(new Event('decentcanopy:wallet-change')));
+    }
+  }
+  return win.CanopyDReach;
+}

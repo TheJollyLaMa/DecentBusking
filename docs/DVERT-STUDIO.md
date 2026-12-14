@@ -7,7 +7,7 @@ project in the Decent pipeline, without needing a developer.
 Open it from the owner wallet. Press the 🎬 **Studio** button in the DVert header. Every
 step has an ⓘ for details and a how-to line in its card.
 
-## The seven steps
+## The eight steps
 
 A step stays dimmed with 🔒 until the step before it is done. The banner above a locked
 step says what is missing and has a button that jumps to it. The step bar marks
@@ -21,7 +21,8 @@ finished steps ✓ and glows on the next one.
 | 4 | 🗺️ **Storyboard** | ✨ Draft beats from the prompt, edit the lines, voice them | Every line has a take | Scenes, Preview |
 | 5 | 🎨 **Scenes & motion** | Put a picture or recording on each beat. Tick 🖥 on screen recordings. Optionally film a moving backdrop. | A scene or backdrop exists | — |
 | 6 | 🎞️ **Preview & render** | ① Hear one beat in the locked voice → ② voice the rest and render. Watch it, write notes, render again. | There is a current cut | Mint queue |
-| 7 | 🪙 **Mint queue** | Set the editions and sale, then submit the cut you like | The cut is waiting in the owner mint queue | — |
+| 7 | 🪙 **Mint queue** | Set the editions and sale, then submit the cut you like | The cut is waiting in the owner mint queue | Promote, once minted |
+| 8 | 📣 **Promote** | Run the ad on DVert radio; send it to your contacts with Decent OutReach | — | — |
 
 Nothing is minted from the Studio. Submitting sends the cut, with every contributor's
 files and credits, to the owner mint queue for approval. Ads are minted on Base only.
@@ -48,6 +49,17 @@ withdrawn so far and how many editions are left. **⬇ Withdraw** sends only the
 Turn **Sell editions together** off to mint a single edition to yourself, as before. The figures are signed with
 the submission. In the Admin panel mint queue the owner sees them and confirms twice: once to mint the editions,
 once to open the sale. A retry never mints twice.
+
+## Promote (step 8)
+
+**📣 Promote** opens once the owner has minted the submitted cut. It shows the token number and a link to its sale page.
+
+1. **▶ Run on DVert radio**: choose the number of weeks and confirm. It costs 5 USDC a week on Base and puts the
+   ad into the ordinary DVert rotation. Nothing is charged until you confirm in your wallet.
+2. **☿ Decent OutReach**: click the banner to open the OutReach widget inside the Studio. Press **📋 Copy the ad
+   opener** (the ad to watch, who made it and where to buy its commemorative edition), add your contacts and
+   projects in OutReach, and paste the opener at the top of your campaign message. Contacts, email accounts and
+   sending stay in OutReach on your side; the Studio never sees them. OutReach needs its own access Supporter token.
 
 ## Project art (step 2), in order
 
