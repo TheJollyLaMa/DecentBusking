@@ -2339,6 +2339,10 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           if (command.status === 'archived' && campaign.ensGiftAwards?.some(a => ENS_REGISTERING.includes(a.ensName.status))) {
             throw new Error('Register or reject approved ENS name gifts before archiving');
           }
+          // Archived campaigns take no more choices, so an unanswered gift would be stranded. Closed keeps it open.
+          if (command.status === 'archived' && campaign.ensGiftAwards?.some(a => ENS_GIFT_OPEN(a.ensName.status))) {
+            throw new Error('Wait until every .eth gift recipient chooses or declines before archiving; a closed campaign keeps their gift open');
+          }
           const managedReferral = isSplitReferral(campaign) || campaign.referralExpansions;
           if (command.status === 'archived' && managedReferral && campaign.bonusAwards?.some(a => a.status !== 'paid')) {
             throw new Error(isSplitReferral(campaign) ? 'Resolve outstanding creator ETH rewards before archiving' : 'Resolve outstanding referral bonuses before archiving');
