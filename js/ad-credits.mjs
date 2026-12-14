@@ -54,9 +54,9 @@ export const CREDIT_STYLES = Object.freeze({
     art: text => `The words "${text}" are alive in this world: carved, bloomed and flown by the scenery itself, legibility optional.` },
 });
 
-export const usedAdRobots = ({ beats = [], scenes = [] }) => [
+export const usedAdRobots = ({ beats = [], scenes = [], motion = null }) => [
   beats.some(b => b.take?.file || b.take?.voiceId) && 'elevenlabs',
-  scenes.some(s => s.provider === 'runway' || /^Runway\b/.test(s.by || '')) && 'runway',
+  (scenes.some(s => s.provider === 'runway' || /^Runway\b/.test(s.by || '')) || !!motion?.segments?.some(Boolean)) && 'runway',
 ].filter(Boolean);
 
 /** The credits line: the admin's own words if set, otherwise every person plus the AI tools this ad actually used. */

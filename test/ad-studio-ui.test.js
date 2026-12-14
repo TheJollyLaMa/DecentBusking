@@ -176,14 +176,14 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   assert.deepEqual(readings, [{ id: first.id, beatId: micBeat.id, action: 'lock-reading', type: 'audio/webm' }]);
   await mic.getByRole('button', { name: 'Close', exact: true }).click();
   assert.equal(await page.locator('[data-voice]').inputValue(), 'micreadvoice001');
-  assert.equal(await page.locator('[data-canopy-cut]').isEnabled(), false);
-  const sample = page.getByRole('button', { name: /Preview one rainforest demo beat/ });
+  assert.equal(await page.locator('[data-quick-cut]').isEnabled(), false);
+  const sample = page.getByRole('button', { name: /Hear one beat in my locked voice/ });
   await sample.click();
   await page.locator('[data-status]').filter({ hasText: 'Temporary preview failure' }).waitFor();
   assert.equal(voiced, 1);
-  assert.equal(await page.locator('[data-canopy-cut]').isEnabled(), false);
+  assert.equal(await page.locator('[data-quick-cut]').isEnabled(), false);
   await sample.click();
-  await page.waitForFunction(() => !document.querySelector('[data-canopy-cut]').disabled);
+  await page.waitForFunction(() => !document.querySelector('[data-quick-cut]').disabled);
   assert.equal(voiced, 1, 'a successful sample take is not bought again after preview failure');
   const sampled = (await studio.inbox()).drafts.find(d => d.id === first.id);
   assert.equal(sampled.preview.beat, first.beats[2].id);
@@ -191,12 +191,23 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   assert.equal(sampled.beats[3].take.by, 'withinthevacuum', 'the one-line audition leaves other takes alone');
   const sceneLayout = draft => draft.scenes.map(s => [s.beat, s.kind, s.uri, s.from || 0, s.by, s.role]);
   assert.deepEqual(sceneLayout(sampled), sceneLayout(first));
-  await page.locator('[data-canopy-cut]').click();
+  await page.locator('[data-quick-cut]').click();
   await page.locator('[data-cut]').waitFor();
   const finished = (await studio.inbox()).drafts.find(d => d.id === first.id);
   assert.equal(voiced, first.beats.filter(b => b.line).length);
   assert.ok(finished.beats.every(b => b.line ? b.take?.voiceId === 'micreadvoice001' : !b.take));
   assert.equal(finished.beats[2].take.file, sampled.beats[2].take.file);
+  const demoTile = page.locator('[data-index]').filter({ has: page.locator('[data-s="screen"]') }).first();
+  assert.deepEqual([await demoTile.locator('[data-s="screen"]').isChecked(), await demoTile.locator('[data-s="screen"]').isDisabled()], [true, true],
+    'the Canopy walkthrough is always treated as a screen recording');
+  await page.locator('[data-field="revision"]').fill('Warmer ending');
+  await page.locator('[data-render]').click();
+  await page.locator('[data-cut-meta]').filter({ hasText: '📝 Warmer ending' }).waitFor();
+  const restore = page.locator('[data-cut-history] [data-restore-cut]');
+  assert.equal(await restore.count(), 1, 'the quick cut is kept beside the revision');
+  await restore.click();
+  await page.waitForFunction(file => document.querySelector('[data-cut]').getAttribute('src').endsWith(file), finished.render.file);
+  assert.equal(await page.locator('[data-submit-render]').isDisabled(), false, 'the restored earlier cut can be submitted');
   await page.locator('[data-help]').first().click();
   assert.equal(await page.locator('.ads-help-text').first().isVisible(), true);
   assert.match(await page.locator('.ads-help-text').first().innerText(), /editor/);
@@ -230,11 +241,21 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   assert.equal(await page.locator('.ads-person').count(), 0);
   assert.equal(await page.locator('[data-cue="visualSeedUri"]').inputValue(), '');
   assert.match(await page.locator('[data-credit-preview]').innerText(), /Made with DVert Ad Studio/);
+  const locked = id => page.locator(`#ads-${id}`).evaluate(el => el.inert);
+  assert.deepEqual([await locked('people'), await locked('scenes'), await locked('mint')], [true, true, true], 'steps wait for what they need');
+  assert.match(await page.locator('[data-lock="people"]').innerText(), /opens after/);
+  await page.locator('[data-lock="people"] [data-jump="direct"]').click();
+  if (process.env.AD_STUDIO_SCREENSHOT) {
+    await page.locator('[data-lock="people"]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: process.env.AD_STUDIO_SCREENSHOT.replace(/\.png$/, '-locked.png') });
+  }
+  await page.locator('[data-field="prompt"]').fill('DecentCanopy pinning invitation');
+  assert.equal(await locked('people'), false, 'writing the prompt opens People, art & music');
+  assert.equal(await page.locator('[data-lock="people"]').isVisible(), false);
   await page.locator('[data-platform-song]').selectOption('0');
   await page.waitForFunction(() => document.querySelector('[data-music-field="artist"]').value === 'withinthevacuum');
   await page.locator('[data-status]').filter({ hasText: /^$/ }).waitFor();
   assert.equal(await page.locator('[data-person="identity"]').inputValue(), STARTER_AD.collaborators[1].wallet);
-  await page.locator('[data-field="prompt"]').fill('DecentCanopy pinning invitation');
   await page.getByText('🌐 More public Supporter art', { exact: false }).first().click();
   await page.getByRole('button', { name: 'Find matching project art' }).click();
   await page.getByRole('button', { name: 'Add Supporter playback button' }).click();
@@ -311,6 +332,23 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   assert.equal(withLibrary.projectArt.manifest.assets.length, 2);
   assert.equal(withLibrary.production.visualDirection, 'Keep the gold logo intact.\nSlow green camera moves.');
   assert.ok(withLibrary.collaborators.find(person => person.name === 'TheJollyLaMa').files.some(file => file.uri === withLibrary.projectArt.uri));
+  await page.locator('[data-b="line"]').first().fill('Pin your work where it lasts.');
+  assert.equal(await locked('scenes'), false, 'a scripted line opens Scenes & motion');
+  const picks = page.locator('[data-motion-add]');
+  await picks.nth(0).click();
+  await picks.nth(1).click();
+  assert.match(await page.locator('[data-motion-cost]').innerText(), /^1 move × 8 s = 8 s of backdrop · 1 to film ≈ 72 Runway credits/);
+  assert.equal(await page.locator('[data-motion-go]').isEnabled(), false, 'filming needs Runway on the worker');
+  await page.locator('[data-scene-kind]').selectOption('video');
+  await page.locator('[data-scene-uri]').fill('QmSrWH6EcmXsPfjfTa99G3D2xCqgXWSyLK6o5B1m7Smu3A');
+  await page.locator('[data-scene-add]').click();
+  await page.locator('[data-s="screen"]').waitFor();
+  await page.locator('[data-s="screen"]').check();
+  await page.waitForFunction(() => document.querySelector('[data-status]').textContent === '' && !document.querySelector('[data-scene-add]').disabled);
+  const moving = (await studio.inbox()).drafts.find(d => d.id === currentId);
+  assert.deepEqual(moving.motion.seeds.map(seed => seed.uri),
+    withLibrary.projectArt.manifest.assets.slice(0, 2).map(asset => `ipfs://${normalizeMediaCid(asset.uri)}`), 'the two clicked library images, in order');
+  assert.equal(moving.scenes.find(scene => scene.kind === 'video').screen, true);
   await page.getByRole('button', { name: 'Archive', exact: true }).click();
   await page.locator(`[data-restore="${currentId}"]`).waitFor({ state: 'attached' });
   assert.equal((await studio.inbox()).drafts.length, 3, 'archive did not delete work');
@@ -327,6 +365,11 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   await page.getByRole('button', { name: 'Close studio' }).click();
   await page.getByRole('button', { name: 'Studio', exact: true }).click();
   assert.equal((await studio.inbox()).drafts.length, 3, 'reopening did not create a fourth draft');
+  await page.getByRole('button', { name: '⧉ Copy as next ad' }).click();
+  await page.waitForFunction(() => / · next$/.test(document.querySelector('[data-field="title"]').value));
+  const copied = (await studio.inbox()).drafts.find(d => d.copiedFrom);
+  assert.deepEqual([copied.copiedFrom, copied.motion.seeds.length, copied.render], [currentId, 2, null]);
+  assert.match(await page.locator('[data-draft-notice]').innerText(), /^Copied from/);
   await page.getByRole('button', { name: 'Close studio' }).click();
   await page.evaluate(async adLinks => {
     const { initRadioAdLinks, renderAdPlaybackLinks } = await import('/js/ad-playback-links.mjs');

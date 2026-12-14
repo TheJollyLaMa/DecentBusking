@@ -391,6 +391,27 @@ test('the timeline stretches beats to their takes, continues recordings and plac
     'the caption band is cropped, colour is pinned before the mask split, and the edges feather');
 });
 
+test('a motion backdrop spans the whole ad: each use reads its own stretch and plain recordings keep their full picture', async () => {
+  const { planTimeline, buildAdRenderArgs } = await import('../discord-bot/ad-render.js');
+  const beats = [{ id: 'a', seconds: 6, music: 'birds' }, { id: 'b', seconds: 10, music: 'bed' }, { id: 'c', seconds: 8, music: 'finale' }];
+  const scenes = [{ key: 'backdrop', kind: 'backdrop', beat: 'a', role: 'scene' },
+    { key: 'rec', kind: 'video', beat: 'b', protectedDemo: true, plain: true }, { key: 'backdrop', kind: 'backdrop', beat: 'c', role: 'scene' }];
+  const plan = planTimeline({ beats, scenes });
+  const production = { birdStart: 0, birdEnd: null, finaleStart: null };
+  const args = buildAdRenderArgs({ plan, production, musicPath: '/m', scenePaths: { rec: '/r.mp4' },
+    backdrop: { path: '/b.mp4', seconds: 12 }, out: '/o.mp4' });
+  const uses = args.flatMap((arg, i) => arg === '-i' && args[i + 1] === '/b.mp4' ? [args.slice(i - 6, i)] : []);
+  assert.deepEqual(uses, [['-threads', '2', '-ss', '0', '-t', '4.1'], ['-threads', '2', '-ss', '8', '-t', '4.6'], ['-threads', '2', '-ss', '3', '-t', '6.1']],
+    'the 12 s journey runs at half speed across 24 s; the opening, the finale and the frame behind the recording each read their own stretch');
+  const graph = args[args.indexOf('-filter_complex') + 1];
+  assert.match(graph, /setpts=\(PTS-STARTPTS\)\*2,fps=30,.*tpad=stop_mode=clone/);
+  assert.doesNotMatch(graph, /zoompan/, 'the moving backdrop replaces the still drift');
+  assert.doesNotMatch(graph, /ih\*0\.065|drawbox=x=0:y=ih\*0\.9/, 'another project’s recording keeps its top band and has no demo label');
+  assert.match(graph, /alphamerge/, 'its edges still feather into the backdrop');
+  assert.throws(() => buildAdRenderArgs({ plan, production, musicPath: '/m', scenePaths: { rec: '/r.mp4' }, out: '/o.mp4' }),
+    /motion backdrop is unavailable/);
+});
+
 test('ffmpeg renders a playable cut, a narration stem and a single-beat preview', async t => {
   const { spawnSync } = require('node:child_process');
   const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
@@ -439,6 +460,23 @@ test('ffmpeg renders a playable cut, a narration stem and a single-beat preview'
   assert.ok(magenta[0] > 200 && magenta[1] < 60 && magenta[2] > 200, `the recording keeps its colours (${magenta})`);
   const dark = pixel(38, 40);
   assert.ok(dark[1] > dark[0] + 40 && dark[1] > dark[2] + 40, `the dark test bar lets the forest through (${dark})`);
+  const { stitchMotion } = await import('../discord-bot/ad-render.js');
+  make('-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=30:d=1.5', '-pix_fmt', 'yuv420p', join(dir, 'move1.mp4'));
+  make('-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=24:d=1.5', '-pix_fmt', 'yuv420p', join(dir, 'move2.mp4'));
+  await stitchMotion([join(dir, 'move1.mp4'), join(dir, 'move2.mp4')], join(dir, 'backdrop.mp4'));
+  assert.match(probe(join(dir, 'backdrop.mp4')), /Video: h264.*1280x720.*30 fps[\s\S]*time=00:00:02\.9[0-9]/,
+    'the moves join at one frame rate without repeating the shared keyframe');
+  await renderAdVideo({ ...job, scenes: [{ key: 'backdrop', kind: 'backdrop', beat: 'a', role: 'scene' },
+    { ...job.scenes[1], protectedDemo: true, plain: true }], backdrop: { path: join(dir, 'backdrop.mp4'), seconds: 3 },
+  out: join(dir, 'moving.mp4'), preview: true, window: { start: 0, seconds: 8 } });
+  const still = at => spawnSync(ffmpeg, ['-loglevel', 'error', '-ss', String(at), '-i', join(dir, 'moving.mp4'), '-frames:v', '1',
+    '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']).stdout;
+  const blue = (bytes, x, y) => { const [r, g, b] = bytes.subarray(3 * (y * 640 + x), 3 * (y * 640 + x) + 3); return b > r + 80 && b > g + 80; };
+  assert.ok(blue(still(1), 320, 180), 'the empty opening plays the motion backdrop');
+  const inside = still(6);
+  assert.ok(blue(inside, 8, 180), 'the backdrop surrounds the recording');
+  const bar = [...inside.subarray(3 * (40 * 640 + 200), 3 * (40 * 640 + 200) + 3)];
+  assert.ok(!blue(inside, 200, 40) && bar[0] + bar[1] + bar[2] > 300, `the recording’s top rows stay visible (${bar})`);
 });
 
 test('the studio paints, animates, imports the poster, previews and renders, and cleans up its files', async t => {
@@ -492,6 +530,102 @@ test('the studio paints, animates, imports the poster, previews and renders, and
   const files = [draft.render.file, draft.render.stem, draft.preview.file];
   await s.command({ action: 'delete', id: draft.id });
   for (const file of files) assert.equal(await s.media(file), null);
+});
+
+test('motion moves between credited images one paid segment at a time, resumes, stitches and plays behind the next cuts', async t => {
+  const seeds = ['bafybeiafj7ws74dbx5qvoci6tfyaxopzi5bgsqo6i2qwp3el3bpommsdim', 'bafybeid7n2d6bnznsxqzqjfi6nsurs6wynes45oaedjnajpwuu3o7vxawm',
+    'QmSrWH6EcmXsPfjfTa99G3D2xCqgXWSyLK6o5B1m7Smu3A'].map(cid => `ipfs://${cid}`);
+  const videos = [], stitched = [], rendered = [];
+  let busy = false;
+  const { s, dir } = await studio(t, { runwayApiKey: 'rw-test', burnCredits: async () => true, fetchImpl: async () => new Response('img'),
+    toJpeg: async (from, to) => writeFile(to, 'jpg'),
+    generateVideo: async options => {
+      if (busy) throw new Error('Runway is busy');
+      videos.push(options);
+      return { bytes: Buffer.from(`move ${videos.length}`), creditsSpent: options.seconds * 9 };
+    },
+    stitch: async (paths, out) => { stitched.push(paths); await writeFile(out, 'journey'); },
+    render: async options => { rendered.push(options); await writeFile(options.out, `cut ${rendered.length}`);
+      return { bytes: 5, seconds: 39, takeSeconds: {}, stem: false, plan: { D: 39, beats: [] } }; } });
+  let draft = await s.command({ action: 'new', template: 'blank' });
+  await assert.rejects(s.command({ action: 'sample', id: draft.id }), /Write the narration lines first/);
+  const motion = { seeds: seeds.slice(0, 2).map(uri => ({ uri, label: 'art' })), seconds: 8 };
+  await assert.rejects(s.command({ action: 'save', id: draft.id, draft: { motion } }), /Pin each motion image/);
+  const projectArt = { source: 'garden.eth', uri: '', manifest: { format: 'decent-project-art', version: 1, project: { name: 'Garden' },
+    assets: seeds.map((uri, i) => ({ uri, name: 'Artist', label: `Garden ${i}` })) } };
+  draft = await s.command({ action: 'save', id: draft.id, draft: { projectArt, motion, music: { name: 'Song', artist: 'Vac', cid: seeds[0] } } });
+  assert.deepEqual(draft.motion.segments, [null]);
+  await assert.rejects(s.command({ action: 'save', id: draft.id, draft: { motion: { ...motion, seconds: 20 } } }), /3–15 seconds/);
+
+  draft = await s.command({ action: 'save', id: draft.id, draft: { motion: { ...motion, seeds: [...motion.seeds, { uri: seeds[2] }] } } });
+  draft = await s.command({ action: 'motion', id: draft.id });
+  assert.equal(videos.length, 1, 'one move per call, so progress shows and a failure loses nothing');
+  assert.match(videos[0].promptImage, /^data:image\/jpeg;base64,/);
+  assert.match(videos[0].lastImage, /^data:image\/jpeg;base64,/);
+  assert.equal(videos[0].seconds, 8);
+  assert.match(videos[0].promptText, /transforms the first image into the last.*No cuts, text/);
+  assert.equal(draft.spend.runwayCredits, 72);
+  busy = true;
+  await assert.rejects(s.command({ action: 'motion', id: draft.id }), /Runway is busy/);
+  busy = false;
+  draft = await s.command({ action: 'motion', id: draft.id });
+  assert.equal(videos.length, 2, 'the paid first move is kept after a failed second one');
+  assert.equal(stitched.length, 1);
+  assert.deepEqual(stitched[0], draft.motion.segments.map(x => join(dir, x.file)));
+  assert.equal(draft.motion.length, 16);
+  assert.match(draft.motion.url, /\.mp4$/);
+  const journey = draft.motion.file;
+
+  draft = await s.command({ action: 'save', id: draft.id, draft: { motion: { ...motion, seeds: [...motion.seeds, { uri: seeds[2] }, { uri: seeds[0] }] } } });
+  assert.deepEqual(draft.motion.segments.map(x => !!x), [true, true, false], 'an added image only needs its own new move');
+  assert.equal(await s.media(journey), null, 'the stitched journey is rebuilt');
+  draft = await s.command({ action: 'motion', id: draft.id });
+  assert.deepEqual([videos.length, stitched.at(-1).length, draft.motion.length], [3, 3, 23.9]);
+  const redone = draft.motion.segments[1].file;
+  draft = await s.command({ action: 'motion', id: draft.id, segment: 1 });
+  assert.equal(videos.length, 4, 'one move can be redone alone');
+  assert.equal(await s.media(redone), null);
+  assert.ok(draft.motion.file);
+
+  const recording = { uri: seeds[1], kind: 'video', beat: draft.beats[1].id, label: 'Walkthrough', screen: true };
+  const picture = { uri: seeds[2], kind: 'image', beat: draft.beats[1].id, label: 'Logo', screen: true };
+  draft = await s.command({ action: 'save', id: draft.id, draft: { scenes: [recording, picture] } });
+  assert.deepEqual(draft.scenes.map(x => x.screen), [true, undefined], 'only a video can be a screen recording');
+  for (let i = 0; i < 5; i++) {
+    draft = await s.command({ action: 'render', id: draft.id, draft: { revision: `pass ${i}` } });
+  }
+  const job = rendered[0];
+  assert.deepEqual(job.backdrop, { path: join(dir, draft.motion.file), seconds: 23.9 });
+  assert.deepEqual(job.scenes.filter(x => x.kind === 'backdrop').map(x => draft.beats.findIndex(b => b.id === x.beat)), [0, 2, 3],
+    'the empty opening, finale and outro play the journey');
+  assert.deepEqual(job.scenes.filter(x => x.protectedDemo).map(x => [x.key, x.plain]), [[seeds[1], true]]);
+  assert.equal(draft.render.note, 'pass 4');
+  assert.deepEqual(draft.cuts.map(c => c.note), ['pass 3', 'pass 2', 'pass 1'], 'three earlier cuts are kept, newest first');
+  assert.ok(await s.media(draft.cuts.at(-1).file));
+  assert.equal(await s.media(rendered[0].out.split('/').at(-1)), null, 'the fourth-oldest cut is let go');
+  draft = await s.command({ action: 'restore-cut', id: draft.id, file: draft.cuts[1].file });
+  assert.deepEqual([draft.render.note, draft.cuts.map(c => c.note)], ['pass 2', ['pass 3', 'pass 4', 'pass 1']]);
+  assert.ok(draft.render.restoredAt && draft.cuts.every(c => !c.restoredAt), 'a chosen earlier cut stays submittable');
+
+  const copy = await s.command({ action: 'copy', id: draft.id });
+  assert.notEqual(copy.id, draft.id);
+  assert.equal(copy.title, 'New DVert · next');
+  assert.deepEqual([copy.render, copy.cuts, copy.spend.runwayCredits, copy.motion.file], [null, [], 0, draft.motion.file]);
+  const original = [draft.render.file, ...draft.cuts.map(c => c.file)];
+  await s.command({ action: 'delete', id: draft.id });
+  for (const file of original) assert.equal(await s.media(file), null);
+  assert.ok(await s.media(copy.motion.file), 'the copy keeps the shared journey');
+  await s.command({ action: 'delete', id: copy.id });
+  assert.equal(await s.media(copy.motion.file), null, 'and it goes with the last draft that used it');
+});
+
+test('a target length guides the storyboard and stays within DVert limits', async t => {
+  const { s, calls } = await studio(t);
+  let draft = await s.command({ action: 'new', template: 'blank' });
+  await assert.rejects(s.command({ action: 'save', id: draft.id, draft: { production: { ...draft.production, targetSeconds: 10 } } }), /length/);
+  draft = await s.command({ action: 'script', id: draft.id, draft: { prompt: 'Debut Garden.', production: { ...draft.production, targetSeconds: 45 } } });
+  assert.equal(draft.production.targetSeconds, 45);
+  assert.match(JSON.parse(calls.at(-1).init.body).instructions, /totalling about 45 seconds \(never more than 120\)/);
 });
 
 test('credits are editable, name the AI tools actually used, and their style decides the art and the ticker', async t => {

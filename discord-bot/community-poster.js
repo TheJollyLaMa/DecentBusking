@@ -228,16 +228,23 @@ export async function generateRunwayArt({ apiKey, promptText, ratio = '1080:1440
 
 /** gen4_turbo image-to-video: 5 credits per second, 2–10 s, 1280×720. */
 export const RUNWAY_CREDITS_PER_VIDEO_SECOND = 5;
+/** Kling 3.0 Standard without audio moves from a first to a last keyframe: 9 credits per second, 3–15 s, 1280×720. */
+export const RUNWAY_MOTION_MODEL = 'kling3.0_standard';
+export const RUNWAY_CREDITS_PER_MOTION_SECOND = 9;
 
-export async function generateRunwayVideo({ apiKey, promptImage, promptText, seconds = 5, fetchImpl = fetch, tags = [],
+export async function generateRunwayVideo({ apiKey, promptImage, lastImage = '', promptText, seconds = 5, fetchImpl = fetch, tags = [],
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeoutMs = 480_000, reserve = 150 }) {
-  const duration = Math.min(10, Math.max(2, Math.round(seconds)));
+  const duration = lastImage ? Math.min(15, Math.max(3, Math.round(seconds))) : Math.min(10, Math.max(2, Math.round(seconds)));
+  const rate = lastImage ? RUNWAY_CREDITS_PER_MOTION_SECOND : RUNWAY_CREDITS_PER_VIDEO_SECOND;
   const headers = { authorization: `Bearer ${apiKey}`, 'x-runway-version': RUNWAY_VERSION, 'content-type': 'application/json' };
   const balance = await readRunwayBalance({ apiKey, fetchImpl });
-  if (balance < reserve + duration * RUNWAY_CREDITS_PER_VIDEO_SECOND) throw new Error(`Runway credits (${balance}) would dip under the ${reserve}-credit reserve`);
+  if (balance < reserve + duration * rate) throw new Error(`Runway credits (${balance}) would dip under the ${reserve}-credit reserve`);
+  const request = lastImage
+    ? { model: RUNWAY_MOTION_MODEL, promptImage: [{ uri: promptImage, position: 'first' }, { uri: lastImage, position: 'last' }],
+      promptText: clean(promptText, 1000), ratio: '1280:720', duration, audio: false }
+    : { model: 'gen4_turbo', promptImage, promptText: clean(promptText, 1000), ratio: '1280:720', duration };
   const start = await fetchImpl(`${RUNWAY_API}/image_to_video`, { method: 'POST', signal: AbortSignal.timeout(60_000),
-    headers: tags.length ? { ...headers, 'x-runway-tags': tags.join(',') } : headers,
-    body: JSON.stringify({ model: 'gen4_turbo', promptImage, promptText: clean(promptText, 1000), ratio: '1280:720', duration }) });
+    headers: tags.length ? { ...headers, 'x-runway-tags': tags.join(',') } : headers, body: JSON.stringify(request) });
   if (!start.ok) throw new Error(`Runway rejected the animation (${start.status}): ${clean(await start.text(), 200)}`);
   const { id } = await start.json();
   if (!id) throw new Error('Runway did not return a task id');
@@ -252,7 +259,7 @@ export async function generateRunwayVideo({ apiKey, promptImage, promptText, sec
       const bytes = Buffer.from(await video.arrayBuffer());
       const balanceAfter = await readRunwayBalance({ apiKey, fetchImpl }).catch(() => null);
       return { taskId: id, bytes, seconds: duration,
-        creditsSpent: balanceAfter == null ? duration * RUNWAY_CREDITS_PER_VIDEO_SECOND : Math.max(0, balance - balanceAfter) };
+        creditsSpent: balanceAfter == null ? duration * rate : Math.max(0, balance - balanceAfter) };
     }
     if (['FAILED', 'CANCELLED'].includes(task.status)) throw new Error(`Runway task ${task.status}: ${clean(task.failure, 160)}`);
   }

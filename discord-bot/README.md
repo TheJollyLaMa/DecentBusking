@@ -24,7 +24,7 @@ credited into the ad; a pinned source manifest is also retained in contributor f
 
 **Choose art folder** previews supported PNG/JPEG/WebP/GIF/SVG files from a selected
 local project checkout. Hidden files, non-images and retired Artizen/banyan/Season-7
-paths are excluded. Review the checkboxes before **Pin selected library publicly**.
+paths are excluded. Review the checkboxes before **③ 📌 Pin selected library**.
 Each image has a fixed-size checkbox and a clickable filename row; long filenames
 wrap, selected cards have a gold border, and keyboard users can toggle with Space.
 Identical image content is included once in the published manifest, with repeated
@@ -45,10 +45,11 @@ Publish its immutable IPFS URI in ENS text record **`eth.decentagency.assets`**.
 The Studio also accepts a manifest URL directly. Worker artwork records refresh
 after at most one minute; failed records are reported as unavailable, not absent.
 
-**Place selected on empty beats** preserves occupied beats and existing recordings;
-existing 16-scene and contributor-file limits still apply. **Use this style** changes
+**⑤ 🖼 Place selected on empty beats** preserves occupied beats and existing recordings;
+existing 16-scene and contributor-file limits still apply. **④ 🎨 Use this style** changes
 future scene prompts, never already-generated video. Runway's existing per-beat
 reference-image path then uses the chosen art; generation remains an explicit paid action.
+Images meant only for the moving backdrop should be pinned but not placed: a still on a beat covers the backdrop.
 
 The Canopy review link prepares the ENS art pointer, not a transaction by itself.
 Canopy's confirmed Supporter-edition review includes the same pointer on the project,
@@ -61,8 +62,19 @@ vendored unchanged into Canopy; test both receivers when this contract changes.
 
 The owner-only Studio opens saved productions. **New ad** starts a blank production;
 opening the Studio does not create one. Switching drafts saves first. **Archive** keeps
-files and takes and is reversible. Legacy Canopy-template requests reopen the existing
+files and takes and is reversible; **🗑 Delete** on the archived list removes the draft and
+forgets files no other draft references. **⧉ Copy as next ad** copies people, voice, song, art,
+beats, scenes and backdrop into a new draft (title + " · next", `copiedFrom`), without renders,
+previews or spend. Legacy Canopy-template requests reopen the existing
 Wonderful production instead of repeatedly copying it. Existing duplicate drafts are not deleted.
+
+The seven steps (Direct → People, art & music → Voice → Storyboard → Scenes & motion →
+Preview & render → Mint queue) open in order. A step whose prerequisite is missing is `inert`
+with a 🔒 banner above it naming the missing step, and a button jumps there. These locks are
+guidance in the browser; the worker still enforces its own checks. An optional target length
+(15–120 s) is passed to the storyboard draft; the timeline shows the current, aimed and maximum
+length. The status line stays at the bottom of the dialog. The step-by-step owner guide is
+[`docs/DVERT-STUDIO.md`](../docs/DVERT-STUDIO.md).
 
 **People, art & music** records names, wallets/ENS, roles, source files and optional contribution
 terms (for example, donated participation or an agreed fee). These are public attribution and
@@ -84,10 +96,11 @@ replacing accepted takes. A clone approximates delivery; it does not guarantee a
 Manage or delete the provider copy in ElevenLabs Voices. **Upload a take** still attaches a
 finished recording through the existing public upload flow.
 
-**Canopy first cut** appears on drafts containing the real newcomer tutorial on a narrated beat.
-With a locked reading, preview one narrated demo; then choose **Use this voice & render the ad**
-to voice the remaining scripted lines, including ones with another narrator, and render the MP4.
-Successful paid takes are saved per line so a retry can reuse them. The preset sets the
+**Quick cut** appears in Preview & render once a beat has a line. With a locked reading,
+**① Hear one beat in my locked voice** voices and previews one beat (the newcomer tutorial on a
+Canopy draft, otherwise the first narrated beat); then **② Voice the rest & render the ad**
+voices the remaining scripted lines, including ones with another narrator, and renders the MP4.
+Successful paid takes are saved per line so a retry can reuse them. On a Canopy draft the preset sets the
 recording inside the project's pinned Canopy Art A frame: Playwright's caption bar is trimmed,
 the edges feather into the forest, dark page backgrounds let the forest through while text,
 cards and the local-demo label stay solid, and later chapters sink a little deeper. Demo beats keep
@@ -96,6 +109,27 @@ their screen time and overlays stay off the instructions. The finale adds a shor
 or outro uses the forest instead of accidentally continuing the demo. Other scenes, source offsets, links,
 music and the director's script are unchanged. This composition does not call Runway. Normal
 editing, previews, credit review and the separate mint queue are still available.
+
+**🖥 Screen recording** on any project's video scene sets it inside the moving backdrop, or the
+project's reference image when there is no backdrop. It keeps the whole picture (no caption crop or
+demo label), feathers at the edges and lets dark page areas show the scene behind. Without a
+backdrop or reference image it plays full-frame as before.
+
+**Moving backdrop** (Scenes & motion) films one continuous Runway video through 2–9 ordered seed
+images with `kling3.0_standard` first/last keyframes at 720p: one paid move per neighbouring pair,
+3–15 s each (9 credits per second), with an optional camera direction and the project style.
+Seeds must be single-file IPFS images in the pinned project art library, a contributor's files or a
+credited image scene; ENS directory paths are not accepted. Each filmed move is saved immediately
+and kept while its from/to/seconds match, so reordering films only new pairs, an interrupted run
+resumes, and **🔁 Film again** replaces one move. The moves are stitched into `draft.motion.file`.
+A render then uses it on an empty opening, finale or outro beat and behind 🖥 recordings; a still on
+a beat still covers it. A new backdrop makes the current cut stale. **✕ Remove backdrop** clears it.
+The Studio shows the cost and the Runway balance before filming; the 150-credit reserve applies.
+
+**📝 Notes for this version** are saved with the next final render. The last 3 earlier final cuts are
+kept beside the current one (oldest files forgotten); **↩ Use this cut** swaps one back as the current
+cut and marks it `restoredAt`. A restored cut may be submitted even if later edits are not in it,
+after a confirmation; its credits come from the current People list.
 
 The first Wonderful/Canopy production is 102 seconds before any voice-induced stretching,
 with six chapters of explicitly labelled local-demo conversion footage (no live funds).
@@ -136,7 +170,8 @@ Optional provider marks are composed cleanly above the ticker, not hallucinated 
 Preview renders omit the ticker and marks. A final MP4 and per-contributor generated takes
 and visuals are pinned for the mint submission; a mixed narration stem is not attributed
 to the last-selected narrator when multiple people spoke. Every edit must be saved and
-the final cut re-rendered before submitting a stale cut. Campaign purchase remains separate.
+the final cut re-rendered before submitting a stale cut, except a deliberately restored earlier cut.
+Campaign purchase remains separate.
 
 **Playback buttons** in Direct accept up to eight HTTPS destinations with labels and optional
 favicon overrides. These are saved with the draft, signed in the mint submission and preserved
