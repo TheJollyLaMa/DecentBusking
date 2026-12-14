@@ -269,7 +269,15 @@ export function mountAdStudio(button) {
   let motionEdit = null;
   let busyNow = false;
   const $ = selector => dialog.querySelector(selector);
-  const say = text => { $('[data-status]').textContent = text; };
+  const say = text => {
+    const status = $('[data-status]');
+    status.textContent = text;
+    // Runway refused because the balance would fall under the reserve: nothing was charged, and credits are bought in its developer portal.
+    if (!/Runway credits \(\d+\).*reserve/.test(text)) return;
+    const link = Object.assign(document.createElement('a'), { className: 'ads-topup', href: 'https://dev.runwayml.com/',
+      target: '_blank', rel: 'noopener', textContent: '➕ Top up Runway credits' });
+    status.append('. Nothing was charged and finished work is kept. ', link, ' (your organization → Billing), then press the button again.');
+  };
   const linkRow = link => `<div class="ads-link-row" data-ad-link>
     <label>Destination URL<input data-link-url type="url" maxlength="2048" placeholder="https://..." value="${esc(link.url || '')}"></label>
     <label>Button label<input data-link-label maxlength="80" placeholder="Website name" value="${esc(link.label || '')}"></label>

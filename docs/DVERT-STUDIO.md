@@ -104,6 +104,9 @@ Costs are shown before anything paid runs. Nothing paid runs without your click 
 
 100 Runway credits ≈ $1. Runway work stops before the balance would drop under a
 150-credit reserve. The 🧾 line at the bottom of the Studio shows what this ad has spent.
+When Runway stops at the reserve, nothing is charged and finished work is kept. The status line
+shows **➕ Top up Runway credits**, which opens the Runway developer portal (your organization →
+Billing). API credits are separate from Runway app credits. Then press the same button again.
 
 ## Feature checklist
 
