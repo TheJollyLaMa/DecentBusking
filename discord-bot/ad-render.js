@@ -66,7 +66,8 @@ export function planTimeline({ beats, scenes, takeSeconds = {}, posterSeconds = 
   const posters = [];
   const cursor = new Map();
   for (const beat of planned) {
-    const own = scenes.filter(s => s.beat === beat.id && s.role !== 'poster');
+    let own = scenes.filter(s => s.beat === beat.id && s.role !== 'poster');
+    if (own.some(s => s.protectedDemo)) own = own.filter(s => s.protectedDemo);
     if (own.length) for (const scene of own) clips.push({ scene, seconds: beat.seconds / own.length });
     else if (clips.length) clips.at(-1).seconds += beat.seconds;
     else if (fallbackScene) clips.push({ scene: fallbackScene, seconds: beat.seconds });
@@ -89,7 +90,7 @@ export function planTimeline({ beats, scenes, takeSeconds = {}, posterSeconds = 
 }
 
 /** ffmpeg arguments for a planned timeline; paths come from `files` keyed by scene key / beat id. */
-export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}, scenePaths, creditsTextPath = null,
+export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}, scenePaths, framePath = null, creditsTextPath = null,
   creditChars = 0, creditLogos = [], out, stemOut = null, size = FINAL_SIZE, window = null, fontPath = CREDIT_FONT }) {
   const { D, beats, clips, posters, voices } = plan;
   const { width: W, height: H } = size;
@@ -109,16 +110,34 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
   for (const logo of logos) args.push('-loop', '1', '-framerate', String(FPS), '-t', String(D), '-i', CREDIT_LOGOS[logo]);
 
   const graph = [];
+  const demos = clips.filter(c => c.scene.protectedDemo);
+  if (demos.length) {
+    if (!framePath) throw new Error('Canopy frame artwork is unavailable');
+    const outputs = demos.map((_, i) => `[forest${i}]`).join('');
+    args.push('-loop', '1', '-framerate', String(FPS), '-i', framePath);
+    graph.push(`[${firstLogo + logos.length}:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,` +
+      (demos.length > 1 ? `split=${demos.length}` : 'null') + outputs);
+  }
+  const clearIntervals = [];
+  let clipStart = 0, forestIndex = 0;
   const big = `${Math.round(W * 1.25 / 2) * 2}:${Math.round(H * 1.25 / 2) * 2}`;
   clips.forEach((clip, i) => {
     const length = n(clip.seconds + (i < clips.length - 1 ? FADE : 0));
     const frames = Math.max(1, Math.ceil(length * FPS));
     // Stills drift slowly in or out so the forest keeps breathing; recordings keep their own motion.
     const zoom = i % 2 ? `1.12-0.12*on/${frames}` : `1+0.12*on/${frames}`;
-    const move = clip.scene.kind === 'video' ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}`
+    let move = clip.scene.kind === 'video' ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}`
       : `scale=${big}:force_original_aspect_ratio=increase,crop=${big},zoompan=z='${zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=${FPS}`;
+    if (clip.scene.protectedDemo) {
+      const even = x => Math.floor(x / 2) * 2;
+      move = `scale=${even(W * .92)}:${even(H * .92)}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,fps=${FPS}[screen${i}];` +
+        `[forest${forestIndex++}][screen${i}]overlay=(W-w)/2:(H-h)/2:shortest=1`;
+      clearIntervals.push(`between(t,${n(clipStart)},${n(clipStart + length)})`);
+    }
+    clipStart += clip.seconds;
     graph.push(`[${firstClip + i}:v]${move},setsar=1,format=yuv420p,trim=duration=${length},setpts=PTS-STARTPTS,settb=1/${FPS},fps=${FPS}[c${i}]`);
   });
+  const offDemo = clearIntervals.length ? `:enable='not(${clearIntervals.join('+')})'` : '';
   let video = 'c0';
   let offset = 0;
   for (let i = 1; i < clips.length; i++) {
@@ -134,23 +153,23 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
       `setsar=1,format=rgba,split[pa${i}][pb${i}]`);
     graph.push(`[pb${i}]colorchannelmixer=aa=0.16,fade=t=in:st=${melt}:d=1.6:alpha=1[ghost${i}]`);
     graph.push(`[pa${i}]fade=t=in:st=${poster.start}:d=0.8:alpha=1,fade=t=out:st=${melt}:d=1.6:alpha=1[show${i}]`);
-    graph.push(`[${video}][ghost${i}]overlay=x='(W-w)/2+${side}*W*0.24':y='(H-h)/2':format=auto[g${i}]`);
-    graph.push(`[g${i}][show${i}]overlay=x='(W-w)/2':y='(H-h)/2':format=auto[p${i}]`);
+    graph.push(`[${video}][ghost${i}]overlay=x='(W-w)/2+${side}*W*0.24':y='(H-h)/2':format=auto${offDemo}[g${i}]`);
+    graph.push(`[g${i}][show${i}]overlay=x='(W-w)/2':y='(H-h)/2':format=auto${offDemo}[p${i}]`);
     video = `p${i}`;
   });
   const finish = [];
   logos.forEach((logo, i) => {
     const height = Math.round(H * 0.055);
     graph.push(`[${firstLogo + i}:v]scale=${height}:${height},format=rgba[logo${i}]`);
-    graph.push(`[${video}][logo${i}]overlay=x=${Math.round(W * 0.02) + i * (height + 12)}:y=H-${Math.round(H * 0.16)}:format=auto[brand${i}]`);
+    graph.push(`[${video}][logo${i}]overlay=x=${Math.round(W * 0.02) + i * (height + 12)}:y=H-${Math.round(H * 0.16)}:format=auto${offDemo}[brand${i}]`);
     video = `brand${i}`;
   });
   if (creditsTextPath) {
     const bar = Math.round(H * 0.09);
     const speed = Math.max(Math.round(W / 16), Math.round((W + creditChars * H * 0.024) / Math.max(10, D / 2)));
-    finish.push(`drawbox=x=0:y=ih-${bar}:w=iw:h=${bar}:color=black@0.5:t=fill`,
+    finish.push(`drawbox=x=0:y=ih-${bar}:w=iw:h=${bar}:color=black@0.5:t=fill${offDemo}`,
       `drawtext=fontfile=${filterPath(fontPath)}:textfile=${filterPath(creditsTextPath)}:fontsize=${Math.round(H * 0.042)}:` +
-      `fontcolor=white:x='w-mod(t*${speed},w+tw)':y=h-${Math.round(bar * 0.73)}`);
+      `fontcolor=white:x='w-mod(t*${speed},w+tw)':y=h-${Math.round(bar * 0.73)}${offDemo}`);
   }
   finish.push('fade=t=in:st=0:d=1.5', `fade=t=out:st=${n(Math.max(0, D - 2.5))}:d=2.5`, `trim=duration=${D}`, 'setpts=PTS-STARTPTS');
   graph.push(`[${video}]${finish.join(',')}[v]`);
@@ -276,7 +295,7 @@ export async function cachedIpfs(cid, fetchImpl = fetch) {
  * Renders a studio timeline. Scenes and takes are `{ path }` (studio files) or `{ cid }` (IPFS).
  * `window` renders only part of the ad, low-res, for spot checks.
  */
-export async function renderAdVideo({ production, musicCid, beats, scenes, fallbackScene = null, creditsText = '',
+export async function renderAdVideo({ production, musicCid, beats, scenes, fallbackScene = null, demoFrame = null, creditsText = '',
   creditLogos = [], out, stemOut = null, preview = false, window = null, fetchImpl = fetch, spawnImpl = spawn, measure = audioSeconds }) {
   const local = async source => source.path || cachedIpfs(source.cid, fetchImpl);
   const takeSeconds = {};
@@ -304,7 +323,8 @@ export async function renderAdVideo({ production, musicCid, beats, scenes, fallb
     const beat = window?.beat && plan.beats.find(b => b.id === window.beat);
     const span = beat ? { start: beat.start - 1, seconds: beat.seconds + 2 } : window;
     const clamp = span && { start: n(Math.max(0, span.start)), seconds: n(Math.min(span.seconds, plan.D - Math.max(0, span.start))) };
-    await run(buildAdRenderArgs({ plan, production, musicPath, voicePaths, scenePaths, creditsTextPath,
+    const framePath = plan.clips.some(c => c.scene.protectedDemo) && demoFrame ? await local(demoFrame) : null;
+    await run(buildAdRenderArgs({ plan, production, musicPath, voicePaths, scenePaths, framePath, creditsTextPath,
       creditChars: creditsText.length, creditLogos: preview ? [] : creditLogos, out, stemOut: preview ? null : stemOut, size: preview ? PREVIEW_SIZE : FINAL_SIZE,
       window: clamp }), { spawnImpl });
     const { size } = await stat(out);

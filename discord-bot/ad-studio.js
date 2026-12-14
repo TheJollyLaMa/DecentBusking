@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { adCreditText, CREDIT_STYLES, creditArtPrompt, MAX_COLLABORATOR_FILES, normalizeAdCredits, usedAdRobots } from '../js/ad-credits.mjs';
 import { MAX_READING_BYTES, VOICE_DELIVERIES } from '../js/ad-voice-guide.mjs';
+import { CANOPY_DEMO, CANOPY_FOREST, canopyDemoBeats, needsLockedTake } from '../js/ad-canopy-cut.mjs';
 import { detectSubmissionMedia, mediaFilename } from '../js/submission-media.mjs';
 import { MAX_AD_LINKS, normalizeAdLinks } from '../js/ad-links.mjs';
 import { supporterAdLink } from '../js/ad-supporter-link.mjs';
@@ -34,7 +35,7 @@ export const MAX_BEATS = 12;
 export const MAX_SCENES = 16;
 const WONDERFUL = 'ipfs://bafybeigrd7kyxqvs3gw45xpzxt2wacchm5vxkgpc7g7d53223iqrbmwqry';
 // 63.6 s local-demo recording: invite 0, profile 11, (publishing spinner 17–24), approval + mint 24, map 37, You Here 47, For You 53.
-const WALKTHROUGH = 'ipfs://bafybeianigvf4w6yhakfyrlhpmwyhhi6epso2dgvxbkzivtcqev2g2fv2m';
+const WALKTHROUGH = CANOPY_DEMO;
 const WITHIN_ART = 'ipfs://bafkreidnftk6k43uhi6cjlmjukgpqdswpuqpoj633g6ax4d6cmukp57lxq';
 // File CIDs behind decentcanopy.decentagency.eth's ENS header/avatar; render inputs require bare files.
 const CANOPY_ART = 'ipfs://bafybeib4xzml7by5mo7gvj5cdgnl5vxcdrgh3cuail2lisgm2gue7wri4q';
@@ -492,6 +493,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       if (voiceId && !/^[a-zA-Z0-9]{10,64}$/.test(voiceId)) throw new Error('Choose a cloned voice');
       // A new voice or pace only affects lines voiced from now on; existing takes stay until re-voiced.
       draft.production = { birdStart: p.birdStart, birdEnd: p.birdEnd, finaleStart: p.finaleStart,
+        ...(draft.production.canopyFrame ? { canopyFrame: true } : {}),
         narrationStyle: p.narrationStyle, narratorBy: clean(p.narratorBy, 80),
         voice: { voiceId, speed: Number(v.speed.toFixed(2)), stability: Number(v.stability.toFixed(2)),
           style: v.style ?? VOICE_DELIVERIES[p.narrationStyle].style },
@@ -579,10 +581,11 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     draft.production.voice.voiceId = id;
   }
 
-  async function voiceLines(draft, beatId, dropped, clip) {
+  async function voiceLines(draft, beatId, dropped, clip, afterTake) {
     const { voice: settings, narrationStyle, narratorBy } = draft.production;
     const contributor = contributorOf(draft, narratorBy);
-    const targets = beatId === 'all' ? draft.beats.filter(b => b.line && !b.take) : [beatOf(draft, beatId)];
+    const targets = Array.isArray(beatId) ? beatId.map(id => beatOf(draft, id)) :
+      beatId === 'all' ? draft.beats.filter(b => b.line && !b.take) : [beatOf(draft, beatId)];
     if (!targets.length) throw new Error(beatId === 'all' ? 'Every line already has a take' : 'Unknown beat');
     if (targets.some(b => !b.line.replace(PAUSE, '').trim())) throw new Error('Write the line before voicing it');
     const voice = await voiceCheck(settings.voiceId);
@@ -623,11 +626,12 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       const charactersUsed = !clip ? text.length : /^\d+$/.test(cost || '') ? Number(cost) : null;
       beat.take = { file, voiceId: settings.voiceId, name: voice.name, characters: charactersUsed, seconds,
         ...(clip ? { fromReading: true } : {}),
-        settings: { speed: settings.speed, stability: settings.stability }, by: narratorBy,
+        settings: { speed: settings.speed, stability: settings.stability, style: settings.style }, by: narratorBy,
         contributor,
         at: new Date(now()).toISOString() };
       if (charactersUsed === null) draft.spend.unmeteredReadings = (draft.spend.unmeteredReadings || 0) + 1;
       else draft.spend.voiceCharacters += charactersUsed;
+      if (afterTake) await afterTake();
     }
     balances.at = 0;
     state.voiceOwners[settings.voiceId] = { name: contributor.name, wallet: contributor.wallet, ens: contributor.ens };
@@ -708,8 +712,17 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       beatOf(draft, beatId);
       window = { beat: beatId };
     }
-    const out = await render({ production: draft.production, musicCid: normalizeMediaCid(draft.music.cid), beats,
-      scenes: draft.scenes.map(sceneSource), fallbackScene: seed ? { key: seed, kind: 'image', cid: normalizeMediaCid(seed) } : null,
+    const scenes = draft.scenes.map(s => ({ ...sceneSource(s), protectedDemo: !!draft.production.canopyFrame && s.uri === WALKTHROUGH && s.kind === 'video' && s.role !== 'poster' }));
+    if (draft.production.canopyFrame) {
+      for (const [index, beat] of beats.entries()) {
+        if ((index === 0 || ['finale', 'outro'].includes(beat.music)) && !scenes.some(s => s.beat === beat.id && s.role !== 'poster')) {
+          scenes.push({ key: CANOPY_FOREST, cid: normalizeMediaCid(CANOPY_FOREST), beat: beat.id, kind: 'image', role: 'scene' });
+        }
+      }
+    }
+    const out = await render({ production: draft.production, musicCid: normalizeMediaCid(draft.music.cid), beats, scenes,
+      demoFrame: draft.production.canopyFrame ? { cid: normalizeMediaCid(CANOPY_FOREST) } : null,
+      fallbackScene: seed ? { key: seed, kind: 'image', cid: normalizeMediaCid(seed) } : null,
       creditsText, creditLogos: !preview && creditsText && draft.production.robotLogos !== false ? usedAdRobots(draft) : [],
       out: join(dir, file), stemOut: stem && join(dir, stem), preview, window, fetchImpl });
     for (const b of draft.beats) if (b.take && !b.take.seconds && out.takeSeconds?.[b.id]) b.take.seconds = out.takeSeconds[b.id];
@@ -831,6 +844,45 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       } else if (action === 'voice') {
         if (voiceId) draft.production.voice.voiceId = clean(voiceId, 64);
         await voiceLines(draft, beatId || 'all', dropped);
+      } else if (action === 'canopy-sample' || action === 'canopy-cut') {
+        const demo = canopyDemoBeats(draft)[0];
+        if (!demo) throw new Error('Place the Canopy screen recording on a narrated beat first.');
+        if (!draft.music?.cid) throw new Error('Choose the music for this ad first.');
+        const locked = draft.readingVoice?.id;
+        const owner = state.voiceOwners[locked];
+        if (!locked || !owner) throw new Error('Record a reading and lock it for this ad first.');
+        const artist = draft.collaborators.find(p => p.wallet?.toLowerCase() === ADMIN_WALLET.toLowerCase());
+        if (!artist) throw new Error('Restore the Canopy artwork contributor before using the rainforest frame.');
+        const frameCredit = artist.files?.some(f => f.uri === CANOPY_FOREST);
+        if (!frameCredit) {
+          if ((artist.files?.length || 0) >= MAX_COLLABORATOR_FILES) throw new Error('Free one source-file slot for the Canopy frame credit.');
+          (artist.files ||= []).push({ uri: CANOPY_FOREST, role: 'Rainforest frame · Canopy Art A' });
+        }
+        const sample = action === 'canopy-sample';
+        const person = draft.collaborators.find(p => owner.wallet ? p.wallet?.toLowerCase() === owner.wallet.toLowerCase() :
+          owner.ens ? p.ens === owner.ens : p.name === owner.name);
+        if (!person) throw new Error('Restore the locked voice owner in People, art & music before voicing the ad.');
+        Object.assign(draft.production, { canopyFrame: true, narratorBy: person.name });
+        draft.production.voice.voiceId = locked;
+        const pending = draft.beats.filter(b => needsLockedTake(b, draft.production, locked));
+        if (!sample && draft.beats.some(b => !b.line.trim() && b.take)) {
+          throw new Error('A silent beat has an attached recording. Add its words or remove that take before using one voice throughout.');
+        }
+        if (!sample && (draft.canopySample?.beat !== demo.id || draft.canopySample?.file !== demo.take?.file || pending.includes(demo))) {
+          throw new Error('Preview the first Canopy demo with this locked voice before making the whole cut.');
+        }
+        const targets = sample ? pending.filter(b => b === demo) : pending;
+        const checkpoint = async () => {
+          draft.updatedAt = at;
+          state.drafts[id] = structuredClone(draft);
+          await save();
+          for (const f of dropped.splice(0)) if (before.has(f) && !filesOf(draft).includes(f)) await forget(f);
+        };
+        if (targets.length) await voiceLines(draft, targets.map(b => b.id), dropped, null, checkpoint);
+        if (sample || draft.render?.inputs !== renderInputs(draft)) {
+          await renderCut(draft, { preview: sample, beatId: sample ? demo.id : null });
+        }
+        if (sample) draft.canopySample = { beat: demo.id, file: demo.take.file };
       } else if (action === 'scene') await paintScene(draft, beatId, sceneNote);
       else if (action === 'animate') await animateScene(draft, file, seconds);
       else if (action === 'poster') await importPoster(draft, beatId);

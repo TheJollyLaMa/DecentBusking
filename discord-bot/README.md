@@ -84,11 +84,21 @@ replacing accepted takes. A clone approximates delivery; it does not guarantee a
 Manage or delete the provider copy in ElevenLabs Voices. **Upload a take** still attaches a
 finished recording through the existing public upload flow.
 
+**Canopy first cut** appears on drafts containing the real newcomer tutorial on a narrated beat.
+With a locked reading, preview one narrated demo; then choose **Use this voice & render the ad**
+to voice the remaining scripted lines, including ones with another narrator, and render the MP4.
+Successful paid takes are saved per line so a retry can reuse them. The preset fits the whole
+recording, without cropping, inside the project's pinned Canopy Art A frame; demo beats keep
+their screen time and overlays stay off the instructions. An otherwise empty opening, finale
+or outro uses the forest instead of accidentally continuing the demo. Other scenes, source offsets, links,
+music and the director's script are unchanged. This composition does not call Runway. Normal
+editing, previews, credit review and the separate mint queue are still available.
+
 The first Wonderful/Canopy production is 102 seconds before any voice-induced stretching,
 with six chapters of explicitly labelled local-demo conversion footage (no live funds).
 A targeted migration corrects the formerly mislabelled mandala CID to withinthevacuum,
-credits his file, moves that scene to the finale, and uses Canopy's Base Supporter #79 art
-as the opening palette. Other edits, generated takes and old renders are preserved; the
+credits his file, moves that scene to the finale, and uses Canopy's ENS banner
+as the opening palette. Base Supporter #79 has its own playback button. Other edits, generated takes and old renders are preserved; the
 changed inputs make the old render stale. New productions do not inherit its people or imagery.
 
 The imagery picker adapts Canopy's public `data/supporter-dnfts.json` (built by

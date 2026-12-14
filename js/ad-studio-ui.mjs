@@ -2,6 +2,7 @@ import { isAdminWallet } from './admin-access.mjs';
 import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261213-reusable';
 import { VOICE_DELIVERIES, VOICE_READING } from './ad-voice-guide.mjs';
 import { openReadingRecorder } from './ad-reading-recorder.mjs';
+import { canopyDemoBeats, needsLockedTake } from './ad-canopy-cut.mjs';
 import { loadAdArtLibrary, matchAdArt } from './ad-art-library.mjs';
 import { mountProjectArt, pinProjectImage } from './ad-project-art-ui.mjs';
 import { MAX_AD_LINKS, normalizeAdLinks } from './ad-links.mjs';
@@ -18,7 +19,7 @@ const asUri = value => { const v = String(value || '').trim(); return v && !v.st
 const spoken = line => (String(line || '').replace(/\[pause\s+[\d.]+\]/gi, ' ').match(/[\p{L}\p{N}'’]+/gu) || []).length;
 const budget = (seconds, speed) => Math.max(0, Math.floor((seconds - 1.2) * 2.4 * speed));
 const SOUND = { birds: '🌿 source loop', bed: '🎙️ loop under voice', finale: '🎵 song finale', outro: '🌙 loop to dark' };
-const LONG = ['render', 'preview', 'scene', 'animate', 'voice', 'script'];
+const LONG = ['render', 'preview', 'scene', 'animate', 'voice', 'script', 'canopy-sample', 'canopy-cut'];
 const STEPS = [
   ['direct', '🎬', 'Direct'], ['people', '🤝', 'People, art & music'], ['voice', '🎙️', 'Voice'], ['board', '🗺️', 'Storyboard'],
   ['scenes', '🎨', 'Scenes'], ['cut', '🎞️', 'Preview & render'], ['mint', '🪙', 'Mint queue'],
@@ -69,6 +70,13 @@ function studioDialog() {
     <ol class="ads-road" aria-label="Steps">${STEPS.map(([id, icon, label], n) =>
       `<li data-road="${id}"><a href="#ads-${id}"><span>${icon}</span><small>${n + 1} · ${label}</small></a></li>`).join('')}</ol>
     <div class="ads-body" data-body hidden>
+      <section class="ads-card" data-canopy-guide hidden>
+        <h3>🌿 Canopy first cut</h3>
+        <p data-canopy-summary></p>
+        <div class="ads-row"><button type="button" class="ads-btn" data-canopy-sample>1 · Preview one rainforest demo beat</button>
+          <button type="button" class="ads-btn" data-canopy-cut>2 · Use this voice &amp; render the ad</button></div>
+        <small>Canopy Art A frames the real recording. No Runway spend. ElevenLabs charges for new lines; the full cut replaces other voices on scripted lines. Nothing is minted or published.</small>
+      </section>
       <section class="ads-card" id="ads-direct">
         <h3>🎬 Direct ${i('Tell DBusker the whole idea, like you would tell an editor: the story, the feeling, the order of things, the call to action. The storyboard is drafted from this.')}</h3>
         <div class="ads-weekly">
@@ -471,6 +479,19 @@ export function mountAdStudio(button) {
   const gate = () => {
     if (!current || !inbox) { $('[data-archive]').disabled = true; return; }
     const caps = inbox.capabilities || {};
+    const demo = canopyDemoBeats(current)[0];
+    $('[data-canopy-guide]').hidden = !demo;
+    if (demo) {
+      const locked = current.readingVoice;
+      const production = readProduction();
+      const pending = current.beats.filter(b => needsLockedTake(b, production, locked?.id));
+      const ready = !!locked && current.canopySample?.beat === demo.id && current.canopySample?.file === demo.take?.file && !pending.includes(demo);
+      $('[data-canopy-sample]').disabled = !caps.voice || !locked;
+      $('[data-canopy-cut]').disabled = !caps.voice || !ready;
+      $('[data-canopy-summary]').textContent = !locked ? 'Record and lock a reading first. No need to read every line.' :
+        `Locked voice: ${locked.name} · Sample: ${demo.label}. ${ready ? `${pending.length} scripted line(s) need this delivery for the full cut.` :
+          'Audition one line before generating the rest.'}`;
+    }
     dialog.querySelectorAll('[data-script]').forEach(el => { el.disabled = !caps.script; });
     $('[data-weekly-brief]').disabled = !caps.weeklyBrief;
     dialog.querySelectorAll('[data-voice-beat]').forEach(el => { el.disabled ||= !caps.voice; });
@@ -949,6 +970,13 @@ export function mountAdStudio(button) {
     $('[data-poster]').addEventListener('click', () => void act('poster', 'Bringing in this week’s poster…'));
 
     // Cut and mint.
+    for (const [selector, action, player, message] of [
+      ['[data-canopy-sample]', 'canopy-sample', '[data-preview-video]', 'Preparing one framed demo with your locked voice…'],
+      ['[data-canopy-cut]', 'canopy-cut', '[data-cut]', 'Voicing the remaining scripted lines and rendering the complete ad…'],
+    ]) $(selector).addEventListener('click', async () => {
+      const result = await act(action, message);
+      if (result) $(player).scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
     $('[data-preview]').addEventListener('click', () => void act('preview', 'Rendering a quick low-res preview…'));
     $('[data-render]').addEventListener('click', () => void act('render', 'Rendering the final cut (a few minutes)…'));
     const creditedFiles = async stemUri => {
