@@ -417,6 +417,23 @@ test('the timeline stretches beats to their takes, continues recordings and plac
     'the caption band is cropped, colour is pinned before the mask split, and the edges feather');
 });
 
+test('IPFS sources come from the dedicated gateway first and a rate limit is retried once', async t => {
+  const { cachedIpfs, setAdIpfsGateways } = await import('../discord-bot/ad-render.js');
+  t.after(() => setAdIpfsGateways([]));
+  const cid = `bafyretry${Date.now()}`, asked = [];
+  let busy = 4;
+  const fetchImpl = async url => { asked.push(url); return busy-- > 0 ? new Response('', { status: 429 }) : new Response('img'); };
+  setAdIpfsGateways(['https://mine.mypinata.cloud/ipfs/?pinataGatewayToken=t']);
+  const path = await cachedIpfs(cid, fetchImpl, { retryMs: 1 });
+  t.after(() => rm(path, { force: true }));
+  assert.equal(asked[0], `https://mine.mypinata.cloud/ipfs/${cid}?pinataGatewayToken=t`);
+  assert.equal(asked.length, 5, 'every gateway was busy once; the second round succeeds on the dedicated gateway');
+  await assert.rejects(cachedIpfs(`${cid}x`, async () => new Response('', { status: 429 }), { retryMs: 1 }),
+    /gateway 429\)\. The IPFS gateways are busy; wait a minute and try again\. Nothing was charged/);
+  await assert.rejects(cachedIpfs(`${cid}y`, async () => new Response('', { status: 404 }), { retryMs: 60_000 }), /gateway 404\)$/,
+    'a missing file is not retried');
+});
+
 test('a motion backdrop spans the whole ad: each use reads its own stretch and plain recordings keep their full picture', async () => {
   const { planTimeline, buildAdRenderArgs } = await import('../discord-bot/ad-render.js');
   const beats = [{ id: 'a', seconds: 6, music: 'birds' }, { id: 'b', seconds: 10, music: 'bed' }, { id: 'c', seconds: 8, music: 'finale' }];

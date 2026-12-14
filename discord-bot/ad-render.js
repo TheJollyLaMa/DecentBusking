@@ -51,7 +51,17 @@ const CREDIT_LOOKS = {
 const CREDIT_HOLD = { min: 2, max: 5 };
 const CREDIT_LOGOS = Object.fromEntries(['elevenlabs', 'runway'].map(name =>
   [name, fileURLToPath(new URL(`../img/ad-credits/${name}.png`, import.meta.url))]));
-const GATEWAYS = ['https://gateway.pinata.cloud/ipfs/', 'https://ipfs.io/ipfs/'];
+const GATEWAYS = ['https://gateway.pinata.cloud/ipfs/', 'https://ipfs.io/ipfs/', 'https://dweb.link/ipfs/'];
+const GATEWAY_RETRY_MS = 4000;
+let ownGateways = [];
+/** The account's dedicated Pinata gateway is tried first; public gateways rate-limit shared hosting IPs. */
+export function setAdIpfsGateways(gateways) {
+  ownGateways = [gateways].flat().filter(value => typeof value === 'string' && value);
+}
+const gatewayUrl = (gateway, cid) => {
+  const [base, query = ''] = gateway.split('?');
+  return `${base.replace(/\/?$/, '/')}${cid}${query ? `?${query}` : ''}`;
+};
 const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
 const CACHE_DIR = join(tmpdir(), 'dvert-cache');
 const CACHE_FILES = 16;
@@ -518,34 +528,43 @@ export async function canBurnCredits({ spawnImpl = spawn } = {}) {
 }
 
 /** Fetches an IPFS source once per worker run; spot-check previews reuse it. */
-export async function cachedIpfs(cid, fetchImpl = fetch) {
+export async function cachedIpfs(cid, fetchImpl = fetch, { retryMs = GATEWAY_RETRY_MS } = {}) {
   await mkdir(CACHE_DIR, { recursive: true });
   const path = join(CACHE_DIR, cid);
   try { await stat(path); const now = new Date(); await utimes(path, now, now); return path; } catch {}
-  let lastError;
-  for (const gateway of GATEWAYS) {
-    const temp = `${path}.${process.pid}.${Date.now()}.part`;
-    try {
-      const response = await fetchImpl(`${gateway}${cid}`, { redirect: 'follow', signal: AbortSignal.timeout(180_000) });
-      if (!response.ok || !response.body) throw new Error(`gateway ${response.status}`);
-      if (Number(response.headers.get('content-length')) > MAX_SOURCE_BYTES) throw new Error('source over 250 MB');
-      let size = 0;
-      const limit = async function* (source) {
-        for await (const chunk of source) {
-          size += chunk.length;
-          if (size > MAX_SOURCE_BYTES) throw new Error('source over 250 MB');
-          yield chunk;
-        }
-      };
-      await pipeline(Readable.fromWeb(response.body), limit, createWriteStream(temp));
-      await rename(temp, path);
-      const files = await Promise.all((await readdir(CACHE_DIR)).filter(f => !f.endsWith('.part'))
-        .map(async f => ({ f, at: (await stat(join(CACHE_DIR, f))).mtimeMs })));
-      for (const { f } of files.sort((a, b) => b.at - a.at).slice(CACHE_FILES)) await rm(join(CACHE_DIR, f), { force: true });
-      return path;
-    } catch (error) { lastError = error; await rm(temp, { force: true }); }
+  let lastError, limited = false;
+  const gateways = [...new Set([...ownGateways, ...GATEWAYS])];
+  // A rate limit (429) usually clears within seconds, so the gateways get one more round after a pause.
+  for (let round = 0; round < 2; round++) {
+    if (round) {
+      if (!limited) break;
+      await new Promise(resolve => setTimeout(resolve, retryMs));
+    }
+    for (const gateway of gateways) {
+      const temp = `${path}.${process.pid}.${Date.now()}.part`;
+      try {
+        const response = await fetchImpl(gatewayUrl(gateway, cid), { redirect: 'follow', signal: AbortSignal.timeout(180_000) });
+        if (!response.ok || !response.body) throw new Error(`gateway ${response.status}`);
+        if (Number(response.headers.get('content-length')) > MAX_SOURCE_BYTES) throw new Error('source over 250 MB');
+        let size = 0;
+        const limit = async function* (source) {
+          for await (const chunk of source) {
+            size += chunk.length;
+            if (size > MAX_SOURCE_BYTES) throw new Error('source over 250 MB');
+            yield chunk;
+          }
+        };
+        await pipeline(Readable.fromWeb(response.body), limit, createWriteStream(temp));
+        await rename(temp, path);
+        const files = await Promise.all((await readdir(CACHE_DIR)).filter(f => !f.endsWith('.part'))
+          .map(async f => ({ f, at: (await stat(join(CACHE_DIR, f))).mtimeMs })));
+        for (const { f } of files.sort((a, b) => b.at - a.at).slice(CACHE_FILES)) await rm(join(CACHE_DIR, f), { force: true });
+        return path;
+      } catch (error) { lastError = error; limited ||= /gateway 429/.test(error.message); await rm(temp, { force: true }); }
+    }
   }
-  throw new Error(`Could not fetch ipfs://${cid.slice(0, 12)}… (${lastError?.message || 'unknown'})`);
+  throw new Error(`Could not fetch ipfs://${cid.slice(0, 12)}… (${lastError?.message || 'unknown'})` +
+    (limited ? '. The IPFS gateways are busy; wait a minute and try again. Nothing was charged.' : ''));
 }
 
 /**
