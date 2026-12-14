@@ -1,3 +1,5 @@
+import { supporterAdLink } from './ad-supporter-link.mjs';
+
 const ROOT = 'https://thejollylama.github.io/DecentCanopy/data/';
 const clean = value => String(value || '').trim();
 const repoName = value => clean(value).replace(/^https:\/\/github\.com\//i, '').replace(/\/$/, '').toLowerCase();
@@ -25,7 +27,7 @@ export function buildAdArtLibrary(supporters, agency, creators) {
     const person = publicPeople.find(p => p.wallet?.toLowerCase() === token.creator?.toLowerCase());
     const linked = (person?.projects || []).filter(p => (p.repositories || []).some(r => repos.includes(repoName(r))));
     tags.push(...linked.map(p => clean(p.description).slice(0, 500)));
-    const add = (uri, label) => {
+    const add = (uri, label, front = false) => {
       let url = '';
       const source = clean(uri);
       uri = artworkUri(source);
@@ -39,14 +41,15 @@ export function buildAdArtLibrary(supporters, agency, creators) {
         } catch { /* Only IPFS and project-owned Pages image URLs enter this catalog. */ }
       }
       if ((!uri && !url) || assets.has(uri || url)) return;
-      assets.set(uri || url, { uri, url, label, name: person?.name || token.properties?.creator || token.creator,
+      const link = front && supporterAdLink(token, projects[0].name, uri || url);
+      assets.set(uri || url, { uri, url, label, ...(link ? { supporterLink: link } : {}), name: person?.name || token.properties?.creator || token.creator,
         wallet: token.creator || '', ens: '', role: 'source artwork', repo: projects[0].repo,
         tags: [...projects.flatMap(p => [p.name, p.repo, ...(p.aliases || [])]), ...tags],
         source: `${ROOT}supporter-dnfts.json`, tokenId: token.tokenId,
         metadataStatus: token.metadataStatus || 'unknown', license: token.properties?.license || 'Check permission with the creator' });
     };
     // Only published token artwork, never the frozen Artizen archive or an unreviewed repository crawl.
-    add(token.image, `${projects[0].name} · Supporter front`);
+    add(token.image, `${projects[0].name} · Supporter front`, true);
     add(token.properties?.back_image, `${projects[0].name} · Supporter back`);
     for (const project of linked) {
       if (/artizen|banyan|season.?7/i.test(project.image || '')) continue;

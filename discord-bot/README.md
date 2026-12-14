@@ -72,6 +72,18 @@ claim that contributor metadata distributes campaign revenue. Agree fees separat
 Platform song selection brings its artist and source file along. Sources upload through the
 existing signed IPFS flow. Clone-training samples should stay private with the voice owner/provider.
 
+On a narrated beat, **Record a reading** opens the browser mic on request (HTTPS or localhost).
+Stop to listen locally. **Re-voice this reading** sends just that performance to the selected
+ElevenLabs voice and replaces only this beat's take. **Lock my reading for this ad** creates
+an Instant Voice Clone from the original mic audio using the worker's ElevenLabs account;
+it needs voice-creation permission and an available slot. Use only your own voice. Read the
+optional 1–2 minute passage for a more consistent accent. Provider verification, if required,
+must be completed in ElevenLabs. The source is not stored by the worker or pinned to IPFS.
+Audition one new line first, then **Voice every un-voiced line** uses the saved voice without
+replacing accepted takes. A clone approximates delivery; it does not guarantee an exact accent.
+Manage or delete the provider copy in ElevenLabs Voices. **Upload a take** still attaches a
+finished recording through the existing public upload flow.
+
 The first Wonderful/Canopy production is 102 seconds before any voice-induced stretching,
 with six chapters of explicitly labelled local-demo conversion footage (no live funds).
 A targeted migration corrects the formerly mislabelled mandala CID to withinthevacuum,
@@ -107,13 +119,33 @@ and visuals are pinned for the mint submission; a mixed narration stem is not at
 to the last-selected narrator when multiple people spoke. Every edit must be saved and
 the final cut re-rendered before submitting a stale cut. Campaign purchase remains separate.
 
-**Website buttons** in Direct accepts up to eight HTTPS destinations with labels and optional
+**Playback buttons** in Direct accept up to eight HTTPS destinations with labels and optional
 favicon overrides. These are saved with the draft, signed in the mint submission and preserved
 as `adLinks` in the token metadata. DBusk and DMTv match the currently playing media to its
 minted token and show a token-image link to DecentMarket beside the website icons. Ambiguous
 token matches are not guessed. Unavailable favicons show a labelled initial instead.
 The buttons clear when the ad changes/stops; they are player controls, not clickable pixels
 in a downloaded MP4. A token link is not evidence of an active sale listing.
+
+The Canopy starter uses `decentcanopy.decentagency.eth`'s **header** as its opening
+and default palette; its **avatar** identifies the website button. These are the
+file CIDs behind the ENS directory paths, not a folder CID or a screenshot:
+`bafybeib4xzml7by5mo7gvj5cdgnl5vxcdrgh3cuail2lisgm2gue7wri4q` (header),
+`bafybeid7n2d6bnznsxqzqjfi6nsurs6wynes45oaedjnajpwuu3o7vxawm` (avatar).
+On December 13, 2026 both downloaded PNGs matched the source SHA-256 values in
+[Canopy's ENS publication](https://github.com/TheJollyLaMa/DecentCanopy/blob/9fa42973/data/ens-publication.json).
+On worker upgrade, identified starter drafts replace the old default reference,
+retain custom scenes, contributor terms and existing renders, and gain missing
+buttons up to the link limit. Re-render to see changed artwork. Blank projects
+do not inherit Canopy art or destinations. Already-minted metadata is unchanged.
+
+The separate [Canopy Supporter button](https://thejollylama.github.io/DecentMarket/?supporters=1&chainId=8453&nftContract=0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b&tokenId=79)
+uses the Base ERC-1155 edition from `SupporterTokenEditions` and its frozen #79
+image. It opens that edition, not an old listing ID. The DVert button uses the
+**playing minted ad's own** contract and token ID. Other projects can use
+**Find matching project art → Add Supporter playback button** on a published
+Base Supporter front. This adds an editable signed `adLinks` entry without
+changing the palette, adding scenes or assigning artwork credits.
 
 Reuse decision: adapt the existing NFT card's Market URL convention (`js/nft-market-link.mjs`),
 public NFT catalog, radio now-playing events and DMTv station identity. Extend the existing

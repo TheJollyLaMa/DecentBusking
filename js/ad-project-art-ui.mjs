@@ -114,7 +114,7 @@ export function mountProjectArt(dialog, { people, draft, saveLibrary, place, app
     clearPreviews();
     library = ad?.projectArt ? structuredClone(ad.projectArt) : null;
     entries = library?.manifest.assets || [];
-    $('[data-project-source]').value = library?.source || (ad?.title?.includes('Decent Canopy') ? 'decentcanopy.decentagency.eth' : '');
+    $('[data-project-source]').value = library?.source || (ad?.template === 'canopy' ? 'decentcanopy.decentagency.eth' : '');
     status('');
     draw();
   };

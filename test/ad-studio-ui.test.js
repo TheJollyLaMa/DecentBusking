@@ -13,7 +13,12 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   const { createAdStudio, STARTER_AD } = await import('../discord-bot/ad-studio.js');
   const { normalizeMediaCid } = await import('../discord-bot/media.js');
   const dir = await fs.mkdtemp(join(tmpdir(), 'ad-studio-ui-'));
-  const studio = createAdStudio({ dir, getTracks: () => [{
+  const studio = createAdStudio({ dir, elevenLabsApiKey: 'fixture-only', fetchImpl: async url => {
+    if (url.endsWith('/user/subscription')) return Response.json({ character_limit: 10000, character_count: 0 });
+    if (url.endsWith('/voices')) return Response.json({ voices: [] });
+    if (url.endsWith('/voices/add')) return Response.json({ voice_id: 'micreadvoice001', requires_verification: false });
+    throw new Error(`Unexpected provider request: ${url}`);
+  }, getTracks: () => [{
     mintStatus: 'minted', mintRecipient: STARTER_AD.collaborators[1].wallet,
     ipfsCid: STARTER_AD.music.cid, title: 'Wonderful', uploader: 'withinthevacuum',
   }] });
@@ -24,6 +29,7 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   const artRoot = 'ipfs://bafybeicl2yyesg7fxgbnoks4mvs6yr6gbgqevp6z22qdvgodm4dwt7mr5i';
   const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j8i8AAAAASUVORK5CYII=', 'base64');
   const uploads = [];
+  const readings = [];
   let pins = 0;
   let failNextStudioSave = false;
   const pinnedCids = [artRoot.slice(7), STARTER_AD.music.cid,
@@ -57,6 +63,17 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
           : filename === 'logo.png' ? 'QmS3cQE9PmfXR6aW7hovbomEic3qb57S8iK2jrF6uCWQki' : pinnedCids[pins++];
         res.setHeader('content-type', 'application/json');
         res.end(JSON.stringify({ cid })); return;
+      }
+      if (url.pathname.startsWith('/api/ad-studio/reading/')) {
+        assert.equal(req.headers.authorization, 'Bearer local-fixture-only');
+        const [, , , , id, beatId, action, requestId] = url.pathname.split('/');
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const reading = { bytes: Buffer.concat(chunks), type: req.headers['content-type'] };
+        const draft = await studio.command({ id, beatId, action, requestId, reading });
+        readings.push({ id, beatId, action, type: reading.type });
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ draft, inbox: await studio.inbox() })); return;
       }
       if (url.pathname === '/api/ad-studio') {
         let raw = '';
@@ -96,8 +113,8 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
     await new Promise(resolve => server.close(resolve));
     await fs.rm(dir, { recursive: true, force: true });
   });
-  browser = await chromium.launch({ executablePath, channel: 'chrome', headless: true, timeout: 15000 });
-  const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
+  browser = await chromium.launch({ executablePath, channel: 'chrome', headless: true, timeout: 15000, args: ['--use-fake-device-for-media-stream'] });
+  const page = await browser.newPage({ viewport: { width: 1024, height: 900 }, permissions: ['microphone'] });
   page.setDefaultTimeout(7000);
   const waitForArt = async locator => {
     try { await locator.waitFor(); }
@@ -108,14 +125,14 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => dialog.accept());
-  const seed = STARTER_AD.production.visualSeedUri;
+  const seed = 'ipfs://QmSrWH6EcmXsPfjfTa99G3D2xCqgXWSyLK6o5B1m7Smu3A';
   await page.route('https://**/*', async route => {
     const url = route.request().url();
     if (pinnedCids.some(cid => url.includes(cid))) return route.fulfill({ contentType: 'image/png', body: imageBytes,
       headers: { 'access-control-allow-origin': '*' } });
     const feeds = {
       'supporter-dnfts.json': { generatedAt: '2026-12-13', chains: { 8453: { status: 'partial' } }, tokens: [{
-        chainId: 8453, totalMinted: '1', tokenId: '79', image: seed, metadataStatus: 'stale',
+        chainId: 8453, contract: '0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b', totalMinted: '1', tokenId: '79', image: seed, metadataStatus: 'stale',
         creator: STARTER_AD.collaborators[0].wallet, projects: [{ repo: 'TheJollyLaMa/DecentCanopy', name: 'DecentCanopy' }],
       }] },
       'agency-map.json': { projects: [{ repo: 'TheJollyLaMa/DecentCanopy', tags: ['pinning'] }] },
@@ -131,6 +148,22 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   assert.equal(await page.getByRole('button', { name: /Canopy example/ }).count(), 0);
   await page.locator('[data-draft]').selectOption(first.id);
   await page.waitForFunction(title => document.querySelector('[data-field="title"]').value === title, first.title);
+  const micBeat = first.beats.find(b => b.line);
+  await page.locator(`[data-beat="${micBeat.id}"] [data-record-beat]`).click();
+  const mic = page.getByRole('dialog', { name: 'Record a reading' });
+  await mic.getByRole('button', { name: 'Record', exact: true }).click();
+  await mic.getByText('Recording on this device.', { exact: false }).waitFor();
+  // Capture an actual MediaRecorder timeslice from Chromium's synthetic mic, not a person's voice.
+  await page.waitForTimeout(1150);
+  await mic.getByRole('button', { name: 'Stop', exact: true }).click();
+  await mic.getByText('Your reading · local preview').waitFor();
+  assert.match(await mic.locator('[data-local]').getAttribute('src'), /^blob:/);
+  assert.deepEqual(readings, []);
+  await mic.getByRole('button', { name: 'Lock my reading for this ad' }).click();
+  await mic.getByText('Voice locked.', { exact: false }).waitFor();
+  assert.deepEqual(readings, [{ id: first.id, beatId: micBeat.id, action: 'lock-reading', type: 'audio/webm' }]);
+  await mic.getByRole('button', { name: 'Close', exact: true }).click();
+  assert.equal(await page.locator('[data-voice]').inputValue(), 'micreadvoice001');
   await page.locator('[data-help]').first().click();
   assert.equal(await page.locator('.ads-help-text').first().isVisible(), true);
   assert.match(await page.locator('.ads-help-text').first().innerText(), /editor/);
@@ -150,16 +183,16 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   assert.equal(ensAd.projectArt.manifest.assets[0].uri, `${artRoot}/decentcanopy-header.png`);
   await page.locator('[data-field="title"]').fill('Our first ad, preserved');
   await page.getByRole('button', { name: '＋ Website', exact: true }).click();
-  await page.locator('[data-link-url]').fill('https://example.org/canopy');
-  await page.locator('[data-link-label]').fill('Canopy');
+  await page.locator('[data-link-url]').last().fill('https://example.org/canopy');
+  await page.locator('[data-link-label]').last().fill('Canopy');
   await page.getByRole('button', { name: '＋ Website', exact: true }).click();
   await page.locator('[data-ad-link]').last().getByRole('button', { name: 'Remove website' }).click();
-  assert.equal(await page.locator('[data-ad-link]').count(), 1);
+  assert.equal(await page.locator('[data-ad-link]').count(), 3);
   await page.getByRole('button', { name: '＋ New ad', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('[data-field="title"]').value === 'New DVert');
   assert.equal((await studio.inbox()).drafts.find(d => d.id === first.id).title, 'Our first ad, preserved');
   assert.deepEqual((await studio.inbox()).drafts.find(d => d.id === first.id).adLinks,
-    [{ url: 'https://example.org/canopy', label: 'Canopy' }]);
+    [...STARTER_AD.adLinks, { url: 'https://example.org/canopy', label: 'Canopy' }]);
   assert.equal(await page.locator('[data-ad-link]').count(), 0, 'new ads do not inherit website destinations');
   assert.equal(await page.locator('.ads-person').count(), 0);
   assert.equal(await page.locator('[data-cue="visualSeedUri"]').inputValue(), '');
@@ -171,10 +204,16 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   await page.locator('[data-field="prompt"]').fill('DecentCanopy pinning invitation');
   await page.getByText('🌐 More public Supporter art', { exact: false }).first().click();
   await page.getByRole('button', { name: 'Find matching project art' }).click();
+  await page.getByRole('button', { name: 'Add Supporter playback button' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-ad-link]').length === 1 && document.querySelector('[data-status]').textContent === '');
+  const currentId = await page.locator('[data-draft]').inputValue();
+  const linked = (await studio.inbox()).drafts.find(d => d.id === currentId);
+  assert.deepEqual(linked.adLinks, [STARTER_AD.adLinks[1]]);
+  assert.deepEqual(linked.scenes, [], 'adding a token button does not put its screenshot in the video');
+  assert.equal(linked.production.visualSeedUri, '');
   await page.locator('[data-art="0"]').waitFor();
   await page.locator('[data-art="0"]').click();
   await page.waitForFunction(() => document.querySelectorAll('.ads-person').length === 2 && document.querySelector('[data-status]').textContent === '');
-  const currentId = await page.locator('[data-draft]').inputValue();
   const saved = (await studio.inbox()).drafts.find(d => d.id === currentId);
   assert.equal(saved.scenes[0].by, 'TheJollyLaMa');
   assert.equal(saved.collaborators[1].files[0].uri, `ipfs://${normalizeMediaCid(seed)}`);
@@ -256,21 +295,25 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   await page.getByRole('button', { name: 'Studio', exact: true }).click();
   assert.equal((await studio.inbox()).drafts.length, 3, 'reopening did not create a fourth draft');
   await page.getByRole('button', { name: 'Close studio' }).click();
-  await page.evaluate(async () => {
+  await page.evaluate(async adLinks => {
     const { initRadioAdLinks, renderAdPlaybackLinks } = await import('/js/ad-playback-links.mjs');
     const nft = { tokenId: 7, contractAddress: '0x1111111111111111111111111111111111111111', chainId: 8453,
-      isDevertAd: true, videoUrl: 'ipfs://test-ad', adLinks: [{ url: 'https://example.org/project', label: 'Project' }] };
+      isDevertAd: true, videoUrl: 'ipfs://test-ad', adLinks };
     window.stopAdLinks = initRadioAdLinks({ config: { chainId: 8453 }, fetchPage: async () => ({ nfts: [nft], nextOffset: null }) });
     const tv = document.createElement('nav');
     tv.id = 'dmtv-ad-links'; tv.className = 'ad-playback-links'; document.body.append(tv);
     renderAdPlaybackLinks(tv, nft);
     document.dispatchEvent(new CustomEvent('dbusk-now-playing', { detail: { isDevert: true, ipfsCid: 'test-ad' } }));
-  });
-  await page.locator('#radio-ad-links a').nth(1).waitFor();
-  assert.equal(await page.locator('#radio-ad-links a').count(), 2);
-  assert.match(await page.locator('#radio-ad-links a').first().getAttribute('href'), /chainId=8453.*contract=0x111.*tokenId=7/);
-  assert.equal(await page.locator('#radio-ad-links a').nth(1).getAttribute('href'), 'https://example.org/project');
-  assert.equal(await page.locator('#dmtv-ad-links a').count(), 2);
+  }, STARTER_AD.adLinks);
+  await page.locator('#radio-ad-links a').nth(2).waitFor();
+  for (const footer of ['#radio-ad-links', '#dmtv-ad-links']) {
+    const buttons = page.locator(`${footer} a`);
+    assert.equal(await buttons.count(), 3);
+    assert.match(await buttons.nth(0).getAttribute('href'), /chainId=8453&contract=0x111.*&tokenId=7$/);
+    assert.equal(await buttons.nth(1).getAttribute('href'), 'https://thejollylama.github.io/DecentCanopy/');
+    assert.match(await buttons.nth(2).getAttribute('href'), /DecentMarket\/\?supporters=1&chainId=8453&nftContract=0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b&tokenId=79$/);
+    assert.equal(await buttons.nth(2).getAttribute('aria-label'), 'Visit DecentCanopy Supporter #79');
+  }
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.locator('#radio-ad-links').evaluate(el => el.getBoundingClientRect().right <= innerWidth), true);
   await page.evaluate(() => document.dispatchEvent(new CustomEvent('dbusk-now-playing', { detail: { isDevert: false } })));
