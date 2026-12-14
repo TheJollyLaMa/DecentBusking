@@ -71,6 +71,17 @@
 .inbox-facts .inbox-gift.is-glow { animation: inbox-gift-glow 2.4s ease-in-out infinite; }
 @keyframes inbox-gift-glow { 50% { box-shadow: 0 0 18px #f4d380aa; transform: translateY(-1px); } }
 @media (prefers-reduced-motion: reduce) { .inbox-facts .inbox-gift.is-glow { animation: none; } }
+.inbox-collab { background: linear-gradient(150deg, #3d3a1c, #1d3548 55%, #1b4c52); border-color: #f4d38088; }
+.inbox-collab-amount { margin: 12px 0 0; font-size: 1.9rem; font-weight: 800; color: #f4d380; line-height: 1.1; }
+.inbox-collab-detail { margin: 2px 0 6px; font-size: .9rem; }
+.inbox-collab-meta { margin: 0 0 10px; color: #b8c6d8; font-size: .78rem; }
+.inbox-collab-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.inbox-collab-withdraw { padding: 9px 16px; border: 0; border-radius: 999px; background: #f4d380; color: #1b160c; font-weight: 800; cursor: pointer; }
+.inbox-collab-withdraw:hover, .inbox-collab-withdraw:focus-visible { background: #fff0b8; outline: 2px solid #fff; outline-offset: 2px; }
+.inbox-collab-withdraw:disabled { opacity: .55; cursor: default; }
+.inbox-collab-link { padding: 7px 12px; border: 1px solid #f4d38088; border-radius: 999px; color: #f4d380; font-weight: 700; text-decoration: none; }
+.inbox-collab-link:hover, .inbox-collab-link:focus-visible { background: #f4d38022; color: #fff0b8; }
+.inbox-collab-status { display: block; min-height: 1.2em; margin-top: 6px; font-size: .8rem; color: #ffe2a8; }
 .inbox-pinner { background: linear-gradient(150deg, #24405a, #1d3548 55%, #3d3a1c); border-color: #f4d38066; }
 .inbox-days { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 8px; }
 .inbox-days i { width: 10px; height: 10px; border-radius: 3px; background: #ffffff1c; transition: background .4s; }

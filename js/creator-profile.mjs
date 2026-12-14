@@ -10,6 +10,8 @@ import { approveCreatorSplitProposal, createCreatorSplitProposal, fetchCreatorSp
 import { buildAlbumSplitTypedData, buildSongAlbumMigrationTypedData, buildSongSplitTypedData, resolveNftSongId,
   validateCreatorSplitRows } from './creator-splits.mjs?v=20261025-song-splits';
 import { audioCid, isMusicNft } from './nft-loader.js?v=20261025-song-identity';
+import { readCollabClaims, renderCollabClaimCard, withdrawCollabShare } from './ad-sale-claims.mjs';
+import { ensureBaseNetwork } from './base-chain.mjs';
 import { createSplitEditor } from './creator-split-editor.mjs?v=20261025-song-splits';
 import { renderCreatorSplitPie } from './creator-split-pie.mjs?v=20261123-split-admin-pies';
 import { PENCIL_ICON } from './artwork-edit-badge.mjs';
@@ -1038,6 +1040,33 @@ export function initCreatorProfile() {
         journey: journeys.get(stats.campaignId) }))]);
     inbox.setCards('pinner', pinning.map(stats => renderPinnerCampaignCard(stats)));
   };
+  // 🪙 A collaborator's share of DVert sales and royalties, read from Base and withdrawn with one confirmation.
+  let collabProvider;
+  const loadCollabClaims = async check => {
+    if (!viewingOwnProfile) { inbox.setCards('collab', []); return; }
+    const wallet = address, ethers = window.ethers;
+    try {
+      collabProvider ||= new ethers.JsonRpcProvider(config().rpcUrl || 'https://mainnet.base.org');
+      const claims = await readCollabClaims({ ethers, provider: collabProvider, wallet, fetchName: async uri => {
+        const url = uri.startsWith('ipfs://') ? `${(config().ipfsGateway || 'https://gateway.pinata.cloud/ipfs/').replace(/\/?$/, '/')}${uri.slice(7)}` : uri;
+        const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+        return response.ok ? String((await response.json()).name || '').slice(0, 80) : '';
+      } });
+      if (check !== revision || wallet !== address) return;
+      // Money waiting comes first; a collaboration with nothing ready stays visible so its totals can be checked.
+      const cards = claims.sort((a, b) => Number(b.ready > 0n) - Number(a.ready > 0n)).map(claim => renderCollabClaimCard(claim, {
+        onWithdraw: async item => {
+          const activeSigner = signer();
+          await ensureBaseNetwork(activeSigner.provider);
+          return withdrawCollabShare({ ethers, signer: activeSigner, claim: item, wallet });
+        } }));
+      inbox.setCards('collab', cards);
+      const ready = cards.find((card, n) => claims[n].ready > 0n);
+      if (ready) { inbox.reveal(ready); sparkle(ready); }
+    } catch (error) {
+      if (check === revision) console.warn('[collab claims]', error.message);
+    }
+  };
   // ⇍⇒ Hand-off card: pending admin approval until the worker puts the migration through, then a ✅ notice for a week.
   let migrationCardKey = '', migrationPending = false, migrationArriving = false;
   const migrationSeenKey = id => `decentbusking:wallet-migration-seen:${id}`;
@@ -1220,6 +1249,7 @@ export function initCreatorProfile() {
     inbox.setCards('referrals', []);
     inbox.setCards('pinner', []);
     inbox.setCards('migration', []);
+    inbox.setCards('collab', []);
     migrationCardKey = '';
     migrationPending = false;
     void renderReferredBadge(referredBadge, { wallet: target, own: viewingOwnProfile });
@@ -1259,6 +1289,7 @@ export function initCreatorProfile() {
         if (check === revision && dialog.open) message(`Campaign invitations unavailable: ${error.message}`);
       });
     void loadMigrationCard(check, { poke: true });
+    void loadCollabClaims(check);
     livePerformances.hidden = false;
     livePerformances.replaceChildren(liveHeading, liveStatus);
     liveStatus.textContent = 'Checking your performance payment and recording…';
