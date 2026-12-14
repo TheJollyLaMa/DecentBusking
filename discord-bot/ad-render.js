@@ -152,7 +152,7 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
   const firstClip = 1 + voices.length;
   clips.forEach((clip, i) => {
     const length = n(clip.seconds + (i < clips.length - 1 ? FADE : 0) + 0.2);
-    args.push(...(clip.scene.kind === 'video' ? ['-ss', String(clip.from), '-stream_loop', '-1']
+    args.push(...(clip.scene.kind === 'video' ? ['-threads', '2', '-ss', String(clip.from), '-stream_loop', '-1']
       : ['-loop', '1', '-framerate', String(FPS)]), '-t', String(length), '-i', scenePaths[clip.scene.key]);
   });
   const firstPoster = firstClip + clips.length;
@@ -307,7 +307,8 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
     mix = 'mixed';
   }
   graph.push(`[${mix}]atrim=end=${D},afade=t=in:d=1.5,afade=t=out:st=${n(Math.max(0, D - 3))}:d=3,alimiter=limit=0.95[a]`);
-  args.push('-filter_complex', graph.join(';'), '-map', '[v]', '-map', '[a]');
+  // Render reports the host's 16 cores to a 1-CPU, 2 GiB instance; default per-core threads added ~270 MB at peak.
+  args.push('-filter_complex_threads', '2', '-filter_complex', graph.join(';'), '-map', '[v]', '-map', '[a]');
   if (window) args.push('-ss', String(n(window.start)), '-t', String(n(window.seconds)));
   else args.push('-t', String(D));
   args.push('-c:v', 'libx264', '-preset', preview ? 'ultrafast' : 'veryfast', '-crf', preview ? '30' : '22',

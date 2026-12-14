@@ -374,6 +374,8 @@ test('the timeline stretches beats to their takes, continues recordings and plac
   assert.doesNotMatch(graph(args), /drawtext/);
   assert.deepEqual(args.slice(-7), ['-map', '[stem]', '-c:a', 'aac', '-b:a', '128k', '/s.m4a']);
   assert.ok(args.includes('-ss') && args[args.indexOf('-ss') + 1] === '2', 'the recording starts at its chosen point');
+  assert.deepEqual(args.slice(args.indexOf('-ss') - 2, args.indexOf('-ss')), ['-threads', '2'], 'video decoding stays within the 1-CPU memory budget');
+  assert.equal(args[args.indexOf('-filter_complex_threads') + 1], '2');
   const windowed = buildAdRenderArgs({ plan, production, musicPath: '/m', voicePaths: { b: '/v.mp3' }, scenePaths, out: '/o.mp4',
     window: { start: 11.2, seconds: 7 }, creditsTextPath: '/c.txt', creditChars: 40, size: { width: 640, height: 360 } });
   assert.match(graph(windowed), /drawtext=fontfile='[^']+WorkSans\.ttf':[^;]*textfile='\/c\.txt'/);
