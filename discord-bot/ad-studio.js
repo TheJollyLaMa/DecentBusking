@@ -7,14 +7,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { adCreditText, CREDIT_STYLES, creditArtPrompt, MAX_COLLABORATOR_FILES, normalizeAdCredits, usedAdRobots } from '../js/ad-credits.mjs';
 import { MAX_READING_BYTES, VOICE_DELIVERIES } from '../js/ad-voice-guide.mjs';
-import { CANOPY_DEMO, CANOPY_FOREST, canopyDemoBeats, needsLockedTake } from '../js/ad-canopy-cut.mjs';
+import { CANOPY_DEMO, CANOPY_FOREST, CANOPY_MAP_AT, canopyDemoBeats, needsLockedTake } from '../js/ad-canopy-cut.mjs';
 import { detectSubmissionMedia, mediaFilename } from '../js/submission-media.mjs';
 import { MAX_AD_LINKS, normalizeAdLinks } from '../js/ad-links.mjs';
 import { supporterAdLink } from '../js/ad-supporter-link.mjs';
 import { CANOPY_REFERRAL_GIFT } from '../js/canopy-referral-split.mjs';
 import { normalizeDraftArt, projectArtUrl } from '../js/project-art.mjs';
 import { DEVERT_MAX_AD_SECONDS } from '../js/devert-scheduler.mjs';
-import { audioSeconds, canBurnCredits, renderAdVideo, stillToJpeg } from './ad-render.js';
+import { audioSeconds, canBurnCredits, RENDER_STYLE, renderAdVideo, stillToJpeg } from './ad-render.js';
 import { generateRunwayArt, generateRunwayVideo, readRunwayBalance, RUNWAY_CREDITS_PER_ART,
   RUNWAY_CREDITS_PER_VIDEO_SECOND } from './community-poster.js';
 import { normalizeMediaCid } from './media.js';
@@ -34,6 +34,8 @@ export const MUSIC_MODES = ['birds', 'bed', 'finale', 'outro'];
 export const MAX_BEATS = 12;
 export const MAX_SCENES = 16;
 const WONDERFUL = 'ipfs://bafybeigrd7kyxqvs3gw45xpzxt2wacchm5vxkgpc7g7d53223iqrbmwqry';
+// Wonderful: birds alone until the guitar enters at 6.25 s; "And it's so wonderful" begins at 56.9 s.
+const WONDERFUL_CUES = { birdStart: 0.3, birdEnd: 6, finaleStart: 56.4 };
 // 63.6 s local-demo recording: invite 0, profile 11, (publishing spinner 17–24), approval + mint 24, map 37, You Here 47, For You 53.
 const WALKTHROUGH = CANOPY_DEMO;
 const WITHIN_ART = 'ipfs://bafkreidnftk6k43uhi6cjlmjukgpqdswpuqpoj633g6ax4d6cmukp57lxq';
@@ -77,7 +79,8 @@ export const STARTER_AD = {
     cid: 'bafybeigrd7kyxqvs3gw45xpzxt2wacchm5vxkgpc7g7d53223iqrbmwqry' },
   rollingCredits: true,
   production: {
-    birdStart: 0, birdEnd: null, finaleStart: null, narrationStyle: 'documentary', narratorBy: 'TheJollyLaMa',
+    birdStart: WONDERFUL_CUES.birdStart, birdEnd: WONDERFUL_CUES.birdEnd, finaleStart: WONDERFUL_CUES.finaleStart,
+    narrationStyle: 'documentary', narratorBy: 'TheJollyLaMa',
     voice: { voiceId: '', speed: 0.9, stability: 0.7 }, posterSeconds: 5.5, visualSeedUri: CANOPY_ART,
     creditStyle: 'flourish', creditText: '',
     visualDirection: 'One continuous lush, psychedelic rainforest journey seeded by DecentCanopy artwork. Project nodes ' +
@@ -112,7 +115,7 @@ export const STARTER_AD = {
 
 const BLANK_AD = {
   title: 'New DVert', prompt: '', collaborators: [], music: null, rollingCredits: true,
-  production: { ...STARTER_AD.production, narratorBy: '', narrationStyle: 'calm', creditStyle: 'readable',
+  production: { ...STARTER_AD.production, birdStart: 0, birdEnd: null, finaleStart: null, narratorBy: '', narrationStyle: 'calm', creditStyle: 'readable',
     voice: { voiceId: '', speed: 0.95, stability: 0.65 }, visualSeedUri: '', visualDirection: '' },
   beats: [
     { label: 'Opening', seconds: 5, music: 'birds', line: '', visual: '' },
@@ -368,6 +371,16 @@ function updateCanopyStarter(draft, repairedAttribution) {
   if (missing.length > room) draft.notice = [draft.notice, 'Playback buttons are full. Remove one to add another destination.'].filter(Boolean).join(' ');
 }
 
+/** Canopy drafts still on Wonderful's default cues get the measured ones: a guitar-free bird loop and the chorus. */
+function setWonderfulCues(draft, keepNotice) {
+  const p = draft.production;
+  if (draft.template !== 'canopy' || draft.music?.cid !== WONDERFUL.slice(7) || !p ||
+      (p.birdStart ?? 0) !== 0 || p.birdEnd != null || p.finaleStart != null) return;
+  Object.assign(p, WONDERFUL_CUES);
+  draft.notice = [keepNotice && draft.notice, 'Set Wonderful’s sound cues: the bird loop now stops before the guitar, and the chorus lands ' +
+    'after the last spoken line. Render again to hear it.'].filter(Boolean).join(' ');
+}
+
 export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', elevenLabsApiKey = '',
   runwayApiKey = '', runwayReserve = 150, model = 'gpt-5.4-mini', fetchImpl = fetch, now = () => Date.now(),
   getWeeklyFacts = null, getTracks = () => [], generateArt = generateRunwayArt, generateVideo = generateRunwayVideo, render = renderAdVideo,
@@ -387,10 +400,11 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         const repaired = previousVersion < 3 && repairStarterAttribution(state.drafts[id]);
         updateCanopyStarter(state.drafts[id], repaired);
       }
+      if (previousVersion < 5) setWonderfulCues(state.drafts[id], previousVersion < 4);
     }
-    state.schemaVersion = Math.max(previousVersion, 4);
+    state.schemaVersion = Math.max(previousVersion, 5);
     state.voiceOwners ||= {};
-    if (previousVersion < 4) await save();
+    if (previousVersion < 5) await save();
   })();
   const save = async () => {
     const temp = `${statePath}.${process.pid}.tmp`;
@@ -427,7 +441,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
   const filesOf = draft => [draft.render?.file, draft.render?.stem, draft.preview?.file,
     ...draft.beats.map(b => b.take?.file), ...draft.scenes.flatMap(s => [s.file, s.still])].filter(Boolean);
   const mediaUrl = file => `/api/ad-studio/media/${file}`;
-  const renderInputs = draft => createHash('sha256').update(JSON.stringify([draft.beats, draft.scenes, draft.music?.cid,
+  const renderInputs = draft => createHash('sha256').update(JSON.stringify([RENDER_STYLE, draft.beats, draft.scenes, draft.music?.cid,
     draft.production, draft.collaborators, draft.rollingCredits])).digest('hex').slice(0, 16);
   const view = draft => ({ ...draft,
     beats: draft.beats.map(b => ({ ...b, words: spokenWords(b.line), budget: beatWordBudget(b.seconds, draft.production.voice.speed),
@@ -714,6 +728,12 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     }
     const scenes = draft.scenes.map(s => ({ ...sceneSource(s), protectedDemo: !!draft.production.canopyFrame && s.uri === WALKTHROUGH && s.kind === 'video' && s.role !== 'poster' }));
     if (draft.production.canopyFrame) {
+      const finale = beats.find(b => b.music === 'finale');
+      const demo = scenes.find(s => s.protectedDemo);
+      // The finale opens on a last look at the Canopy map that dissolves into the rainforest as the song climbs.
+      if (finale && demo && !scenes.some(s => s.beat === finale.id && s.protectedDemo)) {
+        scenes.unshift({ ...demo, protectedDemo: false, vision: true, beat: finale.id, role: 'scene', from: CANOPY_MAP_AT });
+      }
       for (const [index, beat] of beats.entries()) {
         if ((index === 0 || ['finale', 'outro'].includes(beat.music)) && !scenes.some(s => s.beat === beat.id && s.role !== 'poster')) {
           scenes.push({ key: CANOPY_FOREST, cid: normalizeMediaCid(CANOPY_FOREST), beat: beat.id, kind: 'image', role: 'scene' });

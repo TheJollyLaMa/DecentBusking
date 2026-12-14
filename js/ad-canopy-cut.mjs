@@ -1,6 +1,8 @@
 // The Canopy starter's original tutorial and the approved project library's rainforest artwork.
 export const CANOPY_DEMO = 'ipfs://bafybeianigvf4w6yhakfyrlhpmwyhhi6epso2dgvxbkzivtcqev2g2fv2m';
 export const CANOPY_FOREST = 'ipfs://bafybeienobpyhvfrjnamtaa36zydug5erii4z5fzon34bljdpluamlhe6a';
+/** Where the tutorial's Canopy map tour begins; the finale's last look at the map starts here. */
+export const CANOPY_MAP_AT = 37;
 
 export function canopyDemoBeats(draft) {
   const ids = new Set(draft.scenes.filter(s => s.kind === 'video' && s.uri === CANOPY_DEMO && s.role !== 'poster').map(s => s.beat));

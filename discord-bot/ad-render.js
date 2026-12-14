@@ -1,6 +1,7 @@
 // Assembles a DVert from a studio timeline with ffmpeg. The ad is a list of beats; each beat has a sound mode
 // (birds, bed under the voice, musical finale, outro birds), an optional narration take placed at its start,
-// and the scenes and posters shown during it. Pure planning lets the mix be checked without running ffmpeg.
+// and the scenes and posters shown during it. Under the narration the song plays quietly and flows on into its
+// climax, which lands once the last spoken line has finished. Pure planning lets the mix be checked without ffmpeg.
 import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
@@ -22,8 +23,23 @@ const RAMP = 1.5;
 /** Bird-loop level per beat; the voice also ducks everything underneath it while it speaks. */
 export const BIRD_LEVELS = { birds: 1, bed: 0.5, finale: 0.45, outro: 0.8 };
 const SONG_LEVEL = 0.95;
+/** The song under the narration: gentle, and ducked further while the voice speaks. */
+const SONG_BED = 0.3;
+/** Seconds of song a voiced finale keeps after its last word. */
+export const FINALE_SONG = 10;
+const HOOK_GAP = 0.4;
+const LOOP_SEAM = 1;
+/** Changes when the renderer's look or mix changes, so earlier cuts show as needing a re-render. */
+export const RENDER_STYLE = 2;
+// The Canopy tutorial was captured with Playwright's action captions in its top band. Its local-demo label sits
+// in the bottom-left corner (about 1–29 % across, 94–98 % down) and stays fully opaque.
+const DEMO_CAPTION_BAND = 0.065;
+const DEMO_LABEL = { w: 0.33, h: 0.1 };
+/** Gray level below which the tutorial's page background counts as dark and starts letting the forest through. */
+const DARK_UI = 60;
 const FFMPEG = () => process.env.FFMPEG_PATH || 'ffmpeg';
 export const CREDIT_FONT = fileURLToPath(new URL('./assets/poster-fonts/WorkSans.ttf', import.meta.url));
+const CREDIT_DISPLAY_FONT = fileURLToPath(new URL('./assets/poster-fonts/Shrikhand-Regular.ttf', import.meta.url));
 const CREDIT_LOGOS = Object.fromEntries(['elevenlabs', 'runway'].map(name =>
   [name, fileURLToPath(new URL(`../img/ad-credits/${name}.png`, import.meta.url))]));
 const GATEWAYS = ['https://gateway.pinata.cloud/ipfs/', 'https://ipfs.io/ipfs/'];
@@ -47,15 +63,17 @@ export function envelope(points) {
 }
 
 /**
- * Lays the beats end to end. A beat stretches to fit its narration take; a beat with no scenes continues the
- * previous picture; a recording assigned to consecutive beats keeps playing from where it left off.
+ * Lays the beats end to end. A beat stretches to fit its narration take (a voiced finale also keeps
+ * FINALE_SONG seconds for the song); a beat with no scenes continues the previous picture; a recording
+ * assigned to consecutive beats keeps playing from where it left off.
  */
 export function planTimeline({ beats, scenes, takeSeconds = {}, posterSeconds = 5.5, fallbackScene = null }) {
   if (!beats.length) throw new Error('Add at least one beat');
   let t = 0;
   const planned = beats.map(beat => {
     const voice = takeSeconds[beat.id];
-    const seconds = n(Math.max(beat.seconds, voice ? voice + VOICE_LEAD + VOICE_TAIL : 0));
+    const room = voice ? voice + VOICE_LEAD + (beat.music === 'finale' ? HOOK_GAP + FINALE_SONG : VOICE_TAIL) : 0;
+    const seconds = n(Math.max(beat.seconds, room));
     const row = { id: beat.id, music: beat.music, start: n(t), seconds, stretched: n(seconds - beat.seconds) };
     t += seconds;
     return row;
@@ -85,8 +103,42 @@ export function planTimeline({ beats, scenes, takeSeconds = {}, posterSeconds = 
     clip.from = n(clip.scene.from > 0 ? clip.scene.from : cursor.get(key) ?? 0);
     cursor.set(key, clip.from + clip.seconds);
   }
-  const voices = planned.filter(b => takeSeconds[b.id]).map(b => ({ beat: b.id, at: n(b.start + VOICE_LEAD) }));
+  const voices = planned.filter(b => takeSeconds[b.id]).map(b => ({ beat: b.id, at: n(b.start + VOICE_LEAD), seconds: takeSeconds[b.id] }));
   return { D, beats: planned, clips, posters, voices };
+}
+
+/**
+ * A tutorial recording set into the rainforest frame. Playwright's caption band is cropped, the edges feather into
+ * the forest and later steps (depth 0 → 1) sink further in, a little greener and more see-through, while the
+ * local-demo label stays fully opaque. A vision (the finale's last look at the map) also loses the label band,
+ * because it shows no transaction, and dissolves into the forest.
+ */
+function screenInForest({ i, W, H, depth, vision, length }) {
+  const even = x => Math.max(2, Math.floor(x / 2) * 2);
+  const scale = vision ? 0.9 : 0.94 - 0.08 * depth;
+  const side = vision ? 0.14 : 0.035 + 0.035 * depth;
+  const edge = vision ? 0.12 : 0.025;
+  const alpha = Math.round(255 * (vision ? 0.8 : 1 - 0.1 * depth));
+  // The tutorial's dark page background lets the forest through; text, cards and buttons stay solid.
+  const floor = Math.round(255 * (vision ? 0.35 : 0.75 - 0.3 * depth));
+  const tint = vision ? 1.4 : depth;
+  const keep = 1 - DEMO_CAPTION_BAND - (vision ? DEMO_LABEL.h : 0);
+  const screen = [`crop=iw:ih*${n(keep)}:0:ih*${DEMO_CAPTION_BAND}`,
+    `scale=${even(W * scale)}:${even(H * scale)}:force_original_aspect_ratio=decrease:force_divisible_by=2`, 'setsar=1', `fps=${FPS}`];
+  if (tint) screen.push(`colorbalance=rs=${n(-0.015 * tint)}:gs=${n(0.02 * tint)}:bs=${n(-0.01 * tint)}:` +
+    `rm=${n(-0.02 * tint)}:gm=${n(0.03 * tint)}:rh=${n(0.04 * tint)}:gh=${n(0.03 * tint)}:bh=${n(-0.05 * tint)}`);
+  // Pin colour before the split; otherwise the gray mask branches can make FFmpeg negotiate gray for the picture too.
+  screen.push('format=yuv420p');
+  const label = `drawbox=x=0:y=ih*${n(1 - DEMO_LABEL.h)}:w=iw*${DEMO_LABEL.w}:h=ih*${DEMO_LABEL.h}:color=white:t=fill`;
+  const frame = ['lut=c0=0', `drawbox=x=iw*${n(side)}:y=ih*${edge}:w=iw*${n(1 - 2 * side)}:h=ih*${n(1 - 2 * edge)}:color=white:t=fill`,
+    `lut=c0='if(gt(val,127),${alpha},0)'`];
+  if (!vision) frame.push(label);
+  frame.push(`gblur=sigma=${n(W * scale * side / 2.2)}:sigmaV=${n(H * scale * edge / 2.2)}`);
+  const dissolve = vision ? `,fade=t=out:st=${n(length * 0.3)}:d=${n(length * 0.55)}:alpha=1` : '';
+  return `${screen.join(',')},split=3[scr${i}][lum${i}][box${i}];` +
+    `[lum${i}]format=gray,lut=c0='if(lt(val,${DARK_UI}),${floor}+(255-${floor})*val/${DARK_UI},255)'${vision ? '' : `,${label}`}[key${i}];` +
+    `[box${i}]format=gray,${frame.join(',')}[edge${i}];[key${i}][edge${i}]blend=all_mode=multiply[mask${i}];` +
+    `[scr${i}][mask${i}]alphamerge${dissolve}[sa${i}];[forest${i}][sa${i}]overlay=(W-w)/2:(H-h)/2:shortest=1`;
 }
 
 /** ffmpeg arguments for a planned timeline; paths come from `files` keyed by scene key / beat id. */
@@ -114,33 +166,37 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
   // every later tutorial and exhausted the worker's memory on the full cut.
   const frameInputs = new Map();
   let nextFrame = firstLogo + logos.length;
+  const inForest = clip => clip.scene.protectedDemo || clip.scene.vision;
   clips.forEach((clip, i) => {
-    if (!clip.scene.protectedDemo) return;
+    if (!inForest(clip)) return;
     if (!framePath) throw new Error('Canopy frame artwork is unavailable');
     args.push('-loop', '1', '-framerate', String(FPS), '-t', String(n(clip.seconds + (i < clips.length - 1 ? FADE : 0) + 0.2)), '-i', framePath);
     frameInputs.set(i, nextFrame++);
   });
+  const demos = clips.filter(c => c.scene.protectedDemo);
   const clearIntervals = [];
   let clipStart = 0;
   const big = `${Math.round(W * 1.25 / 2) * 2}:${Math.round(H * 1.25 / 2) * 2}`;
+  const drift = (i, frames) => `scale=${big}:force_original_aspect_ratio=increase,crop=${big},zoompan=z='${i % 2 ? `1.12-0.12*on/${frames}` : `1+0.12*on/${frames}`}':` +
+    `x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=${FPS}`;
   clips.forEach((clip, i) => {
     const length = n(clip.seconds + (i < clips.length - 1 ? FADE : 0));
     const frames = Math.max(1, Math.ceil(length * FPS));
     // Stills drift slowly in or out so the forest keeps breathing; recordings keep their own motion.
-    const zoom = i % 2 ? `1.12-0.12*on/${frames}` : `1+0.12*on/${frames}`;
-    let move = clip.scene.kind === 'video' ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}`
-      : `scale=${big}:force_original_aspect_ratio=increase,crop=${big},zoompan=z='${zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=${FPS}`;
-    if (clip.scene.protectedDemo) {
-      const even = x => Math.floor(x / 2) * 2;
-      graph.push(`[${frameInputs.get(i)}:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1[forest${i}]`);
-      move = `scale=${even(W * .92)}:${even(H * .92)}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,fps=${FPS}[screen${i}];` +
-        `[forest${i}][screen${i}]overlay=(W-w)/2:(H-h)/2:shortest=1`;
-      clearIntervals.push(`between(t,${n(clipStart)},${n(clipStart + length)})`);
+    let move = clip.scene.kind === 'video' ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}` : drift(i, frames);
+    if (inForest(clip)) {
+      const vision = !clip.scene.protectedDemo;
+      graph.push(`[${frameInputs.get(i)}:v]${vision ? drift(i, frames) : `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`},setsar=1[forest${i}]`);
+      const depth = vision ? 1 : demos.length > 1 ? demos.indexOf(clip) / (demos.length - 1) : 0;
+      move = screenInForest({ i, W, H, depth, vision, length });
+      if (!vision) clearIntervals.push(`between(t,${n(clipStart)},${n(clipStart + length)})`);
     }
     clipStart += clip.seconds;
     graph.push(`[${firstClip + i}:v]${move},setsar=1,format=yuv420p,trim=duration=${length},setpts=PTS-STARTPTS,settb=1/${FPS},fps=${FPS}[c${i}]`);
   });
-  const offDemo = clearIntervals.length ? `:enable='not(${clearIntervals.join('+')})'` : '';
+  const notDemo = clearIntervals.length ? `not(${clearIntervals.join('+')})` : '';
+  const when = (...conditions) => conditions.filter(Boolean).length ? `:enable='${conditions.filter(Boolean).join('*')}'` : '';
+  const offDemo = when(notDemo);
   let video = 'c0';
   let offset = 0;
   for (let i = 1; i < clips.length; i++) {
@@ -161,18 +217,36 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
     video = `p${i}`;
   });
   const finish = [];
+  // Credits and tool logos wait for the finale so the opening artwork and its title stay clear.
+  const creditBeat = beats.find(b => b.music === 'finale') || beats[1] || beats[0];
+  const creditFrom = n(Math.min(creditBeat.start, Math.max(0, D - 10)));
+  const fadeIn = `fade=t=in:st=${creditFrom}:d=1.5:alpha=1`;
+  const shown = when(`gte(t,${creditFrom})`, notDemo);
+  if (creditsTextPath) {
+    const shade = Math.round(H * 0.2);
+    graph.push(`gradients=s=${W}x${shade}:c0=0x0b1a1000:c1=0x0b1a10b8:x0=0:y0=0:x1=0:y1=${shade - 1}:nb_colors=2:speed=0.00001:` +
+      `d=${D}:r=${FPS},${fadeIn}[shade]`);
+    graph.push(`[${video}][shade]overlay=0:H-h${shown}[shaded]`);
+    video = 'shaded';
+  }
   logos.forEach((logo, i) => {
     const height = Math.round(H * 0.055);
-    graph.push(`[${firstLogo + i}:v]scale=${height}:${height},format=rgba[logo${i}]`);
-    graph.push(`[${video}][logo${i}]overlay=x=${Math.round(W * 0.02) + i * (height + 12)}:y=H-${Math.round(H * 0.16)}:format=auto${offDemo}[brand${i}]`);
+    graph.push(`[${firstLogo + i}:v]scale=${height}:${height},format=rgba,${fadeIn}[logo${i}]`);
+    graph.push(`[${video}][logo${i}]overlay=x=${Math.round(W * 0.02) + i * (height + 12)}:y=H-${Math.round(H * 0.16)}:format=auto${shown}[brand${i}]`);
     video = `brand${i}`;
   });
   if (creditsTextPath) {
-    const bar = Math.round(H * 0.09);
-    const speed = Math.max(Math.round(W / 16), Math.round((W + creditChars * H * 0.024) / Math.max(10, D / 2)));
-    finish.push(`drawbox=x=0:y=ih-${bar}:w=iw:h=${bar}:color=black@0.5:t=fill${offDemo}`,
-      `drawtext=fontfile=${filterPath(fontPath)}:textfile=${filterPath(creditsTextPath)}:fontsize=${Math.round(H * 0.042)}:` +
-      `fontcolor=white:x='w-mod(t*${speed},w+tw)':y=h-${Math.round(bar * 0.73)}${offDemo}`);
+    // Readable stays a steady white ticker; the other styles letter it like the scenery, drifting on a slow swell.
+    const swell = { flourish: 4, wild: 6, untamed: 8 }[production.creditStyle] || 0;
+    const size = Math.round(H * (swell ? 0.05 : 0.042));
+    const travel = Math.max(8, D - creditFrom - 1);
+    const speed = Math.max(Math.round(W / 16), Math.round((W + creditChars * size * (swell ? 0.62 : 0.55)) / travel));
+    const look = swell ? `fontfile=${filterPath(CREDIT_DISPLAY_FONT)}:fontcolor=0xF6E7B8:borderw=${Math.max(1, Math.round(H * 0.004))}:` +
+      `bordercolor=0x173B22:shadowcolor=0x000000@0.45:shadowx=2:shadowy=3` : `fontfile=${filterPath(fontPath)}:fontcolor=white:` +
+      `borderw=${Math.max(1, Math.round(H * 0.002))}:bordercolor=0x0b1a10@0.6`;
+    const y = `h-${Math.round(H * 0.085)}${swell ? `+${n(swell * H / 720)}*sin(2*PI*t/6)` : ''}`;
+    finish.push(`drawtext=${look}:textfile=${filterPath(creditsTextPath)}:fontsize=${size}:x='w-mod((t-${creditFrom})*${speed},w+tw)':` +
+      `y='${y}':alpha='min(1,max(0,(t-${creditFrom})/1.5))'${shown}`);
   }
   finish.push('fade=t=in:st=0:d=1.5', `fade=t=out:st=${n(Math.max(0, D - 2.5))}:d=2.5`, `trim=duration=${D}`, 'setpts=PTS-STARTPTS');
   graph.push(`[${video}]${finish.join(',')}[v]`);
@@ -187,16 +261,38 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
       [Math.min(beats[i].start + RAMP, beats[i].start + beats[i].seconds), BIRD_LEVELS[beats[i].music]]);
   }
   graph.push(`[0:a]${fmt},asplit=2[m1][m2]`);
-  graph.push(`[m1]atrim=start=${n(birdStart)}:end=${n(birdEnd)},asetpts=N/SR/TB,` +
-    `aloop=loop=-1:size=${Math.round((birdEnd - birdStart) * RATE)},atrim=end=${D},asetpts=N/SR/TB,` +
-    `volume='${envelope(birdPoints)}':eval=frame[birds]`);
+  // The loop's tail crossfades into its own head, so each repeat flows on without a skip. Built from afade + amix
+  // because acrossfade fed from one asplit outputs nothing on FFmpeg 7.
+  const loopFrom = Math.round(birdStart * RATE), loopTo = Math.round(birdEnd * RATE), loopLength = loopTo - loopFrom;
+  const seam = Math.max(1, Math.round(Math.min(LOOP_SEAM, (birdEnd - birdStart) / 4) * RATE));
+  graph.push(`[m1]atrim=start_sample=${loopFrom}:end_sample=${loopTo},asetpts=N/SR/TB,asplit=3[lm][lt][lh]`,
+    `[lm]atrim=start_sample=${seam}:end_sample=${loopLength - seam},asetpts=N/SR/TB[lbody]`,
+    `[lt]atrim=start_sample=${loopLength - seam},asetpts=N/SR/TB,afade=t=out:ns=${seam}:curve=qsin[lout]`,
+    `[lh]atrim=end_sample=${seam},afade=t=in:ns=${seam}:curve=qsin[lin]`,
+    '[lout][lin]amix=inputs=2:duration=longest:normalize=0[lseam]');
+  graph.push(`[lbody][lseam]concat=n=2:v=0:a=1,aloop=loop=-1:size=${loopLength - seam},` +
+    `atrim=end=${D},asetpts=N/SR/TB,volume='${envelope(birdPoints)}':eval=frame[birds]`);
   let bed = 'birds';
   if (finale.length) {
     const from = finale[0].start;
     const to = n(finale.at(-1).start + finale.at(-1).seconds);
-    const cue = production.finaleStart ?? birdStart + from;
-    graph.push(`[m2]atrim=start=${n(cue)}:end=${n(cue + to - from + 3)},asetpts=N/SR/TB,volume=${SONG_LEVEL},afade=t=in:d=2.5,` +
-      `afade=t=out:st=${n(to - from)}:d=3,adelay=${Math.round(from * 1000)}:all=1[song]`);
+    const finaleIds = new Set(finale.map(b => b.id));
+    const spoken = voices.filter(v => finaleIds.has(v.beat) && v.seconds).map(v => v.at + v.seconds);
+    // The climax (the finale cue) lands just after the finale's last spoken line. Before that the song plays on
+    // quietly under the narration, joined to the same timeline, so it flows straight into the climax.
+    const hook = n(spoken.length ? Math.min(to, Math.max(from, Math.max(...spoken) + HOOK_GAP)) : from);
+    const shift = production.finaleStart != null ? production.finaleStart - hook : birdStart;
+    const bedBeat = beats.find(b => b.music === 'bed' && b.start < hook);
+    let enter = Math.max(bedBeat ? bedBeat.start : hook, -shift);
+    // Never replay the stretch of song the bird loop is cut from.
+    if (enter + shift < birdEnd && hook + shift > birdStart) enter = Math.max(enter, birdEnd - shift);
+    enter = n(Math.min(enter, hook));
+    const levels = [[0, 0], [enter, 0]];
+    if (enter < hook) levels.push([Math.min(enter + 4, hook), SONG_BED], [hook, SONG_BED]);
+    levels.push([Math.min(hook + (enter < hook ? RAMP : 2.5), to), SONG_LEVEL], [to, SONG_LEVEL], [to + 3, 0]);
+    const rising = levels.filter((point, i) => i === 0 || point[0] > levels[i - 1][0]);
+    graph.push(`[m2]atrim=start=${n(enter + shift)}:end=${n(to + shift + 3)},asetpts=N/SR/TB,adelay=${Math.round(enter * 1000)}:all=1,` +
+      `volume='${envelope(rising)}':eval=frame[song]`);
     graph.push('[birds][song]amix=inputs=2:duration=first:normalize=0[bed]');
     bed = 'bed';
   } else graph.push('[m2]anullsink');
