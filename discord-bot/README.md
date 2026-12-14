@@ -49,7 +49,8 @@ after at most one minute; failed records are reported as unavailable, not absent
 existing 16-scene and contributor-file limits still apply. **④ 🎨 Use this style** changes
 future scene prompts, never already-generated video. Runway's existing per-beat
 reference-image path then uses the chosen art; generation remains an explicit paid action.
-Images meant only for the moving backdrop should be pinned but not placed: a still on a beat covers the backdrop.
+Images meant only for the moving backdrop should be pinned but not placed: a still on a beat covers the backdrop, unless its image is on the camera path (then the backdrop plays there, so the still comes alive).
+A recording on a beat that stretches for its narration slows down (to 1.6× at most) so it shows only that beat's part.
 
 The Canopy review link prepares the ENS art pointer, not a transaction by itself.
 Canopy's confirmed Supporter-edition review includes the same pointer on the project,
@@ -163,11 +164,13 @@ tail crossfades into its head, so it repeats without a skip. The song enters sof
 the first `bed` beat, never replaying the stretch the loop is cut from, ducks under the voice, and reaches the climax cue 0.4 s after the finale's
 last spoken line; a voiced finale stretches to keep at least 10 s of full song after that line.
 For Wonderful, the starter cues are loop 0.3–6 s (birds only, before the guitar) and climax 56.4 s;
-older Canopy drafts still on the default cues are migrated once. Credits roll in from the finale,
-so the opening title stays clear. Empty credit text
+older Canopy drafts still on the default cues are migrated once. From the finale on, each credit
+shows as its own title card in the lower third (role above name), timed to fit the time left and
+to wait out screen recordings, so the opening title stays clear and no credit is cut off. Flourish,
+Wild and Untamed letters are cut from the scene behind them with a soft dark halo; Readable is plain white. Empty credit text
 uses contributors, then the AI tools actually used, with a Studio/title fallback if no names exist.
-Optional provider marks are composed cleanly above the ticker, not hallucinated by Runway.
-Preview renders omit the ticker and marks. A final MP4 and per-contributor generated takes
+Optional provider marks are composed cleanly in the bottom-left corner, not hallucinated by Runway.
+Preview renders omit the credits and marks. A final MP4 and per-contributor generated takes
 and visuals are pinned for the mint submission; a mixed narration stem is not attributed
 to the last-selected narrator when multiple people spoke. Every edit must be saved and
 the final cut re-rendered before submitting a stale cut, except a deliberately restored earlier cut.
