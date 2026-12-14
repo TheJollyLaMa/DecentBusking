@@ -344,7 +344,9 @@ test('the timeline stretches beats to their takes, continues recordings and plac
   const plan = planTimeline({ beats, scenes, takeSeconds: { b: 7 }, posterSeconds: 5 });
   assert.deepEqual(plan.beats.map(b => [b.start, b.seconds]), [[0, 4], [4, 8.2], [12.2, 5], [17.2, 12], [29.2, 4]]);
   assert.equal(plan.D, 33.2);
-  assert.deepEqual(plan.clips.map(c => [c.scene.key, c.seconds, c.from ?? null]), [['art', 4, null], ['rec', 8.2, 2], ['rec', 21, 10.2]]);
+  assert.deepEqual(plan.clips.map(c => [c.scene.key, c.seconds, c.from ?? null, c.pace ?? null]),
+    [['art', 4, null, null], ['rec', 8.2, 2, 1.367], ['rec', 21, 8, null]],
+    'a recording slows over a stretched beat, so the next line starts on its own step instead of a step behind');
   assert.deepEqual(plan.posters.map(p => p.start), [17.7, 22.7]);
   assert.deepEqual(plan.voices, [{ beat: 'b', at: 4.6, seconds: 7 }]);
   assert.throws(() => planTimeline({ beats, scenes: [] }), /first beat a scene/);
@@ -362,12 +364,15 @@ test('the timeline stretches beats to their takes, continues recordings and plac
     'the song comes in quietly under the narration from the first bed beat');
   const climax = planTimeline({ beats, scenes, takeSeconds: { b: 7, d: 5 } });
   assert.deepEqual(climax.beats.map(b => b.seconds), [4, 8.2, 5, 16, 4], 'a voiced finale keeps 10 s for the song after its line');
+  const credits = [{ role: 'music', name: 'Vac', rolePath: '/r0.txt', namePath: '/n0.txt' }, { role: '', name: 'Thanks', namePath: '/n1.txt' }];
   const climaxGraph = graph(buildAdRenderArgs({ plan: climax, production: { ...production, creditStyle: 'untamed' }, musicPath: '/m',
-    voicePaths: { b: '/v.mp3', d: '/d.mp3' }, scenePaths, out: '/o.mp4', creditsTextPath: '/c.txt', creditChars: 40 }));
+    voicePaths: { b: '/v.mp3', d: '/d.mp3' }, scenePaths, out: '/o.mp4', credits }));
   assert.match(climaxGraph, /\[m2\]atrim=start=75\.8:.*if\(lt\(t,23\.2\),0\.3,if\(lt\(t,24\.7\),0\.3\+0\.65/,
     'the finale cue lands 0.4 s after the last spoken line, then the song rises');
-  assert.match(climaxGraph, /drawtext=fontfile='[^']+Shrikhand[^']*'.*x='w-mod\(\(t-17\.2\)\*\d+,w\+tw\)'.*enable='gte\(t,17\.2\)'/,
-    'credits wait for the finale, so the opening title stays clear');
+  assert.match(climaxGraph, /format=gray,drawtext=fontfile='[^']+HennyPenny[^']*':textfile='\/r0\.txt'[^;]*enable='between\(t,17\.2,22\.2\)'[^;]*textfile='\/n0\.txt'[^;]*textfile='\/n1\.txt'[^;]*enable='between\(t,26\.45,31\.45\)'/,
+    'each credit is its own card from the finale on, so the opening title stays clear and no line is cut off');
+  assert.match(climaxGraph, /crop=1280:216:0:432,[^;]*\[cfill\].*\[cfill\]\[cm1\]alphamerge/, 'the letters are cut from the scene behind them');
+  assert.doesNotMatch(climaxGraph, /w-mod/, 'no wrapping ticker');
   assert.doesNotMatch(climaxGraph, /black@0\.5/);
   assert.match(graph(args), /sidechaincompress/);
   assert.match(graph(args), /colorchannelmixer=aa=0\.16,fade=t=in:st=22\.7/);
@@ -377,10 +382,21 @@ test('the timeline stretches beats to their takes, continues recordings and plac
   assert.deepEqual(args.slice(args.indexOf('-ss') - 2, args.indexOf('-ss')), ['-threads', '2'], 'video decoding stays within the 1-CPU memory budget');
   assert.equal(args[args.indexOf('-filter_complex_threads') + 1], '2');
   const windowed = buildAdRenderArgs({ plan, production, musicPath: '/m', voicePaths: { b: '/v.mp3' }, scenePaths, out: '/o.mp4',
-    window: { start: 11.2, seconds: 7 }, creditsTextPath: '/c.txt', creditChars: 40, size: { width: 640, height: 360 } });
-  assert.match(graph(windowed), /drawtext=fontfile='[^']+WorkSans\.ttf':[^;]*textfile='\/c\.txt'/);
+    window: { start: 11.2, seconds: 7 }, credits, size: { width: 640, height: 360 } });
+  assert.match(graph(windowed), /drawtext=fontfile='[^']+WorkSans\.ttf':textfile='\/r0\.txt'/);
+  assert.doesNotMatch(graph(windowed), /alphamerge/, 'Readable draws plain white cards');
   assert.deepEqual(windowed.slice(windowed.lastIndexOf('-ss'), windowed.lastIndexOf('-ss') + 4), ['-ss', '11.2', '-t', '7']);
   assert.ok(windowed.includes('ultrafast'));
+  const { creditCards, planCredits } = await import('../discord-bot/ad-render.js');
+  assert.deepEqual(creditCards('narration: Jolly (jolly.eth)  •  Made by the forest and everyone who walked through it this week'),
+    [{ role: 'narration', name: 'Jolly (jolly.eth)' }, { role: '', name: 'Made by the forest and everyone who' }, { role: '', name: 'walked through it this week' }]);
+  const three = [{ name: 'a' }, { name: 'b' }, { name: 'c' }];
+  assert.deepEqual(planCredits({ cards: three, from: 10, to: 40, blocked: [[14, 30]] }).map(c => [c.name, c.start, c.seconds]),
+    [['a', 10, 3.801], ['b', 30, 3.801], ['c', 33.801, 3.801]], 'cards wait out a screen recording');
+  assert.deepEqual(planCredits({ cards: three, from: 10, to: 40, blocked: [[10, 39]] }).map(c => [c.start, c.seconds]),
+    [[10, 5], [20, 5], [30, 5]], 'with no readable gap they run over the recording rather than being cut off');
+  assert.deepEqual(planCredits({ cards: three, from: 36, to: 40 }).map(c => [c.start, c.seconds]), [[34, 2], [36, 2], [38, 2]],
+    'a short finale starts them early enough to finish');
   const framed = planTimeline({ beats, scenes: scenes.map(s => s.key === 'rec' ? { ...s, protectedDemo: true } : s) });
   const framedArgs = buildAdRenderArgs({ plan: framed, production, musicPath: '/m', scenePaths, framePath: '/forest.webp', out: '/o.mp4' });
   const frameInputs = framedArgs.flatMap((arg, i) => arg === '-i' && framedArgs[i + 1] === '/forest.webp' ? [framedArgs.slice(i - 6, i)] : []);
@@ -596,8 +612,8 @@ test('motion moves between credited images one paid segment at a time, resumes, 
   }
   const job = rendered[0];
   assert.deepEqual(job.backdrop, { path: join(dir, draft.motion.file), seconds: 23.9 });
-  assert.deepEqual(job.scenes.filter(x => x.kind === 'backdrop').map(x => draft.beats.findIndex(b => b.id === x.beat)), [0, 2, 3],
-    'the empty opening, finale and outro play the journey');
+  assert.deepEqual(job.scenes.filter(x => x.kind === 'backdrop').map(x => draft.beats.findIndex(b => b.id === x.beat)), [1, 0, 2, 3],
+    'the empty opening, finale and outro play the journey, and so does a still whose image is on the camera path');
   assert.deepEqual(job.scenes.filter(x => x.protectedDemo).map(x => [x.key, x.plain]), [[seeds[1], true]]);
   assert.equal(draft.render.note, 'pass 4');
   assert.deepEqual(draft.cuts.map(c => c.note), ['pass 3', 'pass 2', 'pass 1'], 'three earlier cuts are kept, newest first');
@@ -628,7 +644,7 @@ test('a target length guides the storyboard and stays within DVert limits', asyn
   assert.match(JSON.parse(calls.at(-1).init.body).instructions, /totalling about 45 seconds \(never more than 120\)/);
 });
 
-test('credits are editable, name the AI tools actually used, and their style decides the art and the ticker', async t => {
+test('credits are editable, name the AI tools actually used, and their style decides the art and the lettering', async t => {
   const { adCreditText, creditArtPrompt } = await import('../js/ad-credits.mjs');
   const { scenePrompt } = await import('../discord-bot/ad-studio.js');
   const people = [{ name: 'Vac', role: 'music' }];
@@ -650,7 +666,7 @@ test('credits are editable, name the AI tools actually used, and their style dec
   ad = await s.command({ action: 'save', id: ad.id, draft: { production: { ...ad.production, creditStyle: 'untamed', creditText: 'Wild thanks' } } });
   assert.deepEqual([ad.production.creditStyle, ad.production.creditText], ['untamed', 'Wild thanks']);
   await s.command({ action: 'render', id: ad.id });
-  assert.equal(rendered[0].creditsText, 'Wild thanks', 'the readable ticker rolls in every style, even untamed');
+  assert.equal(rendered[0].creditsText, 'Wild thanks', 'the burned-in credits show in every style, even untamed');
   await assert.rejects(s.command({ action: 'save', id: ad.id, draft: { production: { ...ad.production, creditStyle: 'chaos' } } }), /credits/);
 });
 

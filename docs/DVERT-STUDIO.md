@@ -38,7 +38,7 @@ DBusker can explain any step, but DBusker does not spend credits, submit or mint
    scene and backdrop move follows it.
 5. **⑤ 🖼 Place selected on empty beats**: optional. It puts stills on beats that have no
    picture yet. Skip it for images you only want in the moving backdrop. A still on a beat
-   covers the backdrop.
+   covers the backdrop, unless that image is on the camera path: then it comes alive.
 
 The library's manifest URI can be published in the ENS text record
 `eth.decentagency.assets` from Canopy. The Studio then finds the whole art set by name
@@ -57,6 +57,11 @@ the next time.
 The backdrop is one continuous film that travels from image to image. It plays on the
 opening, finale and outro when no picture is on them, and behind every 🖥 screen recording.
 Screen recordings keep their text sharp and blend into it at the edges and in dark areas.
+
+The journey is spread over the whole ad, so the first image is what the ad opens on and the
+last image is what it ends on. To make your opening and finale pictures move, put the
+opening picture first and the finale picture last on the camera path. A still on a beat
+whose image is on the path is replaced by the moving backdrop.
 
 1. Pin the images first (step 2).
 2. Click them in **📍 the order the camera should travel**. ↑ moves one earlier, ✕ removes it.
@@ -115,7 +120,7 @@ Costs are shown before anything paid runs. Nothing paid runs without your click 
 - [ ] Scenes: images/recordings by CID, upload, earlier DVerts, paint, animate, 🖥 screen recording
 - [ ] Moving backdrop: ordered seeds, cost preview, film, re-film one move, stitched video
 - [ ] Preview & render: quick cut, preview, notes, final render, earlier cuts and restore
-- [ ] Credits: editable rolling credits, style, AI tools actually used
+- [ ] Credits: editable title-card credits, style, AI tools actually used
 - [ ] Mint queue: submit the current or a restored cut; upload a finished MP4
 
 ## Hangups from the first ad and how the Studio handles them now
@@ -136,6 +141,9 @@ Costs are shown before anything paid runs. Nothing paid runs without your click 
 | Skipping guitar notes in the bird loop | The loop is cut before the guitar and crossfaded |
 | The screen recording looked like a square overlay | 🖥 recordings blend into the backdrop at the edges and in dark areas |
 | Credits covered the title; credits looked boxy | Credits start at the finale, in a style that suits the ad |
+| The credits ticker showed only its tail | Each credit is its own title card, timed to fit, lit by the scene behind it |
+| Narration fell behind the screen recording | A recording slows down while its line is read, so the next line starts on its own step |
+| Opening and finale stills stayed frozen | A still whose image is on the camera path plays the moving backdrop |
 | Song competed with the voice | The song stays quiet under the voice and swells after the last line |
 | No way to revise without losing the last cut | Notes per version, 3 earlier cuts, restore |
 | Status messages far from the buttons | The status line stays at the bottom of the view |

@@ -30,7 +30,7 @@ export const FINALE_SONG = 10;
 const HOOK_GAP = 0.4;
 const LOOP_SEAM = 1;
 /** Changes when the renderer's look or mix changes, so earlier cuts show as needing a re-render. */
-export const RENDER_STYLE = 2;
+export const RENDER_STYLE = 3;
 // The Canopy tutorial was captured with Playwright's action captions in its top band. Its local-demo label sits
 // in the bottom-left corner (about 1–29 % across, 94–98 % down) and stays fully opaque.
 const DEMO_CAPTION_BAND = 0.065;
@@ -40,6 +40,15 @@ const DARK_UI = 60;
 const FFMPEG = () => process.env.FFMPEG_PATH || 'ffmpeg';
 export const CREDIT_FONT = fileURLToPath(new URL('./assets/poster-fonts/WorkSans.ttf', import.meta.url));
 const CREDIT_DISPLAY_FONT = fileURLToPath(new URL('./assets/poster-fonts/Shrikhand-Regular.ttf', import.meta.url));
+const CREDIT_VINE_FONT = fileURLToPath(new URL('./assets/poster-fonts/HennyPenny-Regular.ttf', import.meta.url));
+/** Credit lettering per style: the font, how far it sways (px at 720p) and whether the scene's own light fills the letters. */
+const CREDIT_LOOKS = {
+  readable: { font: CREDIT_FONT, sway: 0, lit: false, wide: 0.56 },
+  flourish: { font: CREDIT_DISPLAY_FONT, sway: 3, lit: true, wide: 0.6 },
+  wild: { font: CREDIT_VINE_FONT, sway: 5, lit: true, wide: 0.56 },
+  untamed: { font: CREDIT_VINE_FONT, sway: 8, lit: true, wide: 0.56 },
+};
+const CREDIT_HOLD = { min: 2, max: 5 };
 const CREDIT_LOGOS = Object.fromEntries(['elevenlabs', 'runway'].map(name =>
   [name, fileURLToPath(new URL(`../img/ad-credits/${name}.png`, import.meta.url))]));
 const GATEWAYS = ['https://gateway.pinata.cloud/ipfs/', 'https://ipfs.io/ipfs/'];
@@ -49,6 +58,55 @@ const CACHE_FILES = 16;
 
 const n = value => Number(Number(value).toFixed(3));
 const filterPath = path => `'${String(path).replace(/\\/g, '/').replace(/'/g, "\\'").replace(/:/g, '\\:')}'`;
+
+/** Splits the credits line into title cards: "role: name" entries keep the role above the name; long text wraps. */
+export function creditCards(text, width = 38) {
+  const cards = [];
+  for (const entry of String(text || '').split(/\s*[•\n]\s*/).map(part => part.trim()).filter(Boolean)) {
+    const pair = entry.match(/^([^:]{1,60}):\s+(.+)$/);
+    let line = '';
+    const lines = [];
+    for (const word of (pair ? pair[2] : entry).split(/\s+/)) {
+      if (line && line.length + 1 + word.length > width) { lines.push(line); line = word; } else line = line ? `${line} ${word}` : word;
+    }
+    lines.push(line);
+    lines.forEach((name, i) => cards.push({ role: pair && i === 0 ? pair[1].trim() : '', name }));
+  }
+  return cards;
+}
+
+/**
+ * Gives every card its own moment between `from` and `to`, outside the `blocked` stretches (screen recordings).
+ * When those gaps are too short for a readable hold, the cards run over the recordings instead of being cut off.
+ */
+export function planCredits({ cards, from, to, blocked = [] }) {
+  if (!cards.length || to <= from) return [];
+  // Cards are spread over the open time; one never stays longer than CREDIT_HOLD.max, so long finales get pauses between them.
+  const place = (windows, slot) => {
+    const out = [];
+    for (const [start, end] of windows) {
+      for (let t = start; out.length < cards.length && end - t >= Math.min(slot, CREDIT_HOLD.max) - 0.001; t += slot) {
+        out.push({ ...cards[out.length], start: n(t), seconds: n(Math.min(slot, CREDIT_HOLD.max)) });
+      }
+    }
+    return out;
+  };
+  let windows = [];
+  let at = from;
+  for (const [start, end] of [...blocked].sort((a, b) => a[0] - b[0])) {
+    if (start > at) windows.push([at, Math.min(start, to)]);
+    at = Math.max(at, end);
+  }
+  if (at < to) windows.push([at, to]);
+  windows = windows.filter(([start, end]) => end - start >= CREDIT_HOLD.min);
+  const open = windows.reduce((sum, [start, end]) => sum + end - start, 0);
+  for (let slot = open / cards.length; slot >= CREDIT_HOLD.min; slot *= 0.95) {
+    const placed = place(windows, slot);
+    if (placed.length === cards.length) return placed;
+  }
+  const start = Math.max(0, Math.min(from, to - cards.length * CREDIT_HOLD.min));
+  return place([[start, to]], (to - start) / cards.length);
+}
 
 /** Piecewise-linear level over time as an ffmpeg expression: [[t, level], ...] sorted by t. */
 export function envelope(points) {
@@ -62,10 +120,14 @@ export function envelope(points) {
   return expr;
 }
 
+/** The slowest a recording plays (as a multiple of its length) while a beat waits for its narration. */
+const MAX_PACE = 1.6;
+
 /**
  * Lays the beats end to end. A beat stretches to fit its narration take (a voiced finale also keeps
  * FINALE_SONG seconds for the song); a beat with no scenes continues the previous picture; a recording
- * assigned to consecutive beats keeps playing from where it left off.
+ * assigned to consecutive beats keeps playing from where it left off. A recording on a stretched beat slows
+ * down (up to MAX_PACE) so it still shows only that beat's part, and the next line starts on its own step.
  */
 export function planTimeline({ beats, scenes, takeSeconds = {}, posterSeconds = 5.5, fallbackScene = null }) {
   if (!beats.length) throw new Error('Add at least one beat');
@@ -86,9 +148,10 @@ export function planTimeline({ beats, scenes, takeSeconds = {}, posterSeconds = 
   for (const beat of planned) {
     let own = scenes.filter(s => s.beat === beat.id && s.role !== 'poster');
     if (own.some(s => s.protectedDemo)) own = own.filter(s => s.protectedDemo);
-    if (own.length) for (const scene of own) clips.push({ scene, seconds: beat.seconds / own.length });
-    else if (clips.length) clips.at(-1).seconds += beat.seconds;
-    else if (fallbackScene) clips.push({ scene: fallbackScene, seconds: beat.seconds });
+    const planned = beat.seconds - beat.stretched;
+    if (own.length) for (const scene of own) clips.push({ scene, seconds: beat.seconds / own.length, span: planned / own.length });
+    else if (clips.length) { clips.at(-1).seconds += beat.seconds; clips.at(-1).span += planned; }
+    else if (fallbackScene) clips.push({ scene: fallbackScene, seconds: beat.seconds, span: planned });
     else throw new Error('Give the first beat a scene');
     scenes.filter(s => s.beat === beat.id && s.role === 'poster').forEach((scene, i) => {
       const start = n(beat.start + 0.5 + i * posterSeconds);
@@ -97,11 +160,15 @@ export function planTimeline({ beats, scenes, takeSeconds = {}, posterSeconds = 
   }
   for (const clip of clips) {
     clip.seconds = n(clip.seconds);
+    const { span } = clip;
+    delete clip.span;
     if (clip.scene.kind !== 'video') continue;
     const key = clip.scene.key;
     // A set "starts at" jumps to that moment; 0 keeps playing on from where the same video last stopped.
     clip.from = n(clip.scene.from > 0 ? clip.scene.from : cursor.get(key) ?? 0);
-    cursor.set(key, clip.from + clip.seconds);
+    const pace = span > 0 ? Math.min(MAX_PACE, clip.seconds / span) : 1;
+    if (pace > 1.02) clip.pace = n(pace);
+    cursor.set(key, n(clip.from + clip.seconds / (clip.pace ? pace : 1)));
   }
   const voices = planned.filter(b => takeSeconds[b.id]).map(b => ({ beat: b.id, at: n(b.start + VOICE_LEAD), seconds: takeSeconds[b.id] }));
   return { D, beats: planned, clips, posters, voices };
@@ -114,7 +181,7 @@ export function planTimeline({ beats, scenes, takeSeconds = {}, posterSeconds = 
  * because it shows no transaction, and dissolves into the forest. Any other project's `plain` recording keeps its
  * whole picture: it has no caption band or demo label to protect.
  */
-function screenInForest({ i, W, H, depth, vision, length, plain = false }) {
+function screenInForest({ i, W, H, depth, vision, length, plain = false, pace = 1 }) {
   const even = x => Math.max(2, Math.floor(x / 2) * 2);
   const scale = vision ? 0.9 : 0.94 - 0.08 * depth;
   const side = vision ? 0.14 : 0.035 + 0.035 * depth;
@@ -126,7 +193,7 @@ function screenInForest({ i, W, H, depth, vision, length, plain = false }) {
   const band = plain ? 0 : DEMO_CAPTION_BAND;
   const keep = 1 - band - (vision && !plain ? DEMO_LABEL.h : 0);
   const labelled = !vision && !plain;
-  const screen = [...(keep < 1 ? [`crop=iw:ih*${n(keep)}:0:ih*${band}`] : []),
+  const screen = [...(pace > 1 ? [`setpts=${pace}*(PTS-STARTPTS)`] : []), ...(keep < 1 ? [`crop=iw:ih*${n(keep)}:0:ih*${band}`] : []),
     `scale=${even(W * scale)}:${even(H * scale)}:force_original_aspect_ratio=decrease:force_divisible_by=2`, 'setsar=1', `fps=${FPS}`];
   if (tint) screen.push(`colorbalance=rs=${n(-0.015 * tint)}:gs=${n(0.02 * tint)}:bs=${n(-0.01 * tint)}:` +
     `rm=${n(-0.02 * tint)}:gm=${n(0.03 * tint)}:rh=${n(0.04 * tint)}:gh=${n(0.03 * tint)}:bh=${n(-0.05 * tint)}`);
@@ -145,8 +212,8 @@ function screenInForest({ i, W, H, depth, vision, length, plain = false }) {
 }
 
 /** ffmpeg arguments for a planned timeline; paths come from `files` keyed by scene key / beat id. */
-export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}, scenePaths, framePath = null, creditsTextPath = null,
-  creditChars = 0, creditLogos = [], out, stemOut = null, size = FINAL_SIZE, window = null, fontPath = CREDIT_FONT, backdrop = null }) {
+export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}, scenePaths, framePath = null, credits = [],
+  creditLogos = [], out, stemOut = null, size = FINAL_SIZE, window = null, backdrop = null }) {
   const { D, beats, clips, posters, voices } = plan;
   const { width: W, height: H } = size;
   const preview = size.width < FINAL_SIZE.width;
@@ -168,12 +235,12 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
       args.push(...backdropInput(starts[i], length));
       return;
     }
-    args.push(...(clip.scene.kind === 'video' ? ['-threads', '2', '-ss', String(clip.from), '-stream_loop', '-1']
-      : ['-loop', '1', '-framerate', String(FPS)]), '-t', String(length), '-i', scenePaths[clip.scene.key]);
+    args.push(...(clip.scene.kind === 'video' ? ['-threads', '2', '-ss', String(clip.from), '-stream_loop', '-1', '-t', String(n(length / (clip.pace || 1)))]
+      : ['-loop', '1', '-framerate', String(FPS), '-t', String(length)]), '-i', scenePaths[clip.scene.key]);
   });
   const firstPoster = firstClip + clips.length;
   for (const poster of posters) args.push('-loop', '1', '-framerate', String(FPS), '-t', String(D), '-i', scenePaths[poster.scene.key]);
-  const logos = creditsTextPath ? [...new Set(creditLogos)].filter(name => CREDIT_LOGOS[name]) : [];
+  const logos = credits.length ? [...new Set(creditLogos)].filter(name => CREDIT_LOGOS[name]) : [];
   const firstLogo = firstPoster + posters.length;
   for (const logo of logos) args.push('-loop', '1', '-framerate', String(FPS), '-t', String(D), '-i', CREDIT_LOGOS[logo]);
 
@@ -200,14 +267,15 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
     const length = n(clip.seconds + (i < clips.length - 1 ? FADE : 0));
     const frames = Math.max(1, Math.ceil(length * FPS));
     // Stills drift slowly in or out so the forest keeps breathing; recordings and the backdrop keep their own motion.
-    let move = clip.scene.kind === 'video' ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}`
+    const paced = clip.pace ? `setpts=${clip.pace}*(PTS-STARTPTS),` : '';
+    let move = clip.scene.kind === 'video' ? `${paced}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}`
       : clip.scene.kind === 'backdrop' ? backdropMove(length) : drift(i, frames);
     if (inForest(clip)) {
       const vision = !clip.scene.protectedDemo;
       const forest = backdrop ? backdropMove(length) : vision ? drift(i, frames) : `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`;
       graph.push(`[${frameInputs.get(i)}:v]${forest},setsar=1[forest${i}]`);
       const depth = vision ? 1 : demos.length > 1 ? demos.indexOf(clip) / (demos.length - 1) : 0;
-      move = screenInForest({ i, W, H, depth, vision, length, plain: !!clip.scene.plain });
+      move = screenInForest({ i, W, H, depth, vision, length, plain: !!clip.scene.plain, pace: clip.pace || 1 });
       if (!vision) clearIntervals.push(`between(t,${n(clipStart)},${n(clipStart + length)})`);
     }
     clipStart += clip.seconds;
@@ -241,31 +309,45 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
   const creditFrom = n(Math.min(creditBeat.start, Math.max(0, D - 10)));
   const fadeIn = `fade=t=in:st=${creditFrom}:d=1.5:alpha=1`;
   const shown = when(`gte(t,${creditFrom})`, notDemo);
-  if (creditsTextPath) {
-    const shade = Math.round(H * 0.2);
-    graph.push(`gradients=s=${W}x${shade}:c0=0x0b1a1000:c1=0x0b1a10b8:x0=0:y0=0:x1=0:y1=${shade - 1}:nb_colors=2:speed=0.00001:` +
-      `d=${D}:r=${FPS},${fadeIn}[shade]`);
-    graph.push(`[${video}][shade]overlay=0:H-h${shown}[shaded]`);
-    video = 'shaded';
-  }
   logos.forEach((logo, i) => {
     const height = Math.round(H * 0.055);
     graph.push(`[${firstLogo + i}:v]scale=${height}:${height},format=rgba,${fadeIn}[logo${i}]`);
-    graph.push(`[${video}][logo${i}]overlay=x=${Math.round(W * 0.02) + i * (height + 12)}:y=H-${Math.round(H * 0.16)}:format=auto${shown}[brand${i}]`);
+    graph.push(`[${video}][logo${i}]overlay=x=${Math.round(W * 0.02) + i * (height + 12)}:y=H-${Math.round(H * 0.085)}:format=auto${shown}[brand${i}]`);
     video = `brand${i}`;
   });
-  if (creditsTextPath) {
-    // Readable stays a steady white ticker; the other styles letter it like the scenery, drifting on a slow swell.
-    const swell = { flourish: 4, wild: 6, untamed: 8 }[production.creditStyle] || 0;
-    const size = Math.round(H * (swell ? 0.05 : 0.042));
-    const travel = Math.max(8, D - creditFrom - 1);
-    const speed = Math.max(Math.round(W / 16), Math.round((W + creditChars * size * (swell ? 0.62 : 0.55)) / travel));
-    const look = swell ? `fontfile=${filterPath(CREDIT_DISPLAY_FONT)}:fontcolor=0xF6E7B8:borderw=${Math.max(1, Math.round(H * 0.004))}:` +
-      `bordercolor=0x173B22:shadowcolor=0x000000@0.45:shadowx=2:shadowy=3` : `fontfile=${filterPath(fontPath)}:fontcolor=white:` +
-      `borderw=${Math.max(1, Math.round(H * 0.002))}:bordercolor=0x0b1a10@0.6`;
-    const y = `h-${Math.round(H * 0.085)}${swell ? `+${n(swell * H / 720)}*sin(2*PI*t/6)` : ''}`;
-    finish.push(`drawtext=${look}:textfile=${filterPath(creditsTextPath)}:fontsize=${size}:x='w-mod((t-${creditFrom})*${speed},w+tw)':` +
-      `y='${y}':alpha='min(1,max(0,(t-${creditFrom})/1.5))'${shown}`);
+  const cards = planCredits({ cards: credits, from: creditFrom, to: n(D - 1.5),
+    blocked: clearIntervals.map(text => text.match(/[\d.]+/g).map(Number)) });
+  if (cards.length) {
+    // Each credit is a title card in the lower third: it fades in, rises a little and sways, then makes room for the next.
+    const look = CREDIT_LOOKS[production.creditStyle] || CREDIT_LOOKS.readable;
+    const even = x => Math.max(2, Math.round(x / 2) * 2);
+    const bandH = even(H * 0.3), bandY = even(H * 0.6);
+    const fit = (text, size) => Math.round(Math.min(size, W * 0.9 / (Math.max(1, text.length) * look.wide)));
+    const sway = look.sway ? `+${n(look.sway * H / 720)}*sin(2*PI*t/6)` : '';
+    const letters = cards.flatMap(card => {
+      const end = n(card.start + card.seconds);
+      const fade = n(Math.min(0.6, card.seconds / 4));
+      const timing = `alpha='max(0,min(1,min((t-${card.start})/${fade},(${end}-t)/${fade})))':enable='between(t,${card.start},${end})'`;
+      const nameSize = fit(card.name, H * 0.08), roleSize = fit(card.role, H * 0.042);
+      const top = Math.round(bandH * 0.3) + (look.lit ? 0 : bandY);
+      const line = (path, size, y) => `drawtext=fontfile=${filterPath(look.font)}:textfile=${filterPath(path)}:fontsize=${size}:fontcolor=white:expansion=none:` +
+        (look.lit ? '' : `borderw=${Math.max(1, Math.round(H * 0.003))}:bordercolor=0x0b1a10@0.7:shadowcolor=0x000000@0.5:shadowx=1:shadowy=2:`) +
+        `x=(w-tw)/2:y='${y}-${n(H / 240)}*(t-${card.start})${sway}':${timing}`;
+      return [...(card.role ? [line(card.rolePath, roleSize, top)] : []), line(card.namePath, nameSize, top + Math.round(H * 0.058))];
+    });
+    if (look.lit) {
+      // The letters are cut from the scene itself, brightened: they carry its colours and move with it. A soft dark
+      // halo of the same shape keeps them readable on any picture.
+      const during = `:enable='between(t,${cards[0].start},${n(cards.at(-1).start + cards.at(-1).seconds)})'`;
+      graph.push(`[${video}]split[cmain][cband]`,
+        `[cband]crop=${W}:${bandH}:0:${bandY},gblur=sigma=${n(H / 180)},eq=saturation=1.6,lutyuv=y='185+val*0.27'[cfill]`,
+        `color=c=black:s=${W}x${bandH}:r=${FPS}:d=${D},format=gray,${letters.join(',')},split[cm1][cm2]`,
+        '[cfill][cm1]alphamerge[clit]',
+        `[cm2]gblur=sigma=${n(H / 80)},lut=y='min(235,val*4)'[chm]`,
+        `color=c=0x04140a:s=${W}x${bandH}:r=${FPS}:d=${D},format=yuv420p[chc]`, '[chc][chm]alphamerge[chalo]',
+        `[cmain][chalo]overlay=0:${bandY}${during}[ch]`, `[ch][clit]overlay=0:${bandY}${during}[credited]`);
+      video = 'credited';
+    } else finish.push(...letters);
   }
   finish.push('fade=t=in:st=0:d=1.5', `fade=t=out:st=${n(Math.max(0, D - 2.5))}:d=2.5`, `trim=duration=${D}`, 'setpts=PTS-STARTPTS');
   graph.push(`[${video}]${finish.join(',')}[v]`);
@@ -449,18 +531,20 @@ export async function renderAdVideo({ production, musicCid, beats, scenes, fallb
   const work = join(tmpdir(), `dvert-${process.pid}-${Date.now()}`);
   await mkdir(work, { recursive: true });
   try {
-    let creditsTextPath = null;
-    if (creditsText) {
-      creditsTextPath = join(work, 'credits.txt');
-      await writeFile(creditsTextPath, creditsText);
+    const credits = [];
+    for (const [i, card] of creditCards(creditsText).entries()) {
+      const namePath = join(work, `credit-${i}.txt`), rolePath = join(work, `credit-${i}-role.txt`);
+      await writeFile(namePath, card.name);
+      if (card.role) await writeFile(rolePath, card.role);
+      credits.push({ ...card, namePath, rolePath });
     }
     // A beat preview starts a moment early so the crossfade and the voice entry can be judged in context.
     const beat = window?.beat && plan.beats.find(b => b.id === window.beat);
     const span = beat ? { start: beat.start - 1, seconds: beat.seconds + 2 } : window;
     const clamp = span && { start: n(Math.max(0, span.start)), seconds: n(Math.min(span.seconds, plan.D - Math.max(0, span.start))) };
     const framePath = !moving && plan.clips.some(c => c.scene.protectedDemo) && demoFrame ? await local(demoFrame) : null;
-    await run(buildAdRenderArgs({ plan, production, musicPath, voicePaths, scenePaths, framePath, creditsTextPath, backdrop: moving,
-      creditChars: creditsText.length, creditLogos: preview ? [] : creditLogos, out, stemOut: preview ? null : stemOut, size: preview ? PREVIEW_SIZE : FINAL_SIZE,
+    await run(buildAdRenderArgs({ plan, production, musicPath, voicePaths, scenePaths, framePath, credits, backdrop: moving,
+      creditLogos: preview ? [] : creditLogos, out, stemOut: preview ? null : stemOut, size: preview ? PREVIEW_SIZE : FINAL_SIZE,
       window: clamp }), { spawnImpl });
     const { size } = await stat(out);
     return { plan, takeSeconds, bytes: size, seconds: clamp ? clamp.seconds : plan.D, stem: !preview && !!stemOut && plan.voices.length > 0 };

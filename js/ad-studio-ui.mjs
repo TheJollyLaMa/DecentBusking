@@ -1,10 +1,10 @@
 import { isAdminWallet } from './admin-access.mjs';
-import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261215-flow';
+import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261216-cards';
 import { VOICE_DELIVERIES, VOICE_READING } from './ad-voice-guide.mjs';
 import { openReadingRecorder } from './ad-reading-recorder.mjs';
-import { CANOPY_DEMO, CANOPY_FOREST, demoBeats, needsLockedTake } from './ad-canopy-cut.mjs?v=20261215-flow';
+import { CANOPY_DEMO, CANOPY_FOREST, demoBeats, needsLockedTake } from './ad-canopy-cut.mjs?v=20261216-cards';
 import { loadAdArtLibrary, matchAdArt } from './ad-art-library.mjs';
-import { mountProjectArt, pinProjectImage } from './ad-project-art-ui.mjs?v=20261215-flow';
+import { mountProjectArt, pinProjectImage } from './ad-project-art-ui.mjs?v=20261216-cards';
 import { MAX_AD_LINKS, normalizeAdLinks } from './ad-links.mjs';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
 import { submitMediaForApproval } from './mint-submission.js?v=20261213-ad-links';
@@ -109,9 +109,9 @@ function studioDialog() {
         <div class="ads-row"><button type="button" class="ads-btn ads-ghost" data-add-person>＋ Person</button>
           <label class="ads-check"><input type="checkbox" data-rolling> Rolling credits along the bottom</label></div>
         <div class="ads-cues" data-credit-tools hidden>
-          <label>Credits text ${i('Blank uses everyone above and the AI tools actually used. With no people yet, it shows the ad title and DVert Studio. Custom text changes the ticker, not the saved contributor records.')}
+          <label>Credits text ${i('Blank uses everyone above and the AI tools actually used. With no people yet, it shows the ad title and DVert Studio. Custom text changes the credits shown in the video, not the saved contributor records. Put • between credits; “role: name” shows the role above the name.')}
             <textarea data-cue="creditText" rows="2" maxlength="600"></textarea></label>
-          <label>Credits style ${i('Credits roll in at the finale, so opening titles stay clear. Readable: a plain white ticker. Flourish, Wild and Untamed: cream hand lettering on moss that gently sways, and new paintings ask Runway for matching lettering (may be imperfect).')}
+          <label>Credits style ${i('From the finale on, each credit appears as its own title card, so none is cut off. Readable: plain white. Flourish: bold lettering lit by the scene behind it. Wild and Untamed: vine lettering lit by the scene, swaying more. New paintings also ask Runway for matching lettering (may be imperfect).')}
             <select data-cue="creditStyle">${Object.entries(CREDIT_STYLES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select></label>
         </div>
         <div class="ads-credit-preview" data-credit-preview aria-label="Credit strip preview" hidden><span></span></div>
@@ -200,8 +200,8 @@ function studioDialog() {
         <div class="ads-row" data-seed-ads></div>
         <p class="ads-meta" data-scene-meta></p>
         <div class="ads-motion" data-motion>
-          <h4>🌿 Moving backdrop ${i('Runway (Kling) films one slow camera move from each image to the next, using both images as its first and last frames. The moves are stitched into one backdrop that plays across the whole ad: behind 🖥 screen recordings (their edges and dark backgrounds blend in) and on the opening, finale and closing beats that have no picture. Images must be pinned single files with a credited artist.')}</h4>
-          <p class="ads-how">① Click images in the order the camera should travel. ② Choose seconds per move. ③ 🎬 Film the moves. Paid moves are kept; changing the order only films new pairs.</p>
+          <h4>🌿 Moving backdrop ${i('Runway (Kling) films one slow camera move from each image to the next, using both images as its first and last frames. The moves are stitched into one backdrop that plays across the whole ad: behind 🖥 screen recordings (their edges and dark backgrounds blend in) and on the opening, finale and closing beats that have no picture. A still whose image is on the camera path comes alive: the backdrop plays on its beat instead. Images must be pinned single files with a credited artist.')}</h4>
+          <p class="ads-how">① Click images in the order the camera should travel. Start with your opening picture and end with your finale picture to bring them to life. ② Choose seconds per move. ③ 🎬 Film the moves. Paid moves are kept; changing the order only films new pairs.</p>
           <div class="ads-motion-pick" data-motion-pick></div>
           <ol class="ads-motion-seeds" data-motion-seeds></ol>
           <div class="ads-row">

@@ -834,7 +834,10 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     const backdrop = draft.motion?.file ? { path: join(dir, draft.motion.file), seconds: draft.motion.length } : null;
     // Screen recordings sit inside the moving backdrop, the Canopy rainforest or the project's reference image.
     const frame = canopy ? CANOPY_FOREST : seed;
+    // A still whose image is on the camera path comes alive: the moving backdrop plays on its beat instead.
+    const alive = new Set(backdrop ? draft.motion.seeds.map(seed => seed.uri) : []);
     const scenes = draft.scenes.map(s => {
+      if (s.kind === 'image' && s.role !== 'poster' && alive.has(s.uri)) return { key: 'backdrop', kind: 'backdrop', beat: s.beat, role: 'scene' };
       const tutorial = s.uri === WALKTHROUGH;
       const protectedDemo = !!(backdrop || frame) && s.kind === 'video' && s.role !== 'poster' && (canopy && tutorial || !!s.screen);
       return { ...sceneSource(s), protectedDemo, ...(protectedDemo && !tutorial ? { plain: true } : {}) };
