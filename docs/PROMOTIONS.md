@@ -629,8 +629,10 @@ The track's mint recipient must be the musician's own wallet. Upload date does
 not matter, but a split/co-owned song minted to another wallet or a token
 transferred in later does not count. Votes cast before the inviter is recorded
 and the wallet is enrolled are not counted retroactively.
-Until then, the referrer's card shows them **📡 on radar** (blue ring). When a
-conversion qualifies, the worker files the referrer's claim for admin review.
+Until then, the referrer's card shows them **📡 on radar** (blue ring).
+Qualification is all-or-nothing: the minted track and the campaign's required
+signed votes must both be in place. When a conversion qualifies, the worker
+files the referrer's claim for admin review.
 
 Campaign rewards and money gifts use Base USDC or ETH. Other ERC-20 gifts are
 not yet supported. Supporter tokens are not escrowed: the v2.1 router cannot
@@ -899,7 +901,8 @@ until an inviter is recorded. It never blocks the action that triggered it:
 
 **Not yet** needs no signature and only snoozes the card for this page visit;
 it returns on a later visit, wallet connection or finished tour until an
-inviter is recorded. **That's them** (a free signature, not a payment) signs a `set-inviter` action. Records are public,
+inviter is recorded. To pick one later, use the **👽 who invited you?** link on
+your profile. **That's them** (a free signature, not a payment) signs a `set-inviter` action. Records are public,
 one per wallet and immutable, and cannot invite yourself or create a loop.
 Only the owner can change one, with `correct-inviter` and a reason; the change
 is kept in the record's `history`. A referred campaign `join` records the

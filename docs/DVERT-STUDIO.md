@@ -25,6 +25,7 @@ finished steps ✓ and glows on the next one.
 
 Nothing is minted from the Studio. Submitting sends the cut, with every contributor's
 files and credits, to the owner mint queue for approval. Ads are minted on Base only.
+DBusker can explain any step, but DBusker does not spend credits, submit or mint.
 
 ## Project art (step 2), in order
 
@@ -61,7 +62,8 @@ Screen recordings keep their text sharp and blend into it at the edges and in da
 2. Click them in **📍 the order the camera should travel**. ↑ moves one earlier, ✕ removes it.
    Use 2–9 images.
 3. Set seconds per move (3–15) and an optional camera direction.
-4. The cost line shows what is new. Changing the order only films new pairs; paid moves are kept.
+4. The cost line shows what is new, at 9 credits per second per move. Changing the order only
+   films new pairs; paid moves are kept.
 5. Press **🎬 Film the moves** and approve the credits. Each move is saved as soon as it is
    filmed. If it stops part-way, pressing it again carries on.
 6. Watch each move. **🔁 Film again** re-films just one move. The stitched backdrop appears below.
