@@ -11,7 +11,7 @@ import { getBaseReadProvider } from './base-chain.mjs';
 import { depositSettlementUsdc } from './settlement-funds.mjs';
 import { fetchPromotionsState, signedPromotionCommand, promotionWallet, resolvePromotionWallet,
   openPromotionCalendarEditor, openCampaignPayouts, sendCampaignGift, reconcileCampaignGift, releaseCampaignGiftPreparation } from './promotions-ui.mjs?v=20261126-eth-gifts';
-import { ensGiftStatusText, runEnsGiftRegistration } from './ens-name-gift.mjs?v=20261211-ens-name-gift';
+import { ensGiftStatusText, runEnsGiftRegistration } from './ens-name-gift.mjs?v=20261216-ensv2-gift';
 import { SUPPORTER_REWARD, REFERRAL_MIXED_SETTLEMENT_VERSION, isMixedAssetReferral, referralLegAssets,
   campaignAssetBudgets, formatAssetTotals, referralSupporterRewards, referralSupporterCount } from './promotions.mjs';
 import { loadSupporterInventory } from './supporter-inventory.mjs';

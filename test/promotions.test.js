@@ -2410,6 +2410,18 @@ test('ENS name gifts require recipient choice, admin price approval, and verifie
   await f.exec({ action: 'record-ens-commit', campaignId: campaign.id, giftId: award.id,
     wallet: alice.address, txHash: ensCommitHash });
   assert.equal((await f.view()).campaigns[0].giftAwards[0].ensName.status, 'committed');
+  const replacement = '0x' + 'a7'.repeat(32);
+  await assert.rejects(f.exec({ action: 'prepare-ens-commit', campaignId: campaign.id, giftId: award.id, wallet: alice.address,
+    commitment: replacement }), /still in progress from another browser/);
+  commitState = 'retired';
+  await f.exec({ action: 'prepare-ens-commit', campaignId: campaign.id, giftId: award.id, wallet: alice.address,
+    commitment: replacement });
+  const replaced = (await f.view()).campaigns[0].giftAwards[0].ensName;
+  assert.deepEqual([replaced.status, replaced.commitment, replaced.commitTxHash, replaced.history.at(-1).reason],
+    ['prepared', replacement, undefined, 'ENS retired the controller this commitment was made for'],
+    'a plan made for the retired ENSv1 controller is replaced in one command');
+  await f.exec({ action: 'record-ens-commit', campaignId: campaign.id, giftId: award.id,
+    wallet: alice.address, txHash: ensCommitHash });
   commitState = 'expired';
   await f.exec({ action: 'reset-ens-commit', campaignId: campaign.id, giftId: award.id, wallet: alice.address });
   assert.equal((await f.view()).campaigns[0].giftAwards[0].ensName.status, 'approved');

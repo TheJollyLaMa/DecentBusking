@@ -412,25 +412,34 @@ Profile → **For you**. Awarded ENS cards stay there until the name is delivere
 Profile → **🏅 Campaign history**, which keeps the renewal instructions.
 The admin reviews the chosen wallet/name; approval
 rechecks availability, the one-year registrar price and the published cap.
-**🪪 Register name** uses the official ENSv1 ETH Registrar Controller on
-mainnet: the admin confirms a commit transaction, waits through ENS's
-anti-front-running delay, then confirms registration. The app records the
-commitment without claiming the name is reserved; availability can still change
-before registration. It records the registration
-receipt only after two confirmations and verifies the registrar owner, public
-resolver and address record all point to the recipient. The ENS commit secret
-stays in the admin browser's local storage and is never written to the public
-IPFS campaign ledger. If registration cannot be reconciled, stop and inspect
-wallet history before retrying.
+**🪪 Register name** uses the ENSv2 `ETHRegistrar` on mainnet (ENSv2 retired
+the ENSv1 controller, so old ENSv1 commits can no longer register). ENSv2
+prices names in USDC. One press runs up to four wallet prompts, each labelled
+"Transaction k of N": the commit; an ETH → USDC swap on Uniswap (exact USDC
+out, at most 1% above the Uniswap quote and never above the approved ETH cap,
+unused ETH refunded) when the admin wallet holds too little USDC; an approval for exactly the price; and,
+after ENS's 60-second anti-front-running delay, the registration. The app
+records the commitment without claiming the name is reserved; availability can
+still change before registration. It records the registration receipt only
+after two confirmations and verifies the `NameRegistered` event, the ENSv2
+registry owner and the one-year expiry. ENSv2 registers without a resolver or
+address record. The ENS commit secret stays in the admin browser's local
+storage and is never written to the public IPFS campaign ledger. A plan made
+for the retired ENSv1 controller, never broadcast, or past ENS's 24-hour
+commitment limit is replaced automatically by the next press; a plan that is
+still active in another browser must finish there. If registration cannot be
+reconciled, stop and inspect wallet history before retrying.
 
 The name is registered directly to the recipient wallet, not to the admin or a
-community wrapper. After delivery, the recipient can set it as a primary name
-at [app.ens.domains](https://app.ens.domains) (separate mainnet transaction),
-and must renew it yearly. The profile card explains the expiry date, renewal
-path and 90-day ENS grace period. DecentBusking cannot recover a lost wallet or
-an expired name. This is the explicitly approved Ethereum-mainnet exception
-for `.eth` gifts; campaign payouts remain on Base. Controller and resolver
-addresses are taken from the [official ENS deployment list](https://docs.ens.domains/learn/deployments).
+community wrapper. After delivery, the recipient opens it at
+[app.ens.domains](https://app.ens.domains), points it to their wallet and sets
+it as their primary name (small mainnet transactions they pay for), and must
+renew it yearly. The profile card explains the expiry date, renewal path and
+28-day ENSv2 grace period. DecentBusking cannot recover a lost wallet or an
+expired name. This is the explicitly approved Ethereum-mainnet exception for
+`.eth` gifts; campaign payouts remain on Base. Registrar addresses are taken
+from the [official ENS deployment list](https://docs.ens.domains/learn/deployments);
+published campaign terms written before ENSv2 still mention the address record.
 
 Once the campaign fills or its claims close, and every claim has been reviewed,
 the admin presses **🎁 Award** on the campaign bar. That signed `award-gifts`

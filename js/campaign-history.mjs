@@ -1,7 +1,7 @@
 // Participant campaign lifecycle: what stays in For You, and the permanent 🏅 Campaign history on Profile.
 // Built only from the public /api/promotions state.
 import { campaignAsset, formatAssetUnits, CAMPAIGN_GIFT_ICONS, isMixedAssetReferral, referralLegAsset, participantMoneyText } from './promotions.mjs?v=20261211-ens-name-gift';
-import { ensGiftInstructions } from './ens-name-gift.mjs?v=20261211-ens-name-gift';
+import { ensGiftInstructions } from './ens-name-gift.mjs?v=20261216-ensv2-gift';
 
 export const CELEBRATE_MS = 7 * 86400000;
 const OPEN = ['submitted', 'needs-evidence', 'approved', 'payment-pending'];

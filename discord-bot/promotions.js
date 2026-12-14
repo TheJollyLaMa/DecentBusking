@@ -2058,6 +2058,23 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
         const ensAwardFor = recipient => directEns
           ? (next.ensGifts || []).find(gift => gift.id === command.giftId && gift.wallet === recipient)
           : ensGiftAward(campaign, command.giftId, recipient);
+        // Returns a prepared or committed plan to approved once mainnet shows its commitment can never register:
+        // made for the retired ENSv1 controller, never broadcast, or past the registrar's maximum commitment age.
+        const voidEnsPlan = async (ens, refusal) => {
+          if (typeof ensGiftCommitStatus !== 'function') throw new Error('ENS commit cannot be safely reset');
+          const status = await ensGiftCommitStatus(ens.commitment);
+          if (status !== 'retired' && !(ens.status === 'prepared' && status === 'missing') &&
+              !(ens.status === 'committed' && status === 'expired')) throw new Error(refusal);
+          ens.history.push({ at, reviewer: owner, action: 'reset-commit', reason: {
+            retired: 'ENS retired the controller this commitment was made for',
+            missing: 'Mainnet confirms no commitment was broadcast',
+            expired: 'ENS commitment exceeded its on-chain maximum age',
+          }[status] });
+          for (const key of ['commitment', 'preparedAt', 'commitTxHash', 'commitBlockNumber', 'commitBlockHash', 'committedAt']) {
+            delete ens[key];
+          }
+          ens.status = 'approved';
+        };
         const adminActions = ['save', 'run', 'amend', 'expand-canopy-referral', 'rename-campaign', 'curate-referrer', 'correct-inviter', 'status', 'review', 'correct-attribution', 'prepare-payment', 'release-payment-preparation',
           'reconcile', 'reconcile-funding-leg', 'preview-discord', 'send-discord', 'reconcile-discord',
           'award-gifts', 'prepare-gift', 'reconcile-gift', 'release-gift-preparation',
@@ -3058,11 +3075,14 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
         } else if (command.action === 'prepare-ens-commit') {
           const award = ensAwardFor(lower(command.wallet));
           const ens = award?.ensName;
-          if (!ens || !['approved', 'prepared'].includes(ens.status) ||
-              ens.status === 'prepared' && ens.commitment !== command.commitment ||
-              !/^0x[0-9a-f]{64}$/i.test(command.commitment || '')) {
+          if (!ens || !ENS_REGISTERING.includes(ens.status) || !/^0x[0-9a-f]{64}$/i.test(command.commitment || '')) {
             throw new Error('ENS registration is not approved or the commitment is invalid');
           }
+          // A new plan replaces one only when the replaced commitment can never register.
+          if (ens.status !== 'approved' && ens.commitment !== command.commitment.toLowerCase()) {
+            await voidEnsPlan(ens, 'This ENS registration is still in progress from another browser; finish it there, or press again once its commit expires');
+          }
+          if (ens.status === 'committed') throw new Error('ENS registration is already committed');
           Object.assign(ens, { status: 'prepared', commitment: command.commitment.toLowerCase(), preparedAt: at });
           if (campaign) campaign.updatedAt = at;
         } else if (command.action === 'record-ens-commit') {
@@ -3074,16 +3094,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           if (!ens || !['prepared', 'committed'].includes(ens.status) || typeof ensGiftCommitStatus !== 'function') {
             throw new Error('ENS commit cannot be safely reset');
           }
-          const status = await ensGiftCommitStatus(ens.commitment);
-          if (ens.status === 'prepared' && status !== 'missing' || ens.status === 'committed' && status !== 'expired') {
-            throw new Error('Only an unbroadcast commitment or an expired ENS commit can be reset; reconcile any registration first');
-          }
-          ens.history.push({ at, reviewer: owner, action: 'reset-commit',
-            reason: status === 'missing' ? 'Mainnet confirms no commitment was broadcast' : 'ENS commitment exceeded its on-chain maximum age' });
-          for (const key of ['commitment', 'preparedAt', 'commitTxHash', 'commitBlockNumber', 'commitBlockHash', 'committedAt']) {
-            delete ens[key];
-          }
-          ens.status = 'approved';
+          await voidEnsPlan(ens, 'Only an unbroadcast commitment or an expired ENS commit can be reset; reconcile any registration first');
           if (campaign) campaign.updatedAt = at;
         } else if (command.action === 'record-ens-registration') {
           if (!await recordEnsRegistration(ensAwardFor(lower(command.wallet)), command.txHash)) return view();
