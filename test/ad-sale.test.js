@@ -72,3 +72,45 @@ test('the owner mint takes two confirmations and a retry never registers or mint
   result.done();
   assert.equal(store.size, 0);
 });
+
+test('For You shows each collaborator their own share and withdraws only theirs', async () => {
+  const { readCollabClaims, withdrawCollabShare, renderCollabClaimCard, usdcText } = await import('../js/ad-sale-claims.mjs');
+  const { POOLED_SALE } = await import('../js/ad-sale.mjs');
+  const USDC = POOLED_SALE.usdc, SPLIT = `0x${'5'.repeat(40)}`, PLAIN = `0x${'7'.repeat(40)}`, NFT = `0x${'8'.repeat(40)}`;
+  const state = { ready: 15_000_000n, released: [] };
+  class Contract {
+    constructor(address) { this.address = address; }
+    async saleCount() { return 3n; }
+    async getSale(id) {
+      return [{ proceeds: PLAIN, collection: NFT, tokenId: 1n, payToken: USDC, remaining: 1n, open: true, unitPrice: 1n },
+        { proceeds: SPLIT, collection: NFT, tokenId: 250n, payToken: USDC, remaining: 4441n, open: true, unitPrice: 10_000_000n },
+        { proceeds: SPLIT, collection: NFT, tokenId: 251n, payToken: USDC, remaining: 0n, open: false, unitPrice: 1n }][id];
+    }
+    async shareBps(account) { if (this.address === PLAIN) throw new Error('not a contract'); return account === A ? 5000 : 0; }
+    async releasable() { return state.ready; }
+    async released() { return 30_000_000n; }
+    async uri() { return 'ipfs://meta'; }
+    async release(token, account) { state.released.push([token, account]); state.ready = 0n; return { wait: async () => ({ status: 1, hash: '0xclaim' }) }; }
+  }
+  const ethers = { Contract };
+  const claims = await readCollabClaims({ ethers, provider: {}, wallet: A, fetchName: async () => 'Canopy invite' });
+  assert.deepEqual(claims.map(c => [c.saleId, c.name, c.bps, c.ready, c.withdrawn]), [['2', 'Canopy invite', 5000, 15_000_000n, 30_000_000n]],
+    'one card per collaboration wallet; a sale paying a plain address is skipped');
+  assert.deepEqual(await readCollabClaims({ ethers, provider: {}, wallet: B }), [], 'someone without a share sees nothing');
+  assert.deepEqual([usdcText(15_000_000n), usdcText(2_500_000n), usdcText(0n)], ['15', '2.50', '0']);
+
+  const node = tag => ({ tag, children: [], dataset: {}, listeners: {}, append(...items) { this.children.push(...items); },
+    setAttribute() {}, addEventListener(name, run) { this.listeners[name] = run; }, dispatchEvent() {} });
+  const walk = n => [n, ...(n.children || []).flatMap(walk)];
+  const card = renderCollabClaimCard(claims[0], { doc: { createElement: node },
+    onWithdraw: claim => withdrawCollabShare({ ethers, signer: {}, claim, wallet: A }) });
+  const nodes = walk(card), button = nodes.find(n => n.tag === 'button');
+  assert.equal(button.textContent, '⬇ Withdraw 15 USDC');
+  assert.ok(nodes.some(n => n.textContent === '50% yours'));
+  assert.match(nodes.find(n => n.tag === 'a').href, /chainId=8453&contract=0x8{40}&tokenId=251$/);
+  await button.listeners.click();
+  assert.deepEqual(state.released, [[USDC, A]], 'the withdrawal pays this wallet only');
+  assert.ok(nodes.some(n => n.textContent === '✅ 15 USDC sent to your wallet'));
+  assert.equal(button.hidden, true);
+  await assert.rejects(withdrawCollabShare({ ethers, signer: {}, claim: claims[0], wallet: A }), /Nothing to withdraw/);
+});

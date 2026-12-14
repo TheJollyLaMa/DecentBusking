@@ -41,6 +41,10 @@ their shares. Sale income and the 10% resale royalty collect in one shared walle
 withdraws their own share whenever they like, without affecting anyone else. Buyers get a collectible edition with
 permission to display and promote the ad, not copyright or a share of income.
 
+After the mint, the pool is on sale in DecentMarket (the token button on the playing ad opens it). Each
+collaborator sees a 🪙 card in **Profile → ✨ For you** with their share ready to withdraw, what they have
+withdrawn so far and how many editions are left. **⬇ Withdraw** sends only their own share, with one confirmation.
+
 Turn **Sell editions together** off to mint a single edition to yourself, as before. The figures are signed with
 the submission. In the Admin panel mint queue the owner sees them and confirms twice: once to mint the editions,
 once to open the sale. A retry never mints twice.
