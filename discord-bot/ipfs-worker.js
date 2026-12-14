@@ -10,6 +10,7 @@ import { buildAdStudioAdminMessage } from './ad-studio.js';
 import { MAX_READING_BYTES } from '../js/ad-voice-guide.mjs';
 import { normalizeAdCredits } from '../js/ad-credits.mjs';
 import { normalizeAdLinks } from '../js/ad-links.mjs';
+import { normalizeAdSale } from '../js/ad-sale.mjs';
 import { readFile } from 'node:fs/promises';
 import { finished, pipeline } from 'node:stream/promises';
 import { createRepeatLog } from './repeat-log.js';
@@ -212,7 +213,8 @@ export function createMintTransactionVerifier({ rpcUrl, contractAddress, contrac
   const owner = ownerWallet.toLowerCase();
   const iface = new Interface(MINT_EVENT_ABI);
 
-  return async function verifyMint({ tokenId, txHash }) {
+  // `allowMany` is for a pooled DVert mint, which sends editions to each collaborator and the sale pool in one transaction.
+  return async function verifyMint({ tokenId, txHash, allowMany = false }) {
     const [transaction, receipt] = await Promise.all([
       rpcProvider.getTransaction(txHash),
       rpcProvider.getTransactionReceipt(txHash),
@@ -234,8 +236,8 @@ export function createMintTransactionVerifier({ rpcUrl, contractAddress, contrac
         if (error.message.includes('configured owner')) throw error;
       }
     }
-    if (matches.length !== 1) throw new Error('Mint transaction does not contain exactly one claimed EditionMinted event');
-    return matches[0];
+    if (allowMany ? !matches.length : matches.length !== 1) throw new Error('Mint transaction does not contain exactly one claimed EditionMinted event');
+    return allowMany ? { ...matches[0], editions: matches } : matches[0];
   };
 }
 
@@ -1921,6 +1923,15 @@ export function createWorkerRequestHandler({
         const adCredits = body.adCredits !== undefined ? normalizeAdCredits(body.adCredits) : undefined;
         const adLinks = body.adLinks !== undefined ? normalizeAdLinks(body.adLinks) : undefined;
         if (adLinks && !isDevertAd) throw new Error('Ad website links require a DVert submission');
+        const adSale = body.adSale !== undefined ? normalizeAdSale(body.adSale) : undefined;
+        if (adSale) {
+          // Sale shares belong only to the people credited on this ad, at the wallets they were credited with.
+          const credited = new Set((adCredits?.collaborators || []).map(person => (person.wallet || '').toLowerCase()).filter(Boolean));
+          if (!isDevertAd || !adCredits) throw new Error('A pooled sale requires a DVert submission with collaborator credits');
+          if (adSale.shares.some(share => !credited.has(share.wallet.toLowerCase()))) {
+            throw new Error('Every sale share must belong to a credited collaborator wallet');
+          }
+        }
         if (adCredits) {
           if (!isDevertAd) throw new Error('Collaborative ad credits require a DVert submission');
           for (const person of adCredits.collaborators) {
@@ -1936,7 +1947,8 @@ export function createWorkerRequestHandler({
         try {
           const track = await onMediaSubmission({ address, title: title.trim(), artist: artist.trim(), ipfsCid,
             mediaType, filename, recipient, artworkCid: artworkCid ? normalizeMediaCid(artworkCid) : '', tipWallet, parentTokenId,
-            isDevertAd, creatorSplits, ...(adCredits ? { adCredits } : {}), ...(adLinks ? { adLinks } : {}) });
+            isDevertAd, creatorSplits, ...(adCredits ? { adCredits } : {}), ...(adLinks ? { adLinks } : {}),
+            ...(adSale ? { adSale } : {}) });
           sendJson(response, 200, { trackId: track.trackId, status: track.mintStatus }, corsOrigin);
         } catch (error) {
           consumedSignatures.delete(signature);
@@ -1952,7 +1964,7 @@ export function createWorkerRequestHandler({
         if (!trackId || !/^\d+$/.test(String(tokenId)) || !/^0x[0-9a-fA-F]{64}$/.test(String(txHash))) {
           throw new Error('Invalid mint completion payload');
         }
-        const verified = await verifyMintTransaction({ tokenId: String(tokenId), txHash });
+        const verified = await verifyMintTransaction({ tokenId: String(tokenId), txHash, allowMany: true });
         await onMintComplete({ trackId, tokenId: String(tokenId), txHash, recipient: verified.recipient,
           contractAddress: verified.contractAddress });
         sendJson(response, 200, { ok: true }, corsOrigin);

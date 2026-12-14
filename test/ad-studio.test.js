@@ -222,6 +222,19 @@ test('signed collaborator credits survive submission, the admin queue and both m
   assert.deepEqual(record.adCredits, adCredits);
   assert.deepEqual(record.adLinks, adLinks);
   assert.throws(() => store.submitMediaTrack({ ...payload, adLinks: [] }), /different website links/);
+  // Sale figures are signed with the submission and shares may only go to credited collaborator wallets.
+  const people = adCredits.collaborators.filter(person => person.wallet);
+  const adSale = { supply: 8888, pool: 4444, priceUsdc: '10', shares: people.map(person => ({ name: person.name, wallet: person.wallet, bps: 10000 / people.length })) };
+  const salePayload = { ...payload, issuedAt: new Date(Date.now() + 1000).toISOString(), ipfsCid: 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi', adSale };
+  assert.equal(buildSubmissionAuthorizationMessage(salePayload), serverMessage(salePayload));
+  const saleSignature = await owner.signMessage(buildSubmissionAuthorizationMessage(salePayload));
+  assert.notEqual((await send({ ...salePayload, signature: saleSignature, adSale: { ...adSale, priceUsdc: '1' } })).status, 200, 'changed figures break the signature');
+  const stranger = { ...salePayload, adSale: { ...adSale, shares: [{ name: 'Stranger', wallet: `0x${'9'.repeat(40)}`, bps: 10000 }] } };
+  const refused = await send({ ...stranger, signature: await owner.signMessage(buildSubmissionAuthorizationMessage(stranger)) });
+  assert.match((await refused.json()).error, /credited collaborator wallet/);
+  assert.equal((await send({ ...salePayload, signature: saleSignature })).status, 200);
+  const saleRecord = store.getMintRequests().find(track => track.adSale);
+  assert.deepEqual(saleRecord.adSale, adSale);
   assert.throws(() => store.submitMediaTrack({ ...payload, adCredits: { ...adCredits, rolling: false } }), /different collaborator credits/);
   const worker = fs.readFileSync(join(__dirname, '../discord-bot/index.js'), 'utf8');
   const start = worker.indexOf('      const mintRequests = (await getVerifiedMintRequests())');
@@ -231,10 +244,15 @@ test('signed collaborator credits survive submission, the admin queue and both m
   assert.deepEqual(JSON.parse(JSON.stringify(queue[0].adCredits)), adCredits);
   assert.deepEqual(buildTrackMetadata(queue[0], owner.address).adCredits, adCredits);
   assert.deepEqual(buildTrackMetadata(queue[0], owner.address).adLinks, adLinks);
+  const saleQueue = await vm.runInNewContext(`(async () => { ${mapping} return mintRequests; })()`, {
+    getVerifiedMintRequests: async () => [saleRecord], mediaTypeFor: () => 'video/mp4' });
+  assert.deepEqual(JSON.parse(JSON.stringify(saleQueue[0].adSale)), adSale, 'the owner mint queue receives the figures');
   const admin = fs.readFileSync(join(__dirname, '../js/admin.js'), 'utf8');
   const metadataStart = admin.indexOf('    const metadata = {');
   const metadataCode = admin.slice(metadataStart, admin.indexOf('    const metadataFile', metadataStart));
-  const browserMetadata = vm.runInNewContext(`${metadataCode}\nmetadata`, { track: queue[0], image: null, _adminAddress: owner.address });
+  const browserMetadata = vm.runInNewContext(`${metadataCode}\nmetadata`, { track: queue[0], image: null, _adminAddress: owner.address,
+    extra: { adSale: { split: '0xSplit' } } });
+  assert.equal(browserMetadata.adSale.split, '0xSplit', 'a pooled mint records its sale and collaboration wallet in the metadata');
   assert.deepEqual(JSON.parse(JSON.stringify(browserMetadata.adCredits)), adCredits);
   assert.deepEqual(JSON.parse(JSON.stringify(browserMetadata.adLinks)), adLinks);
   assert.deepEqual(JSON.parse(JSON.stringify(browserMetadata.creatorSplits)), [{ wallet: owner.address, shareBps: 10000 }],

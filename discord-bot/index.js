@@ -3,6 +3,7 @@ import { createCommunityReminder, deserializeCommunityReminders } from './commun
 import { collectPosterDigest, createCommunityPoster, posterWeek } from './community-poster.js';
 import { createAdStudio } from './ad-studio.js';
 import { setAdIpfsGateways } from './ad-render.js';
+import { mintedMatchesSale } from '../js/ad-sale.mjs';
 import { createLiveBookings } from './live-bookings.js';
 import { createWatchPartyBookings } from './watch-party-bookings.js';
 import { createWatchPartyVotes } from './watch-party-votes.js';
@@ -1187,10 +1188,15 @@ async function main() {
   const reconcileMint = async ({ trackId, tokenId, txHash }) => {
     const queuedTrack = getPlaylist().find((track) => track.trackId === trackId);
     if (!queuedTrack) throw new Error('No mint queue track has that track ID');
-    const verified = await verifyMintTransaction({ tokenId, txHash });
-    const requestedRecipient = queuedTrack.mintRecipient || config.mintOwnerWallet;
-    if (verified.recipient.toLowerCase() !== requestedRecipient.toLowerCase()) {
-      throw new Error('Mint recipient does not match the requested artist wallet');
+    const verified = await verifyMintTransaction({ tokenId, txHash, allowMany: !!queuedTrack.adSale });
+    if (queuedTrack.adSale) {
+      // A pooled DVert mint must send exactly the agreed editions to each collaborator and the rest to the sale pool.
+      if (!mintedMatchesSale(queuedTrack.adSale, verified.editions)) throw new Error('Minted editions do not match the agreed sale figures');
+    } else {
+      const requestedRecipient = queuedTrack.mintRecipient || config.mintOwnerWallet;
+      if (verified.recipient.toLowerCase() !== requestedRecipient.toLowerCase()) {
+        throw new Error('Mint recipient does not match the requested artist wallet');
+      }
     }
     if (queuedTrack.mintStatus === 'minted') {
       const completedTrack = completeTrackMint(trackId, { tokenId, txHash, contractAddress: verified.contractAddress });
@@ -2738,6 +2744,7 @@ async function main() {
         requestedAt: track.mintRequestedAt,
         ...(track.adCredits ? { adCredits: track.adCredits } : {}),
         ...(track.adLinks ? { adLinks: track.adLinks } : {}),
+        ...(track.adSale ? { adSale: track.adSale } : {}),
         requestType: 'mint',
       }));
       return mintRequests.concat(

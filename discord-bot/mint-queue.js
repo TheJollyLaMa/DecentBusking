@@ -151,6 +151,12 @@ async function main() {
   console.log(`Queue: ${requests.length} request(s) · ${duplicates.length} already minted (skipped) · ${pending.length} to mint`);
   for (const track of duplicates) console.log(`  skip  ${track.title} — already token #${alreadyMinted.get(track.ipfsCid)}`);
   for (const track of pending) console.log(`  mint  ${track.title} → ${track.recipient}`);
+  // A pooled sale mints many editions to several wallets and opens the sale; only the Admin panel does that.
+  const pooled = pending.filter(track => track.adSale);
+  if (pooled.length) {
+    throw new Error(`${pooled.map(track => `"${track.title}"`).join(', ')} ${pooled.length > 1 ? 'have' : 'has'} pooled sale figures. ` +
+      'Mint from the Admin panel mint queue, or rerun with --limit to stop before it.');
+  }
   const balance = await provider.getBalance(wallet.address);
   console.log(`Owner ETH balance on Base: ${Number(balance) / 1e18}`);
   if (!shouldMint) {

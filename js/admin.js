@@ -23,6 +23,8 @@ import { renderWallet } from './wallet-label.mjs';
 import { renderCreatorSplitPie } from './creator-split-pie.mjs?v=20261123-split-admin-pies';
 import { WATCH_PARTY_V2_ESCROW_ABI, validWatchPartyRate } from './watch-party-booking.mjs';
 import { ensureBaseNetwork } from './base-chain.mjs';
+import { describeAdSale } from './ad-sale.mjs';
+import { mintPooledAd } from './ad-sale-mint.mjs';
 
 const ROLE_GRANT_ABI = [
   'function DEFAULT_ADMIN_ROLE() view returns (bytes32)',
@@ -770,6 +772,7 @@ function _setRadioScheduleStatus(message, isError = false) {
           <span>${track.isDevertAd === true ? 'Ad' : 'Song'} · ${track.mediaType === 'video/mp4' ? 'Video' : 'Audio'}</span>
           <span>by ${_esc(track.uploader)} · ${_esc(track.requestedAt ? new Date(track.requestedAt).toLocaleString() : '')}</span>
           <span>${_esc(track.recipient)}</span>
+          ${track.adSale ? `<span class="admin-ad-sale">🪙 ${_esc(describeAdSale(track.adSale))} Two confirmations.</span>` : ''}
           ${track.creatorSplits ? `<span>DJuke creator shares: ${track.creatorSplits.map(entry => `${_esc(entry.wallet)} · ${_esc(entry.shareBps / 100)}%`).join(' / ')}</span>` : ''}
           <a href="${_esc(_gatewayUrl(track.ipfsCid))}" target="_blank" rel="noopener noreferrer">Open ${track.mediaType === 'video/mp4' ? 'video' : 'audio'}</a>
           ${batchMintEnabled ? '<span class="admin-artwork-status" role="status">Queued artwork will be used; requests without artwork will mint without an image.</span>' : `
@@ -855,7 +858,8 @@ function _setRadioScheduleStatus(message, isError = false) {
     let failureMessage = '';
     try {
       const selectedTracks = indices.map(index => ({ index, track: _mintQueue[index] })).filter(entry => entry.track);
-      const hasSpecialRequests = selectedTracks.some(entry => entry.track.requestType !== 'mint');
+      // A pooled DVert sale mints many editions to several wallets, so it never joins a one-edition batch.
+      const hasSpecialRequests = selectedTracks.some(entry => entry.track.requestType !== 'mint' || entry.track.adSale);
       if (!hasSpecialRequests && window.DecentConfig?.nftBatchMintEnabled === true) {
         const batches = splitMintBatches(indices);
         for (let index = 0; index < batches.length; index++) {
@@ -889,7 +893,7 @@ function _setRadioScheduleStatus(message, isError = false) {
     }
   }
 
-  async function _prepareQueuedTrack(track, index, { batch = false } = {}) {
+  async function _prepareQueuedTrack(track, index, { batch = false, extra = {} } = {}) {
     const cfg = window.DecentConfig || {};
     const artwork = _mintQueueEl?.querySelector(`.admin-artwork[data-index="${index}"]`)?.files?.[0];
     const upload = createBrowserIpfsUploader({
@@ -923,6 +927,7 @@ function _setRadioScheduleStatus(message, isError = false) {
       ...(track.creatorSplits ? { creatorSplits: track.creatorSplits } : {}),
       ...(track.adCredits ? { adCredits: track.adCredits } : {}),
       ...(track.adLinks ? { adLinks: track.adLinks } : {}),
+      ...extra,
       ...(image ? { image } : {}),
       artist: track.recipient,
       creator: track.recipient,
@@ -942,7 +947,28 @@ function _setRadioScheduleStatus(message, isError = false) {
     return { metadata, metadataUrl };
   }
 
+  async function _mintPooledAd(track, index) {
+    const cfg = window.DecentConfig || {};
+    let metadata;
+    const minted = await mintPooledAd({ ethers, signer: _adminSigner, admin: _adminAddress, nftAddress: cfg.contractAddress, track,
+      say: _setMintStatus, uploadMetadata: async extra => {
+        const prepared = await _prepareQueuedTrack(track, index, { extra });
+        metadata = prepared.metadata;
+        return prepared.metadataUrl;
+      } });
+    try {
+      await reportMintCompletion({ serviceUrl: cfg.ipfsUploadServiceUrl, trackId: track.trackId, tokenId: minted.tokenId, txHash: minted.txHash });
+      minted.done();
+      if (metadata) addNFTToSpace({ tokenId: Number(minted.tokenId), contractAddress: cfg.contractAddress,
+        chainId: cfg.chainId, metadataUri: minted.metadataUrl, ...metadata });
+    } catch (err) {
+      throw new Error(`Token #${minted.tokenId} is minted and on sale, but Discord sync failed. Press mint again to retry the sync; ` +
+        `nothing will be minted twice. ${err.message}`);
+    }
+  }
+
   async function _mintQueuedTrack(track, index) {
+    if (track.adSale) return _mintPooledAd(track, index);
     const cfg = window.DecentConfig || {};
     const { metadata, metadataUrl } = await _prepareQueuedTrack(track, index);
     const contract = new ethers.Contract(cfg.contractAddress, ROLE_GRANT_ABI, _adminSigner);

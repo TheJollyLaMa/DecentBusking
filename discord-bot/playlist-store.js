@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { isEligibleRadioMusic } from '../js/radio-playlists.mjs';
 import { normalizeAdCredits } from '../js/ad-credits.mjs';
 import { normalizeAdLinks } from '../js/ad-links.mjs';
+import { normalizeAdSale } from '../js/ad-sale.mjs';
 import { recordingDurationProof, recordingSampleRangeProof, recordingMediaIdentity, recordingDurationReason,
   expectedRecordingMs, radioCompletionDiagnostics } from '../js/radio-duration.mjs';
 import { currentPayrollPeriod, newYorkDay, payrollPeriodFromKey, payrollPeriods } from '../js/payroll-week.mjs';
@@ -231,7 +232,11 @@ export async function submitReleaseBatch(tracks, actor) {
   return results;
 }
 
-export function submitMediaTrack({ address, title, artist, ipfsCid, mediaType, filename, recipient, artworkCid, tipWallet, parentTokenId, isDevertAd = false, creatorSplits, adCredits, adLinks }) {
+export function submitMediaTrack({ address, title, artist, ipfsCid, mediaType, filename, recipient, artworkCid, tipWallet, parentTokenId, isDevertAd = false, creatorSplits, adCredits, adLinks, adSale }) {
+  if (adSale !== undefined) {
+    if (!isDevertAd) throw new Error('A pooled sale requires a DVert submission');
+    adSale = normalizeAdSale(adSale);
+  }
   if (adLinks !== undefined) {
     if (!isDevertAd) throw new Error('Ad website links require a DVert submission');
     adLinks = normalizeAdLinks(adLinks);
@@ -245,6 +250,12 @@ export function submitMediaTrack({ address, title, artist, ipfsCid, mediaType, f
   if (existing) {
     if (JSON.stringify(existing.adLinks || []) !== JSON.stringify(adLinks || [])) {
       throw new Error('This advert already has different website links. Ask the owner to review it; the saved links were not changed.');
+    }
+    if (JSON.stringify(existing.adSale || null) !== JSON.stringify(adSale || null)) {
+      if (existing.mintStatus !== 'requested') throw new Error('This advert is already minted; its sale figures cannot change here.');
+      // Until the owner mints, the latest submitted figures stand.
+      if (adSale) existing.adSale = adSale; else delete existing.adSale;
+      savePlaylist();
     }
     if (adCredits && JSON.stringify(existing.adCredits) !== JSON.stringify(adCredits)) {
       throw new Error('This advert already has different collaborator credits. Ask the owner to review it; existing credits were not changed.');
@@ -262,6 +273,7 @@ export function submitMediaTrack({ address, title, artist, ipfsCid, mediaType, f
     tipWallet: tipWallet || recipient, parentTokenId, isDevertAd, ...(creatorSplits ? { creatorSplits } : {}),
     ...(adCredits ? { adCredits } : {}),
     ...(adLinks ? { adLinks } : {}),
+    ...(adSale ? { adSale } : {}),
     mintStatus: 'requested', mintRecipient: recipient, mintRequestedAt: new Date().toISOString() });
   return _playlist.find(track => track.trackId === trackId);
 }

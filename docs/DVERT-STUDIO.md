@@ -21,11 +21,29 @@ finished steps ✓ and glows on the next one.
 | 4 | 🗺️ **Storyboard** | ✨ Draft beats from the prompt, edit the lines, voice them | Every line has a take | Scenes, Preview |
 | 5 | 🎨 **Scenes & motion** | Put a picture or recording on each beat. Tick 🖥 on screen recordings. Optionally film a moving backdrop. | A scene or backdrop exists | — |
 | 6 | 🎞️ **Preview & render** | ① Hear one beat in the locked voice → ② voice the rest and render. Watch it, write notes, render again. | There is a current cut | Mint queue |
-| 7 | 🪙 **Mint queue** | Submit the cut you like | The cut is waiting in the owner mint queue | — |
+| 7 | 🪙 **Mint queue** | Set the editions and sale, then submit the cut you like | The cut is waiting in the owner mint queue | — |
 
 Nothing is minted from the Studio. Submitting sends the cut, with every contributor's
 files and credits, to the owner mint queue for approval. Ads are minted on Base only.
 DBusker can explain any step, but DBusker does not spend credits, submit or mint.
+
+## Editions and sale (step 7)
+
+Each ad chooses its own figures under **🪙 Editions & sale**:
+
+- **Total editions**: how many copies of the token exist.
+- **For sale together**: how many go into one shared pool. It follows half of the total until you edit it.
+- **Price each (USDC)**: the price of one edition from the pool, on Base.
+- **Shares**: each credited person with a Base wallet in People gets a share; they start even and must add up to 100%.
+
+The line under the fields says exactly what will happen. The editions not for sale go to the collaborators by
+their shares. Sale income and the 10% resale royalty collect in one shared wallet for this ad; each collaborator
+withdraws their own share whenever they like, without affecting anyone else. Buyers get a collectible edition with
+permission to display and promote the ad, not copyright or a share of income.
+
+Turn **Sell editions together** off to mint a single edition to yourself, as before. The figures are signed with
+the submission. In the Admin panel mint queue the owner sees them and confirms twice: once to mint the editions,
+once to open the sale. A retry never mints twice.
 
 ## Project art (step 2), in order
 
@@ -124,7 +142,7 @@ Billing). API credits are separate from Runway app credits. Then press the same 
 - [ ] Moving backdrop: ordered seeds, cost preview, film, re-film one move, stitched video
 - [ ] Preview & render: quick cut, preview, notes, final render, earlier cuts and restore
 - [ ] Credits: editable title-card credits, style, AI tools actually used
-- [ ] Mint queue: submit the current or a restored cut; upload a finished MP4
+- [ ] Mint queue: per-ad editions, pool, price and shares; submit the current or a restored cut; upload a finished MP4
 
 ## Hangups from the first ad and how the Studio handles them now
 

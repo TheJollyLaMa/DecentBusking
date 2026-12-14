@@ -1416,6 +1416,8 @@ The site's briefcase supports audio/MP4 file uploads up to 50 MB, or an existing
 
 Site submissions join the existing private owner mint queue. They remain outside radio rotation and new-upload previews until the owner mints and the verified transaction is reconciled. The owner Admin panel and CLI preserve video type, artwork, tip wallet, and parent-token lineage in NFT metadata. Neither a submission nor an upload sends a blockchain transaction. Redeploy the Render bot/worker and publish the static frontend together to enable these routes; no new environment variables are required.
 
+A DVert submission may carry signed sale figures (`adSale`: total editions, pool size, USDC price and collaborator shares; see `js/ad-sale.mjs`). Shares may only go to credited collaborator wallets. The Admin panel then mints with two confirmations (`js/ad-sale-mint.mjs`): a DecentNFT multicall registers the capped token with the collaboration wallet as its 10% royalty receiver and mints the kept editions and the pool; a DecentPooledSale multicall creates the wallet and opens the sale. `/api/mint-complete` accepts that mint only if its editions match the figures exactly. The CLI `mint-queue.js` refuses these items.
+
 Successful Discord media uploads still receive a **Request NFT** button after the
 file is pinned. It embeds the Track ID automatically and opens a private
 wallet/artwork form for the original uploader. A single previously used artist

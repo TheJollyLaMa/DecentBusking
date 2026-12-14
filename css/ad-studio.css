@@ -171,6 +171,12 @@
 .ads-locked { opacity: .45; filter: saturate(.4); }
 .ad-studio .ads-status { position: sticky; bottom: 0; z-index: 1; padding: 10px 18px; background: #1b160cf2; border-top: 1px solid #5a4724; }
 .ad-studio .ads-status:empty { padding: 0 18px; border-top: 0; }
+.ads-sale { margin: 0 0 12px; padding: 12px 14px; border: 1px solid #5a4724; border-radius: 12px; }
+.ads-sale legend { padding: 0 6px; color: #ffe995; font-weight: 700; }
+.ads-sale-fields { display: grid; gap: 10px; margin-top: 10px; }
+.ads-sale-fields input[type="number"], .ads-sale-fields [data-sale-price] { width: 8.5em; }
+.ads-sale-shares { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.ads-sale-shares input { width: 5.5em; }
 .ads-topup { display: inline-block; padding: 3px 10px; border: 1px solid #ffe995; border-radius: 999px; background: #ffe995; color: #1b160c; font-weight: 700; text-decoration: none; }
 .ads-topup:hover, .ads-topup:focus-visible { background: #fff6cf; outline: 2px solid #fff; outline-offset: 2px; }
 .ads-danger { color: #ff9b8a !important; border-color: #ff9b8a !important; }
