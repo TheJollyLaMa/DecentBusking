@@ -2,6 +2,7 @@ import { createRadioAnnouncements, deserializeAnnouncements } from './radio-anno
 import { createCommunityReminder, deserializeCommunityReminders } from './community-reminder.js';
 import { collectPosterDigest, createCommunityPoster, posterWeek } from './community-poster.js';
 import { createAdStudio } from './ad-studio.js';
+import { setAdIpfsGateways } from './ad-render.js';
 import { createLiveBookings } from './live-bookings.js';
 import { createWatchPartyBookings } from './watch-party-bookings.js';
 import { createWatchPartyVotes } from './watch-party-votes.js';
@@ -241,6 +242,7 @@ function discoverDedicatedGateway(config) {
       : Promise.reject(new Error('PINATA_JWT is not configured')))
       .then(gateway => {
         setDedicatedIpfsGateways([gateway]);
+        setAdIpfsGateways([gateway]);
         return gateway;
       })
       .catch(error => {
@@ -2155,6 +2157,8 @@ async function main() {
     editPosted: (date, approved) => communityReminder.editPosted(date, approved) });
   communityPoster.ready.catch(error => console.error('[community-poster] Inbox unavailable:', error.message));
   setInterval(() => { void communityPoster.tick().catch(() => {}); }, 10 * 60_000).unref();
+  // The studio fetches seed images and scenes from IPFS; the account's own gateway avoids public rate limits.
+  void discoverDedicatedGateway(config);
   const adStudio = createAdStudio({ openaiApiKey: process.env.OPENAI_API_KEY || '',
     getTracks: getPlaylist,
     elevenLabsApiKey: process.env.ELEVENLABS_API_KEY || '', runwayApiKey: process.env.RUNWAYML_API_SECRET || '',
