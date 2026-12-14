@@ -16,7 +16,7 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   let voiced = 0, cutAttempts = 0;
   const studio = createAdStudio({ dir, elevenLabsApiKey: 'fixture-only', measure: async () => 3, burnCredits: async () => true,
     render: async opts => {
-      if (++cutAttempts === 1) throw new Error('Temporary preview failure');
+      if (++cutAttempts === 1) throw new Error('Runway credits (212) would dip under the 150-credit reserve');
       assert.equal(opts.scenes.filter(s => s.protectedDemo).length, 6);
       assert.equal(opts.scenes.find(s => s.beat === opts.beats.at(-1).id).cid, opts.demoFrame.cid);
       await fs.writeFile(opts.out, 'fixture');
@@ -179,7 +179,9 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   assert.equal(await page.locator('[data-quick-cut]').isEnabled(), false);
   const sample = page.getByRole('button', { name: /Hear one beat in my locked voice/ });
   await sample.click();
-  await page.locator('[data-status]').filter({ hasText: 'Temporary preview failure' }).waitFor();
+  await page.locator('[data-status]').filter({ hasText: 'would dip under the 150-credit reserve. Nothing was charged' }).waitFor();
+  assert.equal(await page.locator('[data-status] a.ads-topup').getAttribute('href'), 'https://dev.runwayml.com/',
+    'a reserve stop offers the Runway top-up link beside the message');
   assert.equal(voiced, 1);
   assert.equal(await page.locator('[data-quick-cut]').isEnabled(), false);
   await sample.click();
