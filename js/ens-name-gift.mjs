@@ -1,47 +1,77 @@
 // One-year recipient-owned `.eth` names gifted by a campaign or directly by a steward. Registration is the only Ethereum mainnet
-// action in Promotions: payouts stay on Base. Addresses: https://docs.ens.domains/learn/deployments
+// action in Promotions: payouts stay on Base. New names register through the ENSv2 .eth registrar, which is paid in USDC.
+// Addresses: https://docs.ens.domains/learn/deployments
 export const ENS_GIFT_CHAIN_ID = 1;
 export const ENS_GIFT_CHAIN_HEX = '0x1';
 export const ENS_MAINNET = Object.freeze({
+  // ENSv1 still serves existing names and resolvers. Its controller can no longer register; it is read only to
+  // recognise commitments made before ENSv2.
   controller: '0x59e16fccd424cc24e280be16e11bcd56fb0ce547',
   baseRegistrar: '0x57f1887a8bf19b14fc0df6fd9b2acc9af147ea85',
   registry: '0x00000000000c2e074ec69a0dfb2997ba6c7d2e1e',
   nameWrapper: '0xd4416b13d2b3a9abae7acd5d6c2bbdbe25686401',
   publicResolver: '0xf29100983e058b709f3d539b0c765937b804ac15',
+  // ENSv2 .eth registrar and the registry holding the names it registers.
+  registrar: '0xd6d8369e55c94ae8afa714e6cf7ab5be54d5cc81',
+  ethRegistry: '0xf60aba43e1f7f3dab1186ff03b561401c9df85e2',
+});
+// A wallet short of USDC buys only the gap with ETH on the Uniswap v3 USDC/WETH 0.05% pool.
+export const ENS_GIFT_PAYMENT = Object.freeze({
+  usdc: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+  weth: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+  ethUsdFeed: '0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419', // Chainlink ETH/USD, 8 decimals
+  swapRouter: '0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45', // Uniswap SwapRouter02
+  quoter: '0x61ffe014ba17989e743c5f6cb21bf9697530b21e', // Uniswap QuoterV2
+  poolFee: 500,
 });
 export const ENS_GIFT_DURATION_SECONDS = 365 * 24 * 60 * 60;
-export const ENS_GRACE_PERIOD_DAYS = 90;
+export const ENS_GRACE_PERIOD_DAYS = 28;
 // 'declined' is final and only used by DecentCanopy awards, whose recipients may refuse the gift.
 export const ENS_GIFT_STATUSES = Object.freeze(['owed', 'chosen', 'declined', 'approved', 'prepared', 'committed', 'delivered']);
-// Register value headroom over the approved quote; the controller refunds any excess.
+// ETH budgeted over a quoted price when estimating funds; swaps refund whatever they do not use.
 export const ENS_GIFT_PRICE_HEADROOM_PERCENT = 10n;
+export const ENS_GIFT_SWAP_SLIPPAGE_PERCENT = 1n;
 export const ENS_GIFT_COMMIT_BUFFER_SECONDS = 15;
+// ETHRegistrar.MAX_COMMITMENT_AGE; the worker rechecks it on-chain before replacing an expired plan.
+const COMMIT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-const REGISTRATION = 'tuple(string label, address owner, uint256 duration, bytes32 secret, address resolver, bytes[] data, uint8 reverseRecord, bytes32 referrer)';
-export const ENS_CONTROLLER_ABI = Object.freeze([
-  'function available(string label) view returns (bool)',
-  'function rentPrice(string label, uint256 duration) view returns (tuple(uint256 base, uint256 premium))',
-  'function minCommitmentAge() view returns (uint256)',
-  'function maxCommitmentAge() view returns (uint256)',
-  'function commitments(bytes32 commitment) view returns (uint256)',
-  `function makeCommitment(${REGISTRATION} registration) pure returns (bytes32)`,
+const REGISTRATION = ['string', 'address', 'bytes32', 'address', 'address', 'uint64', 'bytes32'];
+export const ENS_REGISTRAR_ABI = Object.freeze([
+  'function isAvailable(string label) view returns (bool)',
+  'function getRegisterPrice(string label, uint64 duration, address paymentToken) view returns (uint256 base, uint256 premium)',
+  'function MIN_COMMITMENT_AGE() view returns (uint64)',
+  'function MAX_COMMITMENT_AGE() view returns (uint64)',
+  'function commitmentAt(bytes32 commitment) view returns (uint64)',
+  'function makeCommitment(string label, address owner, bytes32 secret, address subregistry, address resolver, uint64 duration, bytes32 referrer) pure returns (bytes32)',
   'function commit(bytes32 commitment)',
-  `function register(${REGISTRATION} registration) payable`,
-  'event NameRegistered(string label, bytes32 indexed labelhash, address indexed owner, uint256 baseCost, uint256 premium, uint256 expires, bytes32 referrer)',
+  'function register(string label, address owner, bytes32 secret, address subregistry, address resolver, uint64 duration, address paymentToken, bytes32 referrer) returns (uint256 tokenId)',
+  'event NameRegistered(uint256 indexed tokenId, string label, address owner, address subregistry, address resolver, uint64 duration, address paymentToken, bytes32 indexed referrer, uint256 base, uint256 premium)',
+  'error CommitmentTooNew(bytes32 commitment, uint64 validFrom, uint64 blockTimestamp)',
+  'error CommitmentTooOld(bytes32 commitment, uint64 validTo, uint64 blockTimestamp)',
+  'error DurationTooShort(uint64 duration, uint64 minDuration)',
+  'error InvalidOwner()',
+  'error NameNotAvailable(string label)',
+  'error SafeERC20FailedOperation(address token)',
+  'error UnexpiredCommitmentExists(bytes32 commitment)',
 ]);
-export const ENS_REGISTRY_ABI = Object.freeze([
-  'function owner(bytes32 node) view returns (address)',
-  'function resolver(bytes32 node) view returns (address)',
+// Status 2 is a live registration.
+export const ENS_ETH_REGISTRY_ABI = Object.freeze([
+  'function getState(uint256 anyId) view returns (tuple(uint8 status, uint64 expiry, address latestOwner, uint256 tokenId, uint256 resource))',
 ]);
-export const ENS_BASE_REGISTRAR_ABI = Object.freeze([
-  'function ownerOf(uint256 tokenId) view returns (address)',
-  'function nameExpires(uint256 id) view returns (uint256)',
-]);
-export const ENS_NAME_WRAPPER_ABI = Object.freeze(['function ownerOf(uint256 id) view returns (address)']);
-export const ENS_RESOLVER_ABI = Object.freeze([
-  'function setAddr(bytes32 node, address a)',
-  'function addr(bytes32 node) view returns (address)',
-]);
+export const ENS_CONTROLLER_ABI = Object.freeze(['function commitments(bytes32 commitment) view returns (uint256)']);
+const ERC20_ABI = [
+  'function balanceOf(address owner) view returns (uint256)',
+  'function allowance(address owner, address spender) view returns (uint256)',
+  'function approve(address spender, uint256 amount) returns (bool)',
+];
+const ETH_USD_ABI = ['function latestRoundData() view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)'];
+// QuoterV2 is not a view contract, but read with eth_call it only simulates the swap.
+const QUOTER_ABI = ['function quoteExactOutputSingle(tuple(address tokenIn, address tokenOut, uint256 amount, uint24 fee, uint160 sqrtPriceLimitX96) params) view returns (uint256 amountIn, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate)'];
+const SWAP_ROUTER_ABI = [
+  'function exactOutputSingle(tuple(address tokenIn, address tokenOut, uint24 fee, address recipient, uint256 amountOut, uint256 amountInMaximum, uint160 sqrtPriceLimitX96) params) payable returns (uint256 amountIn)',
+  'function refundETH() payable',
+  'function multicall(uint256 deadline, bytes[] data) payable returns (bytes[] results)',
+];
 
 // ENSIP-15 via the caller's normaliser (ethers.ensNormalize); returns the bare label or throws.
 export function normalizeEnsGiftLabel(input, minLength, normalize) {
@@ -57,16 +87,40 @@ export function normalizeEnsGiftLabel(input, minLength, normalize) {
   return label;
 }
 
+// ENSv2 registers ownership only: no subregistry or resolver. The recipient points the name at their wallet themselves.
 export function ensGiftRegistration(ethers, { label, owner, secret }) {
-  const node = ethers.namehash(`${label}.eth`);
-  const setAddr = new ethers.Interface(ENS_RESOLVER_ABI).encodeFunctionData('setAddr', [node, owner]);
-  return { label, owner, duration: BigInt(ENS_GIFT_DURATION_SECONDS), secret, resolver: ENS_MAINNET.publicResolver,
-    data: [setAddr], reverseRecord: 0, referrer: ethers.ZeroHash };
+  return { label, owner, secret, subregistry: ethers.ZeroAddress, resolver: ethers.ZeroAddress,
+    duration: BigInt(ENS_GIFT_DURATION_SECONDS), referrer: ethers.ZeroHash };
 }
 
-// Matches ETHRegistrarController.makeCommitment: keccak256(abi.encode(registration)).
-export function ensGiftCommitment(ethers, registration) {
-  return ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode([REGISTRATION], [registration]));
+// Matches ETHRegistrar.makeCommitment: keccak256(abi.encode(label, owner, secret, subregistry, resolver, duration, referrer)).
+export function ensGiftCommitment(ethers, r) {
+  return ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(REGISTRATION,
+    [r.label, r.owner, r.secret, r.subregistry, r.resolver, r.duration, r.referrer]));
+}
+
+// The commitment the retired ENSv1 controller expected for the same secret. Plans made for it can never register.
+export function legacyEnsGiftCommitment(ethers, { label, owner, secret }) {
+  const setAddr = new ethers.Interface(['function setAddr(bytes32 node, address a)'])
+    .encodeFunctionData('setAddr', [ethers.namehash(`${label}.eth`), owner]);
+  return ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(
+    ['tuple(string label, address owner, uint256 duration, bytes32 secret, address resolver, bytes[] data, uint8 reverseRecord, bytes32 referrer)'],
+    [{ label, owner, duration: BigInt(ENS_GIFT_DURATION_SECONDS), secret, resolver: ENS_MAINNET.publicResolver,
+      data: [setAddr], reverseRecord: 0, referrer: ethers.ZeroHash }]));
+}
+
+// Wei of ETH worth a USDC amount (6 decimals) at a Chainlink ETH/USD answer (8 decimals), rounded up.
+export function usdcToWei(usdc, ethUsd) {
+  const answer = BigInt(ethUsd);
+  if (answer <= 0n) throw new Error('ETH/USD price is unavailable');
+  return (BigInt(usdc) * 10n ** 20n + answer - 1n) / answer;
+}
+
+export async function ensGiftEthUsd({ ethers, provider }) {
+  const round = await new ethers.Contract(ENS_GIFT_PAYMENT.ethUsdFeed, ETH_USD_ABI, provider).latestRoundData();
+  const answer = BigInt(round.answer ?? round[1]);
+  if (answer <= 0n) throw new Error('ETH/USD price is unavailable');
+  return answer;
 }
 
 // Cap in wei; USD caps convert through an admin-attested ETH/USD quote in micro-USD per ETH.
@@ -100,8 +154,8 @@ export function ensGiftInstructions(ens, { app = 'DecentBusking' } = {}) {
   const expires = ens?.expiresAt ? new Date(ens.expiresAt).toISOString().slice(0, 10) : 'one year after registration';
   return [
     'ENS is the Ethereum Name Service: a readable name like yourname.eth that points to your wallet, so people can pay or find you without copying a long address.',
-    `${ens?.name || 'Your name'} is registered to your wallet on Ethereum mainnet and its address record points to your wallet.`,
-    'To show it in apps, set it as your primary name at app.ens.domains (one small mainnet transaction you pay for).',
+    `${ens?.name || 'Your name'} is registered to your wallet on Ethereum mainnet.`,
+    'To use it, open it at app.ens.domains, point it to your wallet and set it as your primary name (small mainnet transactions you pay for).',
     `It expires ${expires}. Renew any time before then at app.ens.domains; anyone can pay a renewal for you.`,
     `After expiry there is a ${ENS_GRACE_PERIOD_DAYS}-day grace period to renew before the name can be released to anyone. Someone else can pay the renewal without taking ownership.`,
     `${app} does not hold, control or back up this name and cannot recover it if your wallet is lost or the name expires.`,
@@ -120,10 +174,27 @@ export function ensGiftReadProvider(ethers = globalThis.window?.ethers) {
   return readProvider;
 }
 
+// Price in USDC units plus its ETH equivalent at the Chainlink price; a taken name skips the price, which would revert.
 export async function quoteEnsGiftName(label, { ethers = globalThis.window?.ethers, provider = ensGiftReadProvider(ethers) } = {}) {
-  const controller = new ethers.Contract(ENS_MAINNET.controller, ENS_CONTROLLER_ABI, provider);
-  const [available, price] = await Promise.all([controller.available(label), controller.rentPrice(label, ENS_GIFT_DURATION_SECONDS)]);
-  return { available: Boolean(available), baseWei: BigInt(price.base ?? price[0]), premiumWei: BigInt(price.premium ?? price[1]) };
+  const registrar = new ethers.Contract(ENS_MAINNET.registrar, ENS_REGISTRAR_ABI, provider);
+  const [available, ethUsd] = await Promise.all([registrar.isAvailable(label), ensGiftEthUsd({ ethers, provider })]);
+  if (!available) return { available: false, baseUsdc: 0n, premiumUsdc: 0n, ethUsd, baseWei: 0n, premiumWei: 0n };
+  const price = await registrar.getRegisterPrice(label, ENS_GIFT_DURATION_SECONDS, ENS_GIFT_PAYMENT.usdc);
+  const baseUsdc = BigInt(price.base ?? price[0]), premiumUsdc = BigInt(price.premium ?? price[1]);
+  return { available: true, baseUsdc, premiumUsdc, ethUsd, baseWei: usdcToWei(baseUsdc, ethUsd),
+    premiumWei: premiumUsdc ? usdcToWei(premiumUsdc, ethUsd) : 0n };
+}
+
+// 'active' or 'expired' for an ENSv2 commitment, 'retired' for one only the ENSv1 controller holds, otherwise 'missing'.
+export async function ensGiftCommitState(commitment, { ethers = globalThis.window?.ethers, provider = ensGiftReadProvider(ethers) } = {}) {
+  const registrar = new ethers.Contract(ENS_MAINNET.registrar, ENS_REGISTRAR_ABI, provider);
+  const committedAt = BigInt(await registrar.commitmentAt(commitment));
+  if (committedAt) {
+    const [maxAge, block] = await Promise.all([registrar.MAX_COMMITMENT_AGE(), provider.getBlock('latest')]);
+    return BigInt(block.timestamp) >= committedAt + BigInt(maxAge) ? 'expired' : 'active';
+  }
+  const retired = await new ethers.Contract(ENS_MAINNET.controller, ENS_CONTROLLER_ABI, provider).commitments(commitment);
+  return BigInt(retired) ? 'retired' : 'missing';
 }
 
 const formatEth = wei => {
@@ -132,6 +203,10 @@ const formatEth = wei => {
   return `${units / 10n ** 18n}${fraction ? `.${fraction}` : ''} ETH`;
 };
 export const ensGiftEthText = formatEth;
+export function ensGiftUsdcText(units) {
+  const cents = (BigInt(units || 0) + 5000n) / 10000n;
+  return `${cents / 100n}.${String(cents % 100n).padStart(2, '0')} USDC`;
+}
 
 export function renderEnsGiftCard({ campaign, award, gift, app = 'DecentBusking' }) {
   const ens = award.ensName;
@@ -143,7 +218,7 @@ export function renderEnsGiftCard({ campaign, award, gift, app = 'DecentBusking'
       <span>.eth</span>
       <button type="button" data-ens-gift-check>Check</button>
       <button type="submit">${ens.status === 'chosen' ? 'Change name' : 'Choose name'}</button>
-      <p data-ens-gift-quote role="status" aria-live="polite">At least ${gift.minLength} characters. Availability and the one-year price come from the official ENS controller on Ethereum.</p>
+      <p data-ens-gift-quote role="status" aria-live="polite">At least ${gift.minLength} characters. Availability and the one-year price come from the ENS registrar on Ethereum.</p>
     </form>` : '';
   const history = (ens.history || []).filter(h => h.action === 'rejected').slice(-1)[0];
   const rejected = ens.status === 'owed' && history ? `<p class="ens-gift-rejected">Previous choice was not approved: ${escapeHtml(history.reason)}</p>` : '';
@@ -195,7 +270,9 @@ export function prepareEnsGiftPlan({ scope, label, owner, ethers = globalThis.wi
 
 // Upper-bound gas for funding checks; the wallet still estimates the real gas for each transaction.
 export const ENS_GIFT_COMMIT_GAS = 60000n;
-export const ENS_GIFT_REGISTER_GAS = 340000n;
+export const ENS_GIFT_SWAP_GAS = 200000n;
+export const ENS_GIFT_APPROVE_GAS = 70000n;
+export const ENS_GIFT_REGISTER_GAS = 300000n;
 export async function assertEnsGiftMainnetFunds(provider, address, { valueWei, gas, saved = false }) {
   const [balance, fees] = await Promise.all([provider.getBalance(address), provider.getFeeData()]);
   const need = BigInt(valueWei) + BigInt(gas) * BigInt(fees.maxFeePerGas ?? fees.gasPrice ?? 0n);
@@ -212,9 +289,31 @@ const refreshedEns = (result, campaign, award) => {
     .find(a => a.id === award.id && a.wallet === award.wallet)?.ensName;
 };
 
-// Admin flow: commit, wait the controller's minimum commitment age, register, all on mainnet.
+const ENS_ERRORS = Object.freeze({
+  CommitmentTooNew: 'ENS needs the commit to age a little longer; wait a minute and press again',
+  CommitmentTooOld: 'The ENS commit is missing or expired; press again to start a fresh one',
+  NameNotAvailable: 'This name was just registered by someone else; ask the recipient to choose another',
+  UnexpiredCommitmentExists: 'This commit is already on Ethereum; press again to continue',
+  SafeERC20FailedOperation: 'The wallet is short of USDC for the registration; press again to top it up',
+});
+// Human-readable ENS failures; wallet rejections and other errors pass through unchanged.
+function ensGiftError(error, step, ethers) {
+  if (error?.code === 'ACTION_REJECTED') return error;
+  let name = error?.revert?.name;
+  const data = [error?.data, error?.info?.error?.data, error?.error?.data].find(value => typeof value === 'string' && value.length >= 10);
+  if (!name && data) {
+    try { name = new ethers.Interface(ENS_REGISTRAR_ABI).parseError(data)?.name; } catch {}
+  }
+  const reason = `${error?.reason || ''} ${error?.shortMessage || ''}`;
+  const message = ENS_ERRORS[name] || (/exceeds (balance|allowance)/i.test(reason) ? ENS_ERRORS.SafeERC20FailedOperation : '') ||
+    (error?.code === 'CALL_EXCEPTION' ? `Ethereum rejected the ${step}; nothing more was spent. Press again to retry` : '');
+  return message ? new Error(message, { cause: error }) : error;
+}
+
+// Admin flow on mainnet: commit, buy any missing USDC with ETH, approve it, wait out ENS's minimum commitment age, register.
 // `command` signs Promotions commands (Base); `adminAddress` must be the injected admin account.
 // With `proof`, confirmed receipts are relayed unsigned, so the wallet stays on Ethereum until the name is delivered.
+// A plan the registrar can no longer use (ENSv1-era, expired, or missing its secret here) is replaced first with one signature.
 export async function runEnsGiftRegistration({ campaign, award, command, proof, adminAddress, onStatus = () => {},
   ethers = globalThis.window?.ethers, ethereum = globalThis.window?.ethereum,
   storage = globalThis.localStorage }) {
@@ -231,18 +330,27 @@ export async function runEnsGiftRegistration({ campaign, award, command, proof, 
     }
   };
   let current = award.ensName;
-  if (current.status === 'approved') {
+  let journal = ensGiftJournal(scope, award.wallet, storage);
+  const plan = async status => {
     const commitment = prepareEnsGiftPlan({ scope, label: current.label, owner: award.wallet, ethers, storage });
-    onStatus('Recording the registration plan…');
+    onStatus(status);
     const result = await command({ action: 'prepare-ens-commit', ...ref, giftId: award.id,
       wallet: award.wallet, commitment });
     current = refreshedEns(result, campaign, award);
     if (current?.status !== 'prepared') throw new Error('Registration plan was not recorded; refresh and retry');
+    journal = ensGiftJournal(scope, award.wallet, storage);
+  };
+  const secretHere = journal.commitment === current.commitment && /^0x[0-9a-f]{64}$/i.test(journal.secret || '');
+  const unusable = () => !secretHere || !journal.registerTxHash &&
+    (legacyEnsGiftCommitment(ethers, { label: current.label, owner: award.wallet, secret: journal.secret }) === current.commitment ||
+      current.status === 'committed' && Date.now() >= Date.parse(current.committedAt || '') + COMMIT_MAX_AGE_MS);
+  if (current.status === 'approved') await plan('Recording the registration plan…');
+  else if (['prepared', 'committed'].includes(current.status) && unusable()) {
+    await plan('Replacing the unusable registration plan (one signature)…');
   }
-  const journal = ensGiftJournal(scope, award.wallet, storage);
   if (!['prepared', 'committed'].includes(current.status) ||
       journal.commitment !== current.commitment || !/^0x[0-9a-f]{64}$/i.test(journal.secret || '')) {
-    throw new Error('This approved registration has no matching local secret; ask the admin to reset the unbroadcast plan');
+    throw new Error('This approved registration has no matching local secret; refresh and press again');
   }
   if (journal.registerTxHash && current.status === 'committed') {
     const body = { action: 'record-ens-registration', ...ref, giftId: award.id, wallet: award.wallet, txHash: journal.registerTxHash };
@@ -257,6 +365,7 @@ export async function runEnsGiftRegistration({ campaign, award, command, proof, 
   await switchInjectedChain(ENS_GIFT_CHAIN_HEX, ethereum);
   let result;
   let failure;
+  let step = 'price check';
   try {
     const mainnetWallet = async () => {
       const browser = new ethers.BrowserProvider(ethereum);
@@ -265,20 +374,35 @@ export async function runEnsGiftRegistration({ campaign, award, command, proof, 
       if ((await signer.getAddress()).toLowerCase() !== String(adminAddress).toLowerCase()) {
         throw new Error('Connected wallet is not the admin wallet');
       }
-      const controller = new ethers.Contract(ENS_MAINNET.controller, ENS_CONTROLLER_ABI, signer);
-      if ((await controller.makeCommitment(registration)).toLowerCase() !== current.commitment.toLowerCase()) {
-        throw new Error('ENS controller computed a different commitment');
-      }
-      return { browser, controller };
+      const registrar = new ethers.Contract(ENS_MAINNET.registrar, ENS_REGISTRAR_ABI, signer);
+      const r = registration;
+      if ((await registrar.makeCommitment(r.label, r.owner, r.secret, r.subregistry, r.resolver, r.duration, r.referrer))
+        .toLowerCase() !== current.commitment.toLowerCase()) throw new Error('ENS registrar computed a different commitment');
+      return { browser, signer, registrar };
     };
-    let { browser, controller } = await mainnetWallet();
-    const registerValue = async () => {
-      const price = await controller.rentPrice(current.label, ENS_GIFT_DURATION_SECONDS);
-      const premiumWei = BigInt(price.premium ?? price[1]), priceWei = BigInt(price.base ?? price[0]) + premiumWei;
-      if (premiumWei > 0n || priceWei > BigInt(current.maxValueWei)) {
+    let { browser, signer, registrar } = await mainnetWallet();
+    // The registrar charges USDC; any shortfall is bought with ETH, capped by the approved maximum.
+    const payment = async () => {
+      if (!await registrar.isAvailable(current.label)) throw new Error(ENS_ERRORS.NameNotAvailable);
+      const [price, ethUsd] = await Promise.all([
+        registrar.getRegisterPrice(current.label, ENS_GIFT_DURATION_SECONDS, ENS_GIFT_PAYMENT.usdc), ensGiftEthUsd({ ethers, provider: browser }),
+      ]);
+      const premium = BigInt(price.premium ?? price[1]), priceUsdc = BigInt(price.base ?? price[0]) + premium;
+      if (premium > 0n || usdcToWei(priceUsdc, ethUsd) > BigInt(current.maxValueWei)) {
         throw new Error('Price moved above the approved maximum or became premium; reject and re-approve a new name');
       }
-      return BigInt(ensGiftMaxValueWei(priceWei, current.maxValueWei));
+      const usdc = new ethers.Contract(ENS_GIFT_PAYMENT.usdc, ERC20_ABI, signer);
+      const [balance, allowance] = await Promise.all([usdc.balanceOf(adminAddress), usdc.allowance(adminAddress, ENS_MAINNET.registrar)]);
+      const shortUsdc = priceUsdc > BigInt(balance) ? priceUsdc - BigInt(balance) : 0n;
+      let swapWei = 0n;
+      if (shortUsdc) {
+        const quoter = new ethers.Contract(ENS_GIFT_PAYMENT.quoter, QUOTER_ABI, browser);
+        const quote = await quoter.quoteExactOutputSingle({ tokenIn: ENS_GIFT_PAYMENT.weth, tokenOut: ENS_GIFT_PAYMENT.usdc,
+          amount: shortUsdc, fee: ENS_GIFT_PAYMENT.poolFee, sqrtPriceLimitX96: 0n });
+        swapWei = (BigInt(quote.amountIn ?? quote[0]) * (100n + ENS_GIFT_SWAP_SLIPPAGE_PERCENT) + 99n) / 100n;
+        if (swapWei > BigInt(current.maxValueWei)) throw new Error('Buying the USDC would cost more than the approved maximum; try again later');
+      }
+      return { usdc, priceUsdc, shortUsdc, swapWei, approve: BigInt(allowance) < priceUsdc };
     };
     const record = async (body, label) => {
       if (proof) {
@@ -289,19 +413,55 @@ export async function runEnsGiftRegistration({ campaign, award, command, proof, 
       await switchInjectedChain('0x2105', ethereum);
       return command(body);
     };
-    let commitTxHash = current.commitTxHash || (journal.commitment === current.commitment ? journal.commitTxHash : '');
+    // A failed wait must not surface later as an unhandled rejection while another prompt is open.
+    const confirmed = (tx, confirms, label) => {
+      const wait = tx.wait(confirms).catch(error => { throw ensGiftError(error, label, ethers); });
+      wait.catch(() => {});
+      return wait;
+    };
+    let commitTxHash = current.commitTxHash || journal.commitTxHash || '';
+    let pay = await payment();
+    const total = [!commitTxHash, pay.shortUsdc > 0n, pay.approve].filter(Boolean).length + 1;
+    let sent = 0;
+    const ask = text => onStatus(`Transaction ${++sent} of ${total}: ${text} · confirm in your wallet…`);
+    // Start only when every remaining transaction, including the registration, can be paid for.
+    await assertEnsGiftMainnetFunds(browser, adminAddress, { valueWei: pay.swapWei, saved: Boolean(commitTxHash),
+      gas: (commitTxHash ? 0n : ENS_GIFT_COMMIT_GAS) + (pay.shortUsdc ? ENS_GIFT_SWAP_GAS : 0n) +
+        (pay.approve ? ENS_GIFT_APPROVE_GAS : 0n) + ENS_GIFT_REGISTER_GAS });
+    const waits = [];
     if (!commitTxHash) {
-      if (!await controller.available(current.label)) throw new Error(`${current.name} is no longer available`);
-      // Commit only when the registration it reserves can also be paid for.
-      await assertEnsGiftMainnetFunds(browser, adminAddress, { valueWei: await registerValue(),
-        gas: ENS_GIFT_COMMIT_GAS + ENS_GIFT_REGISTER_GAS });
-      onStatus('Confirm the ENS commit transaction…');
-      const tx = await controller.commit(current.commitment);
+      step = 'ENS commit';
+      ask('commit the name privately');
+      const tx = await registrar.commit(current.commitment);
       commitTxHash = tx.hash;
-      writeJournal(scope, award.wallet, { ...journal, commitTxHash }, storage);
-      onStatus('Waiting for the commit to confirm…');
-      await tx.wait(2);
+      journal = { ...journal, commitTxHash };
+      writeJournal(scope, award.wallet, journal, storage);
+      waits.push(confirmed(tx, 2, step));
     }
+    if (pay.shortUsdc) {
+      step = 'ETH → USDC swap';
+      ask(`swap up to ${formatEth(pay.swapWei)} for ${ensGiftUsdcText(pay.shortUsdc)} (unused ETH is refunded)`);
+      const router = new ethers.Interface(SWAP_ROUTER_ABI);
+      const block = await browser.getBlock('latest');
+      const tx = await signer.sendTransaction({ to: ENS_GIFT_PAYMENT.swapRouter, value: pay.swapWei,
+        data: router.encodeFunctionData('multicall', [BigInt(block.timestamp) + 1800n, [
+          router.encodeFunctionData('exactOutputSingle', [{ tokenIn: ENS_GIFT_PAYMENT.weth, tokenOut: ENS_GIFT_PAYMENT.usdc,
+            fee: ENS_GIFT_PAYMENT.poolFee, recipient: adminAddress, amountOut: pay.shortUsdc, amountInMaximum: pay.swapWei,
+            sqrtPriceLimitX96: 0n }]),
+          router.encodeFunctionData('refundETH', []),
+        ]]) });
+      waits.push(confirmed(tx, 1, step));
+    }
+    if (pay.approve) {
+      step = 'USDC approval';
+      ask(`let the ENS registrar take ${ensGiftUsdcText(pay.priceUsdc)}`);
+      waits.push(confirmed(await pay.usdc.approve(ENS_MAINNET.registrar, pay.priceUsdc), 1, step));
+    }
+    if (waits.length) {
+      onStatus('Waiting for Ethereum to confirm…');
+      await Promise.all(waits);
+    }
+    step = 'ENS registration';
     if (current.status === 'prepared') {
       const commitResult = await record({ action: 'record-ens-commit', ...ref,
         giftId: award.id, wallet: award.wallet, txHash: commitTxHash }, 'Recording the confirmed commit');
@@ -309,30 +469,34 @@ export async function runEnsGiftRegistration({ campaign, award, command, proof, 
       if (current?.status !== 'committed') throw new Error('Confirmed ENS commit was not recorded; reconcile its hash and retry');
       if (!proof) {
         await switchInjectedChain(ENS_GIFT_CHAIN_HEX, ethereum);
-        ({ browser, controller } = await mainnetWallet());
+        ({ browser, signer, registrar } = await mainnetWallet());
       }
     }
-    const minAge = Number(await controller.minCommitmentAge());
-    const maxAge = Number(await controller.maxCommitmentAge());
-    const committedAt = Number(await controller.commitments(current.commitment));
-    if (!committedAt) throw new Error('Commitment is not on-chain yet; wait for the commit transaction and retry');
+    const [minAge, maxAge, committedAt] = (await Promise.all([registrar.MIN_COMMITMENT_AGE(), registrar.MAX_COMMITMENT_AGE(),
+      registrar.commitmentAt(current.commitment)])).map(Number);
+    if (!committedAt) throw new Error('The ENS commit is not on Ethereum yet; wait for it to confirm and press again');
     for (;;) {
       const block = await browser.getBlock('latest');
-      if (Number(block.timestamp) > committedAt + maxAge) {
-        throw new Error('The ENS commit expired; reset the expired commit in the admin panel and start again');
-      }
+      if (Number(block.timestamp) >= committedAt + maxAge) throw new Error(ENS_ERRORS.CommitmentTooOld);
       const wait = committedAt + minAge + ENS_GIFT_COMMIT_BUFFER_SECONDS - Number(block.timestamp);
       if (wait <= 0) break;
       onStatus(`Commit confirmed. Waiting ${wait}s before registering (ENS anti-front-running delay)…`);
       await sleep(Math.min(wait, 10) * 1000);
     }
-    const value = await registerValue();
-    await assertEnsGiftMainnetFunds(browser, adminAddress, { valueWei: value, gas: ENS_GIFT_REGISTER_GAS, saved: true });
-    onStatus(`Confirm the ENS register transaction (${formatEth(value)}; excess is refunded)…`);
-    const tx = await controller.register(registration, { value });
-    writeJournal(scope, award.wallet, { ...journal, commitTxHash, registerTxHash: tx.hash }, storage);
+    pay = await payment();
+    if (pay.shortUsdc || pay.approve) throw new Error('The USDC for this name is not in place yet; press again to finish');
+    await assertEnsGiftMainnetFunds(browser, adminAddress, { valueWei: 0n, gas: ENS_GIFT_REGISTER_GAS, saved: true });
+    ask(`register ${current.name} for ${ensGiftUsdcText(pay.priceUsdc)}`);
+    const r = registration;
+    const tx = await registrar.register(r.label, r.owner, r.secret, r.subregistry, r.resolver, r.duration,
+      ENS_GIFT_PAYMENT.usdc, r.referrer);
+    writeJournal(scope, award.wallet, { ...journal, registerTxHash: tx.hash }, storage);
     onStatus('Waiting for the registration to confirm…');
-    await tx.wait(2);
+    try { await tx.wait(2); } catch (error) {
+      // A reverted registration leaves nothing to reconcile, so the next press may register again.
+      if (error?.code === 'CALL_EXCEPTION') writeJournal(scope, award.wallet, journal, storage);
+      throw error;
+    }
     const registered = await record({ action: 'record-ens-registration', ...ref,
       giftId: award.id, wallet: award.wallet, txHash: tx.hash }, 'Verifying and recording ownership');
     const delivered = refreshedEns(registered, campaign, award);
@@ -340,7 +504,7 @@ export async function runEnsGiftRegistration({ campaign, award, command, proof, 
     clearJournal(scope, award.wallet, storage);
     result = { commitTxHash, registerTxHash: tx.hash };
   } catch (error) {
-    failure = error;
+    failure = ensGiftError(error, step, ethers);
   } finally {
     try { await switchInjectedChain('0x2105', ethereum); }
     catch (error) {

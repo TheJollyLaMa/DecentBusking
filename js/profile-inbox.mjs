@@ -1,7 +1,7 @@
 import { promotionLink, campaignAsset, formatAssetUnits, pinnerCampaignWindow, CAMPAIGN_GIFT_ICONS, CAMPAIGN_GIFT_LABELS,
   ensNameGiftCapText, isMixedAssetReferral, referralLegAsset, participantMoneyText } from './promotions.mjs?v=20261211-ens-name-gift';
 import { cachedEthUsd, ethWithUsd, loadEthUsd } from './eth-usd-quote.mjs?v=20261128-pinner-eth';
-import { normalizeEnsGiftLabel, quoteEnsGiftName, ensGiftEthText, renderEnsGiftCard } from './ens-name-gift.mjs?v=20261211-ens-name-gift';
+import { normalizeEnsGiftLabel, quoteEnsGiftName, ensGiftEthText, ensGiftUsdcText, renderEnsGiftCard } from './ens-name-gift.mjs?v=20261216-ensv2-gift';
 import { signedPromotionCommand } from './promotions-ui.mjs?v=20261209-referral-guide';
 import { renderReferralJourney } from './referral-journey.mjs?v=20261202-referral-next-steps';
 import { forYouStage } from './campaign-history.mjs?v=20261213-campaign-history';
@@ -40,13 +40,13 @@ function renderEnsGiftSection(stats, award, gift, doc) {
     if (priceWei > BigInt(gift.ensName.capUnits)) {
       throw new Error(`One-year price ${ensGiftEthText(priceWei)} exceeds the published cap`);
     }
-    return { label, priceWei };
+    return { label, priceWei, price: `${ensGiftUsdcText(quote.baseUsdc)} (≈ ${ensGiftEthText(priceWei)})` };
   };
   checkButton?.addEventListener('click', async () => {
     checkButton.disabled = true;
     try {
-      const { label, priceWei } = await query();
-      message.textContent = `${label}.eth is available; current one-year price: ${ensGiftEthText(priceWei)}. The admin will recheck before approval.`;
+      const { label, price } = await query();
+      message.textContent = `${label}.eth is available; current one-year price: ${price}. The admin will recheck before approval.`;
       message.dataset.label = label;
     } catch (error) {
       message.textContent = error.message || 'Could not check the ENS name';
@@ -58,10 +58,10 @@ function renderEnsGiftSection(stats, award, gift, doc) {
     const submit = form.querySelector('[type="submit"]');
     submit.disabled = true;
     try {
-      const { label, priceWei } = await query();
+      const { label, price } = await query();
       await signedPromotionCommand({ action: 'choose-ens-name', campaignId: stats.campaignId,
         giftId: award.id, label });
-      message.textContent = `${label}.eth selected. Current one-year price: ${ensGiftEthText(priceWei)}. The admin will review it and approve registration.`;
+      message.textContent = `${label}.eth selected. Current one-year price: ${price}. The admin will review it and approve registration.`;
       message.dataset.label = label;
       document.dispatchEvent(new CustomEvent('promotions-changed', {
         detail: { campaignId: stats.campaignId, giftId: award.id, ensName: `${label}.eth` },
