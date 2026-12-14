@@ -368,6 +368,12 @@ test('the timeline stretches beats to their takes, continues recordings and plac
   assert.match(graph(windowed), /drawtext=fontfile='[^']+WorkSans\.ttf':textfile='\/c\.txt'/);
   assert.deepEqual(windowed.slice(windowed.lastIndexOf('-ss'), windowed.lastIndexOf('-ss') + 4), ['-ss', '11.2', '-t', '7']);
   assert.ok(windowed.includes('ultrafast'));
+  const framed = planTimeline({ beats, scenes: scenes.map(s => s.key === 'rec' ? { ...s, protectedDemo: true } : s) });
+  const framedArgs = buildAdRenderArgs({ plan: framed, production, musicPath: '/m', scenePaths, framePath: '/forest.webp', out: '/o.mp4' });
+  const frameInputs = framedArgs.flatMap((arg, i) => arg === '-i' && framedArgs[i + 1] === '/forest.webp' ? [framedArgs.slice(i - 6, i)] : []);
+  assert.deepEqual(frameInputs.map(input => input.slice(-2)), [['-t', '7.2'], ['-t', '21.2']],
+    'each tutorial clip gets its own time-limited frame, so later clips do not queue full-size frames in memory');
+  assert.doesNotMatch(graph(framedArgs), /\bsplit=/);
 });
 
 test('ffmpeg renders a playable cut, a narration stem and a single-beat preview', async t => {

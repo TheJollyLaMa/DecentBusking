@@ -110,16 +110,18 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
   for (const logo of logos) args.push('-loop', '1', '-framerate', String(FPS), '-t', String(D), '-i', CREDIT_LOGOS[logo]);
 
   const graph = [];
-  const demos = clips.filter(c => c.scene.protectedDemo);
-  if (demos.length) {
+  // Each tutorial gets its own time-limited frame input. Splitting one endless input queued full-size frames for
+  // every later tutorial and exhausted the worker's memory on the full cut.
+  const frameInputs = new Map();
+  let nextFrame = firstLogo + logos.length;
+  clips.forEach((clip, i) => {
+    if (!clip.scene.protectedDemo) return;
     if (!framePath) throw new Error('Canopy frame artwork is unavailable');
-    const outputs = demos.map((_, i) => `[forest${i}]`).join('');
-    args.push('-loop', '1', '-framerate', String(FPS), '-i', framePath);
-    graph.push(`[${firstLogo + logos.length}:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,` +
-      (demos.length > 1 ? `split=${demos.length}` : 'null') + outputs);
-  }
+    args.push('-loop', '1', '-framerate', String(FPS), '-t', String(n(clip.seconds + (i < clips.length - 1 ? FADE : 0) + 0.2)), '-i', framePath);
+    frameInputs.set(i, nextFrame++);
+  });
   const clearIntervals = [];
-  let clipStart = 0, forestIndex = 0;
+  let clipStart = 0;
   const big = `${Math.round(W * 1.25 / 2) * 2}:${Math.round(H * 1.25 / 2) * 2}`;
   clips.forEach((clip, i) => {
     const length = n(clip.seconds + (i < clips.length - 1 ? FADE : 0));
@@ -130,8 +132,9 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
       : `scale=${big}:force_original_aspect_ratio=increase,crop=${big},zoompan=z='${zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=${FPS}`;
     if (clip.scene.protectedDemo) {
       const even = x => Math.floor(x / 2) * 2;
+      graph.push(`[${frameInputs.get(i)}:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1[forest${i}]`);
       move = `scale=${even(W * .92)}:${even(H * .92)}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,fps=${FPS}[screen${i}];` +
-        `[forest${forestIndex++}][screen${i}]overlay=(W-w)/2:(H-h)/2:shortest=1`;
+        `[forest${i}][screen${i}]overlay=(W-w)/2:(H-h)/2:shortest=1`;
       clearIntervals.push(`between(t,${n(clipStart)},${n(clipStart + length)})`);
     }
     clipStart += clip.seconds;
