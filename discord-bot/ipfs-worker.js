@@ -638,7 +638,10 @@ export function createWorkerRequestHandler({
           sendJson(response, 200, await promotions.publicState(), '*');
         } else {
           if (!corsOrigin) throw new Error('Origin is not allowed');
-          sendJson(response, 200, await promotions.execute(await readJson(request), origin), corsOrigin);
+          const body = await readJson(request);
+          // Only chain-verified ENS receipts may arrive unsigned; every other command needs its wallet signature.
+          sendJson(response, 200, await (body && typeof body === 'object' && body.signature === undefined
+            ? promotions.recordEnsProof(body) : promotions.execute(body, origin)), corsOrigin);
         }
         return;
       }

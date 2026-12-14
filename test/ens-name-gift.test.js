@@ -101,3 +101,54 @@ test('DecentCanopy ENS gifts can be declined, name their app, and reconcile from
     'a campaign-free gift is addressed by its own id');
   assert.equal(journal.size, 0);
 });
+
+test('with an unsigned proof relay the ENS runner stays on Ethereum and checks funds before each mainnet transaction', async () => {
+  const realEthers = require('../discord-bot/node_modules/ethers');
+  const { runEnsGiftRegistration, prepareEnsGiftPlan } = await import('../js/ens-name-gift.mjs');
+  const admin = '0x' + '22'.repeat(20), wallet = '0x' + '33'.repeat(20), giftId = 'ens-' + '34'.repeat(8);
+  const journal = new Map();
+  const storage = { getItem: k => journal.get(k) ?? null, setItem: (k, v) => journal.set(k, v), removeItem: k => journal.delete(k) };
+  const commitment = prepareEnsGiftPlan({ scope: giftId, label: 'creator', owner: wallet, ethers: realEthers, storage });
+  const sent = [], switches = [], proofs = [];
+  let balance = 10n ** 18n;
+  const ethers = { ...realEthers,
+    BrowserProvider: class {
+      getNetwork = async () => ({ chainId: 1n });
+      getSigner = async () => ({ getAddress: async () => admin });
+      getBalance = async () => balance;
+      getFeeData = async () => ({ maxFeePerGas: 10n ** 9n });
+      getBlock = async () => ({ timestamp: 2000 });
+    },
+    Contract: class {
+      makeCommitment = async registration => realEthers.keccak256(realEthers.AbiCoder.defaultAbiCoder().encode(
+        ['tuple(string label, address owner, uint256 duration, bytes32 secret, address resolver, bytes[] data, uint8 reverseRecord, bytes32 referrer)'],
+        [registration]));
+      available = async () => true;
+      rentPrice = async () => ({ base: 3n * 10n ** 15n, premium: 0n });
+      minCommitmentAge = async () => 60n;
+      maxCommitmentAge = async () => 86400n;
+      commitments = async () => 1000n;
+      commit = async () => { sent.push('commit'); return { hash: '0x' + 'c1'.repeat(32), wait: async () => {} }; };
+      register = async (_, { value }) => { sent.push(`register:${value}`); return { hash: '0x' + 'e1'.repeat(32), wait: async () => {} }; };
+    } };
+  const ethereum = { request: async ({ params }) => { switches.push(params[0].chainId); } };
+  const award = { id: giftId, wallet, ensName: { status: 'prepared', label: 'creator', name: 'creator.eth', commitment,
+    maxValueWei: String(10n ** 16n) } };
+  const proof = async body => {
+    proofs.push([body.action, body.txHash]);
+    const status = body.action === 'record-ens-commit' ? 'committed' : 'delivered';
+    return { campaigns: [], ensGifts: [{ ...award, ensName: { ...award.ensName, status } }] };
+  };
+  const run = () => runEnsGiftRegistration({ award, storage, adminAddress: admin, ethers, ethereum, proof,
+    command: async () => assert.fail('no signed command is needed') });
+  balance = 3n * 10n ** 15n;
+  await assert.rejects(run(), /Add 0\.0007 ETH on Ethereum mainnet.*Nothing was sent/);
+  assert.deepEqual([sent, switches], [[], ['0x1', '0x2105']], 'a short wallet commits nothing');
+  balance = 10n ** 18n; switches.length = 0;
+  const result = await run();
+  assert.deepEqual(sent, ['commit', `register:${33n * 10n ** 14n}`]);
+  assert.deepEqual(switches, ['0x1', '0x2105'], 'one switch to Ethereum and one back to Base');
+  assert.deepEqual(proofs, [['record-ens-commit', '0x' + 'c1'.repeat(32)], ['record-ens-registration', '0x' + 'e1'.repeat(32)]]);
+  assert.equal(result.registerTxHash, '0x' + 'e1'.repeat(32));
+  assert.equal(journal.size, 0, 'the local secret is cleared once ownership is recorded');
+});

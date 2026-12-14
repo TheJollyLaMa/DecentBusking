@@ -184,6 +184,27 @@ function clearJournal(campaignId, wallet, storage = globalThis.localStorage) {
   storage.removeItem(journalKey(campaignId, wallet));
 }
 
+// Saves a new registration secret before any command records its commitment, so a closed tab can still finish.
+// `scope` is the campaign id, or the gift's own id when it has no campaign.
+export function prepareEnsGiftPlan({ scope, label, owner, ethers = globalThis.window?.ethers, storage = globalThis.localStorage }) {
+  const secret = ethers.hexlify(ethers.randomBytes(32));
+  const commitment = ensGiftCommitment(ethers, ensGiftRegistration(ethers, { label, owner, secret }));
+  writeJournal(scope, owner, { commitment, secret }, storage);
+  return commitment;
+}
+
+// Upper-bound gas for funding checks; the wallet still estimates the real gas for each transaction.
+export const ENS_GIFT_COMMIT_GAS = 60000n;
+export const ENS_GIFT_REGISTER_GAS = 340000n;
+export async function assertEnsGiftMainnetFunds(provider, address, { valueWei, gas, saved = false }) {
+  const [balance, fees] = await Promise.all([provider.getBalance(address), provider.getFeeData()]);
+  const need = BigInt(valueWei) + BigInt(gas) * BigInt(fees.maxFeePerGas ?? fees.gasPrice ?? 0n);
+  if (BigInt(balance) < need) {
+    throw new Error(`Add ${formatEth(need - BigInt(balance))} on Ethereum mainnet to the admin wallet (needs about ${formatEth(need)}, has ${formatEth(balance)}). ${
+      saved ? 'The commit is saved for 24 hours; finish after topping up.' : 'Nothing was sent.'}`);
+  }
+}
+
 // Musician-referral awards live in giftAwards, DecentCanopy awards in ensGiftAwards, and campaign-free gifts in ensGifts.
 const refreshedEns = (result, campaign, award) => {
   const next = campaign ? result?.campaigns?.find(c => c.id === campaign.id) : { ensGifts: result?.ensGifts };
@@ -193,34 +214,39 @@ const refreshedEns = (result, campaign, award) => {
 
 // Admin flow: commit, wait the controller's minimum commitment age, register, all on mainnet.
 // `command` signs Promotions commands (Base); `adminAddress` must be the injected admin account.
-export async function runEnsGiftRegistration({ campaign, award, command, adminAddress, onStatus = () => {},
+// With `proof`, confirmed receipts are relayed unsigned, so the wallet stays on Ethereum until the name is delivered.
+export async function runEnsGiftRegistration({ campaign, award, command, proof, adminAddress, onStatus = () => {},
   ethers = globalThis.window?.ethers, ethereum = globalThis.window?.ethereum,
   storage = globalThis.localStorage }) {
-  const ens = award.ensName;
   // A campaign-free gift has a unique id of its own; it scopes the journal and every command.
   const scope = campaign?.id || award.id, ref = campaign ? { campaignId: campaign.id } : {};
-  let journal = ensGiftJournal(scope, award.wallet, storage);
-  let current = ens;
+  // The Promotions RPC may see a receipt a block after the wallet does.
+  const relay = async body => {
+    for (let attempt = 1; ; attempt++) {
+      try { return await proof(body); } catch (error) {
+        if (attempt >= 4) throw error;
+        onStatus('Waiting for Promotions to see the confirmation…');
+        await sleep(5000 * attempt);
+      }
+    }
+  };
+  let current = award.ensName;
   if (current.status === 'approved') {
-    const secret = ethers.hexlify(ethers.randomBytes(32));
-    const registration = ensGiftRegistration(ethers, { label: current.label, owner: award.wallet, secret });
-    const commitment = ensGiftCommitment(ethers, registration);
-    writeJournal(scope, award.wallet, { commitment, secret }, storage);
+    const commitment = prepareEnsGiftPlan({ scope, label: current.label, owner: award.wallet, ethers, storage });
     onStatus('Recording the registration plan…');
     const result = await command({ action: 'prepare-ens-commit', ...ref, giftId: award.id,
       wallet: award.wallet, commitment });
     current = refreshedEns(result, campaign, award);
     if (current?.status !== 'prepared') throw new Error('Registration plan was not recorded; refresh and retry');
   }
-  journal = ensGiftJournal(scope, award.wallet, storage);
+  const journal = ensGiftJournal(scope, award.wallet, storage);
   if (!['prepared', 'committed'].includes(current.status) ||
       journal.commitment !== current.commitment || !/^0x[0-9a-f]{64}$/i.test(journal.secret || '')) {
     throw new Error('This approved registration has no matching local secret; ask the admin to reset the unbroadcast plan');
   }
   if (journal.registerTxHash && current.status === 'committed') {
-    const reconciled = await command({ action: 'record-ens-registration', ...ref,
-      giftId: award.id, wallet: award.wallet, txHash: journal.registerTxHash });
-    const delivered = refreshedEns(reconciled, campaign, award);
+    const body = { action: 'record-ens-registration', ...ref, giftId: award.id, wallet: award.wallet, txHash: journal.registerTxHash };
+    const delivered = refreshedEns(proof ? await relay(body) : await command(body), campaign, award);
     if (delivered?.status !== 'delivered') throw new Error('Registration receipt could not be reconciled; inspect the transaction before retrying');
     clearJournal(scope, award.wallet, storage);
     return { commitTxHash: journal.commitTxHash || current.commitTxHash, registerTxHash: journal.registerTxHash };
@@ -246,24 +272,45 @@ export async function runEnsGiftRegistration({ campaign, award, command, adminAd
       return { browser, controller };
     };
     let { browser, controller } = await mainnetWallet();
+    const registerValue = async () => {
+      const price = await controller.rentPrice(current.label, ENS_GIFT_DURATION_SECONDS);
+      const premiumWei = BigInt(price.premium ?? price[1]), priceWei = BigInt(price.base ?? price[0]) + premiumWei;
+      if (premiumWei > 0n || priceWei > BigInt(current.maxValueWei)) {
+        throw new Error('Price moved above the approved maximum or became premium; reject and re-approve a new name');
+      }
+      return BigInt(ensGiftMaxValueWei(priceWei, current.maxValueWei));
+    };
+    const record = async (body, label) => {
+      if (proof) {
+        onStatus(`${label}…`);
+        return relay(body);
+      }
+      onStatus(`Switch to Base: ${label.toLowerCase()}…`);
+      await switchInjectedChain('0x2105', ethereum);
+      return command(body);
+    };
     let commitTxHash = current.commitTxHash || (journal.commitment === current.commitment ? journal.commitTxHash : '');
     if (!commitTxHash) {
       if (!await controller.available(current.label)) throw new Error(`${current.name} is no longer available`);
+      // Commit only when the registration it reserves can also be paid for.
+      await assertEnsGiftMainnetFunds(browser, adminAddress, { valueWei: await registerValue(),
+        gas: ENS_GIFT_COMMIT_GAS + ENS_GIFT_REGISTER_GAS });
       onStatus('Confirm the ENS commit transaction…');
       const tx = await controller.commit(current.commitment);
       commitTxHash = tx.hash;
       writeJournal(scope, award.wallet, { ...journal, commitTxHash }, storage);
+      onStatus('Waiting for the commit to confirm…');
       await tx.wait(2);
     }
     if (current.status === 'prepared') {
-      onStatus('Switch to Base to record the confirmed commit…');
-      await switchInjectedChain('0x2105', ethereum);
-      const commitResult = await command({ action: 'record-ens-commit', ...ref,
-        giftId: award.id, wallet: award.wallet, txHash: commitTxHash });
+      const commitResult = await record({ action: 'record-ens-commit', ...ref,
+        giftId: award.id, wallet: award.wallet, txHash: commitTxHash }, 'Recording the confirmed commit');
       current = refreshedEns(commitResult, campaign, award);
       if (current?.status !== 'committed') throw new Error('Confirmed ENS commit was not recorded; reconcile its hash and retry');
-      await switchInjectedChain(ENS_GIFT_CHAIN_HEX, ethereum);
-      ({ browser, controller } = await mainnetWallet());
+      if (!proof) {
+        await switchInjectedChain(ENS_GIFT_CHAIN_HEX, ethereum);
+        ({ browser, controller } = await mainnetWallet());
+      }
     }
     const minAge = Number(await controller.minCommitmentAge());
     const maxAge = Number(await controller.maxCommitmentAge());
@@ -279,21 +326,15 @@ export async function runEnsGiftRegistration({ campaign, award, command, adminAd
       onStatus(`Commit confirmed. Waiting ${wait}s before registering (ENS anti-front-running delay)…`);
       await sleep(Math.min(wait, 10) * 1000);
     }
-    const price = await controller.rentPrice(current.label, ENS_GIFT_DURATION_SECONDS);
-    const priceWei = BigInt(price.base ?? price[0]) + BigInt(price.premium ?? price[1]);
-    if (BigInt(price.premium ?? price[1]) > 0n || priceWei > BigInt(current.maxValueWei)) {
-      throw new Error('Price moved above the approved maximum or became premium; reject and re-approve a new name');
-    }
-    const value = BigInt(ensGiftMaxValueWei(priceWei, current.maxValueWei));
+    const value = await registerValue();
+    await assertEnsGiftMainnetFunds(browser, adminAddress, { valueWei: value, gas: ENS_GIFT_REGISTER_GAS, saved: true });
     onStatus(`Confirm the ENS register transaction (${formatEth(value)}; excess is refunded)…`);
     const tx = await controller.register(registration, { value });
     writeJournal(scope, award.wallet, { ...journal, commitTxHash, registerTxHash: tx.hash }, storage);
     onStatus('Waiting for the registration to confirm…');
     await tx.wait(2);
-    onStatus('Switch to Base to verify and record ownership…');
-    await switchInjectedChain('0x2105', ethereum);
-    const registered = await command({ action: 'record-ens-registration', ...ref,
-      giftId: award.id, wallet: award.wallet, txHash: tx.hash });
+    const registered = await record({ action: 'record-ens-registration', ...ref,
+      giftId: award.id, wallet: award.wallet, txHash: tx.hash }, 'Verifying and recording ownership');
     const delivered = refreshedEns(registered, campaign, award);
     if (delivered?.status !== 'delivered') throw new Error('Confirmed ENS registration could not be verified; reconcile the registration hash');
     clearJournal(scope, award.wallet, storage);

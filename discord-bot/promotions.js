@@ -829,6 +829,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       ? CANOPY_ENS_GIFT_VERSION : null,
     canopyDirectEnsGift: quoteEnsGiftName && verifyEnsGiftCommit && ensGiftCommitStatus && verifyEnsGiftRegistration
       ? CANOPY_DIRECT_ENS_GIFT_VERSION : null,
+    ensGiftProofs: Boolean(verifyEnsGiftCommit && verifyEnsGiftRegistration),
     autoEnrollment: AUTO_ENROLLMENT_VERSION,
     firstProject: readFirstProject ? FIRST_PROJECT_VERSION : null, supporterContracts: readFirstProject?.deployment || null,
     canopyPinnerCampaign: canopyPinners && readPinnerProgress ? PINNER_CAMPAIGN_VERSION : null,
@@ -885,6 +886,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
   let fault = '';
   let queue = Promise.resolve();
   const limits = new Map();
+  const proofFailures = new Map();
   const run = fn => {
     const result = queue.then(fn);
     queue = result.catch(() => {});
@@ -1011,6 +1013,37 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     (campaign.ensGiftAwards ||= []).push(award);
     return award;
   }
+  // A mainnet receipt settles ENS progress by itself: the verifiers accept only the configured admin's confirmed
+  // transaction for the commitment the admin already signed, so the signed and unsigned paths share these.
+  async function recordEnsCommit(ens, txHash) {
+    if (!ens || !['prepared', 'committed'].includes(ens.status) || typeof verifyEnsGiftCommit !== 'function') {
+      throw new Error('ENS registration is not prepared or mainnet commit verification is unavailable');
+    }
+    if (ens.status === 'committed' && ens.commitTxHash === lower(txHash)) return false;
+    const proof = await verifyEnsGiftCommit({ txHash, commitment: ens.commitment, admin: owner });
+    Object.assign(ens, { status: 'committed', commitTxHash: proof.txHash,
+      commitBlockNumber: proof.blockNumber, commitBlockHash: proof.blockHash, committedAt: proof.committedAt });
+    return true;
+  }
+  async function recordEnsRegistration(award, txHash) {
+    const ens = award?.ensName;
+    if (!ens || !['committed', 'delivered'].includes(ens.status) || typeof verifyEnsGiftRegistration !== 'function') {
+      throw new Error('ENS registration is not committed or mainnet registration verification is unavailable');
+    }
+    if (ens.status === 'delivered' && ens.registerTxHash === lower(txHash)) return false;
+    const proof = await verifyEnsGiftRegistration({ txHash, commitment: ens.commitment,
+      label: ens.label, owner: award.wallet, admin: owner, capWei: ens.maxValueWei });
+    Object.assign(ens, { status: 'delivered', registerTxHash: proof.txHash,
+      registrationBlockNumber: proof.blockNumber, registrationBlockHash: proof.blockHash,
+      deliveredAt: proof.deliveredAt, expiresAt: proof.expiresAt, owner: proof.owner });
+    return true;
+  }
+  // Grant and approve may carry the commitment of a plan whose secret the admin's browser already saved.
+  const ensPlan = (value, at) => {
+    if (value === undefined || value === null || value === '') return null;
+    if (!/^0x[0-9a-f]{64}$/i.test(String(value))) throw new Error('ENS registration commitment is invalid');
+    return { status: 'prepared', commitment: String(value).toLowerCase(), preparedAt: at };
+  };
   async function approvedEnsPrice(label, capUnits, granting = false) {
     if (typeof quoteEnsGiftName !== 'function') throw new Error('Ethereum mainnet ENS price verification is not configured');
     const quote = await quoteEnsGiftName(label);
@@ -1592,6 +1625,19 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       ...qualifyingClaims.map(item => item.wallet)])];
     campaign.supporterToken.evaluatedAt = new Date(now()).toISOString();
   }
+  function publicView() {
+    const pinning = new Map();
+    const participantProfiles = [...new Set([...state.members.map(member => member.wallet),
+      ...state.campaigns.filter(c => isMusicianReferralCampaign(c) && c.status !== 'draft' && c.status !== 'archived')
+        .flatMap(c => c.curatedReferrers || []),
+      ...state.campaigns.flatMap(c => supporterEarners(state, c))])].flatMap(wallet =>
+      [...(identities.get(wallet).recordWallet === wallet ? participantStats(wallet, pinning).map(stats => ({
+        wallet: identities.get(wallet).currentWallet, recordWallet: wallet, ...stats })) : []),
+        ...participantStats(wallet, pinning, true).map(stats => ({ wallet, ...stats }))]);
+    return structuredClone({ ...state, claims: claimsForDisplay(), features: features(), routerAddress, inviters: state.inviters || [], campaigns: state.campaigns.map(c => summary(c, true)),
+      checkpointUri: getCheckpointUri(), participantProfiles, profileLinks: identities.publicLinks(),
+      notice: 'All promotion records, including drafts, evidence, referral links, activity and review notes, are public and checkpointed to IPFS. Do not submit secrets or personal information about others. Drafts are not live offers. Rewards require admin approval; budgets are earmarked, not escrowed.' });
+  }
   async function snapshot(signer, admin) {
     const wallet = identities.get(signer).recordWallet;
     const external = new Set(state.campaigns.filter(c => c.application).map(c => c.id));
@@ -1892,17 +1938,43 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     async publicState() {
       return run(async () => {
         await refresh();
-        const pinning = new Map();
-        const participantProfiles = [...new Set([...state.members.map(member => member.wallet),
-          ...state.campaigns.filter(c => isMusicianReferralCampaign(c) && c.status !== 'draft' && c.status !== 'archived')
-            .flatMap(c => c.curatedReferrers || []),
-          ...state.campaigns.flatMap(c => supporterEarners(state, c))])].flatMap(wallet =>
-          [...(identities.get(wallet).recordWallet === wallet ? participantStats(wallet, pinning).map(stats => ({
-            wallet: identities.get(wallet).currentWallet, recordWallet: wallet, ...stats })) : []),
-            ...participantStats(wallet, pinning, true).map(stats => ({ wallet, ...stats }))]);
-        return structuredClone({ ...state, claims: claimsForDisplay(), features: features(), routerAddress, inviters: state.inviters || [], campaigns: state.campaigns.map(c => summary(c, true)),
-          checkpointUri: getCheckpointUri(), participantProfiles, profileLinks: identities.publicLinks(),
-          notice: 'All promotion records, including drafts, evidence, referral links, activity and review notes, are public and checkpointed to IPFS. Do not submit secrets or personal information about others. Drafts are not live offers. Rewards require admin approval; budgets are earmarked, not escrowed.' });
+        return publicView();
+      });
+    },
+    // Unsigned relay of a confirmed admin mainnet ENS transaction (see recordEnsCommit); it returns the public view.
+    async recordEnsProof(body) {
+      return run(async () => {
+        await refresh();
+        const command = body?.command;
+        const commit = command?.action === 'record-ens-commit';
+        if (!commit && command?.action !== 'record-ens-registration') throw new Error('Invalid or expired promotions authorization');
+        if (!/^0x[0-9a-f]{64}$/i.test(command.txHash || '')) throw new Error('Enter a valid Ethereum mainnet transaction hash');
+        if (fault) throw new Error(fault);
+        const next = structuredClone(state);
+        const recipient = lower(command.wallet);
+        const campaign = command.campaignId === undefined ? null : next.campaigns.find(c => c.id === command.campaignId);
+        if (campaign === undefined || campaign && (campaign.application || undefined) !== (body.application || undefined)) {
+          throw new Error('No ENS gift matches this transaction proof');
+        }
+        const award = campaign ? ensGiftAward(campaign, command.giftId, recipient)
+          : body.application === CANOPY_APPLICATION && DIRECT_ENS_GIFT_ID.test(String(command.giftId || ''))
+            ? (next.ensGifts || []).find(gift => gift.id === command.giftId && gift.wallet === recipient) : null;
+        if (!award?.ensName) throw new Error('No ENS gift matches this transaction proof');
+        const key = `${campaign?.id || ''}:${award.id}:${award.wallet}`;
+        for (const [entry, failures] of proofFailures) if (failures.until <= now()) proofFailures.delete(entry);
+        if (proofFailures.get(key)?.count >= 20) throw new Error('Too many unverified ENS proofs for this gift; retry within the hour');
+        try {
+          if (await (commit ? recordEnsCommit(award.ensName, command.txHash) : recordEnsRegistration(award, command.txHash))) {
+            if (campaign) campaign.updatedAt = new Date(now()).toISOString();
+            await persist(next);
+          }
+        } catch (error) {
+          const failures = proofFailures.get(key) || { count: 0, until: now() + 3600000 };
+          failures.count++;
+          proofFailures.set(key, failures);
+          throw error;
+        }
+        return publicView();
       });
     },
     // Periodic sweep: enroll active pinner nodes into open pinning campaigns and file claims that already qualify.
@@ -2918,14 +2990,19 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             ensNameGiftConfig({ capAsset: 'eth', capUnits: command.capUnits, minLength: ENS_NAME_GIFT_DEFAULT_MIN_LENGTH });
           if (!config) throw new Error('ENS name grant needs a positive per-name ETH cap in wei, up to 1 ETH');
           const ensName = { ...config, status: 'owed', history: [] };
+          const plan = ensPlan(command.commitment, at);
           if (command.label !== undefined && command.label !== null && String(command.label).trim()) {
             const label = ensGiftLabel(command.label, config.minLength);
             const approvedPriceWei = await approvedEnsPrice(label, config.capUnits, true);
             Object.assign(ensName, { label, name: `${label}.eth`, chosenAt: at, status: 'approved', approvedAt: at,
-              approvedBy: owner, approvedPriceWei, maxValueWei: config.capUnits });
-          }
+              approvedBy: owner, approvedPriceWei, maxValueWei: config.capUnits }, plan);
+          } else if (plan) throw new Error('A prepared ENS grant needs the granted name');
           if (direct) {
-            (next.ensGifts ||= []).push({ id: `ens-${randomBytes(8).toString('hex')}`, wallet: recipient, application: CANOPY_APPLICATION,
+            const id = command.giftId === undefined ? `ens-${randomBytes(8).toString('hex')}` : String(command.giftId);
+            if (!DIRECT_ENS_GIFT_ID.test(id) || (next.ensGifts || []).some(gift => gift.id === id)) {
+              throw new Error('Direct .eth gift id is invalid or already used');
+            }
+            (next.ensGifts ||= []).push({ id, wallet: recipient, application: CANOPY_APPLICATION,
               source: 'direct', createdAt: at, grantedBy: owner, ...(note ? { note } : {}), ensName });
           } else {
             (campaign.ensGiftAwards ||= []).push({ id: CANOPY_ENS_GIFT_ID, wallet: recipient, source: 'grant',
@@ -2963,7 +3040,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           }
           const approvedPriceWei = await approvedEnsPrice(award.ensName.label, award.ensName.capUnits);
           Object.assign(award.ensName, { status: 'approved', approvedAt: at, approvedBy: owner,
-            approvedPriceWei, maxValueWei: award.ensName.capUnits });
+            approvedPriceWei, maxValueWei: award.ensName.capUnits }, ensPlan(command.commitment, at));
           if (campaign) campaign.updatedAt = at;
         } else if (command.action === 'reject-ens-name') {
           const award = ensAwardFor(lower(command.wallet));
@@ -2989,17 +3066,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           Object.assign(ens, { status: 'prepared', commitment: command.commitment.toLowerCase(), preparedAt: at });
           if (campaign) campaign.updatedAt = at;
         } else if (command.action === 'record-ens-commit') {
-          const award = ensAwardFor(lower(command.wallet));
-          const ens = award?.ensName;
-          if (!ens || !['prepared', 'committed'].includes(ens.status) || typeof verifyEnsGiftCommit !== 'function') {
-            throw new Error('ENS registration is not prepared or mainnet commit verification is unavailable');
-          }
-          if (ens.status === 'committed' && ens.commitTxHash === String(command.txHash || '').toLowerCase()) {
-            return view();
-          }
-          const proof = await verifyEnsGiftCommit({ txHash: command.txHash, commitment: ens.commitment, admin: owner });
-          Object.assign(ens, { status: 'committed', commitTxHash: proof.txHash,
-            commitBlockNumber: proof.blockNumber, commitBlockHash: proof.blockHash, committedAt: proof.committedAt });
+          if (!await recordEnsCommit(ensAwardFor(lower(command.wallet))?.ensName, command.txHash)) return view();
           if (campaign) campaign.updatedAt = at;
         } else if (command.action === 'reset-ens-commit') {
           const award = ensAwardFor(lower(command.wallet));
@@ -3019,19 +3086,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           ens.status = 'approved';
           if (campaign) campaign.updatedAt = at;
         } else if (command.action === 'record-ens-registration') {
-          const award = ensAwardFor(lower(command.wallet));
-          const ens = award?.ensName;
-          if (!ens || !['committed', 'delivered'].includes(ens.status) || typeof verifyEnsGiftRegistration !== 'function') {
-            throw new Error('ENS registration is not committed or mainnet registration verification is unavailable');
-          }
-          if (ens.status === 'delivered' && ens.registerTxHash === String(command.txHash || '').toLowerCase()) {
-            return view();
-          }
-          const proof = await verifyEnsGiftRegistration({ txHash: command.txHash, commitment: ens.commitment,
-            label: ens.label, owner: award.wallet, admin: owner, capWei: ens.maxValueWei });
-          Object.assign(ens, { status: 'delivered', registerTxHash: proof.txHash,
-            registrationBlockNumber: proof.blockNumber, registrationBlockHash: proof.blockHash,
-            deliveredAt: proof.deliveredAt, expiresAt: proof.expiresAt, owner: proof.owner });
+          if (!await recordEnsRegistration(ensAwardFor(lower(command.wallet)), command.txHash)) return view();
           if (campaign) campaign.updatedAt = at;
         } else if (['prepare-supporter', 'reconcile-supporter', 'release-supporter-preparation'].includes(command.action)) {
           const recipient = lower(command.wallet);
