@@ -3067,3 +3067,33 @@ test('stewards gift a .eth name to any wallet outside a campaign; only that wall
     assert.throws(() => validatePromotionCheckpoint(bad), /Invalid promotions checkpoint|note/);
   }
 });
+
+test('a .eth gift granted with its plan starts prepared and unsigned mainnet proofs finish it without wallet signatures', async () => {
+  const log = {};
+  const f = await splitFixture(undefined, canopyEnsVerifiers(log));
+  const commitment = '0x' + 'AB'.repeat(32), giftId = 'ens-' + '1f'.repeat(8);
+  const grant = patch => f.exec({ action: 'grant-ens-name', wallet: dave.address, capUnits: canopyEnsGift.capUnits, ...patch });
+  assert.equal((await f.service.publicState()).features.ensGiftProofs, true);
+  await assert.rejects(grant({ commitment }), /needs the granted name/);
+  await assert.rejects(grant({ label: 'davesname', commitment: '0x12' }), /commitment is invalid/);
+  await assert.rejects(grant({ label: 'davesname', commitment, giftId: 'ens-name' }), /id is invalid/);
+  const [gift] = (await grant({ label: 'davesname', commitment, giftId })).ensGifts;
+  assert.deepEqual([gift.id, gift.ensName.status, gift.ensName.commitment], [giftId, 'prepared', commitment.toLowerCase()]);
+  const proof = (action, txHash, extra = {}) => f.service.recordEnsProof({ application: 'decentcanopy',
+    command: { action, giftId, wallet: dave.address, txHash, ...extra } });
+  await assert.rejects(f.service.recordEnsProof({ application: 'decentcanopy', command: { action: 'grant-ens-name' } }),
+    /Invalid or expired promotions authorization/);
+  await assert.rejects(proof('record-ens-registration', '0x' + 'de'.repeat(32)), /not committed/);
+  await assert.rejects(proof('record-ens-commit', '0x' + 'ce'.repeat(32), { wallet: alice.address }), /No ENS gift matches/);
+  const committed = (await proof('record-ens-commit', '0x' + 'ce'.repeat(32))).ensGifts[0].ensName;
+  assert.deepEqual([committed.status, committed.commitTxHash], ['committed', '0x' + 'ce'.repeat(32)]);
+  const revision = f.stored().revision;
+  await proof('record-ens-commit', '0x' + 'CE'.repeat(32));
+  assert.equal(f.stored().revision, revision, 'a repeated proof does not rewrite the checkpoint');
+  const delivered = (await proof('record-ens-registration', '0x' + 'de'.repeat(32))).ensGifts[0].ensName;
+  assert.deepEqual([delivered.status, delivered.owner, log.registration.admin], ['delivered', dave.address.toLowerCase(), owner.address.toLowerCase()]);
+  const second = (await grant({})).ensGifts[1];
+  await f.exec({ action: 'choose-ens-name', giftId: second.id, label: 'davesecond' }, dave);
+  const approved = (await f.exec({ action: 'approve-ens-name', giftId: second.id, wallet: dave.address, commitment })).ensGifts[1].ensName;
+  assert.deepEqual([approved.status, approved.commitment], ['prepared', commitment.toLowerCase()]);
+});
