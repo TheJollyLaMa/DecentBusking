@@ -13,16 +13,28 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   const { createAdStudio, STARTER_AD } = await import('../discord-bot/ad-studio.js');
   const { normalizeMediaCid } = await import('../discord-bot/media.js');
   const dir = await fs.mkdtemp(join(tmpdir(), 'ad-studio-ui-'));
-  const studio = createAdStudio({ dir, elevenLabsApiKey: 'fixture-only', fetchImpl: async url => {
+  let voiced = 0, cutAttempts = 0;
+  const studio = createAdStudio({ dir, elevenLabsApiKey: 'fixture-only', measure: async () => 3, burnCredits: async () => true,
+    render: async opts => {
+      if (++cutAttempts === 1) throw new Error('Temporary preview failure');
+      assert.equal(opts.scenes.filter(s => s.protectedDemo).length, 6);
+      assert.equal(opts.scenes.find(s => s.beat === opts.beats.at(-1).id).cid, opts.demoFrame.cid);
+      await fs.writeFile(opts.out, 'fixture');
+      return { bytes: 7, seconds: 6, plan: { D: 102, beats: [] }, takeSeconds: {}, stem: false };
+    }, fetchImpl: async url => {
     if (url.endsWith('/user/subscription')) return Response.json({ character_limit: 10000, character_count: 0 });
     if (url.endsWith('/voices')) return Response.json({ voices: [] });
     if (url.endsWith('/voices/add')) return Response.json({ voice_id: 'micreadvoice001', requires_verification: false });
+    if (url.endsWith('/voices/micreadvoice001')) return Response.json({ voice_id: 'micreadvoice001', category: 'cloned', name: 'Locked reading' });
+    if (url.includes('/text-to-speech/micreadvoice001')) { voiced++; return new Response('fixture-mp3'); }
     throw new Error(`Unexpected provider request: ${url}`);
   }, getTracks: () => [{
     mintStatus: 'minted', mintRecipient: STARTER_AD.collaborators[1].wallet,
     ipfsCid: STARTER_AD.music.cid, title: 'Wonderful', uploader: 'withinthevacuum',
   }] });
   const first = await studio.command({ action: 'new', template: 'canopy' });
+  await studio.command({ action: 'save', id: first.id, draft: { beats: first.beats.map((b, i) => i === 3 ?
+    { ...b, take: { uri: `ipfs://${first.music.cid}`, by: 'withinthevacuum' } } : b) } });
   const second = await studio.command({ action: 'new' });
   await studio.command({ action: 'save', id: second.id, draft: { title: 'Canopy Connections' } });
   const root = resolve(__dirname, '..');
@@ -164,6 +176,27 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   assert.deepEqual(readings, [{ id: first.id, beatId: micBeat.id, action: 'lock-reading', type: 'audio/webm' }]);
   await mic.getByRole('button', { name: 'Close', exact: true }).click();
   assert.equal(await page.locator('[data-voice]').inputValue(), 'micreadvoice001');
+  assert.equal(await page.locator('[data-canopy-cut]').isEnabled(), false);
+  const sample = page.getByRole('button', { name: /Preview one rainforest demo beat/ });
+  await sample.click();
+  await page.locator('[data-status]').filter({ hasText: 'Temporary preview failure' }).waitFor();
+  assert.equal(voiced, 1);
+  assert.equal(await page.locator('[data-canopy-cut]').isEnabled(), false);
+  await sample.click();
+  await page.waitForFunction(() => !document.querySelector('[data-canopy-cut]').disabled);
+  assert.equal(voiced, 1, 'a successful sample take is not bought again after preview failure');
+  const sampled = (await studio.inbox()).drafts.find(d => d.id === first.id);
+  assert.equal(sampled.preview.beat, first.beats[2].id);
+  assert.equal(sampled.beats.filter(b => b.take).length, 2);
+  assert.equal(sampled.beats[3].take.by, 'withinthevacuum', 'the one-line audition leaves other takes alone');
+  const sceneLayout = draft => draft.scenes.map(s => [s.beat, s.kind, s.uri, s.from || 0, s.by, s.role]);
+  assert.deepEqual(sceneLayout(sampled), sceneLayout(first));
+  await page.locator('[data-canopy-cut]').click();
+  await page.locator('[data-cut]').waitFor();
+  const finished = (await studio.inbox()).drafts.find(d => d.id === first.id);
+  assert.equal(voiced, first.beats.filter(b => b.line).length);
+  assert.ok(finished.beats.every(b => b.line ? b.take?.voiceId === 'micreadvoice001' : !b.take));
+  assert.equal(finished.beats[2].take.file, sampled.beats[2].take.file);
   await page.locator('[data-help]').first().click();
   assert.equal(await page.locator('.ads-help-text').first().isVisible(), true);
   assert.match(await page.locator('.ads-help-text').first().innerText(), /editor/);

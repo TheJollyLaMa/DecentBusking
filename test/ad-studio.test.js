@@ -400,9 +400,21 @@ test('ffmpeg renders a playable cut, a narration stem and a single-beat preview'
   assert.match(probe(out), /Video: h264.*1280x720/);
   assert.match(probe(out), /Duration: 00:00:19\.2/);
   assert.match(probe(join(dir, 'stem.m4a')), /Audio: aac/);
-  const preview = await renderAdVideo({ ...job, out: join(dir, 'preview.mp4'), preview: true, window: { beat: 'b' } });
+  const framedScenes = job.scenes.map(s => ({ ...s, protectedDemo: s.kind === 'video' }));
+  framedScenes.push({ ...framedScenes[0], beat: 'b' });
+  const preview = await renderAdVideo({ ...job, scenes: framedScenes, demoFrame: { path: join(dir, 'art.png') },
+    out: join(dir, 'preview.mp4'), preview: true, window: { beat: 'b' } });
   assert.equal(preview.seconds, 9.2);
+  assert.equal(preview.plan.clips.find(c => c.scene.protectedDemo).seconds, result.plan.clips.find(c => c.scene.kind === 'video').seconds,
+    'extra artwork neither splits a protected demo beat nor changes its continuation');
   assert.match(probe(join(dir, 'preview.mp4')), /Video: h264.*640x360/);
+  const frame = spawnSync(ffmpeg, ['-loglevel', 'error', '-ss', '3', '-i', join(dir, 'preview.mp4'), '-frames:v', '1',
+    '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']);
+  assert.equal(frame.status, 0);
+  const pixel = (x, y) => [...frame.stdout.subarray(3 * (y * 640 + x), 3 * (y * 640 + x) + 3)];
+  const [r, g, b] = pixel(8, 160);
+  assert.ok(g > r + 60 && g > b + 60, 'forest frame visible outside the recording');
+  assert.deepEqual(pixel(38, 40).map(v => v < 40), [true, true, true], 'original black leftmost test bar remains visible, not cropped');
 });
 
 test('the studio paints, animates, imports the poster, previews and renders, and cleans up its files', async t => {
