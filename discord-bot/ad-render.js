@@ -502,6 +502,11 @@ export async function stillToJpeg(path, out, options) {
     'scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720', '-q:v', '3', '-frames:v', '1', out], options);
 }
 
+/** One frame of a video at `at` seconds as a JPEG, for a token's cover image. */
+export async function frameToJpeg(path, out, at = 0, options) {
+  await run(['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-ss', String(at), '-i', path, '-q:v', '3', '-frames:v', '1', out], options);
+}
+
 /**
  * Joins motion segments (each ends on the keyframe the next one starts from) into one silent backdrop. The repeated
  * keyframe is dropped at each join so the journey never pauses.

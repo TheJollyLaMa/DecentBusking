@@ -2167,6 +2167,8 @@ async function main() {
   void discoverDedicatedGateway(config);
   const adStudio = createAdStudio({ openaiApiKey: process.env.OPENAI_API_KEY || '',
     getTracks: getPlaylist,
+    pinFile: config.pinataJwt ? async (path, name, type) => uploadToIPFS(await fs.promises.readFile(path), name, type,
+      { provider: 'pinata', pinataJwt: config.pinataJwt, pinataApiUrl: config.pinataApiUrl }) : null,
     elevenLabsApiKey: process.env.ELEVENLABS_API_KEY || '', runwayApiKey: process.env.RUNWAYML_API_SECRET || '',
     runwayReserve: Number(process.env.RUNWAY_CREDIT_RESERVE || 150), latestPoster: () => communityPoster.latestImage(),
     getWeeklyFacts: async () => {

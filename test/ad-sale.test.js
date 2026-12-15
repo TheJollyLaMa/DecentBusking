@@ -169,3 +169,37 @@ test('Promote opens once the submitted cut is minted, and the opener names the a
   listeners['wallet-disconnected']();
   assert.deepEqual(events, ['decentcanopy:wallet-change'], 'the widget hears wallet changes from Busking');
 });
+
+test('the worker pins a submission once from its own files, with a cover frame, so no per-file signature is needed', async t => {
+  const { mkdtemp, rm, writeFile } = require('node:fs/promises');
+  const { tmpdir } = require('node:os');
+  const { join } = require('node:path');
+  const { createAdStudio } = await import('../discord-bot/ad-studio.js');
+  const dir = await mkdtemp(join(tmpdir(), 'ad-pin-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const pinned = [], covers = [];
+  const studio = createAdStudio({ dir, burnCredits: async () => true,
+    pinFile: async (path, name, type) => { pinned.push([name.replace(/^.*-(?=cover)|^[^.]*(?=\.)/, ''), type]); return `ipfs://cid${pinned.length}`; },
+    coverFrame: async (from, to, at) => { covers.push(at); await writeFile(to, 'jpg'); },
+    render: async options => { await writeFile(options.out, 'mp4'); if (options.stemOut) await writeFile(options.stemOut, 'm4a');
+      return { bytes: 3, seconds: 81, takeSeconds: {}, stem: !!options.stemOut, plan: { D: 81, beats: [] } }; } });
+  let ad = await studio.command({ action: 'new', template: 'canopy' });
+  ad = await studio.command({ action: 'render', id: ad.id });
+  ad = await studio.command({ action: 'pin', id: ad.id });
+  assert.deepEqual(pinned, [['.mp4', 'video/mp4'], ['.m4a', 'audio/mp4'], ['cover.jpg', 'image/jpeg']]);
+  assert.deepEqual(covers, [3], 'the cover is taken after the opening fade');
+  assert.deepEqual([ad.pins[ad.render.file], ad.pins[ad.render.stem], ad.pins[`cover:${ad.render.file}`]], ['ipfs://cid1', 'ipfs://cid2', 'ipfs://cid3']);
+  await studio.command({ action: 'pin', id: ad.id });
+  assert.equal(pinned.length, 3, 'pinning again uploads nothing');
+  assert.equal((await studio.command({ action: 'copy', id: ad.id })).pins, undefined);
+
+  const previous = process.env.JUKELOOP_PLAYLIST_PATH;
+  process.env.JUKELOOP_PLAYLIST_PATH = join(dir, 'playlist.json');
+  t.after(() => { if (previous === undefined) delete process.env.JUKELOOP_PLAYLIST_PATH; else process.env.JUKELOOP_PLAYLIST_PATH = previous; });
+  const store = await import('../discord-bot/playlist-store.js?ad-cover');
+  store.loadPlaylist([]);
+  const cid = 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi', cover = 'bafybeibwzifw52ttrkqlikfzext5akxu7lz4xiwjgwzmqcpdzmp3n5vnbe';
+  const media = { address: A, title: 'Canopy', artist: 'Jolly', ipfsCid: cid, mediaType: 'video/mp4', filename: 'c.mp4', recipient: A, isDevertAd: true };
+  store.submitMediaTrack(media);
+  assert.equal(store.submitMediaTrack({ ...media, artworkCid: cover }).artworkCid, cover, 'a waiting request can gain its cover image');
+});
