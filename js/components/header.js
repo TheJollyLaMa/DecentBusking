@@ -1,6 +1,6 @@
 import './header-right-ankh-override.js?v=20261025-header-compat';
 import { DECENT_HEAD_BASE } from './header-source.mjs';
-import { connectWallet, disconnectWallet } from '../wallet.js';
+import { browserWallets, connectWallet, disconnectWallet, openWalletPicker } from '../wallet.js';
 const readPinnerRegistry = async () => (await import('../pinner-rewards-ui.mjs?v=20261207-relay-outage')).fetchPinnerState();
 const DBUSKER_AVATAR_URL = new URL('../../img/D_Busker.jpeg', import.meta.url).href;
 const IPFS_LOGO_URL = new URL('../../img/IPFS_Logo.png', import.meta.url).href;
@@ -497,9 +497,9 @@ class DecentBuskingHeader extends HTMLElement {
     const button = wallet?.shadowRoot?.querySelector('#wallet-connect');
     if (!button) return;
     button.addEventListener('click', event => {
-      if (!window.ethereum) return;
       event.stopImmediatePropagation();
-      if (window._wallet?.address) disconnectWallet();
+      if (browserWallets().length > 1) void openWalletPicker();
+      else if (window._wallet?.address) disconnectWallet();
       else void connectWallet();
     }, { capture: true });
     this._syncWallet = () => {
@@ -507,8 +507,9 @@ class DecentBuskingHeader extends HTMLElement {
       wallet.walletConnected = !!wallet.walletAddress;
       wallet.updateWalletUI();
       button.dataset.connected = String(wallet.walletConnected);
-      button.setAttribute('aria-label', wallet.walletConnected ? 'Disconnect MetaMask from this site' : 'Connect MetaMask');
-      button.title = wallet.walletConnected ? 'Connected · click to disconnect' : 'Disconnected · click to connect';
+      button.setAttribute('aria-label', 'Wallet connection');
+      button.setAttribute('aria-pressed', String(wallet.walletConnected));
+      button.title = wallet.walletConnected ? 'Wallet connected' : 'Connect a browser wallet';
     };
     document.addEventListener('wallet-connected', this._syncWallet);
     document.addEventListener('wallet-disconnected', this._syncWallet);

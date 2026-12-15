@@ -34,7 +34,7 @@ test('About checkout is pinned to the exact Base listing and verifies one confir
   assert.doesNotMatch(about, /OPTIMISM|chainId: '0xa'/i);
   assert.match(about, /id="buy-cards"/);
   assert.match(about, /this\._loadDecentBuskingListings\(\)/);
-  assert.match(about, /wallet \? wallet\.rawProvider : window\.ethereum/);
+  assert.match(about, /wallet \? wallet\.rawProvider : window\._wallet\?\.rawProvider \|\| window\.ethereum/);
   assert.match(about, /l\.nftContract\.toLowerCase\(\).*_NFT_ADDRESS/);
   assert.match(about, /l\.tokenId === BigInt\(config\.tokenId\)/);
   assert.match(about, /l\.priceAmount === BigInt\(config\.expectedPriceAmount\)/);

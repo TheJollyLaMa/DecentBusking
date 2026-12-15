@@ -268,7 +268,7 @@ test('removing an old DJuke recipient does not count as verifying the replacemen
   assert.equal((await evidence()).status, 'done');
 });
 
-test('migration dialog resumes a rejected batch after reload and waits for the original Discord link', async t => {
+test('migration uses the picked extension, resumes a rejected batch after reload, and waits for the original Discord link', async t => {
   const chrome = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || (process.platform === 'darwin'
     ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome');
   let chromium;
@@ -287,16 +287,17 @@ test('migration dialog resumes a rejected batch after reload and waits for the o
   let reject = true;
   const index = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const dialogHtml = index.match(/<dialog id="wallet-migration"[\s\S]+?<\/dialog>/)[0];
+  const pickerHtml = index.match(/<dialog id="wallet-picker"[\s\S]+?<\/dialog>/)[0];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     try {
       if (url.pathname === '/') {
         res.writeHead(200, { 'Content-Type': 'text/html' });
-        return res.end(`<!doctype html><link rel="stylesheet" href="/css/wallet-migration.css">${dialogHtml}`);
+        return res.end(`<!doctype html><link rel="stylesheet" href="/css/wallet-migration.css">${dialogHtml}${pickerHtml}`);
       }
-      if (!/^(?:\/js\/[\w.-]+\.mjs|\/css\/wallet-migration\.css)$/.test(url.pathname)) { res.writeHead(404); return res.end(); }
+      if (!/^(?:\/js\/(?:[\w.-]+\.mjs|wallet\.js)|\/css\/wallet-migration\.css)$/.test(url.pathname)) { res.writeHead(404); return res.end(); }
       const source = await readFile(new URL(`..${url.pathname}`, import.meta.url));
-      res.writeHead(200, { 'Content-Type': url.pathname.endsWith('.mjs') ? 'text/javascript' : 'text/css' });
+      res.writeHead(200, { 'Content-Type': url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript' });
       res.end(source);
     } catch { res.writeHead(404); res.end(); }
   });
@@ -342,41 +343,68 @@ test('migration dialog resumes a rejected batch after reload and waits for the o
   });
   await page.addInitScript(({ oldWallet, newWallet }) => {
     window.DecentConfig = { ipfsUploadServiceUrl: location.origin };
-    const connect = () => {
-      const address = sessionStorage.getItem('mock-wallet') || oldWallet;
-      window._wallet = { address, chainId: 8453, connect, signer: {
-        provider: { getNetwork: async () => ({ chainId: 8453 }) },
-        signMessage: message => window.signFixtureMessage(address, message),
-      } };
-      document.dispatchEvent(new Event('wallet-connected'));
+    const makeProvider = address => {
+      const handlers = new Map();
+      return {
+        address,
+        on: (name, handler) => handlers.set(name, handler),
+        removeListener: name => handlers.delete(name),
+        emit: (name, ...args) => handlers.get(name)?.(...args),
+        async request({ method }) {
+          if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [address];
+          throw new Error('Method not supported');
+        },
+      };
     };
-    window.ethereum = { request: async () => {
-      sessionStorage.setItem('mock-wallet', window._wallet.address === oldWallet ? newWallet : oldWallet);
-    } };
+    const rainbow = makeProvider(oldWallet), metamask = makeProvider(newWallet);
+    window.ethereum = rainbow;
+    window.addEventListener('eip6963:requestProvider', () => {
+      for (const [provider, name, rdns] of [[rainbow, 'Rainbow', 'me.rainbow'], [metamask, 'MetaMask', 'io.metamask']]) {
+        window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: { provider, info: { uuid: rdns, name, rdns } } }));
+      }
+    });
     window.ethers = { Contract: class {
-      constructor(contract) { this.contract = contract; }
+      constructor(contract, abi, signer) { this.contract = contract; this.signer = signer; }
       async safeBatchTransferFrom(from, to, ids, amounts) {
+        if (from !== this.signer.address) throw new Error('Wrong extension signed the transfer');
         const receipt = await window.confirmFixtureBatch(from, to, this.contract, ids.map(String), amounts.map(String));
         return { wait: async () => receipt };
       }
+    }, BrowserProvider: class {
+      constructor(raw) { this.raw = raw; }
+      async getSigner(address) {
+        if (address !== this.raw.address) throw new Error('Wrong extension requested');
+        return { address, provider: this, signMessage: message => window.signFixtureMessage(address, message) };
+      }
+      async getNetwork() { return { chainId: 8453 }; }
     } };
-    connect();
   }, { oldWallet, newWallet });
-  const open = () => page.evaluate(async () => {
+  const open = (chooseOld = false) => page.evaluate(async chooseOld => {
+    const wallet = await import('/js/wallet.js');
+    wallet.initWallet();
     await import('/js/wallet-migration.mjs');
+    if (chooseOld) return void wallet.openWalletPicker();
     document.dispatchEvent(new CustomEvent('open-wallet-migration'));
-  });
+  }, chooseOld);
   await page.goto(base);
+  await open(true);
+  const picker = page.getByRole('dialog', { name: 'Choose a wallet' });
+  const choose = name => picker.getByRole('button', { name, exact: true }).click({ timeout: 5000 });
+  await choose('Rainbow');
+  await picker.waitFor({ state: 'hidden', timeout: 5000 });
   await open();
   const modal = page.getByRole('dialog', { name: 'Migrate wallets' });
   const press = name => modal.getByRole('button', { name, exact: true }).click({ timeout: 5000 });
   await modal.getByRole('textbox', { name: 'New wallet' }).fill(newWallet);
   await press(`Sign with ${oldWallet.slice(0, 6)}…${oldWallet.slice(-4)}`);
   await press('Switch account');
+  await choose('MetaMask');
+  await page.evaluate(() => window.ethereum.emit('accountsChanged', [window.ethereum.address]));
   await press('Sign acceptance');
   await modal.getByRole('checkbox', { name: 'Send A song', exact: true }).waitFor({ timeout: 5000 });
   assert.equal(await modal.locator('.wm-nft-list input:checked').count(), 3);
   await press('Switch account');
+  await choose('Rainbow');
   await press('Send 3 NFTs (4 copies) · 2 transactions');
   await modal.getByText('Second batch declined', { exact: false }).waitFor({ timeout: 5000 });
   await modal.getByRole('button', { name: 'Send 1 NFT · 1 transaction', exact: true }).waitFor({ timeout: 5000 });
@@ -395,6 +423,7 @@ test('migration dialog resumes a rejected batch after reload and waits for the o
   await modal.locator('.wm-step[data-step="discord"] button').click();
   await press('Unlink old');
   await press('Switch account');
+  await choose('MetaMask');
   await press('Get link code');
   await modal.getByText('/creator-link code:MOCK-CODE').waitFor({ timeout: 5000 });
   assert.equal(await modal.locator('[data-migration-complete]').count(), 0);

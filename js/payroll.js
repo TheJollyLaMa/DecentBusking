@@ -654,19 +654,19 @@ function _artWorkReference(entry) {
   return ethers.keccak256(ethers.toUtf8Bytes(repositoryWorkReferenceText(entry)));
 }
 
-async function _switchNetwork(chainId) {
+async function _switchNetwork(chainId, raw) {
   if (chainId !== BASE_CHAIN_ID) throw new Error('Active payroll settlement is Base-only');
-  if (!window.ethereum) throw new Error('MetaMask is not available.');
+  if (!raw) throw new Error('No browser wallet is available.');
   const chainHex = `0x${chainId.toString(16)}`;
-  const activeChain = Number.parseInt(await window.ethereum.request({ method: 'eth_chainId' }), 16);
+  const activeChain = Number.parseInt(await raw.request({ method: 'eth_chainId' }), 16);
   if (activeChain === chainId) return;
 
   try {
-    await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: chainHex }] });
+    await raw.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: chainHex }] });
   } catch (err) {
     if (err.code !== 4902) throw err;
     const network = { chainName: 'Base', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: [_payrollAssetConfig?.rpcUrl || 'https://base-rpc.publicnode.com'], blockExplorerUrls: ['https://basescan.org'] };
-    await window.ethereum.request({
+    await raw.request({
       method: 'wallet_addEthereumChain',
       params: [{ chainId: chainHex, ...network }],
     });
@@ -674,8 +674,9 @@ async function _switchNetwork(chainId) {
 }
 
 async function _getSigner(chainId) {
-  await _switchNetwork(chainId);
-  const provider = new ethers.BrowserProvider(window.ethereum);
+  const raw = window._wallet?.rawProvider || window.ethereum;
+  await _switchNetwork(chainId, raw);
+  const provider = new ethers.BrowserProvider(raw);
   return provider.getSigner();
 }
 
@@ -851,7 +852,7 @@ async function _paySingle(index, btn) {
     _setStatus(statusEl, `⚠️ No supported payout route for @${entry.contributorGithub}.`, true);
     return;
   }
-  if (!window.ethereum) {
+  if (!window._wallet?.rawProvider && !window.ethereum) {
     _setStatus(statusEl, '⚠️ Please connect MetaMask first.', true);
     return;
   }
@@ -881,7 +882,7 @@ async function _settleAll() {
   const statusEl = document.getElementById('payroll-queue-status');
   const settleBtn = document.getElementById('payroll-settle-all-btn');
 
-  if (!window.ethereum) {
+  if (!window._wallet?.rawProvider && !window.ethereum) {
     _setStatus(statusEl, '⚠️ Please connect MetaMask first.', true);
     return;
   }

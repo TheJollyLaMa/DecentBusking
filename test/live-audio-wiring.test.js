@@ -918,7 +918,7 @@ test('Profile/Admin and index preserve live-audio-pilot cache references', async
   assert.match(html, /live-performance\.css\?v=20261121-action-status/);
   const map = JSON.parse(html.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]);
   assert.equal(map.imports['./js/live-performance-profile.mjs?v=20261115-afterparty'],
-    './js/live-performance-profile.mjs?v=20261121-payment-first');
+    './js/live-performance-profile.mjs?v=20261215-wallet-picker');
   assert.equal(map.imports['./js/live-bookings.mjs?v=20261108-live-audio-pilot'],
     './js/live-bookings.mjs?v=20261117-booking-assets');
   for (const suffix of ['20261110-wallet-practice', '20261114-allocated-stage', '20261116-curtain']) {

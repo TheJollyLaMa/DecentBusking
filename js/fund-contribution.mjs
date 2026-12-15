@@ -625,10 +625,10 @@ export function initFundContributions({ loadFunds = loadContributionFunds } = {}
     }
   };
   const wallet = async () => {
-    if (!window.ethereum) throw new Error('Install or open an Ethereum wallet such as MetaMask to contribute');
     if (!window._wallet?.signer) await window._wallet?.connect?.();
     if (!window._wallet?.signer) throw new Error('Connect your wallet before contributing');
-    const provider = new window.ethers.BrowserProvider(window.ethereum, 'any');
+    const raw = window._wallet.rawProvider || window.ethereum;
+    const provider = new window.ethers.BrowserProvider(raw, 'any');
     await ensureBaseNetwork(provider);
     return provider.getSigner();
   };

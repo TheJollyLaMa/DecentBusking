@@ -324,9 +324,10 @@ export function initWorkerGasGauge() {
       if (fresh.workerAddress.toLowerCase() !== shown.toLowerCase()) {
         throw new Error('The worker wallet changed. Review the new address and send again');
       }
-      if (!window.ethereum) throw new Error('Open your wallet to top up');
+      const raw = window._wallet?.rawProvider || window.ethereum;
+      if (!raw) throw new Error('Open your wallet to top up');
       say('Switching to Base…');
-      const provider = new ethers.BrowserProvider(window.ethereum, 'any');
+      const provider = new ethers.BrowserProvider(raw, 'any');
       await ensureBaseNetwork(provider);
       const signer = await provider.getSigner();
       if (!isAdminWallet(await signer.getAddress())) throw new Error('Switch your wallet to the admin account');

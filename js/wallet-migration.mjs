@@ -70,8 +70,8 @@ export function initWalletMigration() {
     return body;
   };
   const signer = expected => {
-    if (!window._wallet?.signer || !connected()) throw new Error('Connect MetaMask in the page header');
-    if (expected && connected() !== expected) throw new Error(`Switch MetaMask to ${short(expected)} first`);
+    if (!window._wallet?.signer || !connected()) throw new Error('Connect a wallet in the page header');
+    if (expected && connected() !== expected) throw new Error(`Switch your wallet to ${short(expected)} first`);
     return window._wallet.signer;
   };
   const signed = async (action, expected, extra = {}) => {
@@ -104,9 +104,14 @@ export function initWalletMigration() {
       body: JSON.stringify({ ...body, signature }) });
   };
   const switchAccount = async expected => {
-    if (!window.ethereum?.request) throw new Error('MetaMask is not available in this browser');
+    if (window._wallet?.wallets?.().length > 1) {
+      await window._wallet.choose();
+      return;
+    }
+    const provider = window._wallet?.rawProvider || window.ethereum;
+    if (!provider?.request) throw new Error('No browser wallet is available');
     try {
-      await window.ethereum.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] });
+      await provider.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] });
     } catch (failure) { throw walletSwitchError(failure, expected); }
     if (window._wallet?.connect) await window._wallet.connect();
   };
