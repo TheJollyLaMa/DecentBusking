@@ -183,6 +183,8 @@ function sendCorsError(response, origin, error) {
 }
 
 const ARTWORK_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+// Pinata reports an AAC .m4a (such as a rendered narration stem) as audio/x-m4a, not the declared audio/mp4.
+const M4A_MIME_TYPES = ['audio/mp4', 'audio/x-m4a', 'audio/m4a'];
 
 export async function requestPinataSignedUrl({ pinataJwt, pinataSignUrl, name, size, type, fetchImpl = fetch }) {
   const headers = { 'content-type': 'application/json' };
@@ -195,7 +197,7 @@ export async function requestPinataSignedUrl({ pinataJwt, pinataSignUrl, name, s
       date: Math.floor(Date.now() / 1000),
       expires: 15 * 60,
       max_file_size: size + SIGNED_UPLOAD_OVERHEAD_BYTES,
-      allow_mime_types: ARTWORK_MIME_TYPES.includes(type) ? ARTWORK_MIME_TYPES : [type],
+      allow_mime_types: ARTWORK_MIME_TYPES.includes(type) ? ARTWORK_MIME_TYPES : M4A_MIME_TYPES.includes(type) ? M4A_MIME_TYPES : [type],
       filename: name,
     }),
   });
