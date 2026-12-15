@@ -22,7 +22,7 @@ const asUri = value => { const v = String(value || '').trim(); return v && !v.st
 const spoken = line => (String(line || '').replace(/\[pause\s+[\d.]+\]/gi, ' ').match(/[\p{L}\p{N}'’]+/gu) || []).length;
 const budget = (seconds, speed) => Math.max(0, Math.floor((seconds - 1.2) * 2.4 * speed));
 const SOUND = { birds: '🌿 source loop', bed: '🎙️ loop under voice', finale: '🎵 song finale', outro: '🌙 loop to dark' };
-const LONG = ['render', 'preview', 'scene', 'animate', 'voice', 'script', 'sample', 'cut', 'motion'];
+const LONG = ['render', 'preview', 'scene', 'animate', 'voice', 'script', 'sample', 'cut', 'motion', 'pin'];
 const PLAYBOOK = 'https://github.com/TheJollyLaMa/DecentBusking/blob/main/docs/DVERT-STUDIO.md';
 const STEPS = [
   ['direct', '🎬', 'Direct'], ['people', '🤝', 'People, art & music'], ['voice', '🎙️', 'Voice'], ['board', '🗺️', 'Storyboard'],
@@ -240,7 +240,7 @@ function studioDialog() {
         <div class="ads-cut-history" data-cut-history hidden></div>
       </section>
       <section class="ads-card" id="ads-mint">
-        <h3>🪙 Mint queue ${i('Pins the cut and the narration stem, then sends the DVert to the owner mint queue with every collaborator’s files credited.')}</h3>
+        <h3>🪙 Mint queue ${i('The worker pins the cut, its narration, a cover image and the sources. Then one wallet signature sends the DVert to the owner mint queue with every collaborator’s files credited.')}</h3>
         <p class="ads-how">① Set the editions and sale. ② Submit the cut you like. The owner approves it before anything is minted.</p>
         <fieldset class="ads-sale">
           <legend>🪙 Editions &amp; sale ${i('Choose these figures for each ad. Some editions are sold together from one pool; the rest go to the collaborators by their shares. Sale income and resale royalties (10%) collect in one shared wallet on Base, and each collaborator withdraws their own share whenever they like. Buyers get a collectible edition with permission to display and promote the ad, not copyright or a share of income.')}</legend>
@@ -1372,7 +1372,7 @@ export function mountAdStudio(button) {
             String(take.contributor.ens || '').toLowerCase() !== String(owner?.ens || '').toLowerCase())) {
           throw new Error(`The take on “${beat.label}” belongs to ${take.by}'s saved identity. Restore that wallet/ENS or replace the take before submitting.`);
         }
-        const uri = take.uri || await uploader()(await fetchFile(take.url, `voice-${beat.id}.mp3`, 'audio/mpeg'));
+        const uri = take.uri || current.pins?.[take.file] || await uploader()(await fetchFile(take.url, `voice-${beat.id}.mp3`, 'audio/mpeg'));
         give(take.by, uri, `narration: ${beat.label}`);
       }
       if (narrators.size === 1) give([...narrators][0], stemUri, 'narration mix');
@@ -1381,26 +1381,31 @@ export function mountAdStudio(button) {
         if (scene.uri) give(scene.by, scene.uri, scene.label || scene.kind);
         else if (scene.file && scene.by && people.collaborators.some(p => p.name === scene.by)) {
           const type = scene.kind === 'video' ? 'video/mp4' : /\.jpg$/.test(scene.file) ? 'image/jpeg' : 'image/png';
-          give(scene.by, await uploader()(await fetchFile(scene.url, scene.file, type)), scene.label || scene.kind);
+          give(scene.by, current.pins?.[scene.file] || await uploader()(await fetchFile(scene.url, scene.file, type)), scene.label || scene.kind);
         }
         if (scene.sourceUri && scene.sourceBy) give(scene.sourceBy, scene.sourceUri, 'Runway reference artwork');
       }
       return normalizeAdCredits(people);
     };
-    const submitCut = async (file, label, stem = null) => {
+    // `file` is an MP4 made elsewhere; without it the Studio's own rendered cut is submitted. The worker pins its own
+    // files under the Studio session, so the only wallet signature is the submission itself (plus one for an outside MP4).
+    const submitCut = async (label, file = null) => {
       const adSale = checkedSale();
       if (adSale === undefined) { say('Finish the editions and sale figures above, or turn the sale off, then submit.'); return; }
+      if (!await act('pin', 'Pinning the cut, narration and sources to IPFS (no signature needed)…')) return;
       busy(true);
       try {
-        say('Pinning the finished advert…');
-        const uri = await uploader()(file);
-        let stemUri = '';
-        if (stem) { say('Pinning the narration stem…'); stemUri = await uploader()(stem); }
+        const cut = current.render, pins = current.pins || {};
+        let uri = pins[cut?.file], stemUri = pins[cut?.stem] || '';
+        const artworkCid = pins[`cover:${cut?.file}`] && !file ? cidOf(pins[`cover:${cut.file}`]) : '';
+        const filename = file?.name || `${current.title.replace(/[^\w-]+/g, '_').slice(0, 50) || 'dvert'}.mp4`;
+        if (file) { say('Pinning your MP4 (one signature)…'); uri = await uploader()(file); stemUri = ''; }
+        say('Sign the submission in your wallet…');
         const adCredits = await creditedFiles(stemUri);
         const result = await submitMediaForApproval({ serviceUrl: service(), signer: window._wallet.signer,
           address: window._wallet.address, origin: location.origin,
           media: { title: current.title, artist: current.collaborators.map(p => p.name).join(' & ').slice(0, 80) || 'DVert Studio',
-            ipfsCid: cidOf(uri), filename: file.name, mediaType: 'video/mp4',
+            ipfsCid: cidOf(uri), filename, mediaType: 'video/mp4', ...(artworkCid ? { artworkCid } : {}),
             recipient: window._wallet.address, isDevertAd: true, adCredits, adLinks: current.adLinks || [],
             ...(adSale ? { adSale } : {}) } });
         // Remember which file was submitted, so this ad knows when it has been minted and can open Promote.
@@ -1420,16 +1425,7 @@ export function mountAdStudio(button) {
       const render = current.render;
       if (!render || (render.stale && !render.restoredAt)) { say('Render the latest cut first.'); return; }
       if (render.stale && !confirm('This is an earlier cut you chose; later edits are not in it. Credits come from the current People list, so check that everyone in this cut is still credited. Submit it?')) return;
-      const base = current.title.replace(/[^\w-]+/g, '_').slice(0, 50) || 'dvert';
-      busy(true);
-      let cut, stem = null;
-      try {
-        say('Fetching the rendered cut…');
-        cut = await fetchFile(current.render.url, `${base}.mp4`, 'video/mp4');
-        if (current.render.stemUrl) stem = await fetchFile(current.render.stemUrl, `${base}_narration.m4a`, 'audio/mp4');
-      } catch (error) { say(error.message); return; }
-      finally { busy(false); }
-      await submitCut(cut, 'The rendered cut', stem);
+      await submitCut('The rendered cut');
     });
     const weeksOf = () => Math.min(12, Math.max(1, Math.round(Number($('[data-promote-weeks]').value)) || 1));
     $('[data-promote-weeks]').addEventListener('input', () => {
@@ -1479,7 +1475,7 @@ export function mountAdStudio(button) {
       const file = $('[data-final]').files[0];
       if (!file || !/\.mp4$/i.test(file.name) || file.size > MAX_UPLOAD) { say('Choose a finished MP4 no larger than 250 MB.'); return; }
       const saved = await act('save', 'Saving final credits…');
-      if (saved) await submitCut(file, 'Your MP4');
+      if (saved) await submitCut('Your MP4', file);
     });
     return dialog;
   }

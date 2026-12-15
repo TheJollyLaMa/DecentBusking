@@ -15,7 +15,7 @@ import { supporterAdLink } from '../js/ad-supporter-link.mjs';
 import { CANOPY_REFERRAL_GIFT } from '../js/canopy-referral-split.mjs';
 import { normalizeDraftArt, projectArtUrl } from '../js/project-art.mjs';
 import { DEVERT_MAX_AD_SECONDS } from '../js/devert-scheduler.mjs';
-import { audioSeconds, cachedIpfs, canBurnCredits, RENDER_STYLE, renderAdVideo, stillToJpeg, stitchMotion } from './ad-render.js';
+import { audioSeconds, cachedIpfs, canBurnCredits, frameToJpeg, RENDER_STYLE, renderAdVideo, stillToJpeg, stitchMotion } from './ad-render.js';
 import { generateRunwayArt, generateRunwayVideo, readRunwayBalance, RUNWAY_CREDITS_PER_ART, RUNWAY_CREDITS_PER_MOTION_SECOND,
   RUNWAY_CREDITS_PER_VIDEO_SECOND, RUNWAY_MOTION_MODEL } from './community-poster.js';
 import { normalizeMediaCid } from './media.js';
@@ -390,7 +390,7 @@ function setWonderfulCues(draft, keepNotice) {
 export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', elevenLabsApiKey = '',
   runwayApiKey = '', runwayReserve = 150, model = 'gpt-5.4-mini', fetchImpl = fetch, now = () => Date.now(),
   getWeeklyFacts = null, getTracks = () => [], generateArt = generateRunwayArt, generateVideo = generateRunwayVideo, render = renderAdVideo,
-  burnCredits = canBurnCredits, measure = audioSeconds, toJpeg = stillToJpeg, stitch = stitchMotion, latestPoster = null } = {}) {
+  burnCredits = canBurnCredits, measure = audioSeconds, toJpeg = stillToJpeg, stitch = stitchMotion, latestPoster = null, pinFile = null, coverFrame = frameToJpeg } = {}) {
   const statePath = join(dir, 'state.json');
   let state = { schemaVersion: 2, drafts: {} };
   let busy = false;
@@ -974,7 +974,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         const copy = { ...structuredClone(draft), id: newId(6), template: 'copy', copiedFrom: draft.id,
           title: `${draft.title.slice(0, 52)} · next`, render: null, preview: null, cuts: [], status: 'draft', archived: false,
           spend: { scriptTokens: 0, voiceCharacters: 0, runwayCredits: 0 }, createdAt: at, updatedAt: at };
-        for (const key of ['canopySample', 'creationKey', 'notice', 'revision', 'weeklyHighlights', 'weeklyFacts', 'submission']) delete copy[key];
+        for (const key of ['canopySample', 'creationKey', 'notice', 'revision', 'weeklyHighlights', 'weeklyFacts', 'submission', 'pins']) delete copy[key];
         state.drafts[copy.id] = copy;
         await save();
         return view(copy);
@@ -1087,6 +1087,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       else if (action === 'poster') await importPoster(draft, beatId);
       else if (action === 'preview') await renderCut(draft, { preview: true, beatId: beatId || null });
       else if (action === 'render') await renderCut(draft);
+      else if (action === 'pin') await pinForSubmission(draft);
       else if (action !== 'save') throw new Error('Unknown studio action');
       draft.updatedAt = at;
       state.drafts[id] = draft;
@@ -1095,6 +1096,36 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       for (const f of new Set(dropped)) if (f && before.has(f) && !live.has(f)) await forget(f, draft.id);
       return view(draft);
     } finally { busy = false; }
+  }
+
+  /**
+   * Pins what a submission needs from the worker's own copies: the cut, its narration stem, a cover frame, each
+   * generated take and each generated scene. The owner's Studio session authorizes it, so no wallet signature is
+   * needed per file. A file already pinned is not uploaded again.
+   */
+  async function pinForSubmission(draft) {
+    if (!pinFile) throw new Error('IPFS pinning is not connected on the worker');
+    const cut = draft.render;
+    const pins = draft.pins ||= {};
+    const pin = async (key, file, type, name = file) => { pins[key] ||= await pinFile(join(dir, file), name, type); };
+    // An MP4 finished elsewhere may be submitted without a Studio render; then only the sources are pinned.
+    if (cut?.file) await pin(cut.file, cut.file, 'video/mp4');
+    if (cut?.stem) await pin(cut.stem, cut.stem, 'audio/mp4');
+    const cover = `cover:${cut?.file}`;
+    if (cut?.file && !pins[cover]) {
+      const work = join(tmpdir(), `dvert-cover-${newId(4)}.jpg`);
+      try {
+        // Past the opening fade, on the opening picture.
+        await coverFrame(join(dir, cut.file), work, Math.min(3, Math.max(0, (cut.seconds || 6) / 2)));
+        pins[cover] = await pinFile(work, `${cut.file.replace(/\.mp4$/, '')}-cover.jpg`, 'image/jpeg');
+      } finally { await rm(work, { force: true }); }
+    }
+    for (const beat of draft.beats) if (beat.take?.file) await pin(beat.take.file, beat.take.file, 'audio/mpeg');
+    for (const scene of draft.scenes) {
+      if (scene.file && !scene.uri) await pin(scene.file, scene.file, scene.kind === 'video' ? 'video/mp4' : /\.jpe?g$/.test(scene.file) ? 'image/jpeg' : 'image/png');
+    }
+    const live = new Set([...filesOf(draft), ...filesOf(draft).map(file => `cover:${file}`)]);
+    for (const key of Object.keys(pins)) if (!live.has(key)) delete pins[key];
   }
 
   async function media(file) {

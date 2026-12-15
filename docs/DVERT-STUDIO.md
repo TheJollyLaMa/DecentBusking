@@ -49,6 +49,10 @@ After the mint, the pool is on sale in DecentMarket (the token button on the pla
 collaborator sees a 🪙 card in **Profile → ✨ For you** with their share ready to withdraw, what they have
 withdrawn so far and how many editions are left. **⬇ Withdraw** sends only their own share, with one confirmation.
 
+Submitting takes **one wallet signature**. The worker pins the cut, its narration, the generated takes and scenes,
+and a cover image (a frame from just after the opening fade) from its own copies; your Studio sign-in covers that.
+The cover becomes the token's artwork, so the owner's mint needs no artwork chosen by hand.
+
 Turn **Sell editions together** off to mint a single edition to yourself, as before. The figures are signed with
 the submission. In the Admin panel mint queue the owner sees them and confirms twice: once to mint the editions,
 once to open the sale. A retry never mints twice.

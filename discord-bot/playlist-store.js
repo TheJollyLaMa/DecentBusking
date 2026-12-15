@@ -257,6 +257,11 @@ export function submitMediaTrack({ address, title, artist, ipfsCid, mediaType, f
       if (adSale) existing.adSale = adSale; else delete existing.adSale;
       savePlaylist();
     }
+    // A cover image can be added while the request is still waiting for the owner.
+    if (artworkCid && existing.mintStatus === 'requested' && existing.artworkCid !== artworkCid) {
+      existing.artworkCid = artworkCid;
+      savePlaylist();
+    }
     if (adCredits && JSON.stringify(existing.adCredits) !== JSON.stringify(adCredits)) {
       throw new Error('This advert already has different collaborator credits. Ask the owner to review it; existing credits were not changed.');
     }
