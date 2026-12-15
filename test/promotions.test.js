@@ -459,6 +459,17 @@ test('a Busking profile link does not assume Canopy membership, payee or signing
   assert.ok(items.some(i => i.key.includes(claim.id) && i.status === 'blocked' && i.evidence.includes(source)));
   assert.ok(items.every(i => !i.blocksLink));
 });
+test('a Canopy registration with no votes or claims does not hold a wallet migration', async () => {
+  const m = migrationFixture(), source = alice.address.toLowerCase(), target = bob.address.toLowerCase();
+  const f = await fixture({ application: 'decentcanopy', profileIdentity: m.profileIdentity, resolveBuskingPayee: () => target,
+    readFirstProject: async args => verifiedProject(args) });
+  const c = await f.create(firstProjectInput());
+  await f.publish(c); await f.join(c);
+  const external = async () => (await f.service.migrationEvidence(source, target)).items.find(i => i.key.endsWith(':external'));
+  assert.equal((await external()).status, 'done');
+  await f.claim(c);
+  assert.equal((await external()).status, 'blocked');
+});
 test('First Project reserves exactly twelve rewards and cannot pay a wallet again in another Canopy campaign', async () => {
   const f = await fixture({ application: 'decentcanopy', readFirstProject: async args => verifiedProject(args) });
   f.setBalance(120000000n);

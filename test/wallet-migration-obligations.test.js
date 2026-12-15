@@ -104,8 +104,9 @@ test('full pinned ranges: old removed advert, expired/cancelled reservations, ac
     }
   };
   const r = await read();
-  for (const key of [':ad:0', ':reserve:1:0', ':reserve:1:1', ':campaign:2', ':role:CATALOG_ROLE', `:video:${vid}`, ':legacy-request:210', `${dj02.toLowerCase()}:artist-credit`])
+  for (const key of [':ad:0', ':reserve:1:0', ':reserve:1:1', ':campaign:2', ':role:CATALOG_ROLE', `:video:${vid}`, ':legacy-request:210'])
     assert.equal(status(r, key), 'blocked');
+  assert.equal(status(r, `${dj02.toLowerCase()}:artist-credit`), 'done', 'credit stays withdrawable by the old wallet');
   assert.equal(status(r, ':campaign:1'), 'done');
   assert.ok(r.items.some(i => i.evidence.includes('9007199254740993 USDC base units')));
   const n = s.pages.length;
