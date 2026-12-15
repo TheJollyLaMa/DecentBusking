@@ -344,10 +344,12 @@ unavailability rather than implying the song has not been minted.
 
 Open the [DecentBusking town square](https://thejollylama.github.io/DecentBusking/) and explore the 3D music timeline. Select a track in the archive to click **Preview** for a free 30-second taste or **Listen** to play the whole song, inspect its NFT details, and tip the artist. Connect MetaMask on Base when you want to send a tip.
 
-The MetaMask header button toggles the site's wallet connection: green means connected;
-red means disconnected. Disconnect clears the site's signer and stays disconnected
-through reloads in that tab until you explicitly connect again. It does not lock
-MetaMask, revoke extension permissions, transfer NFTs, or migrate your profile.
+The fox in the header shows the site's wallet connection: green means connected;
+red means disconnected. With several browser wallets installed, click the fox
+to choose one or disconnect. A single wallet still connects or disconnects in one click.
+Disconnect clears the site's signer and stays disconnected through reloads in that
+tab until you explicitly connect again. It does not lock your wallet, revoke its
+extension permissions, transfer NFTs, or migrate your profile.
 
 Profile editing provides **Link Discord**, **refresh link**, and **Unlink Discord**
 using a free wallet signature and the existing five-minute `/creator-link` code.
@@ -358,7 +360,9 @@ Linking that Discord account to another wallet requires a fresh signature and co
 confirmation after unlinking it from the old wallet.
 
 The staged **Migrate wallets** panel is in **Profile → Edit profile → Changing
-wallets?** It requires both wallets, snapshots the tracked Base NFT inventory,
+wallets?** Use **Switch account** in the panel to choose another installed wallet.
+To switch accounts within the same wallet, use the wallet's account selector if
+it does not support switching from the page. Migration requires both wallets, snapshots the tracked Base NFT inventory,
 and prompts for one batch transaction per selected ERC-1155 collection. Unchecked
 NFTs stay on the old wallet only after an explicit signed choice. Reopen the panel
 from either wallet to resume; finish by relinking the original Discord account when

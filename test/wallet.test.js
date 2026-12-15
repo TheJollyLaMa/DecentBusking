@@ -6,7 +6,10 @@ const vm = require('node:vm');
 function fixture(storage = new Map(), providerFactory) {
   const handlers = new Map(), events = [], requests = [];
   const address = `0x${'1'.repeat(40)}`;
+  const browser = new EventTarget();
   const window = {
+    addEventListener: browser.addEventListener.bind(browser),
+    dispatchEvent: browser.dispatchEvent.bind(browser),
     sessionStorage: {
       getItem: key => storage.get(key),
       setItem: (key, value) => storage.set(key, value),
@@ -18,7 +21,7 @@ function fixture(storage = new Map(), providerFactory) {
     },
   };
   const context = {
-    window, console,
+    window, console, Event,
     document: { dispatchEvent: event => events.push(event) },
     CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
     ethers: { BrowserProvider: function () {

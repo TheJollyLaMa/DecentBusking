@@ -1189,7 +1189,7 @@ async function _grantRole() {
 
   try {
     const cfg      = window.DecentConfig || {};
-    const provider = new ethers.BrowserProvider(window.ethereum);
+    const provider = new ethers.BrowserProvider(window._wallet?.rawProvider || window.ethereum);
     const signer   = await provider.getSigner();
     const contract = new ethers.Contract(cfg.contractAddress, ROLE_GRANT_ABI, signer);
 

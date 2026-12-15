@@ -234,8 +234,9 @@ export function renderPerformerBookingInvite({ booking: b, wallet, serviceUrl, e
    try {
      if (!pilot && !checkbox.checked) throw new Error('Review and accept the terms first');
      if (Date.now() >= Date.parse(b.startUtc)) throw new Error('This invitation has expired; request a new booking');
-     if (!window.ethereum) throw new Error('A connected wallet is required');
-     const provider = new ethers.BrowserProvider(window.ethereum);
+     const raw = window._wallet?.rawProvider || window.ethereum;
+     if (!raw) throw new Error('A connected wallet is required');
+     const provider = new ethers.BrowserProvider(raw);
      const signer = await provider.getSigner();
      if ((await provider.getNetwork()).chainId !== 8453n ||
          (await signer.getAddress()).toLowerCase() !== b.wallet.toLowerCase() ||
@@ -486,7 +487,7 @@ export async function renderLivePerformances({ container, wallet, historyWallets
      article.setAttribute('data-live-claim-busy', 'true');
      if (nextStatus) nextStatus.textContent = 'Opening your wallet on Base…';
      try {
-       const provider = new ethers.BrowserProvider(window.ethereum);
+       const provider = new ethers.BrowserProvider(window._wallet?.rawProvider || window.ethereum);
        const signer = await provider.getSigner();
        if ((await provider.getNetwork()).chainId !== 8453n || (await signer.getAddress()).toLowerCase() !== b.wallet.toLowerCase()) throw new Error('Connect performer wallet on Base');
        const amountUnits = b.approvedUnits ?? b.amountUnits;
@@ -586,7 +587,7 @@ export async function renderLivePerformances({ container, wallet, historyWallets
      cancel.onclick = async () => {
        cancel.disabled = true;
        try {
-         const provider = new ethers.BrowserProvider(window.ethereum);
+         const provider = new ethers.BrowserProvider(window._wallet?.rawProvider || window.ethereum);
          const signer = await provider.getSigner();
          if ((await provider.getNetwork()).chainId !== 8453n || (await signer.getAddress()).toLowerCase() !== b.wallet.toLowerCase()) throw new Error('Connect the booked performer wallet on Base');
          let hash = saved(), receipt;

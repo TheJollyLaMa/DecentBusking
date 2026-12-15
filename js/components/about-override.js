@@ -193,7 +193,7 @@ class DecentBuskingAboutModal extends HTMLElement {
       const wallet = window.DecentHead?.getWallet?.();
       let address;
       if (wallet && !wallet.snapshot().connected) await wallet.connect();
-      const raw = wallet ? wallet.rawProvider : window.ethereum;
+      const raw = wallet ? wallet.rawProvider : window._wallet?.rawProvider || window.ethereum;
       if (!raw) throw new Error('No wallet provider found. Connect a wallet and try again.');
       if (wallet) {
         address = wallet.snapshot().address;

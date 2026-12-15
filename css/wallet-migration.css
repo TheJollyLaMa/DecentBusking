@@ -6,6 +6,11 @@
 .wm-head h3 { display: flex; align-items: center; gap: 10px; flex: 1; margin: 0; font-size: 1.1rem; }
 .wm-mark { display: inline-block; font-size: 1.8em; font-weight: 800; line-height: .9; letter-spacing: -.12em; }
 .wallet-migration::backdrop { background: #000b; }
+#wallet-picker { width: min(360px, 94vw); }
+#wallet-picker .wm-stage { padding-top: 12px; }
+.wallet-picker-choices { display: grid; gap: 8px; }
+#wallet-picker button { color: inherit; overflow-wrap: anywhere; }
+#wallet-picker .wm-hint:empty { display: none; }
 .wallet-migration .rc-pill.is-on { background: linear-gradient(135deg, #b98cf055, #6fd0c455); border-color: #d5a8ff; font-weight: 700; }
 .wm-wallets { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 4px 16px 10px; }
 .wm-wallet { display: grid; justify-items: center; gap: 2px; min-width: 110px; padding: 8px 12px; border: 1px solid #ffffff22; border-radius: 18px; background: #ffffff0c; }

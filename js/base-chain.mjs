@@ -11,12 +11,13 @@ const BASE_CHAIN_PARAMS = {
 
 export async function ensureBaseNetwork(provider) {
   if (Number((await provider.getNetwork()).chainId) === BASE_CHAIN_ID) return;
-  if (typeof window === 'undefined' || !window.ethereum?.request) throw new Error('Switch your wallet to Base');
+  const raw = globalThis.window?._wallet?.rawProvider || globalThis.window?.ethereum;
+  if (!raw?.request) throw new Error('Switch your wallet to Base');
   try {
-    await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: BASE_CHAIN_HEX }] });
+    await raw.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: BASE_CHAIN_HEX }] });
   } catch (error) {
     if (error.code !== 4902) throw error;
-    await window.ethereum.request({ method: 'wallet_addEthereumChain', params: [BASE_CHAIN_PARAMS] });
+    await raw.request({ method: 'wallet_addEthereumChain', params: [BASE_CHAIN_PARAMS] });
   }
   if (Number((await provider.getNetwork()).chainId) !== BASE_CHAIN_ID) {
     throw new Error('Switch your wallet to Base');

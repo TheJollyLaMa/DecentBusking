@@ -41,6 +41,8 @@ test('header wallet uses the app connection path once and reflects account chang
   let click;
   let connects = 0;
   let disconnects = 0;
+  let pickerOpens = 0;
+  const wallets = [{}];
   const wallet = {
     shadowRoot: { querySelector: () => ({
       dataset: {},
@@ -60,8 +62,10 @@ test('header wallet uses the app connection path once and reflects account chang
       addEventListener: (type, handler) => listeners.set(type, handler),
       removeEventListener: type => listeners.delete(type),
     },
+    browserWallets: () => wallets,
     connectWallet: () => { connects++; },
     disconnectWallet: () => { disconnects++; },
+    openWalletPicker: () => { pickerOpens++; },
   };
   vm.runInNewContext(`class Header { ${methods} } globalThis.Header = Header;`, context);
   const header = new context.Header();
@@ -79,6 +83,10 @@ test('header wallet uses the app connection path once and reflects account chang
   click({ stopImmediatePropagation() {} });
   assert.equal(disconnects, 1);
   assert.equal(connects, 1, 'connected clicks must not request another connection');
+  wallets.push({});
+  click({ stopImmediatePropagation() {} });
+  assert.equal(pickerOpens, 1, 'connected users can choose another extension from the fox');
+  assert.equal(disconnects, 1);
   context.window._wallet.address = null;
   listeners.get('wallet-disconnected')();
   assert.equal(wallet.walletConnected, false);

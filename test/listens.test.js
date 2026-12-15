@@ -216,7 +216,7 @@ function purchaseFixture({ chainId = 8453n, balance = 10_000_000n, allowance = 0
       allowance: async () => currentAllowance, approve: async (_spender, amount) => { calls.push(['approve', amount]); currentAllowance = amount; return confirmed('0xapprove'); } } };
 }
 
-test('listen purchases approve exactly 0.25 USDC per song and switch to Base before prompting', async () => {
+test('listen purchases approve exactly 0.25 USDC per song and switch the selected wallet to Base', async () => {
   const api = await load();
   const fixture = purchaseFixture();
   const result = await api.purchaseListens({ ...fixture, songIds: [songId, songId, songId] });
@@ -226,10 +226,13 @@ test('listen purchases approve exactly 0.25 USDC per song and switch to Base bef
   const requests = [];
   const previousWindow = global.window;
   const switched = purchaseFixture({ chainId: 1n, balance: 1_000_000n });
-  global.window = { ethereum: { request: async ({ method, params }) => {
-    requests.push([method, params]);
-    if (method === 'wallet_switchEthereumChain') switched.signer.provider.getNetwork = async () => ({ chainId: 8453n });
-  } } };
+  global.window = {
+    ethereum: { request: async () => assert.fail('Default wallet should not receive the network switch') },
+    _wallet: { rawProvider: { request: async ({ method, params }) => {
+      requests.push([method, params]);
+      if (method === 'wallet_switchEthereumChain') switched.signer.provider.getNetwork = async () => ({ chainId: 8453n });
+    } } },
+  };
   try {
     await api.purchaseListens({ ...switched, songIds: [songId] });
     assert.equal(requests[0][0], 'wallet_switchEthereumChain');
