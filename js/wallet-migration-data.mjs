@@ -40,6 +40,18 @@ export function buildMigrationAdminQueueMessage({ admin, origin, issuedAt }) {
     `Origin: ${origin}`, 'Network: Base (8453)', `Issued At: ${issuedAt}`, 'This message does not send a transaction or approve a token.'].join('\n');
 }
 
+// Mobile in-app browsers and non-MetaMask wallets often reject wallet_requestPermissions.
+// The page follows accountsChanged, so a manual switch in the wallet app still works.
+export function walletSwitchError(error, expected) {
+  const code = Number(error?.code ?? error?.error?.code);
+  const message = String(error?.message || '');
+  if (code === 4001) return error;
+  if ([4200, -32601, -32004].includes(code) || /not supported|not found|does not exist|unsupported/i.test(message)) {
+    return new Error(`Your wallet can't switch accounts from this page. Open your wallet, switch to ${short(expected) || 'the other wallet'}, and this page will follow automatically.`);
+  }
+  return error;
+}
+
 export const nftKey = token => `nft:${String(token.contract).toLowerCase()}:${String(token.tokenId)}`;
 const short = wallet => wallet ? `${wallet.slice(0, 6)}…${wallet.slice(-4)}` : '';
 
