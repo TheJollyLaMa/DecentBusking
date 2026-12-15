@@ -456,6 +456,8 @@ export function createWalletMigrationObligationsReader({ provider, readLiveBooki
       return { items };
     } catch (e) {
       // RPC exceptions can include credentialed URLs; only expose our own messages.
+      if (!(e instanceof EvidenceError)) console.warn(`[wallet-migration-obligations] ${stage}:`, e?.code || e?.name || 'error',
+        String(e?.shortMessage || e?.message || '').replace(/https?:\/\/\S+/g, '<url>').slice(0, 240));
       return { error: `${stage}: ${e instanceof EvidenceError ? e.message : 'unavailable or invalid evidence'}` };
     }
   };
