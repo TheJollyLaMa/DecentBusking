@@ -254,8 +254,9 @@ async function permissionsAndCredits(c) {
   }
   for (const [i, a] of djuke.entries()) {
     const n = await c.one(a, common, 'artistCredits', [c.wallet]);
-    c.item(a, 'artist-credit', `DJuke v0.${i + 1} artist credit`, n !== 0n,
-      n ? `${n} USDC base units; withdrawArtistCredit pays only msg.sender` : 'artistCredits(old wallet) = 0');
+    // Unclaimed credit is not stranded: the old wallet can withdraw it at any time, before or after migrating.
+    c.item(a, 'artist-credit', `DJuke v0.${i + 1} artist credit`, false,
+      n ? `${n} USDC base units stay withdrawable by the old wallet; withdrawArtistCredit pays only msg.sender` : 'artistCredits(old wallet) = 0');
     // On the pull-payment deployments a pending request can create a *new*
     // credit after migration. Its split snapshot need not match today's song.
     if (i <= 1) {

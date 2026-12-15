@@ -57,7 +57,12 @@ export function promotionMigrationItems({ state, oldWallet, newWallet, identitie
     if (campaign.application && now <= Date.parse(campaign.claimDeadline) && !['archived', 'draft'].includes(campaign.status) &&
         state.members.some(m => m.campaignId === campaign.id && m.wallet === oldWallet) &&
         !claims.some(c => c.wallet === oldWallet && c.status === 'paid')) {
-      add(`${campaign.id}:external`, label('Canopy participation'), false, 'Canopy membership and signing authority stay on the original wallet.');
+      // A registration with no votes or claims has earned nothing to strand on the original wallet.
+      const engaged = (state.votes || []).some(v => v.campaignId === campaign.id && v.wallet === oldWallet) ||
+        claims.some(c => c.status !== 'rejected' && [c.wallet, c.subjectWallet].includes(oldWallet));
+      add(`${campaign.id}:external`, label('Canopy participation'), !engaged, engaged
+        ? 'Canopy membership and signing authority stay on the original wallet.'
+        : 'Registered on the original wallet with no votes or claims. Nothing is carried over; register the new wallet after this migration completes.');
     }
   }
   return { items };
