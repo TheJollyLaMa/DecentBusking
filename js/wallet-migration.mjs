@@ -1,4 +1,4 @@
-import { MIGRATION_STEPS, buildWalletMigrationMessage, migrationWallet } from './wallet-migration-data.mjs?v=profile-authority-1';
+import { MIGRATION_STEPS, buildWalletMigrationMessage, migrationWallet, walletSwitchError } from './wallet-migration-data.mjs?v=20261215-switch-fallback';
 import { buildCreatorAuthorizationMessage, discordLinkRevision, normalizeCreatorProfile } from './creator-profile-data.mjs?v=20261214-discord-revision';
 import { confetti, replayClass } from './celebrate.mjs?v=20261204-ipfs-canopy';
 
@@ -103,9 +103,11 @@ export function initWalletMigration() {
     return fetchJson(`/api/creator/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ ...body, signature }) });
   };
-  const switchAccount = async () => {
+  const switchAccount = async expected => {
     if (!window.ethereum?.request) throw new Error('MetaMask is not available in this browser');
-    await window.ethereum.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] });
+    try {
+      await window.ethereum.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] });
+    } catch (failure) { throw walletSwitchError(failure, expected); }
     if (window._wallet?.connect) await window._wallet.connect();
   };
 
@@ -204,7 +206,7 @@ export function initWalletMigration() {
   }
   function needWallet(expected) {
     return connected() === expected ? null : element('p', { class: 'wm-need' }, element('span', { text: '🦊' }),
-      ` Connect ${short(expected)} to do this `, button('Switch account', () => run(switchAccount, { refresh: false })));
+      ` Connect ${short(expected)} to do this `, button('Switch account', () => run(() => switchAccount(expected), { refresh: false })));
   }
   function itemCard(item, actions = [], statusLabel) {
     return element('li', { class: `wm-item is-${item.status}`, 'data-item': item.key },

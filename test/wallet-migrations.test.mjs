@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWalletMigrations } from '../discord-bot/wallet-migrations.js';
 import { createWalletMigrationStore, initializeWalletMigrationStore } from '../discord-bot/wallet-migration-store.js';
-import { buildMigrationAdminQueueMessage, buildWalletMigrationMessage, nftKey } from '../js/wallet-migration-data.mjs';
+import { buildMigrationAdminQueueMessage, buildWalletMigrationMessage, nftKey, walletSwitchError } from '../js/wallet-migration-data.mjs';
 const { Wallet } = createRequire(new URL('../discord-bot/package.json', import.meta.url))('ethers');
 
 const old = Wallet.createRandom();
@@ -422,4 +422,14 @@ test('migration dialog resumes a rejected batch after reload and waits for the o
     [['42', '62'], ['2', '1']], [['77'], ['1']], [['77'], ['1']],
   ]);
   assert.deepEqual(errors, []);
+});
+
+test('wallets without in-page account switching get manual switch guidance', () => {
+  const target = '0xe4fa000000000000000000000000000000004533';
+  for (const failure of [{ code: 4200, message: 'Method not supported' }, { code: -32601, message: 'x' },
+    new Error('Method not supported')]) {
+    assert.match(walletSwitchError(failure, target).message, /Open your wallet, switch to 0xe4fa…4533/);
+  }
+  const rejected = { code: 4001, message: 'User rejected the request.' };
+  assert.equal(walletSwitchError(rejected, target), rejected);
 });
