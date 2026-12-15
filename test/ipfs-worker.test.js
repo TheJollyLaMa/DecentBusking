@@ -1980,4 +1980,8 @@ test('signed artwork uploads accept any supported image type so mislabelled imag
   await requestPinataSignedUrl({ pinataSignUrl: 'https://pinata.example/sign', name: 'a.mp3', size: 10, type: 'audio/mpeg',
     fetchImpl: async (_url, options) => { body = JSON.parse(options.body); return { ok: true, json: async () => ({ data: 'https://signed' }) }; } });
   assert.deepEqual(body.allow_mime_types, ['audio/mpeg']);
+  await requestPinataSignedUrl({ pinataSignUrl: 'https://pinata.example/sign', name: 'ad_narration.m4a', size: 10, type: 'audio/mp4',
+    fetchImpl: async (_url, options) => { body = JSON.parse(options.body); return { ok: true, json: async () => ({ data: 'https://signed' }) }; } });
+  assert.deepEqual(body.allow_mime_types, ['audio/mp4', 'audio/x-m4a', 'audio/m4a'],
+    'an .m4a narration stem uploads even though Pinata detects it as audio/x-m4a');
 });
