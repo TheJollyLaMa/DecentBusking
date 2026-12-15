@@ -317,7 +317,12 @@ export function createWalletMigrations({ store, ownerWallet = '', readers = {}, 
         evidence = await readEvidence(next, { finalized: true });
         const unavailable = ['holdings', 'discord', 'contributors', 'splits'].filter(key => !evidence[key] || evidence[key].error);
         unavailable.push(...PROFILE_CHECKS.filter(key => evidence.profileChecks[key].error));
-        if (unavailable.length) throw new Error(`Cannot record migration baseline: ${unavailable.join(', ')} unavailable`);
+        if (unavailable.length) {
+          // Reader errors can carry provider URLs, so the reason goes to the worker log, not the caller.
+          console.warn('[wallet-migrations] baseline unavailable:', unavailable.map(key =>
+            `${key}: ${String((evidence[key] ?? evidence.profileChecks[key])?.error || 'missing').replace(/https?:\/\/\S+/g, '<url>').slice(0, 240)}`).join(' | '));
+          throw new Error(`Cannot record migration baseline: ${unavailable.join(', ')} unavailable`);
+        }
         const conflict = Object.values(evidence.profileChecks).flatMap(check => check.items).find(item => item.blocksLink && item.status !== 'done');
         if (conflict) throw new Error(`Cannot link these profiles: ${conflict.evidence}`);
         next.baseline = { blockNumber: evidence.blockTag, capturedAt: iso() };
