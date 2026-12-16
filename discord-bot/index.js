@@ -84,7 +84,7 @@ import { backfillIpfsPins } from './ipfs-backfill.js';
 import { syncMintedTracksFromChain, createVerifiedMintQueueReader, discoverPinataMetadataGateway,
   audioCidFromMetadata, buildGatewayUrl, readOwnedDevertAds, resolveDevertCampaignMedia,
   resolveApprovedDevertCampaignMedia } from './mint-sync.js';
-import { nftCatalogPage, nftIdentity } from '../js/nft-loader.js';
+import { forwardNftPayees, nftCatalogPage, nftIdentity } from '../js/nft-loader.js';
 import { supportsDjukeAlbumsAndGas } from '../js/djuke-version.mjs';
 import { createDjukeQueueReader, createDjukePlaybackJournal, createDjukeRuntime, createDjukeFulfiller, createDjukeSongRegistrar, verifyDjukePlaylistWorker, DJUKE_ABI, DJUKE_PLAYLIST_WORKER_ABI } from './djuke.js';
 import { createDevertQueueReader, createDevertQueueRuntime, createDevertQueueCatalogSync, combinePaidQueues } from './devert-queue.js';
@@ -1323,6 +1323,7 @@ async function main() {
       maxWindowsPerRun: 20,
       restore: tipStore?.restore, save: tipStore?.save,
       resolveContext: createTipContextResolver({ provider: tipProvider, readSongSplit,
+        resolvePayee: walletMigrations ? wallet => walletMigrations.resolveWallet(wallet) : null,
         collections: config.nftContractAddresses || [config.nftContractAddress],
         readLiveBooking: createHistoricalTipBookingReader({ provider: tipProvider,
           escrowAddress: process.env.LIVE_PERFORMANCE_ESCROW_ADDRESS || '',
@@ -2598,7 +2599,10 @@ async function main() {
         const original = [nft.creator, nft.artist, nft.recipient, nft.tipWallet].find(v => ethers.isAddress(v || ''))?.toLowerCase();
         return aliases[original] ? [[original, aliases[original]]] : [];
       }));
-      return { ...page, ...(options.media === 'video' ? { dmtvDirectPayees } : {}), lastCheckedAt: new Date(_nftCatalogCheckedAt).toISOString(),
+      // DMTv pages pay through dmtvDirectPayees and split owners, so only song pages forward their tip wallets.
+      const payees = options.media !== 'video' && walletMigrations ? walletMigrations.payees() : {};
+      return { ...page, nfts: (page.nfts || []).map(nft => forwardNftPayees(nft, payees)),
+        ...(options.media === 'video' ? { dmtvDirectPayees } : {}), lastCheckedAt: new Date(_nftCatalogCheckedAt).toISOString(),
         refreshError: _nftCatalogError };
     },
     getRadioSchedule: () => ({

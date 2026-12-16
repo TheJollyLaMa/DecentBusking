@@ -225,6 +225,23 @@ test('context resolver accepts shared-song owners only from the song split at th
   assert.equal((await resolver(event)).status, 'unavailable');
 });
 
+test('context resolver pays a minted tip wallet\'s completed migration target, and waits when migrations are restoring', async () => {
+  const { createTipContextResolver } = await import('../discord-bot/tip-context.js');
+  const moved = `0x${'88'.repeat(20)}`;
+  let resolvePayee = wallet => wallet === recipient ? moved : wallet;
+  const resolver = createTipContextResolver({ collections: [collection],
+    readNft: async () => ({ uri: 'ipfs://metadata', supply: 1n }),
+    fetchMetadata: async () => ({ artistName: 'Artist', name: 'Recording', tipWallet: recipient, audioUrl: 'ipfs://audio' }),
+    resolvePayee: wallet => resolvePayee(wallet),
+  });
+  const event = { context: { source: 'radio', nftId: `8453:${collection}:80` }, recipient: moved, blockNumber: 3 };
+  assert.equal((await resolver(event)).status, 'verified');
+  assert.equal((await resolver({ ...event, recipient })).status, 'verified');
+  assert.equal((await resolver({ ...event, recipient: sender })).status, 'mismatch');
+  resolvePayee = () => { throw new Error('Wallet migrations are restoring; retry shortly'); };
+  assert.equal((await resolver(event)).status, 'unavailable');
+});
+
 test('historical booking reader reuses the real escrow ABI and exact booking key at the receipt block', async () => {
   const { createHistoricalTipBookingReader } = await import('../discord-bot/tip-context.js');
   const { LIVE_ESCROW_ABI } = await import('../js/live-bookings.mjs');

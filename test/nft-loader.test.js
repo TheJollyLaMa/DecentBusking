@@ -452,3 +452,28 @@ test('main search matches catalog artists by accent-folded label and picks the l
   const songs = Array.from({ length: 14 }, (_, i) => ({ tokenId: i, mintedAt: new Date(Date.UTC(2026, 0, i + 1)).toISOString() }));
   assert.deepEqual(latestSongs(songs, 10).map(s => s.tokenId), [13, 12, 11, 10, 9, 8, 7, 6, 5, 4]);
 });
+
+test('migrated creators get tips on their new wallet while the minted artist credit stays', async () => {
+  const { forwardNftPayees, forwardMigratedPayees } = await import(loaderUrl);
+  const old = `0x${'a1'.repeat(20)}`, fresh = `0x${'b2'.repeat(20)}`, partner = `0x${'c3'.repeat(20)}`;
+  const nft = { tokenId: 42, artist: old, creator: old, tipWallet: old.toUpperCase().replace('0X', '0x'),
+    creatorSplits: [{ wallet: old, shareBps: 6000 }, { address: partner, shareBps: 4000 }] };
+  const moved = forwardNftPayees(nft, { [old]: fresh });
+  assert.equal(moved.tipWallet, fresh);
+  assert.deepEqual(moved.creatorSplits, [{ wallet: fresh, shareBps: 6000 }, { address: partner, shareBps: 4000 }]);
+  assert.equal(moved.artist, old, 'artwork and recording edits stay authorised by the minted credit');
+  assert.equal(moved.creator, old);
+  assert.equal(forwardNftPayees(nft, { [partner.replace('c3', 'd4')]: fresh }), nft, 'untouched NFTs keep their identity');
+
+  const asked = [];
+  const fetchImpl = async url => {
+    const address = new URL(url).searchParams.get('address');
+    asked.push(address);
+    if (address === partner) throw new Error('offline');
+    return { ok: true, json: async () => ({ payoutWallet: address === old ? fresh : address }) };
+  };
+  const read = await forwardMigratedPayees(nft, { service: 'https://worker.example/', fetchImpl });
+  assert.deepEqual(asked.sort(), [old, partner].sort(), 'each payee wallet is looked up once');
+  assert.equal(read.tipWallet, fresh);
+  assert.equal(read.creatorSplits[1].address, partner, 'a failed lookup keeps the minted wallet');
+});

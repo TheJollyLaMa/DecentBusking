@@ -22,6 +22,52 @@ export function nftArtistLabel(nft) {
     nft.artist || nft.creator || 'Unknown artist';
 }
 
+/**
+ * Points payment fields of a minted NFT at migrated wallets. `payees` maps lowercase old → new wallet.
+ * `artist`/`creator` keep the minted credit because artwork and recording edits are authorised against it.
+ */
+export function forwardNftPayees(nft, payees = {}) {
+  const moved = value => payees[String(value || '').toLowerCase()];
+  if (!nft || !Object.keys(payees).length) return nft;
+  const next = { ...nft };
+  let changed = false;
+  for (const field of ['tipWallet', 'recipient']) {
+    if (moved(nft[field])) { next[field] = moved(nft[field]); changed = true; }
+  }
+  if (Array.isArray(nft.creatorSplits) && nft.creatorSplits.some(entry => moved(entry?.wallet || entry?.address))) {
+    next.creatorSplits = nft.creatorSplits.map(entry => {
+      const key = entry?.wallet ? 'wallet' : 'address';
+      return moved(entry?.[key]) ? { ...entry, [key]: moved(entry[key]) } : entry;
+    });
+    changed = true;
+  }
+  return changed ? next : nft;
+}
+
+/** Wallets that `forwardNftPayees` can rewrite, lowercased and de-duplicated. */
+export function nftPayeeWallets(nft) {
+  const splits = Array.isArray(nft?.creatorSplits) ? nft.creatorSplits.map(entry => entry?.wallet || entry?.address) : [];
+  return [...new Set([nft?.tipWallet, nft?.recipient, ...splits]
+    .map(value => String(value || '').toLowerCase()).filter(value => /^0x[0-9a-f]{40}$/.test(value)))];
+}
+
+/** Forwards a chain-read NFT's payees through the worker's migration journal; a failed lookup keeps the minted wallet. */
+export async function forwardMigratedPayees(nft, { service = '', fetchImpl = globalThis.fetch } = {}) {
+  const base = String(service || '').replace(/\/$/, '');
+  const wallets = nftPayeeWallets(nft);
+  if (!base || !wallets.length) return nft;
+  const payees = {};
+  await Promise.all(wallets.map(async wallet => {
+    try {
+      const response = await fetchImpl(`${base}/api/wallet-migration/identity?${new URLSearchParams({ address: wallet })}`,
+        { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+      const payout = String((response.ok ? await response.json() : null)?.payoutWallet || '').toLowerCase();
+      if (/^0x[0-9a-f]{40}$/.test(payout) && payout !== wallet) payees[wallet] = payout;
+    } catch {}
+  }));
+  return forwardNftPayees(nft, payees);
+}
+
 export function catalogPage(items, { offset = 0, limit = 25 } = {}, maxLimit = 25) {
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > maxLimit) {
     throw new Error(`Invalid page: offset must be nonnegative and limit must be 1 to ${maxLimit}`);

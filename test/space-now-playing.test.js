@@ -1014,6 +1014,7 @@ test('shared NFT links load the exact target without autoplaying audio', async (
     fetchNftCatalogPage: async () => ({ nfts: [], total: 0, nextOffset: null, artists: [] }),
     fetchIpfsJson: async () => ({ name: nft.name, audioUrl: nft.audioUrl, artist: nft.artist }),
     loadMintedToken: async () => ({ ...nft, metadataUri: 'ipfs://metadata', mintedSupply: 1 }),
+    forwardMigratedPayees: async (value, { service }) => { assert.equal(service, 'https://service.example'); return value; },
     renderNFTCard: (card) => { content.innerHTML = `<h3 id="nft-detail-title">${card.name}</h3>`; },
     getBaseReadProvider: ({ ethers }) => new ethers.JsonRpcProvider('https://mainnet.base.org'),
     ethers: {

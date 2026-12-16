@@ -54,6 +54,7 @@ export function createHistoricalTipBookingReader({ provider, escrowAddress, cont
 }
 
 export function createTipContextResolver({ provider, collections, readLiveBooking, readSongSplit = async () => null,
+  resolvePayee = null,
   readNft = async ({ collection, tokenId, blockNumber }) => {
     const contract = new Contract(collection, NFT_ABI, provider);
     const [uri, supply] = await Promise.all([
@@ -92,11 +93,18 @@ export function createTipContextResolver({ provider, collections, readLiveBookin
     if (!/^ipfs:\/\//.test(nft.uri)) return { status: 'unavailable', error: 'Historical recording attribution requires content-addressed IPFS metadata' };
     const metadata = await metadataFor(nft.uri);
     if (!isMusicNft(metadata)) return { status: 'mismatch', error: 'Tip recipient does not match the recording metadata at the tip block' };
-    if (metadata.tipWallet?.toLowerCase() !== recipient) {
+    const tipWallet = String(metadata.tipWallet || '').toLowerCase();
+    // A completed wallet migration moves the minted tip wallet's payments to the creator's new wallet.
+    let payee = tipWallet, payeeError = false;
+    if (resolvePayee && tipWallet && tipWallet !== recipient) {
+      try { payee = String(resolvePayee(tipWallet) || '').toLowerCase(); } catch { payeeError = true; }
+    }
+    if (tipWallet !== recipient && payee !== recipient) {
       // Shared songs pay each owner in the DJuke split that was live at the tip block.
       const owners = await readSongSplit({ metadata, collection, tokenId, blockNumber });
       if (owners === undefined) return { status: 'unavailable', error: 'Song split verification is unavailable' };
       if (!Array.isArray(owners) || !owners.some(owner => String(owner).toLowerCase() === recipient)) {
+        if (payeeError) return { status: 'unavailable', error: 'Wallet migration verification is unavailable' };
         return { status: 'mismatch', error: 'Tip recipient does not match the recording metadata at the tip block' };
       }
     }

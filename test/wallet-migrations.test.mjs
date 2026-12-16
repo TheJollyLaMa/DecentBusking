@@ -175,10 +175,12 @@ test('profile collisions block cutover, unrelated NFT balances are not proof, an
   assert.equal(linked.status.awaitingAdmin, false);
   await assert.rejects(worker.execute(await f.sign('complete', fresh, args), origin), /Not complete/);
   assert.equal(worker.resolveWallet(oldWallet), oldWallet);
+  assert.deepEqual(worker.payees(), {}, 'forwarded identity alone does not move song payments');
   f.checks.obligations = { error: 'History not available' }; f.tick();
   await assert.rejects(worker.execute(await f.sign('complete', fresh, args), origin), /Not complete/);
   f.checks.obligations = { items: [] }; f.tick();
   assert.ok((await worker.execute(await f.sign('complete', fresh, args), origin)).migration.completedAt);
+  assert.deepEqual(worker.payees(), { [oldWallet]: newWallet });
 });
 
 test('Base transfer reader counts only requested ERC-1155s sent directly between the proved wallets after acceptance', async () => {
