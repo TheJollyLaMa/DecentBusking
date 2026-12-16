@@ -674,7 +674,9 @@ export function createWorkerRequestHandler({
       }
       if (requestUrl.pathname === '/api/wallet-migration/identity' && request.method === 'GET') {
         if (!walletMigrations) { sendJson(response, 503, { error: 'Wallet identity journal unavailable' }, '*', 'no-store'); return; }
-        sendJson(response, 200, walletMigrations.profileIdentity(requestUrl.searchParams.get('address')), '*', 'no-store');
+        const address = requestUrl.searchParams.get('address');
+        sendJson(response, 200, { ...walletMigrations.profileIdentity(address), payoutWallet: walletMigrations.resolveWallet(address) },
+          '*', 'no-store');
         return;
       }
       if (requestUrl.pathname === '/api/wallet-migration/admin-queue' && request.method === 'POST') {

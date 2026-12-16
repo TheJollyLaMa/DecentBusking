@@ -219,6 +219,9 @@ export function createWalletMigrations({ store, ownerWallet = '', readers = {}, 
     linkedProfile(address) { requireReady(); return structuredClone(linkedFor(address)[0]?.profileSnapshot || {}); },
     forwardedTo(address) { requireReady(); return forwardFor(address)?.newWallet || null; },
     aliases() { requireReady(); return Object.fromEntries(forwarding(readJournal().migrations).map(record => [record.oldWallet, record.newWallet])); },
+    // Same rule as resolveWallet, read once for a whole catalog: only completed migrations receive payments.
+    payees() { requireReady(); return Object.fromEntries(forwarding(readJournal().migrations)
+      .filter(record => record.completedAt).map(record => [record.oldWallet, record.newWallet])); },
     awaitingAdmin: () => ready ? Object.values(readJournal().migrations)
       .filter(record => active(record) && record.handedOffAt && !record.completedAt).length : 0,
     adminQueue: async (body, origin) => {

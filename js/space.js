@@ -27,7 +27,7 @@ import { openReleaseAlbum } from './release-album-card.mjs';
 import { getBaseReadProvider } from './base-chain.mjs?v=20261018-shared-provider';
 import { setNowPlaying } from './stage.js?v=20261030-ad-cutoff';
 import { fetchIpfsJson, buildIpfsGatewayUrls } from './ipfs-gateway.js?v=20261003-coins-radio-votes';
-import { loadMintedToken, nftArtistKey, fetchNftCatalogPage, configuredNftCollections, parseNftIdentitySearch, isMusicNft, nftMatchesQuery, nftArtistLabel, matchCatalogArtists, autoHighlightArtist, latestSongs } from './nft-loader.js?v=20261028-main-search';
+import { forwardMigratedPayees, loadMintedToken, nftArtistKey, fetchNftCatalogPage, configuredNftCollections, parseNftIdentitySearch, isMusicNft, nftMatchesQuery, nftArtistLabel, matchCatalogArtists, autoHighlightArtist, latestSongs } from './nft-loader.js?v=20261216-migrated-payees';
 import { createRadioPlaylistEffects } from './radio-playlist-effects.mjs?v=20261030-ad-cutoff';
 import { createHiddenStar, hiddenStarFromSearch, HIDDEN_STARS } from './hidden-star.mjs?v=20261130-dmtv-token';
 
@@ -377,8 +377,9 @@ export async function fetchNFTMetaById(tokenId, collectionAddress) {
       'function totalMinted(uint256 tokenId) view returns (uint256)',
     ];
     const contract = new ethers.Contract(contractAddress, abi, provider);
-    return await loadMintedToken({ contract, tokenId, fetchMetadata: _fetchMetadata,
+    const nft = await loadMintedToken({ contract, tokenId, fetchMetadata: _fetchMetadata,
       contractAddress, chainId: cfg.chainId || 8453 });
+    return nft && await forwardMigratedPayees(nft, { service: cfg.ipfsUploadServiceUrl });
   } catch (err) {
     console.warn('[space] fetchNFTMetaById failed:', err.message);
     return null;
