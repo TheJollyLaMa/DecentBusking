@@ -119,6 +119,39 @@ function monthWindow(time) {
   return { key: date.toISOString().slice(0, 7), start, end, days: Math.round((end - start) / 86_400_000) };
 }
 
+const USAGE_MAX_AGE = 15 * 60_000;
+async function readAccountUsage(fetchImpl, token, teamId) {
+  let response;
+  try {
+    response = await fetchImpl('https://admin-api.alchemy.com/v1/usage/summary', {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json',
+        ...(teamId && { 'x-alchemy-dashboard-selected-team-id': teamId }) },
+      signal: AbortSignal.timeout(8000), redirect: 'error',
+    });
+  } catch {
+    // Do not forward errors that may include credentials, or the account response body.
+    throw new Error('Alchemy usage request failed');
+  }
+  if (!response.ok) throw new Error(`Alchemy usage HTTP ${response.status}`);
+  try { return await response.json(); } catch { throw new Error('Invalid Alchemy usage response'); }
+}
+
+function accountReading(data, time) {
+  const window = monthWindow(time);
+  const through = Date.parse(data?.freshness?.dataThrough);
+  const { unit, limit, used } = data?.usageLimit || {};
+  const totals = data?.totals?.monthToDate;
+  const decimal = n => (typeof n === 'string' || typeof n === 'number') &&
+    /^\d+(\.\d+)?$/.test(String(n)) && Number.isFinite(Number(n));
+  if (Date.parse(data?.billingPeriod?.startTime) !== window.start || Date.parse(data?.billingPeriod?.endTime) !== window.end ||
+      !Number.isFinite(through) || through % 60_000 !== 0 || through < window.start || through > time || time - through > USAGE_MAX_AGE ||
+      unit !== 'USD' || !decimal(limit) || !decimal(used) || totals?.unit !== 'ALCHEMY_COMPUTE_UNIT' ||
+      !decimal(totals.amount) || !decimal(totals.usd)) throw new Error('Invalid or stale Alchemy usage summary');
+  const price = Number(totals.amount) > 0 ? Number(totals.usd) / Number(totals.amount) : 0;
+  if (!Number.isFinite(price) || (Number(used) > 0 && !price)) throw new Error('Missing Alchemy usage rate');
+  return { month: window.key, through, dataThrough: new Date(through).toISOString(), limit: Number(limit), used: Number(used), price };
+}
+
 export function createRpcRouter({
   chainId = 8453,
   publicUrls = [],
@@ -128,6 +161,8 @@ export function createRpcRouter({
   timeouts = TIMEOUTS,
   dailyCuSoftLimit = Infinity,
   monthlyCuBudget = Infinity,
+  alchemyUsageToken = '',
+  alchemyUsageTeamId = '',
   reserveFraction = 0.1,
   exhaustedProbeMs = 30 * 60_000,
   initialUsage = null,
@@ -150,6 +185,10 @@ export function createRpcRouter({
   const inflight = new Map();
   const cache = new Map();
   const consumers = {};
+  const syncEnabled = !!alchemyUsageToken && paid.length > 0;
+  let syncStatus = syncEnabled ? 'pending' : 'unconfigured';
+  let account = null;
+  const recentPaid = new Map();
   const usage = { day: '', dayCu: 0, minute: 0, minuteCu: 0, byMethod: {}, byConsumer: {}, month: '', monthCu: 0 };
   // Adds usage persisted before a restart to what this process has spent since booting. Call once per snapshot.
   function restoreUsage(snapshot) {
@@ -176,27 +215,57 @@ export function createRpcRouter({
   let lastMode = null;
   let lastModeMonth = '';
 
+  async function refreshAccountUsage() {
+    if (!syncEnabled) return;
+    try {
+      const payload = await readAccountUsage(fetchImpl, alchemyUsageToken, alchemyUsageTeamId);
+      const reading = accountReading(payload?.data, now());
+      if (account && reading.through < account.through) throw new Error('Ignoring stale Alchemy usage summary');
+      // Alchemy reports completed minutes. Only add local attempts after its cutoff,
+      // never the month's restored worker total or the previous poll's delta.
+      let pendingCu = 0;
+      for (const [minute, cu] of recentPaid) if (minute * 60_000 >= reading.through) pendingCu += cu;
+      account = { ...reading, pendingCu };
+      syncStatus = 'ok';
+    } catch (error) {
+      syncStatus = 'unavailable';
+      throw error;
+    }
+    currentMode();
+  }
+
   function budget() {
     const time = now();
     const window = monthWindow(time);
     const monthCu = usage.month === window.key ? usage.monthCu : 0;
     const today = new Date(time).toISOString().slice(0, 10);
     const dayCu = usage.day === today ? usage.dayCu : 0;
-    if (!Number.isFinite(monthlyCuBudget)) {
+    const reading = account?.month === window.key ? account : null;
+    const stale = reading && time - reading.through > USAGE_MAX_AGE;
+    const metering = { source: reading ? (stale ? 'alchemy-stale' : 'alchemy') : 'local',
+      sync: stale ? 'stale' : !reading && syncStatus === 'ok' ? 'pending' : syncStatus,
+      ...(reading && { dataThrough: reading.dataThrough }) };
+    const limit = reading ? reading.limit : monthlyCuBudget;
+    // Use the account's USD thresholds directly. Before the first billable cent,
+    // estimate only the unmetered tail against the local CU allowance.
+    const spent = reading ? reading.used + reading.pendingCu * (reading.price || limit / monthlyCuBudget) : monthCu;
+    if (!Number.isFinite(limit)) {
       const mode = exhaustedUntil > time ? BUDGET_MODES.exhausted : dayCu >= dailyCuSoftLimit ? BUDGET_MODES.conserve : BUDGET_MODES.normal;
-      return { mode, month: window.key, monthCu, dayCu, monthlyBudget: null };
+      return { mode, month: window.key, monthCu, dayCu, monthlyBudget: null, ...metering };
     }
-    const spendable = monthlyCuBudget * (1 - reserveFraction);
+    const spendable = limit * (1 - reserveFraction);
     const elapsed = (time - window.start) / (window.end - window.start);
     // Linear pace through the month plus one day of slack.
     const pacedTarget = Math.min(spendable, spendable * elapsed + spendable / window.days);
     let mode = BUDGET_MODES.normal;
-    if (exhaustedUntil > time || monthCu >= monthlyCuBudget) mode = BUDGET_MODES.exhausted;
-    else if (monthCu >= spendable) mode = BUDGET_MODES.criticalOnly;
+    if (exhaustedUntil > time || spent >= limit) mode = BUDGET_MODES.exhausted;
+    else if (spent >= spendable) mode = BUDGET_MODES.criticalOnly;
     // Enter at the existing pace line; require a quarter-day of headroom to leave.
-    else if (monthCu > pacedTarget || dayCu >= dailyCuSoftLimit ||
+    else if (spent > pacedTarget || dayCu >= dailyCuSoftLimit ||
       (lastMode === BUDGET_MODES.conserve && lastModeMonth === window.key &&
-        monthCu > Math.max(0, pacedTarget - spendable / window.days / 4))) mode = BUDGET_MODES.conserve;
+        spent > Math.max(0, pacedTarget - spendable / window.days / 4))) mode = BUDGET_MODES.conserve;
+    // Public health exposes worker usage, never organization spend or the dollar cap.
+    if (reading) return { mode, month: window.key, monthCu, dayCu, monthlyBudget: null, ...metering };
     const elapsedMs = Math.max(time - window.start, 3_600_000);
     const projected = Math.round(monthCu / elapsedMs * (window.end - window.start));
     return {
@@ -204,7 +273,7 @@ export function createRpcRouter({
       pacedTarget: Math.round(pacedTarget), projectedMonthCu: projected,
       paceRecoveryTarget: Math.round(Math.max(0, pacedTarget - spendable / window.days / 4)),
       dailyAllowance: Math.round(Math.max(0, spendable - monthCu) / Math.max(1, (window.end - time) / 86_400_000)),
-      month: window.key,
+      month: window.key, ...metering,
     };
   }
 
@@ -230,6 +299,13 @@ export function createRpcRouter({
     if (usage.month !== month) Object.assign(usage, { month, monthCu: 0 });
     if (usage.minute !== minute) Object.assign(usage, { minute, minuteCu: 0 });
     const cost = CU_COSTS[method] ?? 20;
+    if (syncEnabled) {
+      if (!recentPaid.has(minute)) {
+        for (const key of recentPaid.keys()) if (key < minute - USAGE_MAX_AGE / 60_000) recentPaid.delete(key);
+      }
+      recentPaid.set(minute, (recentPaid.get(minute) || 0) + cost);
+      if (account?.month === month) account.pendingCu += cost;
+    }
     usage.dayCu += cost;
     usage.minuteCu += cost;
     usage.monthCu += cost;
@@ -503,5 +579,5 @@ export function createRpcRouter({
     return { month: usage.month, monthCu: usage.monthCu, day: usage.day, dayCu: usage.dayCu };
   }
 
-  return { provider, request, health, describe, mode: currentMode, usageSnapshot, restoreUsage };
+  return { provider, request, health, describe, mode: currentMode, usageSnapshot, restoreUsage, refreshAccountUsage };
 }

@@ -329,6 +329,8 @@ function getRpcRouter() {
     const dailySoftLimit = Number(process.env.ALCHEMY_DAILY_CU_SOFT_LIMIT || 0);
     _rpcRouter = createRpcRouter({
       chainId: 8453, publicUrls, paidUrls,
+      alchemyUsageToken: process.env.ALCHEMY_USAGE_TOKEN?.trim(),
+      alchemyUsageTeamId: process.env.ALCHEMY_USAGE_TEAM_ID?.trim(),
       monthlyCuBudget: paidUrls.length ? (monthlyBudget > 0 ? monthlyBudget : DEFAULT_MONTHLY_CU_BUDGET) : Infinity,
       ...(process.env.ALCHEMY_CU_RESERVE_FRACTION && reserveFraction >= 0 && reserveFraction < 1 ? { reserveFraction } : {}),
       ...(dailySoftLimit > 0 ? { dailyCuSoftLimit: dailySoftLimit } : {}),
@@ -641,6 +643,12 @@ const SLASH_COMMANDS = [
 // ── Main ───────────────────────────────────────────────────────────────────────
 async function main() {
   const config = loadConfig();
+  if (process.env.ALCHEMY_USAGE_TOKEN?.trim()) {
+    const refreshUsage = () => getRpcRouter().refreshAccountUsage()
+      .catch(error => console.warn('[rpc] Keeping last account reading or local budget; will retry:', error.message));
+    await refreshUsage();
+    setInterval(refreshUsage, 5 * 60_000).unref();
+  }
   const calendarRewardsEnabled = process.env.DCAL_REWARDS_ENABLED === 'true';
   const workerSigning = createWorkerSigningCoordinator({
     enabled: calendarRewardsEnabled || process.env.DMTV_ESCROW_PAYMENTS_ENABLED === 'true',
