@@ -57,6 +57,16 @@ test('this round shows only Jolly; a future campaign shows its selected referrer
   assert.deepEqual(inviterChoices(fresh, { roster, campaigns: [] }), []);
 });
 
+test('a referrer who changed wallets keeps their name on the choice a newcomer sees', async () => {
+  const { rosterPeople, inviterChoices } = await import('../js/inviter-prompt.mjs');
+  const original = '0x29185eb8cfd22aa719529217bfbade61677e0ad2';
+  const roster = rosterPeople({ contributors: [{ displayName: 'Jose Cabrera', walletAddress: '0xE4FA0660AA101c000Afd65feC97aa7Ec7a544533',
+    previousWalletAddresses: ['0x29185eB8cfD22Aa719529217bFbadE61677e0Ad2'] }] });
+  const campaigns = [{ id: 'open', template: 'musician-referral', status: 'published', startsAt: '2026-01-01', endsAt: '2027-01-01',
+    curatedReferrers: [original] }];
+  assert.deepEqual(inviterChoices(fresh, { roster, campaigns, now: Date.parse('2026-08-01') }), [{ wallet: original, name: 'Jose Cabrera' }]);
+});
+
 test('campaign links scope avatars to that campaign and hide closed or invalid offers', async () => {
   const { inviterChoices } = await import('../js/inviter-prompt.mjs');
   const open = { template: 'musician-referral', status: 'published',
