@@ -155,7 +155,8 @@ export function initRadioScheduleBoard() {
     tipRouters: { tips: window.DecentConfig?.tipRouterAddress, sharedTips: window.DecentConfig?.tipSplitRouterAddress } });
   const params = new URLSearchParams(window.location.search);
   // Campaign links (?promotion=<id>) open DCal on that campaign instead of the retired promotions dialog.
-  if (params.get('promotion')) calendar.open({ campaignId: params.get('promotion') });
+  // Referral links (&ref=) land on "Who brought you here?"; inviter-prompt.mjs opens DCal when that card doesn't apply.
+  if (params.get('promotion')) { if (!params.get('ref')) calendar.open({ campaignId: params.get('promotion') }); }
   else if (params.get('schedule') === '1') calendar.open();
   return calendar;
 }

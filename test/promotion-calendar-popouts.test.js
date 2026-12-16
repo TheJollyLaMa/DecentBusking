@@ -881,3 +881,63 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
   assert.equal(await page.locator('dialog.inviter-prompt').count(), 0, 'a journaled inviter is not requested again');
   assert.deepEqual(errors, []);
 });
+
+test('a campaign referral link lands on its referrer’s card under their current identity, and one press connects and saves', async t => {
+  const fixture = await browserFixture(t);
+  if (!fixture) return;
+  const { page, errors } = fixture;
+  const original = '0x29185eb8cfd22aa719529217bfbade61677e0ad2';
+  await page.evaluate(async original => {
+    const current = '0xe4fa0660aa101c000afd65fec97aa7ec7a544533';
+    const newcomer = '0x' + 'ab'.repeat(20);
+    const link = { recordWallet: original, currentWallet: current };
+    Object.assign(window, { commands: [], calendarOpens: [], ensLookups: [] });
+    window.DecentConfig = { ipfsUploadServiceUrl: 'http://worker.test' };
+    window.mockState = { campaigns: [{ id: 'pilot', title: 'Referral Campaign', template: 'musician-referral', status: 'published',
+      startsAt: '2020-01-01T00:00:00Z', endsAt: '2099-01-01T00:00:00Z', curatedReferrers: [original],
+      curatedReferrerNames: { [original]: 'Jose Cabrera' } }], members: [], inviters: [], claims: [],
+      profileLinks: { [original]: link, [current]: link } };
+    window._wallet = { address: '', connect: async () => {
+      Object.assign(window._wallet, { address: newcomer,
+        signer: { signMessage: async () => 'signature', provider: { getNetwork: async () => ({ chainId: 8453 }) } } });
+      document.dispatchEvent(new Event('wallet-connected'));
+    } };
+    document.addEventListener('open-radio-schedule', event => window.calendarOpens.push(event.detail.campaignId));
+    window.fetch = async (url, options) => {
+      const path = String(url);
+      if (path.includes('contributor-accounts.json')) return Response.json({ contributors: [] });
+      if (path.includes('/api/ens/lookup')) {
+        window.ensLookups.push(path);
+        return Response.json({ results: { [original]: 'jose.metagame.wtf', [current]: null } });
+      }
+      if (path.includes('/api/ens/resolve')) return Response.json({ address: original });
+      if (path.includes('/api/ens/records')) return Response.json({ avatar: 'https://images.example/old-goat.png', texts: {} });
+      if (path.includes('/api/creator/profile')) return Response.json({});
+      if (!path.includes('worker.test/api/promotions')) throw new Error(`Unexpected request: ${path}`);
+      if (options?.method === 'POST') {
+        const { command, address } = JSON.parse(options.body);
+        window.commands.push(command);
+        if (command.action === 'set-inviter') window.mockState.inviters.push({ wallet: address.toLowerCase(), referrer: command.referrer });
+      }
+      return Response.json(structuredClone(window.mockState));
+    };
+    history.replaceState(null, '', `?promotion=pilot&ref=${original}`);
+    await import('/js/inviter-prompt.mjs');
+  }, original);
+  const card = page.locator('dialog.inviter-prompt[open]:not(.referral-next-steps)');
+  await card.waitFor();
+  await page.waitForFunction(() => document.querySelector('.inviter-chip')?.title === 'Jose Cabrera');
+  const jose = card.getByRole('radio', { name: /Jose Cabrera/ });
+  assert.equal(await jose.getAttribute('aria-checked'), 'true', 'the linked referrer arrives picked');
+  assert.equal(await jose.locator('img').count(), 0, 'the old wallet’s ENS avatar does not follow the migration');
+  assert.equal(await card.locator('[name="other"]').inputValue(), 'Jose Cabrera');
+  assert.equal(await page.evaluate(original => window.ensLookups.some(url => url.includes(original)), original), false);
+  assert.equal(await page.evaluate(() => window._wallet.address), '', 'the card is the first screen, before any wallet connects');
+  await card.getByRole('button', { name: '👽 That’s them' }).click();
+  await page.getByRole('heading', { name: 'You’re in! Here’s what happens next' }).waitFor();
+  await page.waitForSelector('dialog.inviter-prompt:not(.referral-next-steps)', { state: 'detached' });
+  assert.deepEqual(await page.evaluate(() => window.commands.map(({ action, referrer, source }) => ({ action, referrer, source }))),
+    [{ action: 'set-inviter', referrer: original, source: 'link' }]);
+  assert.deepEqual(await page.evaluate(() => window.calendarOpens), []);
+  assert.deepEqual(errors, []);
+});
