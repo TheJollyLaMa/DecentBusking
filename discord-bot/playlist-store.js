@@ -249,7 +249,12 @@ export function submitMediaTrack({ address, title, artist, ipfsCid, mediaType, f
   const existing = _playlist.find(track => track.trackId === trackId);
   if (existing) {
     if (JSON.stringify(existing.adLinks || []) !== JSON.stringify(adLinks || [])) {
-      throw new Error('This advert already has different website links. Ask the owner to review it; the saved links were not changed.');
+      if (existing.mintStatus !== 'requested') {
+        throw new Error('This advert is already minted; its playback buttons cannot change here.');
+      }
+      // Until the owner mints, the latest signed playback buttons stand.
+      if (adLinks?.length) existing.adLinks = adLinks; else delete existing.adLinks;
+      savePlaylist();
     }
     if (JSON.stringify(existing.adSale || null) !== JSON.stringify(adSale || null)) {
       if (existing.mintStatus !== 'requested') throw new Error('This advert is already minted; its sale figures cannot change here.');

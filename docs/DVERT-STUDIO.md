@@ -15,7 +15,7 @@ finished steps ✓ and glows on the next one.
 
 | # | Step | You do | Done when | Opens |
 |---|------|--------|-----------|-------|
-| 1 | 🎬 **Direct** | Title, director's prompt (story, feeling, order, call to action), optional target length (15–120 s), playback buttons (websites and tokens) | Title and prompt are filled | People, Storyboard |
+| 1 | 🎬 **Direct** | Title, director's prompt (story, feeling, order, call to action), optional target length (15–120 s), playback buttons (websites and tokens; add each collaborator's site with ＋ Website — resubmitting before the owner mints updates them, after minting they are fixed) | Title and prompt are filled | People, Storyboard |
 | 2 | 🤝 **People, art & music** | ① Credit everyone who made something. ② Load the project's art and style. ③ Choose the song. | Someone is credited and a song is chosen | Voice; with lines, Preview |
 | 3 | 🎙️ **Voice** | Choose a cloned voice, or record one reading and lock it | A voice is chosen or locked | — |
 | 4 | 🗺️ **Storyboard** | ✨ Draft beats from the prompt, edit the lines, voice them | Every line has a take | Scenes, Preview |
