@@ -511,6 +511,8 @@ function _ensureStyles() {
       color: #d7fff5;
       cursor: pointer;
     }
+    .decentbusking-tutorial-launch[hidden] { display: none; }
+    #tutorial-ask-dbusker { min-height: 42px; padding: 4px 14px 4px 44px; background: #15383e url('img/D_Busker.jpeg') 4px center / 32px 32px no-repeat; border-color: #91ddd3; font-weight: 700; }
     .decentbusking-tutorial-launch:hover { background: rgba(145, 221, 211, .18); }
     .decentbusking-tutorial-launch:focus-visible,
     .decentbusking-tutorial-actions button:focus-visible { outline: 2px solid #fff5d9; outline-offset: 3px; }
@@ -745,10 +747,15 @@ function _decorateLauncher(launcher) {
   launcher.replaceChildren(_burrow(), label);
 }
 
+function _directDBusker() {
+  return new URLSearchParams(window.location?.search || '').get('dbusker') === '1' &&
+    Boolean(document.getElementById('dbusker-companion'));
+}
+
 function _syncLandingLauncher() {
   const launcher = document.getElementById('rabbit-tour-launch');
   const requested = new URLSearchParams(window.location?.search || '').get('tutorial');
-  if (launcher) launcher.hidden = _dismissed || _completed ||
+  if (launcher) launcher.hidden = _dismissed || _completed || _directDBusker() ||
     (_playlistCompleted && requested === 'playlists') || (_splitCompleted && requested === 'splits');
 }
 
@@ -857,7 +864,14 @@ function _ensureOverlay() {
   _closeButton.style.borderRadius = '50%';
 
   buttonRow.append(_backButton, _skipButton, _nextButton);
-  footer.append(_progressEl, buttonRow);
+  const ask = _button('Ask DBusker', () => {
+    skipTutorial();
+    document.dispatchEvent(new CustomEvent('dbusk:ask-dbusker'));
+  });
+  ask.id = 'tutorial-ask-dbusker';
+  ask.className = 'decentbusking-tutorial-launch';
+  ask.hidden = true;
+  footer.append(_progressEl, ask, buttonRow);
 
   _panel.append(mercury, kicker, _closeButton, _titleEl, _homeHole, _bodyEl, _illustration, footer);
   _overlay.append(_backdrop, _spotlight, _rabbit, _panel);
@@ -1306,6 +1320,7 @@ function _cancelAutoLaunch() {
 
 function _autoLaunch() {
   const params = new URLSearchParams(window.location?.search || '');
+  if (_directDBusker()) return;
   if (params.has('promotion') || params.has('pinning') || params.has('ispy') || params.has('inviter')) return;
   const requested = params.get('tutorial');
   if (requested === 'payroll') return;

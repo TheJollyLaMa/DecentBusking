@@ -34,7 +34,7 @@ p { margin: 0; }
 .launcher-portrait { display: flex; padding: 2px; background: var(--platinum); border-radius: 50%; }
 .launcher img { border-radius: 50%; object-fit: cover; width: 54px; height: 54px; }
 .signal-dot, .foot-light { width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%; background: var(--mint); box-shadow: 0 0 9px #8decc599; }
-.greeting { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 330px; padding: 12px 14px; margin: 0 0 12px auto; border: 1px solid #74d9e3; border-radius: 20px 20px 4px 20px; background: linear-gradient(135deg, #102c37, #142321); box-shadow: 0 5px 20px #0006; color: #d7fff1; }
+.greeting, .entry { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: min(330px, 100vw - 24px); padding: 12px 14px; margin: 0 0 12px auto; border: 1px solid #74d9e3; border-radius: 20px 20px 4px 20px; background: linear-gradient(135deg, #102c37, #142321); box-shadow: 0 5px 20px #0006; color: #d7fff1; }
 .dismiss { padding: 5px 8px; flex-shrink: 0; font-size: 11px; background: transparent; border-color: #537783; }
 section { width: min(440px, calc(100vw - 24px)); height: min(760px, calc(100dvh - var(--radio-footer-height, 140px) - 48px)); display: flex; flex-direction: column; padding: 3px; border: 1px solid #e8f4ff; border-radius: 30px 30px 20px 30px; background: var(--platinum); box-shadow: 0 0 0 2px #55d9ff28, 0 0 38px #55d9ff18, 0 18px 65px #000b; overflow: hidden; animation: unfurl .3s ease-out; }
 .cabin-header { display: flex; align-items: center; gap: 10px; flex-shrink: 0; padding: 15px 15px 12px; border-radius: 26px 26px 0 0; background: linear-gradient(125deg, #1a2c39, #0d1d27); border-bottom: 1px solid #55d9ff55; }

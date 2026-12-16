@@ -648,15 +648,23 @@ The companion starts hidden. Once a wallet is connected to Base through the
 existing site header, it checks `POST /invitation` on the separate DBusker API.
 This sends that connected address and chain ID to the operator's service,
 without a signature, chat content, model call or provider consent. The response
-is only `{invited: boolean}`, never the private roster or a session credential.
-Disconnected, wrong-chain, uninvited and unavailable/error states stay hidden.
+contains invitation status and an optional access mode, never the private
+roster or a session credential. The launcher and the tour's **Ask DBusker**
+action stay hidden until the invitation is confirmed. The tour action exits
+the tour and opens the guide in one press. The guide starts independently of
+the 3-D renderer.
+
+[Open DBusker directly](https://thejollylama.github.io/DecentBusking/?dbusker=1)
+skips the automatic tour. The link shows the existing wallet connection action,
+Base or invitation guidance, or a retry on check failure. It opens the panel
+only after a successful check, without starting a session on page load.
 Wallet changes and page return recheck access; stale responses cannot reveal
 the companion for another account. Server revocation still denies the very next
 protected request, even if an old launcher remains visible until its next check.
 
 This is discoverability, **not secrecy or authentication**: public frontend
 code is visible to anyone, and someone who knows an address can query its
-invitation status. Only a valid, one-time wallet signature creates a session;
+invitation status. In signed mode a valid, one-time wallet signature is required;
 the server rechecks the private allowlist for chat. Do not publish invited
 addresses in frontend configuration. Infrastructure access logging must not
 capture request bodies, signatures or credentials.

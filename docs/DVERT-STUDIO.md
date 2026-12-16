@@ -28,6 +28,9 @@ Nothing is minted from the Studio. Submitting sends the cut, with every contribu
 files and credits, to the owner mint queue for approval. Ads are minted on Base only.
 DBusker can explain any step, but DBusker does not spend credits, submit or mint.
 
+On the radio, the ad's purchase, website and Supporter buttons appear only
+during local playback, not while the listener is waiting to tune in or paused.
+
 ## Editions and sale (step 7)
 
 Each ad chooses its own figures under **🪙 Editions & sale**:

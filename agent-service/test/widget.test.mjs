@@ -18,14 +18,14 @@ test('public pilot configuration contains only the separate service URL and enab
     /dbusker\.mjs\?v=[^"']+/);
 });
 
-async function fixture(t, enabled = true, connected = true) {
+async function fixture(t, enabled = true, connected = true, search = '') {
   const dom = new JSDOM('<body><button id="header-wallet">Wallet</button><footer id="radio-footer">Radio</footer></body>',
-    { url: 'http://localhost:8080' });
+    { url: `http://localhost:8080/${search}` });
   t.after(() => dom.window.close());
   const { window } = dom, { document } = window;
   window.HTMLElement.prototype.scrollIntoView = function () {};
   window.DecentConfig = { dbusker: { enabled, serviceUrl: 'http://localhost:8788' } };
-  if (connected) window._wallet = { address: '0x1111111111111111111111111111111111111111', chainId: 8453 };
+  window._wallet = connected ? { address: '0x1111111111111111111111111111111111111111', chainId: 8453 } : {};
   let calls = [], invitationCalls = [];
   window.fetch = async (...args) => {
     if (args[0].endsWith('/invitation')) {
@@ -184,17 +184,74 @@ test('Escape returns focus to the launcher when the shadow host retargets native
   assert.equal(root.activeElement, launcher);
 });
 
-test('tour defers companion and clearing a tour restores it without an observer loop', async t => {
+test('tour offers invited wallets a one-press handoff without stacking the floating companion', async t => {
   const f = await fixture(t);
   const tour = f.document.createElement('div');
   tour.id = 'decentbusking-tutorial-overlay';
   tour.hidden = false;
+  const ask = f.document.createElement('button');
+  ask.id = 'tutorial-ask-dbusker';
+  ask.hidden = true;
+  tour.append(ask);
   f.document.body.append(tour);
   await new Promise(resolve => f.window.setTimeout(resolve, 5));
   assert.equal(f.host.hidden, true);
+  assert.equal(ask.hidden, false);
   tour.hidden = true;
-  await new Promise(resolve => f.window.setTimeout(resolve, 5));
+  f.document.dispatchEvent(new f.window.Event('dbusk:ask-dbusker'));
   assert.equal(f.host.hidden, false);
+  assert.equal(f.root.querySelector('section').hidden, false);
+  f.document.dispatchEvent(new f.window.Event('wallet-disconnected'));
+  assert.equal(ask.hidden, true);
+  assert.equal(f.host.hidden, true);
+});
+
+test('direct guide link connects only on request, keeps denials closed and can retry an unavailable check', async t => {
+  const { window, document, host, root, invitationCalls } = await fixture(t, true, false, '?dbusker=1');
+  const entry = root.querySelector('.entry'), action = entry.querySelector('button');
+  const tick = () => new Promise(resolve => window.setTimeout(resolve, 0));
+  assert.equal(host.hidden || entry.hidden, false);
+  assert.equal(root.querySelector('.launcher').hidden, true);
+  assert.equal(invitationCalls.length, 0);
+  window._wallet.connect = () => {
+    Object.assign(window._wallet, { address: '0x1111111111111111111111111111111111111111', chainId: 1 });
+    document.dispatchEvent(new window.Event('wallet-connected'));
+  };
+  action.click();
+  assert.match(entry.textContent, /Switch.*Base/);
+  assert.equal(invitationCalls.length, 0);
+  window._wallet.chainId = 8453;
+  const requests = [];
+  const warn = t.mock.method(console, 'warn', () => {});
+  window.fetch = async url => {
+    requests.push(url);
+    if (requests.length === 2) throw new Error('Offline');
+    return Response.json({ invited: requests.length > 2, accessMode: 'address-only' });
+  };
+  document.dispatchEvent(new window.Event('wallet-connected'));
+  await tick();
+  assert.match(entry.textContent, /not invited/);
+  assert.equal(root.querySelector('section').hidden, true);
+  window._wallet.choose = () => {
+    window._wallet.address = '0x2222222222222222222222222222222222222222';
+    document.dispatchEvent(new window.Event('wallet-connected'));
+  };
+  action.click();
+  await tick();
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(action.textContent, 'Retry');
+  assert.equal(root.querySelector('section').hidden, true);
+  action.click();
+  await tick();
+  assert.equal(entry.hidden, true);
+  assert.equal(root.querySelector('section').hidden, false);
+  assert.equal(root.querySelector('textarea').disabled, false);
+  assert.equal(root.querySelector('.cabin-foot').hidden, true, 'no budget status until a session exists');
+  assert.deepEqual(requests, Array(3).fill('http://localhost:8788/invitation'));
+  root.querySelector('.close').click();
+  document.dispatchEvent(new window.Event('wallet-connected'));
+  await tick();
+  assert.equal(root.querySelector('section').hidden, true, 'rechecks do not reopen a closed panel');
 });
 
 test('a modal inside a hidden ancestor does not hide DBusker; opening it does', async t => {
@@ -254,6 +311,7 @@ test('address-only chat checks the invitation and opens a session without a wall
   root.querySelector('form').dispatchEvent(new window.Event('submit', { cancelable: true }));
   await new Promise(resolve => window.setTimeout(resolve, 10));
   assert.equal(root.querySelector('.transcript').textContent.includes('Hello'), true);
+  assert.equal(root.querySelector('.cabin-foot').hidden, false);
   assert.match(root.querySelector('.budget-label').textContent, /\$45\.00 left of \$50\.00/);
   assert.equal(root.querySelector('.budget-progress').value, 90);
   assert.deepEqual(JSON.parse(calls.find(call => call.url.endsWith('/session')).init.body), { message: 'challenge' });

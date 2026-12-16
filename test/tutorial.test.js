@@ -77,6 +77,24 @@ test('linked referral guide opens even after the general tour, while inviter lin
   assert.equal(inviter.timerQueue.filter(Boolean).length, 0);
 });
 
+test('the DBusker landing link avoids the tour, and the in-tour shortcut leaves before asking', () => {
+  const direct = createTutorialContext();
+  direct.context.window.location = { search: '?dbusker=1' };
+  direct.targets['#dbusker-companion'] = makeNode('aside');
+  vm.runInContext('initTutorial()', direct.context);
+  assert.equal(direct.timerQueue.filter(Boolean).length, 0);
+  assert.equal(direct.document.getElementById('rabbit-tour-launch').hidden, true);
+
+  const { context, document, dispatched } = createTutorialContext();
+  vm.runInContext('initTutorial(); startTutorial()', context);
+  const ask = document.getElementById('tutorial-ask-dbusker');
+  assert.equal(ask.hidden, true);
+  ask.hidden = false;
+  ask.click();
+  assert.equal(vm.runInContext('_overlay.hidden', context), true);
+  assert.deepEqual(dispatched.slice(-2).map(event => event.type), ['dbusk:tutorial:ended', 'dbusk:ask-dbusker']);
+});
+
 test('a linked pinning tour visits the offer and My node; only finishing hands off to the real node panel', () => {
   for (const finish of [false, true]) {
     const { context, storage, timerQueue, targets, dispatched, clicks } = createTutorialContext();
