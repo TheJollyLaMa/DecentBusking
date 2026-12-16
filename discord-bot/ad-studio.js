@@ -387,6 +387,38 @@ function setWonderfulCues(draft, keepNotice) {
     'after the last spoken line. Render again to hear it.'].filter(Boolean).join(' ');
 }
 
+/**
+ * Pins a queued DVert sale's token details for the owner mint, so the Admin panel needs no upload signature. A
+ * request submitted without a cover gets a still from its cut, saved on the request so a retry reuses it.
+ */
+export async function pinQueuedAdMint({ track, metadata, pin, save = async () => {}, fetchIpfs = cachedIpfs, coverFrame = frameToJpeg }) {
+  if (!pin) throw new Error('IPFS pinning is not connected on the worker');
+  if (!track?.adSale) throw new Error('That request is no longer a queued DVert sale; refresh the mint queue');
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) || metadata.animation_url !== `ipfs://${track.ipfsCid}`) {
+    throw new Error('These token details belong to a different request; refresh the mint queue');
+  }
+  const slug = String(metadata.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'dvert';
+  let image = typeof metadata.image === 'string' && /^ipfs:\/\/\S+$/.test(metadata.image) ? metadata.image : '';
+  if (!image && !track.artworkCid) {
+    const work = join(tmpdir(), `dvert-cover-${newId(4)}.jpg`);
+    try {
+      const source = await fetchIpfs(track.ipfsCid);
+      // Past the opening fade, like a Studio submission; a cut shorter than that falls back to its first frame.
+      await coverFrame(source, work, 3).catch(() => {});
+      let bytes = await readFile(work).catch(() => null);
+      if (!bytes?.length) {
+        await coverFrame(source, work, 0);
+        bytes = await readFile(work);
+      }
+      track.artworkCid = (await pin(bytes, `${slug}-cover.jpg`, 'image/jpeg')).replace(/^ipfs:\/\//, '');
+    } finally { await rm(work, { force: true }); }
+    await save();
+  }
+  image ||= `ipfs://${track.artworkCid}`;
+  const metadataUrl = await pin(Buffer.from(JSON.stringify({ ...metadata, image }, null, 2)), `${slug}.json`, 'application/json');
+  return { metadataUrl, image };
+}
+
 export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', elevenLabsApiKey = '',
   runwayApiKey = '', runwayReserve = 150, model = 'gpt-5.4-mini', fetchImpl = fetch, now = () => Date.now(),
   getWeeklyFacts = null, getTracks = () => [], generateArt = generateRunwayArt, generateVideo = generateRunwayVideo, render = renderAdVideo,

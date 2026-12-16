@@ -7,7 +7,7 @@
 // from header-admin-inject.js).  It follows the same architecture as payroll.js.
 
 import { renderPlaylistShowPreview } from './admin-radio-playlists.mjs?v=20261116-longform';
-import { fetchMintQueue, clearMintQueueAuthorization, resolveMintArtwork, resolveBatchMintArtwork, mintPreparedProductsBatch, splitMintBatches, PRODUCT_BATCH_ABI } from './admin-mint-queue.js?v=20261011-batch-artwork-default';
+import { fetchMintQueue, clearMintQueueAuthorization, pinQueuedMint, resolveMintArtwork, resolveBatchMintArtwork, mintPreparedProductsBatch, splitMintBatches, PRODUCT_BATCH_ABI } from './admin-mint-queue.js?v=20261222-worker-pin';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
 import { reportMintCompletion } from './mint-reconciliation.js';
 import { addNFTToSpace } from './space.js?v=20261030-ad-cutoff';
@@ -65,6 +65,7 @@ let _walletCheckId = 0;
 let _watchPartyRateEscrow = null;
 let _watchPartyRateSaving = false;
 const _artworkPreviewUrls = new Map();
+const AD_COVER_NOTE = '🎞️ A still from the cut becomes the cover. Choose a file or CID only to replace it.';
 const _artworkPreviewGenerations = new Map();
 let _artworkPreviewId = 0;
 document.addEventListener('DOMContentLoaded', () => {
@@ -775,14 +776,14 @@ function _setRadioScheduleStatus(message, isError = false) {
           ${track.adSale ? `<span class="admin-ad-sale">🪙 ${_esc(describeAdSale(track.adSale))} Two confirmations.</span>` : ''}
           ${track.creatorSplits ? `<span>DJuke creator shares: ${track.creatorSplits.map(entry => `${_esc(entry.wallet)} · ${_esc(entry.shareBps / 100)}%`).join(' / ')}</span>` : ''}
           <a href="${_esc(_gatewayUrl(track.ipfsCid))}" target="_blank" rel="noopener noreferrer">Open ${track.mediaType === 'video/mp4' ? 'video' : 'audio'}</a>
-          ${batchMintEnabled ? '<span class="admin-artwork-status" role="status">Queued artwork will be used; requests without artwork will mint without an image.</span>' : `
+          ${batchMintEnabled && !track.adSale ? '<span class="admin-artwork-status" role="status">Queued artwork will be used; requests without artwork will mint without an image.</span>' : `
             <label class="admin-artwork-label">${track.artworkCid ? 'Replace default artwork (up to 10 MB)' : 'Choose artwork (up to 10 MB)'}
               <input class="admin-artwork" type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-index="${index}" />
             </label>
             <label class="admin-artwork-label">Image / GIF file CID (optional, including files over 10 MB)
               <input class="admin-artwork-cid" type="text" maxlength="160" placeholder="bafy... or ipfs://..." data-index="${index}" />
             </label>
-            <span class="admin-artwork-status" data-index="${index}" role="status">${track.artworkCid ? 'Queued artwork is selected by default. Leave both fields empty to keep it.' : 'No default image available; select artwork before minting.'}</span>
+            <span class="admin-artwork-status" data-index="${index}" role="status">${track.artworkCid ? 'Queued artwork is selected by default. Leave both fields empty to keep it.' : track.adSale ? AD_COVER_NOTE : 'No default image available; select artwork before minting.'}</span>
           `}
           `}
         </div>
@@ -833,6 +834,11 @@ function _setRadioScheduleStatus(message, isError = false) {
     try {
       const file = _mintQueueEl.querySelector(`.admin-artwork[data-index="${index}"]`)?.files?.[0];
       const cid = _mintQueueEl.querySelector(`.admin-artwork-cid[data-index="${index}"]`)?.value || '';
+      if (track.adSale && !track.artworkCid && !file && !cid.trim()) {
+        image.hidden = true;
+        status.textContent = AD_COVER_NOTE;
+        return;
+      }
       const uri = await resolveMintArtwork({ file, cid, defaultCid: track.artworkCid,
         serviceUrl: window.DecentConfig?.ipfsUploadServiceUrl, upload: async value => {
           const prior = _artworkPreviewUrls.get(index); if (prior) URL.revokeObjectURL(prior);
@@ -893,7 +899,8 @@ function _setRadioScheduleStatus(message, isError = false) {
     }
   }
 
-  async function _prepareQueuedTrack(track, index, { batch = false, extra = {} } = {}) {
+  // A pooled sale's cover and details are pinned by the worker, so only a hand-picked artwork file needs a signature.
+  async function _prepareQueuedTrack(track, index, { batch = false, extra = {}, pin = null } = {}) {
     const cfg = window.DecentConfig || {};
     const artwork = _mintQueueEl?.querySelector(`.admin-artwork[data-index="${index}"]`)?.files?.[0];
     const upload = createBrowserIpfsUploader({
@@ -906,9 +913,12 @@ function _setRadioScheduleStatus(message, isError = false) {
     });
 
     let image;
-    if (batch) image = resolveBatchMintArtwork(track.artworkCid);
+    const artworkCid = _mintQueueEl?.querySelector(`.admin-artwork-cid[data-index="${index}"]`)?.value || '';
+    const picker = _mintQueueEl?.querySelector(`.admin-artwork[data-index="${index}"]`);
+    // Without a picker on the row (batch minting is on) a song mints with its queued artwork or none, as the row says.
+    if (batch || !picker) image = resolveBatchMintArtwork(track.artworkCid);
+    else if (pin && !artwork && !artworkCid.trim()) image = null;
     else {
-      const artworkCid = _mintQueueEl?.querySelector(`.admin-artwork-cid[data-index="${index}"]`)?.value || '';
       image = await resolveMintArtwork({ file: artwork, cid: artworkCid, defaultCid: track.artworkCid,
         serviceUrl: cfg.ipfsUploadServiceUrl, upload: async file => {
           _setMintStatus(`Uploading artwork for ${track.title}…`);
@@ -942,6 +952,12 @@ function _setRadioScheduleStatus(message, isError = false) {
       { type: 'application/json' },
     );
     if (batch) return { metadata, metadataFile };
+    if (pin) {
+      _setMintStatus(`Pinning the cover and token details for ${track.title}…`);
+      const pinned = await pin(metadata);
+      metadata.image = pinned.image;
+      return { metadata, metadataUrl: pinned.metadataUrl };
+    }
     _setMintStatus(`Uploading metadata for ${track.title}…`);
     const metadataUrl = await upload(metadataFile);
     return { metadata, metadataUrl };
@@ -952,7 +968,9 @@ function _setRadioScheduleStatus(message, isError = false) {
     let metadata;
     const minted = await mintPooledAd({ ethers, signer: _adminSigner, admin: _adminAddress, nftAddress: cfg.contractAddress, track,
       say: _setMintStatus, uploadMetadata: async extra => {
-        const prepared = await _prepareQueuedTrack(track, index, { extra });
+        const prepared = await _prepareQueuedTrack(track, index, { extra, pin: details => pinQueuedMint({
+          serviceUrl: cfg.ipfsUploadServiceUrl, signer: _adminSigner, address: _adminAddress,
+          origin: window.location.origin, trackId: track.trackId, metadata: details }) });
         metadata = prepared.metadata;
         return prepared.metadataUrl;
       } });

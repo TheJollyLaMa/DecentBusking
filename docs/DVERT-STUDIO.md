@@ -55,7 +55,9 @@ The cover becomes the token's artwork, so the owner's mint needs no artwork chos
 
 Turn **Sell editions together** off to mint a single edition to yourself, as before. The figures are signed with
 the submission. In the Admin panel mint queue the owner sees them and confirms twice: once to mint the editions,
-once to open the sale. A retry never mints twice.
+once to open the sale. A retry never mints twice. The worker pins the token details under the queue sign-in, so
+there is no upload signature. A request without a cover gets a still from its cut. The ad's row has an artwork
+picker; use it only to replace the cover (a chosen file adds one upload signature).
 
 ## Promote (step 8)
 

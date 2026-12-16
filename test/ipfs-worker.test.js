@@ -1197,6 +1197,28 @@ test('returns the pending queue only to the mint owner', async () => {
   });
 });
 
+  test('only the mint owner can have the worker pin a queued sale', async () => {
+    const { buildAdminAuthorizationMessage, createWorkerRequestHandler } = await import(moduleUrl);
+    const owner = Wallet.createRandom();
+    const origin = 'https://busking.example';
+    const authorization = { address: owner.address, origin, issuedAt: new Date().toISOString() };
+    const signature = await owner.signMessage(buildAdminAuthorizationMessage(authorization));
+    const calls = [];
+    const handler = createWorkerRequestHandler({ allowedOrigins: [origin], ownerWallet: owner.address,
+      pinQueuedMint: async request => { calls.push(request); return { metadataUrl: 'ipfs://meta', image: 'ipfs://cover' }; } });
+    await withServer(handler, async base => {
+      const pin = sig => fetch(`${base}/api/mint-queue/pin`, { method: 'POST', headers: { origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ ...authorization, signature: sig, trackId: 't1', metadata: { name: 'Ad' } }) });
+      const stranger = await Wallet.createRandom().signMessage(buildAdminAuthorizationMessage(authorization));
+      assert.equal((await pin(stranger)).status, 400);
+      assert.equal(calls.length, 0);
+      const response = await pin(signature);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { metadataUrl: 'ipfs://meta', image: 'ipfs://cover' });
+      assert.deepEqual(calls, [{ trackId: 't1', metadata: { name: 'Ad' } }]);
+    });
+  });
+
   test('owner queue pagination returns twenty requests and rejects oversized or unauthorized pages', async () => {
     const { buildAdminAuthorizationMessage, createWorkerRequestHandler } = await import(moduleUrl);
     const owner = Wallet.createRandom();

@@ -286,6 +286,7 @@ export function createWorkerRequestHandler({
   verifyMintTransaction,
   onMintComplete,
   getMintQueue,
+  pinQueuedMint,
   getNftCatalog,
   dmtvRadioQueue,
   dmtvStation,
@@ -1745,6 +1746,23 @@ export function createWorkerRequestHandler({
           const page = catalogPage(requests, { offset: body.offset ?? 0, limit: body.limit ?? 20 }, 20);
           sendJson(response, 200, { requests: page.items, total: page.total, nextOffset: page.nextOffset }, corsOrigin);
         }
+        return;
+      }
+      // The queue authorization the owner already signed also covers pinning a queued sale's cover and token details.
+      if (request.method === 'POST' && requestUrl.pathname === '/api/mint-queue/pin') {
+        if (!corsOrigin) throw new Error('Origin is not allowed');
+        if (!pinQueuedMint) throw new Error('Worker pinning is not configured');
+        const body = await readJson(request);
+        const { address, signature, issuedAt, trackId, metadata } = body;
+        const issuedAtMs = Date.parse(issuedAt);
+        if (!address || !signature || !Number.isFinite(issuedAtMs)) throw new Error('Incomplete admin authorization');
+        if (Math.abs(now() - issuedAtMs) > MAX_SIGNATURE_AGE_MS) throw new Error('Admin authorization has expired');
+        const recovered = verifyMessage(buildAdminAuthorizationMessage({ address, origin, issuedAt }), signature).toLowerCase();
+        if (recovered !== address.toLowerCase() || recovered !== expectedOwner) {
+          throw new Error('Admin authorization is not from the mint owner');
+        }
+        if (typeof trackId !== 'string' || !trackId) throw new Error('Choose a queued request to pin');
+        sendJson(response, 200, await pinQueuedMint({ trackId, metadata }), corsOrigin);
         return;
       }
       if (requestUrl.pathname === '/api/artwork-update' && request.method === 'GET') {

@@ -203,3 +203,29 @@ test('the worker pins a submission once from its own files, with a cover frame, 
   store.submitMediaTrack(media);
   assert.equal(store.submitMediaTrack({ ...media, artworkCid: cover }).artworkCid, cover, 'a waiting request can gain its cover image');
 });
+
+test('the owner mint pins a queued sale on the worker, making its cover from the cut when it has none', async () => {
+  const { writeFile } = require('node:fs/promises');
+  const { pinQueuedAdMint } = await import('../discord-bot/ad-studio.js');
+  const pinned = [], frames = [];
+  let saves = 0;
+  const track = { trackId: 't1', ipfsCid: 'bafycut', adSale: figures() };
+  const metadata = { name: 'Canopy Invite', animation_url: 'ipfs://bafycut', adSale: { pool: 4444 } };
+  const options = { track, metadata, save: async () => { saves++; }, fetchIpfs: async cid => `/cache/${cid}`,
+    pin: async (bytes, name, type) => { pinned.push([name, type, JSON.parse(type === 'application/json' ? bytes : '{}')]); return `ipfs://pin${pinned.length}`; },
+    // A cut shorter than the 3 s cover point gives no frame there.
+    coverFrame: async (source, out, at) => { frames.push([source, at]); if (at === 0) await writeFile(out, 'jpg'); } };
+  assert.deepEqual(await pinQueuedAdMint(options), { metadataUrl: 'ipfs://pin2', image: 'ipfs://pin1' });
+  assert.deepEqual(frames, [['/cache/bafycut', 3], ['/cache/bafycut', 0]]);
+  assert.deepEqual(pinned.map(([name, type]) => [name, type]), [['canopy-invite-cover.jpg', 'image/jpeg'], ['canopy-invite.json', 'application/json']]);
+  assert.deepEqual(pinned[1][2], { ...metadata, image: 'ipfs://pin1' });
+  assert.equal(track.artworkCid, 'pin1');
+  assert.equal(saves, 1, 'the cover is saved on the request');
+
+  pinned.length = 0;
+  await pinQueuedAdMint(options);
+  assert.deepEqual(pinned.map(([, type]) => type), ['application/json'], 'a retry reuses the saved cover');
+  assert.equal((await pinQueuedAdMint({ ...options, metadata: { ...metadata, image: 'ipfs://chosen' } })).image, 'ipfs://chosen');
+  await assert.rejects(pinQueuedAdMint({ ...options, metadata: { ...metadata, animation_url: 'ipfs://other' } }), /different request/);
+  await assert.rejects(pinQueuedAdMint({ ...options, track: { ...track, adSale: undefined } }), /no longer a queued DVert sale/);
+});
