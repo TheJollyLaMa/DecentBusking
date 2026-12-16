@@ -95,10 +95,17 @@ export function initRadioAdLinks({ document: doc = document, config = window.Dec
     return cached;
   };
   const clear = () => { generation++; renderAdPlaybackLinks(container, null); };
-  const stopped = event => { if (event.detail?.reason !== 'paused') clear(); };
-  const playing = async ({ detail }) => {
+  let player, ad;
+  const stopped = event => {
     clear();
-    if (!detail?.isDevert && !detail?.nft?.isDevertAd) return;
+    if (event?.detail?.reason === 'paused') return;
+    player?.removeEventListener('playing', show);
+    player?.removeEventListener('pause', clear);
+    player = ad = null;
+  };
+  async function show() {
+    if (!player || player.paused || player.ended) return;
+    const detail = ad;
     const current = generation;
     try {
       const records = detail.nft ? [] : await catalog();
@@ -110,11 +117,25 @@ export function initRadioAdLinks({ document: doc = document, config = window.Dec
       container.textContent = 'Ad links unavailable';
       container.hidden = false;
     }
+  }
+  const playing = ({ detail }) => {
+    stopped();
+    if (!detail?.isDevert && !detail?.nft?.isDevertAd) return;
+    // Now-playing metadata can arrive before autoplay is allowed or the listener tunes in.
+    player = doc.getElementById(detail.mediaType === 'video/mp4' ? 'radio-video-player' : 'audio-player');
+    if (!player) {
+      console.warn('[DVert] Playback links unavailable: missing radio player.');
+      return;
+    }
+    ad = detail;
+    player.addEventListener('playing', show);
+    player.addEventListener('pause', clear);
+    void show();
   };
   doc.addEventListener('dbusk-now-playing', playing);
   doc.addEventListener('dbusk-now-playing-stopped', stopped);
   return () => {
-    clear();
+    stopped();
     doc.removeEventListener('dbusk-now-playing', playing);
     doc.removeEventListener('dbusk-now-playing-stopped', stopped);
     container.remove();

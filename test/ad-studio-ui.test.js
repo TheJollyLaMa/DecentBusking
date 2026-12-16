@@ -406,6 +406,10 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   await page.getByRole('button', { name: 'Close studio' }).click();
   await page.evaluate(async adLinks => {
     const { initRadioAdLinks, renderAdPlaybackLinks } = await import('/js/ad-playback-links.mjs');
+    const audio = document.createElement('audio');
+    audio.id = 'audio-player';
+    Object.defineProperty(audio, 'paused', { value: true, writable: true });
+    document.body.append(audio);
     const nft = { tokenId: 7, contractAddress: '0x1111111111111111111111111111111111111111', chainId: 8453,
       isDevertAd: true, videoUrl: 'ipfs://test-ad', adLinks };
     window.stopAdLinks = initRadioAdLinks({ config: { chainId: 8453 }, fetchPage: async () => ({ nfts: [nft], nextOffset: null }) });
@@ -414,6 +418,9 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
     renderAdPlaybackLinks(tv, nft);
     document.dispatchEvent(new CustomEvent('dbusk-now-playing', { detail: { isDevert: true, ipfsCid: 'test-ad' } }));
   }, STARTER_AD.adLinks);
+  const audio = page.locator('#audio-player');
+  assert.equal(await page.locator('#radio-ad-links').isVisible(), false, 'no purchase links before tuning in');
+  await audio.evaluate(el => { el.paused = false; el.dispatchEvent(new Event('playing')); });
   await page.locator('#radio-ad-links a').nth(2).waitFor();
   for (const footer of ['#radio-ad-links', '#dmtv-ad-links']) {
     const buttons = page.locator(`${footer} a`);
@@ -425,6 +432,10 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   }
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.locator('#radio-ad-links').evaluate(el => el.getBoundingClientRect().right <= innerWidth), true);
+  await audio.evaluate(el => { el.paused = true; el.dispatchEvent(new Event('pause')); });
+  assert.equal(await page.locator('#radio-ad-links').isVisible(), false, 'no lingering Supporter icon while paused');
+  await audio.evaluate(el => { el.paused = false; el.dispatchEvent(new Event('playing')); });
+  await page.locator('#radio-ad-links a').nth(2).waitFor();
   await page.evaluate(() => document.dispatchEvent(new CustomEvent('dbusk-now-playing', { detail: { isDevert: false } })));
   assert.equal(await page.locator('#radio-ad-links').isVisible(), false);
   await page.evaluate(async () => {

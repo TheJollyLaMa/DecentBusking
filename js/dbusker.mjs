@@ -70,7 +70,8 @@ export function initDBusker({ document = globalThis.document, window = globalThi
   host.id = 'dbusker-companion';
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `
-    <link rel="stylesheet" href="${new URL('../css/dbusker.css?v=20261205-opportunities', import.meta.url).href}">
+    <link rel="stylesheet" href="${new URL('../css/dbusker.css?v=20261217-landing', import.meta.url).href}">
+    <div class="entry" hidden><span role="status"></span><button type="button" hidden></button></div>
     <div class="greeting" hidden><span>How can I help you, Earthling?</span><button type="button" class="dismiss" aria-label="Dismiss DBusker greeting">Not now</button></div>
     <button type="button" class="launcher" aria-label="Ask DBusker, AI community guide" aria-expanded="false" aria-controls="dbusker-chat">
       <span class="launcher-portrait"><img src="${new URL('../img/D_Busker.jpeg', import.meta.url).href}" alt="" width="58" height="58"></span><span>Ask DBusker</span><span class="signal-dot" aria-hidden="true"></span>
@@ -203,7 +204,21 @@ export function initDBusker({ document = globalThis.document, window = globalThi
   let credential = null, wallet = null, expiresAt = 0, pending = false, generation = 0;
   let controller = null, expiryTimer = null, budgetTimer = null, dismissed = false, returnFocus = null;
   let invited = false, invitationAddress = null, invitationGeneration = 0, invitationController = null, accessMode = 'signed';
+  let direct = new URLSearchParams(window.location.search).get('dbusker') === '1';
   let exchangeId = null, reviewPending = false;
+  const entry = find('.entry'), entryAction = find('.entry button');
+  function entryNotice(message, label = '', action) {
+    if (!direct) return;
+    find('.entry span').textContent = message;
+    entryAction.hidden = !label;
+    entryAction.textContent = label;
+    entryAction.onclick = action || null;
+  }
+  function walletNotice() {
+    const current = window._wallet;
+    if (!current?.address) entryNotice('DBusker · Connect your invited Base wallet.', 'Connect', () => current.connect());
+    else entryNotice('DBusker · Switch your wallet to Base to continue.');
+  }
   try { dismissed = window.localStorage.getItem(DISMISSED) === '1'; }
   catch (error) { console.warn('[dbusker] greeting preference could not be read:', error.message); }
 
@@ -217,6 +232,7 @@ export function initDBusker({ document = globalThis.document, window = globalThi
     const addressOnly = accessMode === 'address-only';
     find('.consent').hidden = addressOnly;
     find('.privacy-info').hidden = !addressOnly;
+    find('.cabin-foot').hidden = addressOnly && !credential;
     signin.hidden = Boolean(credential) || addressOnly;
     signin.disabled = pending || (!addressOnly && !consent.checked);
     signout.hidden = !credential || addressOnly;
@@ -349,7 +365,7 @@ export function initDBusker({ document = globalThis.document, window = globalThi
       if (attempt === generation) { reviewPending = false; controls(); }
     }
   });
-  function show() {
+  function show({ startChat = true } = {}) {
     if (!invited || companionBlocked(document)) return;
     returnFocus = document.activeElement === host ? root.activeElement : document.activeElement;
     dismiss();
@@ -357,7 +373,7 @@ export function initDBusker({ document = globalThis.document, window = globalThi
     launcher.hidden = true;
     launcher.setAttribute('aria-expanded', 'true');
     find('.close').focus();
-    if (accessMode === 'address-only' && !credential && !pending) void startSession();
+    if (startChat && accessMode === 'address-only' && !credential && !pending) void startSession();
     window.clearInterval(budgetTimer);
     budgetTimer = window.setInterval(() => { if (credential) void refreshBudget(generation); }, 60_000);
   }
@@ -406,7 +422,11 @@ export function initDBusker({ document = globalThis.document, window = globalThi
     article.className = role === 'DBusker' ? 'from-dbusker' : 'from-visitor';
     article.scrollIntoView({ block: 'nearest' });
   }
-  launcher.addEventListener('click', show);
+  launcher.addEventListener('click', () => show());
+  document.addEventListener('dbusk:ask-dbusker', () => {
+    syncVisibility();
+    show();
+  });
   find('.dismiss').addEventListener('click', dismiss);
   find('.close').addEventListener('click', hide);
   window.addEventListener('pagehide', () => {
@@ -483,7 +503,10 @@ export function initDBusker({ document = globalThis.document, window = globalThi
   });
   async function submitQuestion() {
     if (pending || reviewPending || !question.value.trim()) return;
-    if (!credential && accessMode === 'address-only') await startSession();
+    if (!credential && accessMode === 'address-only') {
+      await startSession();
+      if (!credential) return;
+    }
     if (!credential || (accessMode !== 'address-only' && !consent.checked)) {
       status.textContent = 'Question not sent. Review the data notice and sign in with an invited wallet, then ask when ready.';
       if (accessMode !== 'address-only') consent.focus();
@@ -544,20 +567,29 @@ export function initDBusker({ document = globalThis.document, window = globalThi
     invitationController?.abort();
     invited = false;
     invitationAddress = null;
+    walletNotice();
     syncVisibility();
   });
   function syncVisibility() {
-    const blocked = !invited || companionBlocked(document);
-    if (host.hidden !== blocked) host.hidden = blocked;
+    const hidden = (!invited && !direct) || companionBlocked(document);
+    const blocked = hidden || !invited;
+    if (host.hidden !== hidden) host.hidden = hidden;
+    const ask = document.getElementById('tutorial-ask-dbusker');
+    if (ask) ask.toggleAttribute('hidden', !invited);
+    entry.hidden = !direct || invited;
     if (blocked && !panel.hidden) {
       setPathsOpen(false);
       window.clearInterval(budgetTimer);
       budgetTimer = null;
       panel.hidden = true;
-      launcher.hidden = false;
       launcher.setAttribute('aria-expanded', 'false');
     }
-    find('.greeting').hidden = blocked || dismissed || !panel.hidden;
+    launcher.hidden = !invited || !panel.hidden;
+    find('.greeting').hidden = blocked || dismissed || !panel.hidden || document.getElementById('radio-ad-links')?.hidden === false;
+    if (direct && !blocked) {
+      direct = false;
+      show({ startChat: false });
+    }
   }
   async function checkInvitation() {
     const attempt = ++invitationGeneration;
@@ -566,11 +598,13 @@ export function initDBusker({ document = globalThis.document, window = globalThi
     if (!current?.address || current.chainId !== 8453) {
       invited = false;
       invitationAddress = null;
+      walletNotice();
       syncVisibility();
       return;
     }
     const address = current.address;
     if (invitationAddress !== address) invited = false;
+    entryNotice('DBusker · Checking your invitation…');
     syncVisibility();
     const check = new AbortController();
     invitationController = check;
@@ -585,11 +619,13 @@ export function initDBusker({ document = globalThis.document, window = globalThi
       accessMode = result.accessMode || 'signed';
       invited = result.invited;
       invitationAddress = address;
+      if (!invited) entryNotice('DBusker · This wallet is not invited.', 'Choose wallet', () => current.choose());
       if (invited && !credential && accessMode === 'address-only') status.textContent = 'Ready to chat.';
       if (!invited && credential) signout.click();
     } catch (error) {
       if (attempt !== invitationGeneration) return;
       invited = false;
+      entryNotice('DBusker · Could not check your invitation.', 'Retry', checkInvitation);
       console.warn('[dbusker] invitation check failed:', error.message);
       if (credential) signout.click();
     } finally {

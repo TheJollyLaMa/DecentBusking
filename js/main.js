@@ -15,6 +15,8 @@ import './right-side-panels.mjs?v=20261119-dhearse-retry';
 document.addEventListener('DOMContentLoaded', () => {
   // Initialise global MetaMask wallet state (auto-connect + event listeners)
   initWallet();
+  // An invited listener still needs the guide if the 3-D renderer can't start.
+  initDBusker();
 
   const discordLink = document.getElementById('footer-discord-link');
   if (discordLink) discordLink.href = window.DecentConfig?.discord || 'https://discord.gg/SCtcBggHPa';
@@ -51,5 +53,4 @@ document.addEventListener('DOMContentLoaded', () => {
   // Initialise the interactive onboarding tutorial
   initTutorial();
   initDmtv();
-  initDBusker();
 });
