@@ -226,6 +226,99 @@ test('monthly budget paces spending: conserve when ahead of pace, critical-only 
   assert.ok(health.projectedMonthCu > 1_000_000);
 });
 
+function usageSummary(through, limit, used, amount = '101452107.48') {
+  return { data: {
+    billingPeriod: { startTime: '2026-12-01T00:00:00.000Z', endTime: '2027-01-01T00:00:00.000Z' },
+    freshness: { dataThrough: new Date(through).toISOString() },
+    usageLimit: { unit: 'USD', limit, used },
+    totals: { monthToDate: { amount, unit: 'ALCHEMY_COMPUTE_UNIT', usd: used } },
+  } };
+}
+
+test('account spending holds the reserve above the local estimate and follows cap changes without exposing billing', async () => {
+  const { createRpcRouter } = await import(moduleUrl);
+  const time = Date.UTC(2026, 11, 16, 3, 8);
+  const summary = usageSummary(time - 60_000, '48', '45.65');
+  const calls = [];
+  const router = createRpcRouter({ now: () => time, paidUrls: [PAID], publicUrls: [PUBLIC],
+    monthlyCuBudget: 106_000_000, initialUsage: { month: '2026-12', monthCu: 85_133_596 },
+    alchemyUsageToken: 'test-billing-token', alchemyUsageTeamId: 'test-team',
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      if (url === PUBLIC) return new Response(null, { status: 429 });
+      return Response.json(summary);
+    } });
+  assert.equal(router.mode(), 'conserve');
+  await router.refreshAccountUsage();
+  assert.equal(router.mode(), 'critical-only');
+  assert.equal(calls[0].url, 'https://admin-api.alchemy.com/v1/usage/summary');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer test-billing-token');
+  assert.equal(calls[0].init.headers['x-alchemy-dashboard-selected-team-id'], 'test-team');
+  assert.equal(calls[0].init.redirect, 'error');
+  await assert.rejects(router.request('read', 'eth_call', [{}, 'latest']), /HTTP 429/);
+  assert.deepEqual(calls.slice(1).map(c => c.url), [PUBLIC]);
+  assert.equal(router.health().budget.source, 'alchemy');
+  assert.equal(router.health().budget.dataThrough, summary.data.freshness.dataThrough);
+  assert.doesNotMatch(JSON.stringify([router.health(), router.usageSnapshot()]), /test-billing-token|test-team|45\.65|101452107|usageLimit/);
+  assert.equal(router.usageSnapshot().monthCu, 85_133_596);
+  for (const [limit, expected] of [['45.65', 'exhausted'], ['60', 'conserve'], ['120', 'normal']]) {
+    summary.data.usageLimit.limit = limit;
+    await router.refreshAccountUsage();
+    assert.equal(router.mode(), expected);
+  }
+});
+
+test('account readings replace only completed minutes, including after a delayed local restore', async () => {
+  const { createRpcRouter } = await import(moduleUrl);
+  let time = Date.UTC(2026, 11, 16, 3, 1);
+  let summary = usageSummary(time, '1', '0.95', '950');
+  const router = createRpcRouter({ now: () => time, paidUrls: [PAID], alchemyUsageToken: 'fixture',
+    fetchImpl: async (url, init) => url === PAID ? Response.json({ id: JSON.parse(init.body).id, result: '0x1' }) : Response.json(summary) });
+  const charge = () => router.request('critical', 'eth_call', [{}, 'latest']);
+  await charge();
+  time += 60_000;
+  summary = usageSummary(time, '1', '0.95', '950');
+  await charge();
+  await router.refreshAccountUsage();
+  router.restoreUsage({ month: '2026-12', monthCu: 10000 });
+  assert.equal(router.mode(), 'critical-only', 'first 26 CU already included, second 26 pending');
+  await router.refreshAccountUsage();
+  await charge();
+  assert.equal(router.mode(), 'exhausted', 'repeated cutoff did not drop pending charges');
+  time += 60_000;
+  summary = usageSummary(time, '1', '0.99', '990');
+  await router.refreshAccountUsage();
+  assert.equal(router.mode(), 'critical-only', 'new reading superseded both prior estimates');
+});
+
+test('account sync rejects invalid or late summaries, retains a stale reserve, and resets at UTC rollover', async () => {
+  const { createRpcRouter } = await import(moduleUrl);
+  let time = Date.UTC(2026, 11, 31, 23, 30);
+  let response = () => new Response('private error', { status: 403 });
+  const router = createRpcRouter({ now: () => time, paidUrls: [PAID], monthlyCuBudget: 1000,
+    alchemyUsageToken: 'fixture', fetchImpl: () => response() });
+  await assert.rejects(router.refreshAccountUsage(), { message: 'Alchemy usage HTTP 403' });
+  assert.equal(router.health().budget.source, 'local');
+  assert.equal(router.health().budget.sync, 'unavailable');
+  response = () => Response.json(usageSummary(time, '1', '0.90'));
+  await router.refreshAccountUsage();
+  for (const bad of [usageSummary(time, '1', ''), usageSummary(time, '1', '-1'), usageSummary(time + 60000, '1', '0.1'),
+    usageSummary(time - 60000, '1', '0.1'), { data: {} }]) {
+    response = () => Response.json(bad);
+    await assert.rejects(router.refreshAccountUsage(), /Invalid|stale/);
+    assert.equal(router.mode(), 'critical-only');
+  }
+  time += 16 * 60_000;
+  response = () => Response.json(usageSummary(time - 16 * 60_000, '10', '0.1'));
+  await assert.rejects(router.refreshAccountUsage(), /stale/);
+  assert.equal(router.health().budget.source, 'alchemy-stale');
+  assert.equal(router.mode(), 'critical-only');
+  time = Date.UTC(2027, 0, 1);
+  await assert.rejects(router.refreshAccountUsage(), /Invalid/);
+  assert.equal(router.health().budget.source, 'local');
+  assert.equal(router.mode(), 'normal');
+});
+
 test('usage from a previous month is ignored and snapshots round-trip', async () => {
   const { createRpcRouter, BUDGET_MODES } = await import(moduleUrl);
   const time = Date.UTC(2026, 10, 1, 1);
