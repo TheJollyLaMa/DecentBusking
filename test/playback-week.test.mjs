@@ -84,6 +84,11 @@ test('selecting an older week retrieves its retained finish-date detail, includi
   const result = buildAirplayCalendar(playlist, { now, dayWeek: 'NY-2026-10-26', wallet: a.toUpperCase() });
   assert.deepEqual(result.daily.map(d => d.date), ['2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30', '2026-10-31', '2026-11-01']);
   assert.equal(result.daily.at(-1).tracks[0].plays, 4);
+  const linked = buildAirplayCalendar(playlist, { now, dayWeek: 'NY-2026-10-26', wallet: b, linked: [a] });
+  assert.deepEqual(linked.daily, result.daily);
+  const prior = playbackWeekStory({ wallet: b, report: { ...report, historyWallets: [b, a] }, now });
+  assert.equal(prior.airings, 6);
+  assert.equal(prior.tracks[0].wallet, a);
   assert.throws(() => buildAirplayCalendar(playlist, { now, dayWeek: 'NY-2026-11-01' }), /Monday/);
 });
 

@@ -25,6 +25,7 @@ async function fixture({ ownerWallet } = {}) {
   let finalizedHoldings = null;
   const links = { [oldWallet]: discord };
   const splits = [];
+  const royalty = { receiver: other.address.toLowerCase(), bps: 500 };
   const checks = { payroll: { items: [] }, referrals: { items: [] }, obligations: { items: [] } };
   let transferProof = true;
   const options = {
@@ -39,6 +40,7 @@ async function fixture({ ownerWallet } = {}) {
     now: () => time,
     readers: {
       holdings: async (wallet, block) => ({ tokens: ((block === 1 && finalizedHoldings) || holdings)[wallet] || [] }),
+      royalty: async () => royalty,
       transfers: async ({ tokens }) => transferProof ? Object.fromEntries(tokens.map(item => [nftKey(item), item.startingOldBalance])) : {},
       discord: async wallet => ({ discord: links[wallet] || null }),
       blockTag: async ({ finalized }) => finalized ? 1 : 2,
@@ -58,7 +60,7 @@ async function fixture({ ownerWallet } = {}) {
       issuedAt: new Date(time).toISOString() };
     return { ...fields, ...extra, signature: await signer.signMessage(buildWalletMigrationMessage({ ...fields, detail })) };
   }
-  return { worker: await restore(), holdings, links, splits, checks, restore, sign, tick: () => { time += 25_000; },
+  return { worker: await restore(), holdings, links, splits, royalty, checks, restore, sign, tick: () => { time += 25_000; },
     freezeFinalizedHoldings: () => { finalizedHoldings = structuredClone(holdings); },
     releaseFinalizedHoldings: () => { finalizedHoldings = null; },
     setSplitsAvailable: available => { splitsAvailable = available; },
@@ -197,9 +199,10 @@ test('Base transfer reader counts only requested ERC-1155s sent directly between
     tokens: [{ ...token, startingOldBalance: '2' }] }), { [nftKey(token)]: '2' });
 });
 
-async function handOff({ rows }) {
+async function handOff({ rows, artistRoyalty = false }) {
   const steward = Wallet.createRandom();
   const f = await fixture({ ownerWallet: steward.address });
+  if (artistRoyalty) f.royalty.receiver = oldWallet;
   const { migration } = await f.worker.execute(await f.sign('intent', old), origin);
   const args = { migrationId: migration.id };
   f.splits.push(...rows.map(([key, id]) => ({ key, kind: 'song', title: id, id, recipients: [{ wallet: oldWallet, shareBps: 2500 }] })));
@@ -218,6 +221,21 @@ async function handOff({ rows }) {
   assert.equal(f.worker.awaitingAdmin(), 1);
   return { f, args, steward };
 }
+
+test('an NFT transfer alone cannot complete a resale royalty migration or change its rate', async () => {
+  const { f, args } = await handOff({ rows: [], artistRoyalty: true });
+  const worker = await f.restore();
+  const check = () => { f.tick(); return worker.execute({ action: 'check-identity', ...args }, origin); };
+  assert.equal((await check()).status.adminItems.find(item => item.kind === 'royalty').bps, 500);
+  f.royalty.receiver = other.address.toLowerCase();
+  assert.equal((await check()).status.adminItems.find(item => item.kind === 'royalty').status, 'blocked');
+  f.royalty.receiver = '';
+  assert.equal((await check()).status.steps.find(step => step.id === 'identity').status, 'unavailable');
+  Object.assign(f.royalty, { receiver: newWallet, bps: 250 });
+  assert.equal((await check()).migration.completedAt, undefined);
+  f.royalty.bps = 500;
+  assert.equal((await check()).migration.summary.royaltiesUpdated, 1);
+});
 
 test('a migrator hands off admin-only items and the worker finishes once the split is updated', async () => {
   const { f, args, steward } = await handOff({ rows: [['identity:split:song:a', 'a']] });

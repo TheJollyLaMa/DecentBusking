@@ -57,7 +57,7 @@ export function initRecordingEditPanel({ document = globalThis.document, window 
     try {
       let found;
       do {
-        const page = await fetchPage({ config: window.DecentConfig, artist: capturedAddress,
+        const page = await fetchPage({ config: window.DecentConfig, wallet: capturedAddress,
           query: search.value.trim(), offset: nextOffset ?? 0, signal });
         if (version !== requestVersion || address !== capturedAddress) return;
         found = page.nfts.filter(nft => canEditCatalogRecording(nft, capturedAddress));

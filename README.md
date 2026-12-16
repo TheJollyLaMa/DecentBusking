@@ -420,8 +420,16 @@ Song tips follow a completed migration too: the worker's song catalog and chain-
 show the new wallet as the tip wallet and in song splits, and tips sent there verify. The hat
 checks cached recording recipients on opening and again before sending. If the migration
 service is unavailable, recording tips stop rather than using the minted address. Reopen the
-hat if the destination changed. The minted
-artist credit stays on the old wallet, so artwork and recording edits still need it.
+hat if the destination changed. The original artist credit stays in the mint record.
+After the signed library handoff, the new wallet can request artwork updates and
+edit its credited audio in Studio. Holding an edition or receiving tips does not grant
+artist access. Collection administrators keep their separate role.
+
+For tracked editions, the worker checks the Base resale royalty separately from
+the ERC-1155 transfer. If the old wallet receives a royalty, **Update royalty**
+in the admin queue changes just that token's receiver at the original rate.
+Completion waits for the matching finalized royalty. Earlier completed checklists
+are historical snapshots, not proof of a resale royalty update.
 Credits already
 assigned by a legacy on-chain contract may only be claimable by the old wallet;
 do not report them as migrated or replay a payment. On-chain roles need their own

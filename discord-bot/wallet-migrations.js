@@ -141,20 +141,34 @@ export function createWalletMigrations({ store, ownerWallet = '', readers = {}, 
       ...PROFILE_CHECKS.map(name => settle(Promise.resolve().then(() => readers[name]
         ? readers[name](record.oldWallet, record.newWallet, blockTag, record.seen?.payrollKeys || []) : missing(name)))),
     ]);
-    // Sample the worker's local Discord links just before recording evidence, not before waiting on RPC.
-    const [discordOld, discordNew] = await Promise.all([record.oldWallet, record.newWallet]
-      .map(wallet => settle(readers.discord ? readers.discord(wallet) : missing('Discord'))));
     const holdingsError = old?.error || fresh?.error;
     const onOld = new Set((old?.tokens || []).map(nftKey));
     const departed = Object.values(record.seen?.nfts || {}).filter(token => !onOld.has(nftKey(token)));
+    const royalties = await settle((async () => {
+      const tokens = [...(old?.tokens || []), ...departed];
+      const items = {};
+      for (let start = 0; start < tokens.length; start += 20) {
+        await Promise.all(tokens.slice(start, start + 20).map(async token => {
+          const royalty = await readers.royalty(token, blockTag);
+          if (!/^0x[0-9a-f]{40}$/.test(royalty?.receiver) || !Number.isInteger(royalty.bps) ||
+              royalty.bps < 0 || royalty.bps > 10000) throw new Error('Invalid royalty evidence');
+          items[nftKey(token)] = royalty;
+        }));
+      }
+      return { items };
+    })());
     const transfers = !holdingsError && departed.length ? await settle(Promise.resolve().then(() => readers.transfers
       ? readers.transfers({ oldWallet: record.oldWallet, newWallet: record.newWallet,
         fromBlock: record.baseline.blockNumber + 1, blockTag, tokens: departed }) : missing('NFT transfers'))) : {};
+    // Sample the worker's local Discord links just before recording evidence, not before waiting on RPC.
+    const [discordOld, discordNew] = await Promise.all([record.oldWallet, record.newWallet]
+      .map(wallet => settle(readers.discord ? readers.discord(wallet) : missing('Discord'))));
     const discordError = discordOld?.error || discordNew?.error ||
       (!Object.hasOwn(discordOld || {}, 'discord') || !Object.hasOwn(discordNew || {}, 'discord') ? 'Invalid Discord evidence' : '');
     const evidence = {
       blockTag,
       adminWallet: admin,
+      royalties,
       holdings: holdingsError || !object(transfers) || transfers.error || !Array.isArray(old?.tokens) || !Array.isArray(fresh?.tokens)
         ? { error: holdingsError || transfers?.error || 'Invalid NFT ownership evidence' }
         : { old: old.tokens, new: fresh.tokens, transfers, readAt: iso() },
@@ -318,7 +332,7 @@ export function createWalletMigrations({ store, ownerWallet = '', readers = {}, 
         const proof = authorize(body, origin, 'accept', { ...base, signer: newWallet });
         next = { ...record, ownership: { ...record.ownership, accept: proof } };
         evidence = await readEvidence(next, { finalized: true });
-        const unavailable = ['holdings', 'discord', 'contributors', 'splits'].filter(key => !evidence[key] || evidence[key].error);
+        const unavailable = ['holdings', 'royalties', 'discord', 'contributors', 'splits'].filter(key => !evidence[key] || evidence[key].error);
         unavailable.push(...PROFILE_CHECKS.filter(key => evidence.profileChecks[key].error));
         if (unavailable.length) {
           // Reader errors can carry provider URLs, so the reason goes to the worker log, not the caller.

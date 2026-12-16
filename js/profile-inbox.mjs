@@ -292,26 +292,21 @@ export function renderReferralInviteCard(stats, { wallet, doc = document, now = 
     el(doc, 'div', 'inbox-ring-label', `of ${participantMoneyText(stats, ['pendingUnits', 'approvedUnits', 'paidUnits', 'maxEarningsUnits'])} possible`), facts);
   const aliens = el(doc, 'div', 'inbox-aliens');
   aliens.setAttribute('aria-label', 'Musicians you brought in');
-  const referred = (stats.referred || []).filter(item => !item.self && item.referrer?.toLowerCase() === wallet.toLowerCase());
+  const recordWallet = (stats.recordWallet || wallet).toLowerCase();
+  const referred = (stats.referred || []).filter(item => !item.self && item.referrer?.toLowerCase() === recordWallet);
   for (const person of referred) {
     const done = person.trackState === 'minted' && person.voteProgress >= (stats.requiredVotes ?? 10);
     const avatar = el(doc, 'span', `inbox-alien${done ? ' is-done' : ''}${person.radar ? ' is-radar' : ''}`);
     avatar.style.setProperty('--p', String(Math.min(1, person.voteProgress / (stats.requiredVotes || 10))));
     avatar.title = `${short(person.wallet)} · ${person.radar ? '📡 on radar · joins automatically at their first signed vote · ' : ''}🗳 ${person.voteProgress}/${stats.requiredVotes ?? 10} · ${person.trackState === 'minted' ? '🎵 minted' : '🎵 not yet'}`;
-    const face = el(doc, 'span', 'inbox-alien-face', '👽');
+    const face = el(doc, 'span', 'inbox-alien-face', '♪');
     avatar.append(face);
-    void resolveAvatar(person.wallet).then(found => {
-      if (!found?.src) return;
-      const image = el(doc, 'img');
-      image.alt = '';
-      image.src = found.src;
-      image.onerror = () => image.remove();
-      face.replaceChildren(image);
-      if (found.name) avatar.title = `${found.name} · ${avatar.title.split(' · ').slice(1).join(' · ')}`;
-    }).catch(() => {});
+    void resolveAvatar(person.wallet, face).then(name => {
+      if (name) avatar.title = `${name} · ${avatar.title.split(' · ').slice(1).join(' · ')}`;
+    }).catch(error => console.warn('[inbox] Referral picture unavailable:', error.message));
     aliens.append(avatar);
   }
-  if (!referred.length) aliens.append(el(doc, 'span', 'inbox-alien is-empty', '👽'), el(doc, 'small', '', 'Invite your first alien'));
+  if (!referred.length) aliens.append(el(doc, 'span', 'inbox-alien is-empty', '♪'), el(doc, 'small', '', 'Invite your first musician'));
   const self = (stats.referred || []).find(item => item.self && item.referrer);
   const journeyNode = self && journey?.steps?.length ? renderReferralJourney(journey, { doc }) : self ? el(doc, 'p', 'inbox-journey',
     `Your run: 🎵 ${self.trackState === 'minted' ? '✅' : '…'} · 🗳 ${self.voteProgress}/${stats.requiredVotes ?? 10}`) : null;

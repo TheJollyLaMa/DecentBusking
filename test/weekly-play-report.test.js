@@ -87,6 +87,10 @@ test('New York payout buckets roll four hours after UTC midnight without deletin
   assert.equal(store.getAllTimePlayReport().totalPlays, 102);
   assert.equal(store.getAllTimePlayReport().tracks[0].likes, 12);
   assert.equal(store.getWeeklyPlayReport('2026-W42').totalPlays, 2);
+  store.loadPlaylist([{ ...store.getPlaylist()[0], mintRecipient: '0xOLD' }]);
+  const personal = store.getWeeklyPlayHistory({ weeks: 2, calendar: 'new-york', now: Date.parse('2026-10-12T05:00:00Z'),
+    wallet: '0xnew', linked: ['0xold'], includeAllTime: true });
+  assert.deepEqual(personal.map(row => [row.totalPlays, row.tracks[0].wallet]), [[1, '0xOLD'], [1, '0xOLD'], [102, '0xOLD']]);
 });
 
 test('dated airplay survives restore, counts finishes across midnight and both DST hours, never backdates legacy votes', async t => {

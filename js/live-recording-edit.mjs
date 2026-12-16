@@ -27,8 +27,8 @@ const validTitle = (value, limit) => typeof value === 'string' &&
 
 export function canEditCatalogRecording(nft = {}, walletAddress = '') {
   const wallet = String(walletAddress || '').toLowerCase();
-  const artist = /^0x[0-9a-f]{40}$/i.test(nft.artist || '')
-    ? String(nft.artist).toLowerCase() : String(nft.creator || '').toLowerCase();
+  const artist = String(/^0x[0-9a-f]{40}$/i.test(nft.artist || '')
+    ? (nft.artistManager ?? nft.artist) : (nft.creatorManager ?? nft.creator ?? '')).toLowerCase();
   const source = String(nft.audioUrl || nft.animation_url || '');
   const cid = source.match(/^ipfs:\/\/([^/?#]+)$/i)?.[1] ||
     source.match(/^https:\/\/[^/]+\/ipfs\/([^/?#]+)$/i)?.[1] || '';

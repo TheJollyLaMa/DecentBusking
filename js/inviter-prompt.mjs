@@ -166,7 +166,7 @@ export function referrerLabel(wallet, { name = '', roster = [] } = {}) {
 }
 
 /** Leave the fallback visible until an image has actually loaded. */
-function showAvatar(doc, holder, found, onLoad) {
+export function showAvatar(doc, holder, found, onLoad) {
   if (!found.avatars.length) return;
   const img = doc.createElement('img');
   img.alt = '';

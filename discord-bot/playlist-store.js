@@ -20,7 +20,7 @@ import { normalizeAdSale } from '../js/ad-sale.mjs';
 import { recordingDurationProof, recordingSampleRangeProof, recordingMediaIdentity, recordingDurationReason,
   expectedRecordingMs, radioCompletionDiagnostics } from '../js/radio-duration.mjs';
 import { currentPayrollPeriod, newYorkDay, payrollPeriodFromKey, payrollPeriods } from '../js/payroll-week.mjs';
-import { countDatedAirplay, seedDatedAirplay } from './airplay-calendar.js';
+import { airplayScope, countDatedAirplay, seedDatedAirplay } from './airplay-calendar.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const STORE_PATH = process.env.JUKELOOP_PLAYLIST_PATH || join(__dirname, 'jukeloop-playlist.json');
@@ -76,9 +76,9 @@ export function getPlaybackPlaylist() {
 }
 
 // Catalog metadata is sent once per dashboard request, not repeated in every payroll week.
-export function buildRadioHistoryCatalog(playlist, { wallet } = {}) {
-  return playlist.filter(track => isEligibleRadioMusic(track) &&
-    (!wallet || track.mintRecipient?.toLowerCase() === wallet.toLowerCase())).map(track => {
+export function buildRadioHistoryCatalog(playlist, { wallet, linked } = {}) {
+  const matches = airplayScope(wallet, linked);
+  return playlist.filter(track => isEligibleRadioMusic(track) && matches(track)).map(track => {
     const legacy = (track.albums || []).filter(name => typeof name === 'string')
       .map(name => name.trim().replace(/^Jones(?:Drive|Dr)Sessions_([A-Z]{2})$/, 'Jones Dr Sessions $1'));
     const names = [...(track.releaseAlbums || []).map(entry => entry?.album), ...legacy, track.albumTitle]
@@ -875,16 +875,16 @@ export function getWeeklyPlayReport(week, { wallet } = {}) {
   return buildPlayReport(week, wallet);
 }
 
-export function getAllTimePlayReport({ wallet } = {}) {
-  return buildPlayReport(null, wallet);
+export function getAllTimePlayReport({ wallet, linked } = {}) {
+  return buildPlayReport(null, wallet, linked);
 }
 
-function buildPlayReport(week, wallet) {
+function buildPlayReport(week, wallet, linked) {
   const allTime = week === null;
-  const targetWallet = typeof wallet === 'string' ? wallet.toLowerCase() : null;
+  const matches = airplayScope(wallet, linked);
   const tracks = _playlist
     .filter((track) => allTime ? (track.plays || track.likes || track.dislikes || 0) > 0 : (track.weeklyPlays?.[week] || 0) > 0 || Boolean(track.weeklyVotes?.[week]))
-    .filter((track) => !targetWallet || track.mintRecipient?.toLowerCase() === targetWallet)
+    .filter(matches)
     .map((track) => ({
       trackId: track.trackId,
       title: track.title,
@@ -926,11 +926,12 @@ function payrollSplitSnapshot(track) {
   return splits.length > 1 ? { splits: splits.map(entry => ({ wallet: entry.wallet, shareBps: entry.shareBps })) } : {};
 }
 
-export function getWeeklyPlayHistory({ weeks = 12, now = Date.now(), wallet, includeAllTime = false, calendar } = {}) {
+export function getWeeklyPlayHistory({ weeks = 12, now = Date.now(), wallet, linked, includeAllTime = false, calendar } = {}) {
   if (calendar === 'new-york') {
     const current = currentPayrollPeriod(now);
+    const matches = airplayScope(wallet, linked);
     const history = payrollPeriods(weeks, now).map(period => {
-      const tracks = _playlist.filter(track => !wallet || track.mintRecipient?.toLowerCase() === wallet.toLowerCase())
+      const tracks = _playlist.filter(matches)
         .filter(track => (track.payrollPlays?.[period.week] || 0) > 0 || Boolean(track.payrollVotes?.[period.week]))
         .map(track => ({ trackId: track.trackId, title: track.title, artist: track.uploader, wallet: track.mintRecipient || null,
           ipfsCid: track.ipfsCid || null, ...payrollSplitSnapshot(track),
@@ -938,9 +939,10 @@ export function getWeeklyPlayHistory({ weeks = 12, now = Date.now(), wallet, inc
           likes: track.likes || 0, dislikes: track.dislikes || 0 }));
       const startedAt = _playlist.map(track => track.payrollTrackingStartedAt).filter(Boolean).sort()[0] || new Date(now).toISOString();
       return { ...period, current: period.week === current.week, tracks, artists: [], accountingStartedAt: startedAt,
+        ...(wallet && linked?.length ? { historyWallets: [wallet, ...linked] } : {}),
         partial: Date.parse(startedAt) > Date.parse(period.startAt), totalPlays: tracks.reduce((sum, track) => sum + track.plays, 0), trackCount: tracks.length };
     });
-    if (includeAllTime) history.push(getAllTimePlayReport({ wallet }));
+    if (includeAllTime) history.push(getAllTimePlayReport({ wallet, linked }));
     return history;
   }
   const current = getUtcWeekKey(new Date(now));

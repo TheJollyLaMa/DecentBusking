@@ -737,7 +737,7 @@ test('ENS awards stay in For You until delivered, celebrate for a week, then liv
   assert.match(walk(deliveredCard).find(n => n.className?.includes('inbox-gift')).textContent, /✅$/);
 });
 
-test('For You referral card bunny closes Profile and replays the referral guide', async () => {
+test('For You replays the guide, shows original referrals and copies the current wallet invite', async () => {
   const { renderReferralInviteCard } = await import('../js/profile-inbox.mjs');
   const wallet = '0x' + '12'.repeat(20);
   const events = [];
@@ -745,7 +745,7 @@ test('For You referral card bunny closes Profile and replays the referral guide'
   const node = tag => ({ tag, children: [], dataset: {}, style: { setProperty() {} }, listeners: {},
     classList: { add() {}, remove() {} }, append(...items) { this.children.push(...items); },
     setAttribute() {}, addEventListener(type, fn) { this.listeners[type] = fn; },
-    closest: () => ({ close() { closed = true; } }) });
+    remove() {}, closest: () => ({ close() { closed = true; } }) });
   const doc = { createElement: node, dispatchEvent: event => events.push(event) };
   const walk = n => [n, ...(n.children || []).flatMap(walk)];
   const card = renderReferralInviteCard({ wallet, campaignId: 'offer-1', title: 'Referral', status: 'published',
@@ -753,6 +753,16 @@ test('For You referral card bunny closes Profile and replays the referral guide'
   walk(card).find(n => n.className === 'inbox-guide').listeners.click();
   assert.equal(closed, true);
   assert.deepEqual([events[0].type, events[0].detail.card], ['dbusk:tutorial:start', 'referrals']);
+  const recordWallet = '0x' + '34'.repeat(20);
+  let copied;
+  const migrated = renderReferralInviteCard({ wallet, recordWallet, campaignId: 'offer-1', status: 'published',
+    endsAt: '2027-01-01T00:00:00Z', referred: [{ wallet: '0x' + '56'.repeat(20), referrer: recordWallet, voteProgress: 3 }] },
+  { wallet, doc, now: Date.parse('2026-12-01T00:00:00Z'), site: 'https://example.org/', writeText: value => { copied = value; } });
+  assert.ok(walk(migrated).some(n => n.title?.includes('3/10')));
+  const copy = walk(migrated).find(n => n.textContent?.includes('Copy invite'));
+  assert.equal(copy.disabled, false);
+  await copy.listeners.click();
+  assert.equal(new URL(copied).searchParams.get('ref'), wallet);
 });
 
 test('only active musician referral campaigns with unfilled capacity accept first-upload referrals', async t => {

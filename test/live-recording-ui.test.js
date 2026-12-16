@@ -662,7 +662,7 @@ test('studio discovers only artist audio across pages and opens canonical bookin
   });
   await settled();
   assert.deepEqual(calls.map(call => call.offset), [0, 25]);
-  assert.ok(calls.every(call => call.artist === artist));
+  assert.ok(calls.every(call => call.wallet === artist && !call.artist));
   assert.equal(ui.elements.tab.hidden, false);
   assert.equal(ui.elements.library.children.length, 1);
   const bookingId = 'friday-live-performance:2026-11-13:withinthevacuum';
