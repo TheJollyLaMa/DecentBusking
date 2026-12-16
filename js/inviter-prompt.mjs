@@ -2,7 +2,7 @@ import { workerEnsProvider } from './ens-client.mjs?v=20261016-ens-worker';
 import { resolveCreatorENS, creatorImageURL, creatorPresentation } from './creator-profile-data.mjs?v=20261119-musician-care';
 import { isAdminWallet } from './admin-access.mjs';
 import { promotionRecordWallet } from './promotions.mjs';
-import { rosterPeople } from './roster-people.mjs';
+import { rosterPeople } from './roster-people.mjs?v=20261215-roster-wallets';
 export { rosterPeople };
 
 const lower = value => String(value || '').toLowerCase();
@@ -36,13 +36,16 @@ export function loadPromotionsState(fetchImpl = globalThis.fetch) {
   return stateRequest;
 }
 
+// Roster entries list a person's current wallet plus any earlier ones.
+const owns = (person, wallet) => (person.wallets || [person.wallet]).includes(wallet);
+
 /** Journal records win over the founding roster; returns null when nobody is recorded. */
 export function inviterFor(wallet, { inviters = [], roster = [], profileLinks } = {}) {
   const target = promotionRecordWallet({ profileLinks }, wallet);
   if (!isWallet(target)) return null;
   const record = inviters.find(item => item.wallet === target);
   if (record) return { wallet: record.referrer, name: '', source: 'journal', at: record.at };
-  const entry = roster.find(item => item.wallet === target && item.referredBy);
+  const entry = roster.find(item => owns(item, target) && item.referredBy);
   return entry ? { wallet: entry.referredBy, name: entry.referredByName, source: 'founding' } : null;
 }
 
@@ -53,7 +56,7 @@ export function needsInviter(wallet, { inviters = [], roster = [], profileLinks,
   const link = profileLinks?.[lower(wallet)];
   if (!isWallet(target) || (link && link.currentWallet !== lower(wallet)) ||
       (!journalOnly && admin(lower(wallet))) || inviterFor(target, { inviters, roster: journalOnly ? [] : roster })) return false;
-  const foundingRoot = roster.some(item => item.referredBy === target) && !roster.some(item => item.wallet === target);
+  const foundingRoot = roster.some(item => item.referredBy === target) && !roster.some(item => owns(item, target));
   return !foundingRoot;
 }
 
@@ -69,7 +72,7 @@ export function inviterChoices(wallet, { roster = [], campaigns = [], profileLin
     for (const curated of campaign.curatedReferrers || []) {
       if (isWallet(curated) && (includeSelf || lower(curated) !== self)) choices.set(lower(curated),
         { wallet: lower(curated), ...(lower(curated) === self && { self: true }), name: campaign.curatedReferrerNames?.[lower(curated)] ||
-          roster.find(person => person.wallet === lower(curated))?.name || '' });
+          roster.find(person => owns(person, lower(curated)))?.name || '' });
     }
   }
   return [...choices.values()];
@@ -90,7 +93,7 @@ export function referrerLabel(wallet, { name = '', roster = [] } = {}) {
       }
       return {
         wallet: target,
-        label: ens?.name || profile.discord?.displayName || name || roster.find(item => item.wallet === target)?.name || short(target),
+        label: ens?.name || profile.discord?.displayName || name || roster.find(item => owns(item, target))?.name || short(target),
         avatar: creatorImageURL(creatorPresentation(profile, ens).avatarURI, window.DecentConfig?.ipfsGateway),
       };
     }));
