@@ -10,7 +10,7 @@ import { findSiteIcon, imageLoads } from './site-favicon.mjs';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
 import { submitMediaForApproval } from './mint-submission.js?v=20261217-agency';
 import { describeAdSale, evenShares, normalizeAdSale } from './ad-sale.mjs?v=20261217-agency';
-import { adKitText, adSaleUrl, DREACH_BANNER_URL, DREACH_WIDGET_URL, mountDReachHost } from './ad-promote.mjs?v=20261217-promote';
+import { adKitText, adSaleUrl, dreachAdvert, DREACH_BANNER_URL, DREACH_WIDGET_URL, mountDReachHost } from './ad-promote.mjs?v=20261220-campaign-ad';
 import { DEVERT_BROWSER_ABI, DEVERT_USDC_ABI, DEVERT_USDC_ADDRESS, purchaseDevertCampaign } from './devert-tab.mjs?v=20261107-review';
 
 const GATEWAY = 'https://gateway.pinata.cloud/ipfs/';
@@ -275,7 +275,7 @@ function studioDialog() {
         <button type="button" class="ads-dreach-banner" data-dreach-toggle aria-expanded="false" aria-controls="ads-dreach-panel">
           <img src="${DREACH_BANNER_URL}" alt="" loading="lazy"><span>☿ Decent OutReach · voice-email this ad to your contacts</span></button>
         <div class="ads-dreach-panel" id="ads-dreach-panel" data-dreach-panel hidden>
-          <p class="ads-how">① Copy the opener. ② In OutReach add your contacts and projects, then paste the opener at the top of your campaign message. Your contacts and email stay in OutReach, on your side.</p>
+          <p class="ads-how">① OutReach → Campaigns → New multi-project campaign: this ad opens the email. ② Pick your projects and contacts, then send. ${i('New project → From DecentCanopy fills a project in from its Canopy profile, art included. Sending one project only? Copy the opener below into its message. Your contacts and email stay in OutReach, on your side.')}</p>
           <textarea data-adkit rows="5" readonly aria-label="Ad opener for your outreach message"></textarea>
           <button type="button" class="ads-btn ads-ghost" data-adkit-copy>📋 Copy the ad opener</button>
           <iframe data-dreach-frame title="Decent OutReach workspace" data-src="${DREACH_WIDGET_URL}" loading="lazy"></iframe>
@@ -479,8 +479,10 @@ export function mountAdStudio(button) {
 
   // Step 8. The minted token, its sale page and the opener to paste into an outreach message.
   const promoteContract = () => current.minted?.contract || window.DecentConfig?.contractAddress || '';
+  const offerAdvert = () => { if (window.CanopyDReach) window.CanopyDReach.advert = dreachAdvert(current.minted, current.title, promoteContract()); };
   const drawPromote = () => {
     const minted = current.minted, on = minted?.status === 'minted';
+    offerAdvert();
     $('[data-mint-state]').textContent = !current.submission ? '' : on ? `✅ Minted as token #${minted.tokenId}. Promote is open below.`
       : '⏳ Submitted. Waiting for the owner to mint it in the Admin panel mint queue.';
     const state = $('[data-promote-state]'), key = JSON.stringify([minted, current.submission, current.sale, current.title]);
@@ -1490,7 +1492,7 @@ export function mountAdStudio(button) {
       const panel = $('[data-dreach-panel]'), frame = $('[data-dreach-frame]'), open = panel.hidden;
       panel.hidden = !open;
       $('[data-dreach-toggle]').setAttribute('aria-expanded', String(open));
-      if (open && !frame.hasAttribute('src')) { mountDReachHost(); frame.src = frame.dataset.src; }
+      if (open && !frame.hasAttribute('src')) { mountDReachHost(); offerAdvert(); frame.src = frame.dataset.src; }
     });
     $('[data-adkit-copy]').addEventListener('click', async () => {
       try { await navigator.clipboard.writeText($('[data-adkit]').value); say('Ad opener copied. Paste it at the top of your OutReach message.'); }

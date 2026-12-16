@@ -131,7 +131,7 @@ test('Promote opens once the submitted cut is minted, and the opener names the a
   const { tmpdir } = require('node:os');
   const { join } = require('node:path');
   const { createAdStudio } = await import('../discord-bot/ad-studio.js');
-  const { adKitText, mountDReachHost } = await import('../js/ad-promote.mjs');
+  const { adKitText, dreachAdvert, mountDReachHost } = await import('../js/ad-promote.mjs');
   const dir = await mkdtemp(join(tmpdir(), 'ad-promote-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const cid = 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi', other = 'bafybeibwzifw52ttrkqlikfzext5akxu7lz4xiwjgwzmqcpdzmp3n5vnbe';
@@ -168,6 +168,9 @@ test('Promote opens once the submitted cut is minted, and the opener names the a
   assert.deepEqual(host.identity, { address: '0xabc', ens: '' });
   listeners['wallet-disconnected']();
   assert.deepEqual(events, ['decentcanopy:wallet-change'], 'the widget hears wallet changes from Busking');
+  assert.deepEqual(dreachAdvert(ad.minted, 'Canopy invite'), { v: 1, contract: ad.minted.contract, tokenId: '250', title: 'Canopy invite' },
+    'OutReach opens a new campaign email with the minted ad');
+  assert.equal(dreachAdvert({ status: 'requested', tokenId: null }, 'Canopy invite'), null, 'nothing is offered before the mint');
 });
 
 test('the worker pins a submission once from its own files, with a cover frame, so no per-file signature is needed', async t => {
