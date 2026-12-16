@@ -6,6 +6,7 @@ import { CANOPY_DEMO, CANOPY_FOREST, demoBeats, needsLockedTake } from './ad-can
 import { loadAdArtLibrary, matchAdArt } from './ad-art-library.mjs';
 import { mountProjectArt, pinProjectImage } from './ad-project-art-ui.mjs?v=20261216-makers';
 import { MAX_AD_LINKS, normalizeAdLinks } from './ad-links.mjs';
+import { findSiteIcon, imageLoads } from './site-favicon.mjs';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
 import { submitMediaForApproval } from './mint-submission.js?v=20261217-agency';
 import { describeAdSale, evenShares, normalizeAdSale } from './ad-sale.mjs?v=20261217-agency';
@@ -101,7 +102,7 @@ function studioDialog() {
         <label>Director’s prompt<textarea data-field="prompt" rows="9" maxlength="2000" placeholder="What happens, in order: how it opens, what is on screen, what the narrator says, how the music moves, how it ends."></textarea></label>
         <label class="ads-inline-label"><span>Target length ${i('Optional. DBusker storyboards beats adding up to about this many seconds. Every DVert can be at most 120 seconds. Leave blank to let the story decide.')}</span>
           <span class="ads-row"><input data-cue="targetSeconds" type="number" min="15" max="120" step="5" placeholder="any" aria-label="Target length in seconds"> seconds</span></label>
-        <h4>Playback buttons ${i('Websites and project Supporter tokens appear beside the separate purchase icon for the playing DVert in DBusk and DMTv. A purchase requires an active listing. Use a website favicon or an HTTPS icon. Find public Supporter art in People, art & music to add a token button without using its art in the video. These are player controls, not part of the MP4.')}</h4>
+        <h4>Playback buttons ${i('Websites and project Supporter tokens appear beside the separate purchase icon for the playing DVert in DBusk and DMTv. A purchase requires an active listing. The Studio finds each website’s own icon; paste an HTTPS icon when it finds none. Find public Supporter art in People, art & music to add a token button without using its art in the video. These are player controls, not part of the MP4.')}</h4>
         <div data-ad-links></div>
         <button type="button" class="ads-btn ads-ghost" data-add-link>＋ Website</button>
       </section>
@@ -318,11 +319,39 @@ export function mountAdStudio(button) {
   const linkRow = link => `<div class="ads-link-row" data-ad-link>
     <label>Destination URL<input data-link-url type="url" maxlength="2048" placeholder="https://..." value="${esc(link.url || '')}"></label>
     <label>Button label<input data-link-label maxlength="80" placeholder="Website name" value="${esc(link.label || '')}"></label>
-    <details><summary>Icon (optional)</summary><label>Icon URL<input data-link-icon type="url" maxlength="2048" placeholder="https://.../icon.png" value="${esc(link.icon || '')}"></label></details>
+    <details><summary><img data-link-preview alt="" width="20" height="20" referrerpolicy="no-referrer" hidden> Icon <small data-link-icon-status role="status"></small></summary><label>Icon URL<input data-link-icon type="url" maxlength="2048" placeholder="https://.../icon.png" value="${esc(link.icon || '')}"></label></details>
     <button type="button" class="ads-btn ads-ghost" data-remove-link aria-label="Remove website">×</button></div>`;
   const fillLinks = links => {
     $('[data-ad-links]').innerHTML = links.map(linkRow).join('');
     $('[data-add-link]').disabled = links.length >= MAX_AD_LINKS;
+    dialog.querySelectorAll('[data-ad-link]').forEach(row => void checkLinkIcon(row));
+  };
+  // Every website button should show the site's own icon: find it when none is given and prove a given one loads.
+  const checkLinkIcon = async row => {
+    const url = row.querySelector('[data-link-url]').value.trim();
+    const input = row.querySelector('[data-link-icon]');
+    const note = row.querySelector('[data-link-icon-status]');
+    const preview = row.querySelector('[data-link-preview]');
+    const label = row.querySelector('[data-link-label]').value.trim() || 'the first letter';
+    const unchanged = () => row.isConnected && row.querySelector('[data-link-url]').value.trim() === url;
+    const missing = text => { preview.hidden = true; note.textContent = text; row.querySelector('details').open = true; };
+    if (!url) { preview.hidden = true; note.textContent = ''; return; }
+    let icon = input.value.trim();
+    note.textContent = icon ? '· checking…' : '· finding the site’s icon…';
+    if (icon) {
+      const ok = await imageLoads(icon);
+      if (!unchanged() || input.value.trim() !== icon) return;
+      if (!ok) return missing(`· ⚠ this icon does not load, so the button would show “${label.slice(0, 1).toUpperCase()}”`);
+    } else {
+      icon = await findSiteIcon(url);
+      if (!unchanged() || input.value.trim()) return;
+      if (!icon) return missing(`· ⚠ no icon found on this site; paste one, or the button shows “${label.slice(0, 1).toUpperCase()}”`);
+      input.value = icon;
+      dirty = true;
+    }
+    preview.src = icon;
+    preview.hidden = false;
+    note.textContent = '· ✓ ready';
   };
   const appendLink = (link = {}) => {
     const rows = [...dialog.querySelectorAll('[data-ad-link]')];
@@ -1009,6 +1038,9 @@ export function mountAdStudio(button) {
       remove.closest('[data-ad-link]').remove();
       $('[data-add-link]').disabled = false;
       dirty = true;
+    });
+    $('[data-ad-links]').addEventListener('change', event => {
+      if (event.target.matches('[data-link-url], [data-link-icon]')) void checkLinkIcon(event.target.closest('[data-ad-link]'));
     });
     $('[data-voice]').addEventListener('change', () => {
       const person = voiceLibrary.find(v => v.voiceId === $('[data-voice]').value)?.contributor;
