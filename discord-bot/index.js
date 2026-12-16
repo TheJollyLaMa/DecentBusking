@@ -1,7 +1,7 @@
 import { createRadioAnnouncements, deserializeAnnouncements } from './radio-announcements.js';
 import { createCommunityReminder, deserializeCommunityReminders } from './community-reminder.js';
 import { collectPosterDigest, createCommunityPoster, posterWeek } from './community-poster.js';
-import { createAdStudio } from './ad-studio.js';
+import { createAdStudio, pinQueuedAdMint } from './ad-studio.js';
 import { setAdIpfsGateways } from './ad-render.js';
 import { mintedMatchesSale } from '../js/ad-sale.mjs';
 import { createLiveBookings } from './live-bookings.js';
@@ -2768,6 +2768,12 @@ async function main() {
       )
         .sort((first, second) => Date.parse(first.requestedAt || 0) - Date.parse(second.requestedAt || 0));
     },
+    pinQueuedMint: config.pinataJwt ? async ({ trackId, metadata }) => pinQueuedAdMint({
+      track: getMintRequests().find(track => track.trackId === trackId), metadata,
+      pin: (bytes, name, type) => uploadToIPFS(bytes, name, type,
+        { provider: 'pinata', pinataJwt: config.pinataJwt, pinataApiUrl: config.pinataApiUrl }),
+      save: async () => { savePlaylist(); await waitForRemotePersistence(); },
+    }) : undefined,
     radioDeployment: createRadioDeploymentGate({ getSession: getActiveJukeLoopSession,
       getLiveHandoff: async lease => {
         if (lease.action !== 'cancel' && publicBroadcast.pendingDrain()) return { ready: false };

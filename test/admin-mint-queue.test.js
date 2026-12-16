@@ -186,6 +186,27 @@ test('signs and fetches the owner mint queue', async () => {
   assert.equal(signed[0], buildAdminAuthorizationMessage(authorization));
 });
 
+test('pinning a queued sale reuses the queue signature, so the owner mint has no upload signature', async () => {
+  const { fetchMintQueue, pinQueuedMint, clearMintQueueAuthorization } = await import(moduleUrl);
+  clearMintQueueAuthorization();
+  let signed = 0;
+  const requests = [];
+  const options = { serviceUrl: 'https://worker.example/', signer: { signMessage: async () => { signed++; return 'signature'; } },
+    address: `0x${'1'.repeat(40)}`, origin: 'https://site.example',
+    fetchImpl: async (url, request) => {
+      requests.push([url, JSON.parse(request.body)]);
+      return new Response(JSON.stringify(url.endsWith('/pin') ? { metadataUrl: 'ipfs://meta', image: 'ipfs://cover' } : { requests: [] }));
+    } };
+  await fetchMintQueue(options);
+  const metadata = { name: 'Ad', animation_url: 'ipfs://cut' };
+  assert.deepEqual(await pinQueuedMint({ ...options, trackId: 't1', metadata }), { metadataUrl: 'ipfs://meta', image: 'ipfs://cover' });
+  assert.equal(signed, 1);
+  assert.equal(requests[1][0], 'https://worker.example/api/mint-queue/pin');
+  assert.deepEqual([requests[1][1].trackId, requests[1][1].metadata, requests[1][1].signature], ['t1', metadata, 'signature']);
+  await assert.rejects(pinQueuedMint({ ...options, trackId: 't1', metadata,
+    fetchImpl: async () => new Response(JSON.stringify({ metadataUrl: 'https://not-ipfs', image: 'ipfs://cover' })) }), /Invalid pinning response/);
+});
+
 test('signs reviewed album import and returns queue counts without claiming mints', async () => {
   const { buildReviewedAlbumImportAuthorizationMessage, importReviewedAlbums } = await import(moduleUrl);
   let signedMessage;

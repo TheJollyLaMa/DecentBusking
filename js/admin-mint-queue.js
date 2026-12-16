@@ -116,11 +116,9 @@ export function clearMintQueueAuthorization() {
   cachedAuthorization = null;
 }
 
-export async function fetchMintQueue({ serviceUrl, signer, address, origin, offset, limit, fetchImpl = globalThis.fetch, now = Date.now }) {
-  if (!serviceUrl) throw new Error('The Render worker URL is not configured');
-  if (!signer || !address) throw new Error('Connect your wallet before loading the mint queue');
-  const endpoint = `${serviceUrl.replace(/\/$/, '')}/api/mint-queue`;
-  const key = JSON.stringify([endpoint, address.toLowerCase(), origin]);
+// One owner signature opens the queue for a few minutes, for loading pages and for pinning a queued sale.
+async function queueAuthorization({ serviceUrl, signer, address, origin, now }) {
+  const key = JSON.stringify([serviceUrl.replace(/\/$/, ''), address.toLowerCase(), origin]);
   if (!cachedAuthorization || cachedAuthorization.key !== key || cachedAuthorization.signer !== signer || cachedAuthorization.expiresAt <= now()) {
     const issuedAt = new Date(now()).toISOString();
     const authorization = { address, origin, issuedAt };
@@ -128,13 +126,40 @@ export async function fetchMintQueue({ serviceUrl, signer, address, origin, offs
       signature: Promise.resolve().then(() => signer.signMessage(buildAdminAuthorizationMessage(authorization))) };
   }
   const session = cachedAuthorization;
-  let signature;
   try {
-    signature = await session.signature;
+    return { session, signature: await session.signature };
   } catch (error) {
     if (cachedAuthorization === session) clearMintQueueAuthorization();
     throw error;
   }
+}
+
+export async function pinQueuedMint({ serviceUrl, signer, address, origin, trackId, metadata, fetchImpl = globalThis.fetch, now = Date.now }) {
+  if (!serviceUrl) throw new Error('The Render worker URL is not configured');
+  if (!signer || !address) throw new Error('Connect the owner wallet before minting');
+  const { session, signature } = await queueAuthorization({ serviceUrl, signer, address, origin, now });
+  const response = await fetchImpl(`${serviceUrl.replace(/\/$/, '')}/api/mint-queue/pin`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...session.authorization, signature, trackId, metadata }),
+    signal: AbortSignal.timeout(180000),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (/authorization/i.test(result.error || '') && cachedAuthorization === session) clearMintQueueAuthorization();
+    throw new Error(result.error || `Pinning the token details failed (${response.status})`);
+  }
+  if (![result.metadataUrl, result.image].every(uri => typeof uri === 'string' && /^ipfs:\/\/\S+$/.test(uri))) {
+    throw new Error('Invalid pinning response; update the worker before minting');
+  }
+  return { metadataUrl: result.metadataUrl, image: result.image };
+}
+
+export async function fetchMintQueue({ serviceUrl, signer, address, origin, offset, limit, fetchImpl = globalThis.fetch, now = Date.now }) {
+  if (!serviceUrl) throw new Error('The Render worker URL is not configured');
+  if (!signer || !address) throw new Error('Connect your wallet before loading the mint queue');
+  const endpoint = `${serviceUrl.replace(/\/$/, '')}/api/mint-queue`;
+  const { session, signature } = await queueAuthorization({ serviceUrl, signer, address, origin, now });
   const response = await fetchImpl(endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
