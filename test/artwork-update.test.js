@@ -108,8 +108,10 @@ test('browser artwork uploads sign bare CIDs and the worker accepts current and 
   const queue = createArtworkUpdateQueue({ restore: async () => [], save: async () => {} });
   await queue.initialize();
   let uploadedMetadata;
+  const aliases = new Map();
   const base = await serve(createWorkerRequestHandler({
     allowedOrigins: [origin], ownerWallet: creator.address, rpcUrl, artworkUpdateQueue: queue,
+    walletMigrations: { forwardedTo: address => aliases.get(address) },
     getMintQueue: async () => queue.getPendingRequests(),
     fetchImpl: async (url, options) => {
       if (url.includes('/api/v0/add')) {
@@ -170,6 +172,15 @@ test('browser artwork uploads sign bare CIDs and the worker accepts current and 
   });
   assert.equal(creatorRequest.request.creator, creator.address.toLowerCase());
   assert.equal(creatorRequest.request.requestedBy, creator.address);
+  const current = Wallet.createRandom();
+  aliases.set(artist.address.toLowerCase(), current.address.toLowerCase());
+  const change = signer => submitArtworkUpdateRequest({
+    serviceUrl: base, signer, address: signer.address, origin,
+    request: { contractAddress, tokenId: 7, artworkCid }, fetchImpl: browserFetch,
+  });
+  await assert.rejects(change(artist), /Only the token creator or credited artist/);
+  assert.equal((await change(current)).request.requestedBy, current.address);
+  assert.equal(uploadedMetadata.artist, artist.address);
   const admin = { address: creator.address, origin, issuedAt: new Date().toISOString() };
   admin.signature = await creator.signMessage(buildAdminAuthorizationMessage(admin));
   const pending = await fetch(`${base}/api/mint-queue`, {

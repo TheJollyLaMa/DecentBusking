@@ -379,9 +379,9 @@ export async function fetchNFTMetaById(tokenId, collectionAddress) {
     const contract = new ethers.Contract(contractAddress, abi, provider);
     const nft = await loadMintedToken({ contract, tokenId, fetchMetadata: _fetchMetadata,
       contractAddress, chainId: cfg.chainId || 8453 });
-    return nft && await forwardMigratedPayees(nft, { service: cfg.ipfsUploadServiceUrl }).catch(error => {
+    return nft && await forwardMigratedPayees(nft, { service: cfg.ipfsUploadServiceUrl, library: true }).catch(error => {
       console.warn('[space] Recording payees unavailable:', error.message);
-      return { ...nft, tipWallet: '', recipient: '', tipWalletUnavailable: true };
+      return { ...nft, tipWallet: '', recipient: '', tipWalletUnavailable: true, artistManager: '', creatorManager: '' };
     });
   } catch (err) {
     console.warn('[space] fetchNFTMetaById failed:', err.message);

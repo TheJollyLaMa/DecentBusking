@@ -1,6 +1,12 @@
 import { currentPayrollPeriod, newYorkDay, payrollPeriodFromKey } from '../js/payroll-week.mjs';
 
 const metrics = ['plays', 'votes'];
+
+export function airplayScope(wallet, linked = []) {
+  if (!wallet) return () => true;
+  const addresses = new Set([wallet, ...linked].map(address => address.toLowerCase()));
+  return track => addresses.has(track.mintRecipient?.toLowerCase());
+}
 const civil = day => new Date(`${day}T00:00:00Z`);
 function shiftDay(day, offset) {
   const date = civil(day);
@@ -57,7 +63,8 @@ function addRows(rows, trackId, metric, value) {
 }
 
 // Reporting only: no IPFS traversal or changes to weekly accounting on a page open.
-export function buildAirplayCalendar(playlist, { wallet, now = Date.now(), dayWeek, history = [] } = {}) {
+export function buildAirplayCalendar(playlist, { wallet, linked, now = Date.now(), dayWeek, history = [] } = {}) {
+  const matches = airplayScope(wallet, linked);
   const today = newYorkDay(now), first = monthStart(today, -11);
   if (dayWeek) payrollPeriodFromKey(dayWeek);
   const firstDaily = dayWeek ? dayWeek.slice(3) : shiftDay(today, -13);
@@ -80,7 +87,7 @@ export function buildAirplayCalendar(playlist, { wallet, now = Date.now(), dayWe
   }
   const weeks = new Map(), thisWeek = currentPayrollPeriod(now).week.slice(3);
   for (const track of playlist) {
-    const inScope = !wallet || track.mintRecipient?.toLowerCase() === wallet.toLowerCase();
+    const inScope = matches(track);
     const dated = { ...archivedTracks.get(track.trackId) };
     for (const [day, counts] of Object.entries(track.airplayDays || {})) {
       // Closed-day archive and live counters overlap; adding them would double-count.

@@ -4,10 +4,10 @@ function hasPayoutWallet(wallet) {
   return /^0x[0-9a-fA-F]{40}$/.test(wallet || '') && !/^0x0{40}$/i.test(wallet);
 }
 
-// A frozen multi-payee DJuke split for a song, or null for a single-wallet song.
+// A verified solo migration also freezes its 100% share, independent of the mint-time address.
 export function songPayoutSplits(track) {
   const splits = track?.splits;
-  if (!Array.isArray(splits) || splits.length < 2 || splits.length > 16) return null;
+  if (!Array.isArray(splits) || !splits.length || splits.length > 16) return null;
   const seen = new Set();
   let total = 0;
   for (const split of splits) {
@@ -17,6 +17,7 @@ export function songPayoutSplits(track) {
     seen.add(key);
     total += split.shareBps;
   }
+  if (splits.length === 1 && splits[0].wallet.toLowerCase() !== track.wallet?.toLowerCase()) return null;
   return total === 10000 ? splits.map(split => ({ wallet: split.wallet, shareBps: split.shareBps })) : null;
 }
 

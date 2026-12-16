@@ -26,7 +26,7 @@ import { createProfileInbox, activeReferralInvites, renderReferralInviteCard, re
   renderWalletMigrationCard, sparkle } from './profile-inbox.mjs?v=20261215-admin-handoff';
 import { campaignHistory, renderCampaignHistory } from './campaign-history.mjs?v=20261213-campaign-history';
 import { referralJourney } from './referral-journey.mjs?v=20261202-referral-next-steps';
-import { renderReferredBadge } from './inviter-prompt.mjs?v=20261125-inviter';
+import { referrerLabel, renderReferredBadge, showAvatar } from './inviter-prompt.mjs?v=20261125-inviter';
 
 import { renderWallet } from './wallet-label.mjs';
 
@@ -1013,14 +1013,10 @@ export function initCreatorProfile() {
   const profileCard = dialog.querySelector('.creator-profile-card');
   const inbox = createProfileInbox({ slots: [livePerformances], isOwnProfile: () => viewingOwnProfile });
   profileCard.parentElement.insertBefore(inbox.element, profileCard);
-  const avatarLookups = new Map();
-  const resolveInboxAvatar = wallet => {
-    if (!avatarLookups.has(wallet)) {
-      avatarLookups.set(wallet, resolveCreatorENS(wallet, workerEnsProvider)
-        .then(found => found ? { name: found.name, src: creatorImageURL(found.avatarURI, config().ipfsGateway) } : null)
-        .catch(() => null));
-    }
-    return avatarLookups.get(wallet);
+  const resolveInboxAvatar = async (wallet, face) => {
+    const found = await referrerLabel(wallet);
+    showAvatar(document, face, found);
+    return found.label;
   };
   let inboxReferralKey = '', campaignState;
   const renderInboxReferrals = (state, wallet) => {

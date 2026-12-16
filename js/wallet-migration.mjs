@@ -387,6 +387,7 @@ export function initWalletMigration() {
         fact('🎴', `${summary.nftsMoved || 0} NFT${summary.nftsMoved === 1 ? '' : 's'} moved${summary.nftsKept ? ` · ${summary.nftsKept} kept` : ''}`),
         fact('🪪', summary.identityForwarded ? 'Profile and library history linked to the new wallet' : 'History not linked'),
         summary.splitsUpdated ? fact('🎵', `${summary.splitsUpdated} payout split${summary.splitsUpdated === 1 ? '' : 's'} now name the new wallet`) : null,
+        summary.royaltiesUpdated ? fact('🎴', `${summary.royaltiesUpdated} resale royalty destination${summary.royaltiesUpdated === 1 ? '' : 's'} verified on Base`) : null,
         fact('💬', summary.discordLinked ? 'Discord linked on the new wallet' : 'No Discord link to move')),
       element('small', { class: 'wm-evidence', text: `Verified by the worker ${state.migration.completedAt}` }));
   }

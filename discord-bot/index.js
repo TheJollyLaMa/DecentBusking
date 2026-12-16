@@ -84,7 +84,7 @@ import { backfillIpfsPins } from './ipfs-backfill.js';
 import { syncMintedTracksFromChain, createVerifiedMintQueueReader, discoverPinataMetadataGateway,
   audioCidFromMetadata, buildGatewayUrl, readOwnedDevertAds, resolveDevertCampaignMedia,
   resolveApprovedDevertCampaignMedia } from './mint-sync.js';
-import { forwardNftPayees, nftCatalogPage, nftIdentity } from '../js/nft-loader.js';
+import { forwardNftPayees, nftCatalogPage, nftIdentity, nftLibraryManagers } from '../js/nft-loader.js';
 import { supportsDjukeAlbumsAndGas } from '../js/djuke-version.mjs';
 import { createDjukeQueueReader, createDjukePlaybackJournal, createDjukeRuntime, createDjukeFulfiller, createDjukeSongRegistrar, verifyDjukePlaylistWorker, DJUKE_ABI, DJUKE_PLAYLIST_WORKER_ABI } from './djuke.js';
 import { createDevertQueueReader, createDevertQueueRuntime, createDevertQueueCatalogSync, combinePaidQueues } from './devert-queue.js';
@@ -989,6 +989,12 @@ async function main() {
         collections: config.nftContractAddresses, owner, blockTag,
         nameOf: (contract, tokenId) => _nftCatalog?.find(nft => String(nft.contractAddress).toLowerCase() === contract &&
           String(nft.tokenId) === tokenId)?.name || '', describe: describeMigrationNft }),
+      royalty: async ({ contract, tokenId }, blockTag) => {
+        if (!config.nftContractAddresses.includes(contract)) throw new Error('Unknown royalty collection');
+        const nft = new Contract(contract, ['function royaltyInfo(uint256,uint256) view returns(address,uint256)'], migrationProvider());
+        const [receiver, amount] = await nft.royaltyInfo(tokenId, 10000, { blockTag });
+        return { receiver: receiver.toLowerCase(), bps: Number(amount) };
+      },
       discord: async address => {
         if (!creatorProfilesReady) throw new Error('Wallet-linked profiles are restoring');
         return { discord: creatorProfiles.get(address).discord || null };
@@ -1394,6 +1400,8 @@ async function main() {
   };
   const payflow = createWeeklyPayflow({ router: payflowRouter, config: payrollAssets,
     profileIdentity: walletMigrations ? wallet => walletMigrations.profileIdentity(wallet) : undefined,
+    completedPayees: walletMigrations ? () => walletMigrations.payees() : undefined,
+    readSong: songId => migrationDjuke().getSong(songId, { blockTag: 'finalized' }),
     getReports: () => getWeeklyPlayHistory({ weeks: 12, calendar: 'new-york' }),
     upload: createIpfsUploader({ provider: config.ipfsUploadProvider, pinataJwt: config.pinataJwt, pinataApiUrl: config.pinataApiUrl, ipfsApiUrl: config.ipfsApiUrl }),
     restore: payflowStore ? payflowStore.restore : undefined,
@@ -2364,7 +2372,7 @@ async function main() {
       return {
         nftId: `${nft.chainId || 8453}:${String(nft.contractAddress).toLowerCase()}:${Number(nft.tokenId)}`,
         chainId: nft.chainId || 8453, contractAddress: String(nft.contractAddress).toLowerCase(),
-        tokenId: Number(nft.tokenId), artistWallet: artistWallet.toLowerCase(),
+        tokenId: Number(nft.tokenId), artistWallet: walletMigrations?.forwardedTo(artistWallet) || artistWallet.toLowerCase(),
         ...(artistName ? { artistName: String(artistName).slice(0, 100) } : {}),
         sourceCid, title: String(nft.name || nft.title || `Track #${nft.tokenId}`).slice(0, 200),
         mediaType,
@@ -2594,14 +2602,14 @@ async function main() {
           } : { djukeAlbumState: track.djukeAlbumState || 'unverified' }) } : effectiveNft;
       });
       const page = nftCatalogPage(catalog, options);
-      const aliases = options.media === 'video' && walletMigrations ? walletMigrations.aliases() : {};
+      const aliases = walletMigrations ? walletMigrations.aliases() : {};
       const dmtvDirectPayees = Object.fromEntries((page.nfts || []).flatMap(nft => {
         const original = [nft.creator, nft.artist, nft.recipient, nft.tipWallet].find(v => ethers.isAddress(v || ''))?.toLowerCase();
         return aliases[original] ? [[original, aliases[original]]] : [];
       }));
       // DMTv pages pay through dmtvDirectPayees and split owners, so only song pages forward their tip wallets.
       const payees = options.media !== 'video' && walletMigrations ? walletMigrations.payees() : {};
-      return { ...page, nfts: (page.nfts || []).map(nft => forwardNftPayees(nft, payees)),
+      return { ...page, nfts: (page.nfts || []).map(nft => forwardNftPayees(nftLibraryManagers(nft, aliases), payees)),
         ...(options.media === 'video' ? { dmtvDirectPayees } : {}), lastCheckedAt: new Date(_nftCatalogCheckedAt).toISOString(),
         refreshError: _nftCatalogError };
     },
@@ -2886,8 +2894,8 @@ async function main() {
       if (!playlistReady) throw new Error('Radio catalog is still loading');
       return buildRadioHistoryCatalog(getPlaybackPlaylist(), options);
     },
-    getRadioHistory: async ({ weeks, wallet, includeAllTime, calendar }) => {
-      const reports = getWeeklyPlayHistory({ weeks, wallet, includeAllTime, calendar });
+    getRadioHistory: async ({ weeks, wallet, linked, includeAllTime, calendar }) => {
+      const reports = getWeeklyPlayHistory({ weeks, wallet, linked, includeAllTime, calendar }).map(payflow.withCurrentPayees);
       if (wallet || calendar !== 'new-york') return reports;
       if (!_devertPlaybackRuntime) return reports.map(report => ({ ...report, adverts: null }));
       const titles = new Map();

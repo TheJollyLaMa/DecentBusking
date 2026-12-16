@@ -22,10 +22,10 @@ export function buildArtworkUpdateMetadata(metadata = {}, imageUri) {
   return { ...metadata, image: imageUri };
 }
 
-export function canEditArtwork(nft = {}, walletAddress = '', linkedWallet = '') {
-  const authorized = [nft.creator, nft.artist].map(value => String(value || '').toLowerCase()).filter(Boolean);
-  const wallets = [walletAddress, linkedWallet].map(value => String(value || '').toLowerCase()).filter(Boolean);
-  return wallets.some(wallet => authorized.includes(wallet));
+export function canEditArtwork(nft = {}, walletAddress = '') {
+  const wallet = String(walletAddress || '').toLowerCase();
+  return !!wallet && [nft.creatorManager ?? nft.creator, nft.artistManager ?? nft.artist]
+    .some(value => String(value || '').toLowerCase() === wallet);
 }
 
 export function validateArtworkFile(file) {

@@ -2,7 +2,56 @@ import { id } from 'ethers';
 import { currentPayrollPeriod, PAYROLL_TIME_ZONE } from '../js/payroll-week.mjs';
 import { finalizeRadioAllocation, previewPlaybackPayroll, validateRadioReceipt } from '../js/radio-payroll.mjs';
 import { BASE_USDC_ADDRESS } from '../js/settlement-funds.mjs';
-import { previewTopTenSongPayroll } from '../js/top-ten-prizes.mjs';
+import { previewTopTenSongPayroll, songPayoutSplits } from '../js/top-ten-prizes.mjs';
+
+// A migration identifies which songs need checking. Only the active Base split can
+// supply a new weekly recipient, with the original audio and all shares intact.
+async function verifyMigratedReports(reports, payees, readSong, frozen, log, overrides) {
+  if (!Object.keys(payees).length) return reports;
+  const songs = new Map();
+  const current = wallet => payees[wallet?.toLowerCase()] || wallet;
+  const checked = [];
+  for (const report of reports) {
+    if (frozen(report.week)) { checked.push(report); continue; }
+    const tracks = [];
+    for (const track of report.tracks) {
+      const splits = songPayoutSplits(track);
+      const original = splits || [{ wallet: track.wallet, shareBps: 10000 }];
+      if (!original.some(entry => current(entry.wallet) !== entry.wallet) && current(track.wallet) === track.wallet) {
+        tracks.push(track);
+        continue;
+      }
+      if (!songs.has(track.trackId)) {
+        try {
+          songs.set(track.trackId, await readSong(id(track.trackId)));
+        } catch (error) {
+          log.warn(`[weekly-payflow] DJuke read unavailable for ${track.trackId}: ${error.code || error.name}`);
+          songs.set(track.trackId, null);
+        }
+      }
+      const song = songs.get(track.trackId);
+      const expected = new Map();
+      for (const entry of original) {
+        const wallet = current(entry.wallet).toLowerCase();
+        expected.set(wallet, (expected.get(wallet) || 0) + entry.shareBps);
+      }
+      const verified = song?.enabled && track.ipfsCid && song.audioURI === `ipfs://${track.ipfsCid}` &&
+        song.recipients?.length === expected.size && song.sharesBps?.length === expected.size &&
+        [...expected].every(([wallet, bps], i) => song.recipients[i].toLowerCase() === wallet && Number(song.sharesBps[i]) === bps);
+      if (!verified) {
+        log.warn(`[weekly-payflow] Unverified migrated split for ${track.trackId}; retaining the retired-payee hold`);
+        tracks.push(track);
+        continue;
+      }
+      const live = song.recipients.map((wallet, i) => ({ wallet, shareBps: Number(song.sharesBps[i]) }));
+      const replacement = { wallet: live.length === 1 ? live[0].wallet : current(track.wallet), splits: live };
+      if (report.current) overrides.set(track.trackId, { original: track, replacement });
+      tracks.push({ ...track, ...replacement });
+    }
+    checked.push({ ...report, tracks });
+  }
+  return checked;
+}
 
 export async function findBlockAtOrBefore(provider, timestamp, { requestDelayMs = 100,
   wait = delay => new Promise(resolve => setTimeout(resolve, delay)) } = {}) {
@@ -39,6 +88,7 @@ export async function findBlockAtOrBefore(provider, timestamp, { requestDelayMs 
 }
 
 export function createWeeklyPayflow({ router, config, getReports, upload, restore = async () => null, save, getClosingBalance,
+  completedPayees = () => ({}), readSong,
   profileIdentity = address => ({ originWallet: address, currentWallet: address, wallets: [address] }), log = console, now = () => Date.now() }) {
   const minimumUnits = BigInt(config.radioPayflow?.minimumPayoutUnits || '10000');
   const significantUnits = BigInt(config.radioPayflow?.significantShareUnits || '1000000');
@@ -58,6 +108,7 @@ export function createWeeklyPayflow({ router, config, getReports, upload, restor
   let lastError = '';
   let pending = null;
   let latestReports = [];
+  let currentOverrides = new Map();
   const receiptConfig = { routerAddress: config.routerAddress, assetAddress: asset, funds: config.radioFunds };
   const currentWallet = address => {
     const identity = profileIdentity(address);
@@ -128,7 +179,11 @@ export function createWeeklyPayflow({ router, config, getReports, upload, restor
     if (!ready) throw new Error('Weekly payflow is restoring');
     if (Number((await router.runner.getNetwork()).chainId) !== 8453) throw new Error('Weekly payflow is Base-only');
     await persist();
-    latestReports = await getReports();
+    const overrides = new Map();
+    latestReports = await verifyMigratedReports(await getReports(), completedPayees(), readSong,
+      week => ignoredWeeks.has(week) || ['playback', 'top10'].every(category =>
+        allocations.some(row => row.allocation.week === week && row.allocation.category === category)), log, overrides);
+    currentOverrides = overrides;
     const approved = await router.approvedAssets(asset);
     const paid = new Map();
     const isPaid = async entry => {
@@ -233,7 +288,16 @@ export function createWeeklyPayflow({ router, config, getReports, upload, restor
     return { ...result, historyWallets, funds: Object.fromEntries(Object.entries(funds).map(([category, fund]) => [category,
       { ...fund, estimatedShares: fund.estimatedShares.filter(entry => inProfile(entry.wallet)) }])), currentSongs: songs };
   }
-  return { initialize, tick, getState };
+  // Keep live play/vote counts, but use the same verified recipients as the pending fund estimates.
+  function withCurrentPayees(report) {
+    if (!report.current || !currentOverrides.size || !latestReports.some(value => value.current && value.week === report.week)) return report;
+    return { ...report, tracks: report.tracks.map(track => {
+      const source = currentOverrides.get(track.trackId);
+      return source && source.original.ipfsCid === track.ipfsCid && source.original.wallet === track.wallet &&
+        JSON.stringify(source.original.splits) === JSON.stringify(track.splits) ? { ...track, ...source.replacement } : track;
+    }) };
+  }
+  return { initialize, tick, getState, withCurrentPayees };
 }
 
 export async function readClosingFundBalance({ router, fundSlug, assetAddress, blockTag, allocations = [] }) {

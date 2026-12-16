@@ -22,10 +22,13 @@ export function nftArtistLabel(nft) {
     nft.artist || nft.creator || 'Unknown artist';
 }
 
-/**
- * Points payment fields of a minted NFT at migrated wallets. `payees` maps lowercase old → new wallet.
- * `artist`/`creator` keep the minted credit because artwork and recording edits are authorised against it.
- */
+// Library authority follows the signed profile link, never a token holder, tip address or split.
+export function nftLibraryManagers(nft, aliases) {
+  const current = address => aliases[String(address || '').toLowerCase()] || address;
+  return { ...nft, artistManager: current(nft.artist), creatorManager: current(nft.creator) };
+}
+
+/** Update payment destinations without rewriting the minted credits. */
 export function forwardNftPayees(nft, payees = {}) {
   const moved = value => payees[String(value || '').toLowerCase()];
   if (!nft || !Object.keys(payees).length) return nft;
@@ -51,26 +54,38 @@ export function nftPayeeWallets(nft) {
     .map(value => String(value || '').toLowerCase()).filter(value => /^0x[0-9a-f]{40}$/.test(value)))];
 }
 
-export async function currentTipWallet(wallet, { service, fetchImpl = globalThis.fetch }) {
+async function walletIdentity(wallet, { service, fetchImpl = globalThis.fetch }) {
   const base = String(service || '').replace(/\/$/, '');
   if (!base) throw new Error('Wallet migration service is not configured');
   const response = await fetchImpl(`${base}/api/wallet-migration/identity?${new URLSearchParams({ address: wallet })}`,
     { cache: 'no-store', signal: AbortSignal.timeout(8000) });
   if (!response.ok) throw new Error(`Wallet migration lookup unavailable (${response.status})`);
-  const payout = String((await response.json())?.payoutWallet || '').toLowerCase();
+  const identity = await response.json();
+  const payout = String(identity?.payoutWallet || '').toLowerCase();
   if (!/^0x[0-9a-f]{40}$/.test(payout) || /^0x0{40}$/.test(payout)) throw new Error('No verified payout wallet');
-  return payout;
+  return { payout, current: String(identity.currentWallet || '').toLowerCase() };
+}
+
+export async function currentTipWallet(wallet, options) {
+  return (await walletIdentity(wallet, options)).payout;
 }
 
 /** Never use a partially verified split or fall back to an old minted address. */
-export async function forwardMigratedPayees(nft, { service = '', fetchImpl = globalThis.fetch } = {}) {
-  const wallets = nftPayeeWallets(nft);
-  const payees = {};
-  await Promise.all(wallets.map(async wallet => {
-    const payout = await currentTipWallet(wallet, { service, fetchImpl });
+export async function forwardMigratedPayees(nft, { service = '', fetchImpl = globalThis.fetch, library = false } = {}) {
+  const wallets = new Set(nftPayeeWallets(nft));
+  if (library) for (const address of [nft.artist, nft.creator]) {
+    if (/^0x[0-9a-f]{40}$/i.test(address) && !/^0x0{40}$/i.test(address)) wallets.add(address.toLowerCase());
+  }
+  const payees = {}, aliases = {};
+  await Promise.all([...wallets].map(async wallet => {
+    const { payout, current } = await walletIdentity(wallet, { service, fetchImpl });
     if (payout !== wallet) payees[wallet] = payout;
+    if (library) {
+      if (!/^0x[0-9a-f]{40}$/.test(current) || /^0x0{40}$/.test(current)) throw new Error('No verified library wallet');
+      aliases[wallet] = current;
+    }
   }));
-  return forwardNftPayees(nft, payees);
+  return forwardNftPayees(library ? nftLibraryManagers(nft, aliases) : nft, payees);
 }
 
 export function catalogPage(items, { offset = 0, limit = 25 } = {}, maxLimit = 25) {
@@ -151,11 +166,12 @@ export function nftCatalogPage(nfts, { query = '', artist = '', wallet = '', wal
     total: page.total, nextOffset: page.nextOffset, artists, ...(albums.length ? { albums } : {}) };
 }
 
-export async function fetchNftCatalogPage({ config, offset = 0, query = '', artist = '', before = '', after = '',
+export async function fetchNftCatalogPage({ config, offset = 0, query = '', artist = '', wallet = '', before = '', after = '',
   signal, fetchImpl = globalThis.fetch }) {
   const service = (config.ipfsUploadServiceUrl || '').replace(/\/$/, '');
   if (!service) throw new Error('NFT catalog service is not configured');
   const params = new URLSearchParams({ offset, limit: 25, query, artist, before, after });
+  if (wallet) params.set('wallet', wallet);
   const response = await fetchImpl(`${service}/api/nfts?${params}`, {
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
   });

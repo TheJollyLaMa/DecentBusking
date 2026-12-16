@@ -1,6 +1,7 @@
 // Payroll → ⇍⇒ Wallet migrations: the admin half of a migration, plus a light-blue badge trail
 // (left ankh → Payroll → this section) whenever a migrator has finished and is waiting on the admin.
 import { isAdminWallet } from './admin-access.mjs';
+import { configuredNftCollections } from './nft-loader.js';
 import { buildMigrationAdminQueueMessage, buildWalletMigrationMessage } from './wallet-migration-data.mjs?v=profile-authority-1';
 
 export const MIGRATION_QUEUE_POLL_MS = 5 * 60 * 1000;
@@ -166,9 +167,36 @@ export function createMigrationAdmin({ root, doc = root.ownerDocument, fetchImpl
     await recheck(migration);
   });
 
+  const updateRoyalty = (migration, item) => run(async () => {
+    const current = admin();
+    if (Number(current.chainId) !== 8453) throw new Error('Switch MetaMask to Base');
+    const cfg = globalThis.window.DecentConfig;
+    const [, address, tokenId] = /^identity:royalty:nft:(0x[0-9a-f]{40}):(\d+)$/.exec(item.key) || [];
+    if (!address || !configuredNftCollections(cfg).some(entry => entry.chainId === 8453 && entry.contractAddress === address)) {
+      throw new Error('Unknown royalty collection');
+    }
+    const ethers = ethersLib();
+    const contract = new ethers.Contract(address, [
+      'function royaltyInfo(uint256,uint256) view returns(address,uint256)',
+      'function setTokenRoyalty(uint256,address,uint96)',
+    ], current.signer);
+    const [receiver, bps] = await contract.royaltyInfo(tokenId, 10000);
+    if (receiver.toLowerCase() !== migration.oldWallet || Number(bps) !== item.bps || !item.bps) {
+      throw new Error('Royalty changed. Re-check the migration before updating it.');
+    }
+    note = `Confirm the ${item.bps / 100}% royalty for #${tokenId} in MetaMask…`;
+    render();
+    const transaction = await contract.setTokenRoyalty(tokenId, migration.newWallet, bps);
+    if (Number((await transaction.wait())?.status) !== 1) throw new Error('Royalty update did not confirm');
+    note = '✓ Royalty updated · waiting for Base finality';
+    await recheck(migration);
+  });
+
   function itemRow(migration, item) {
     const waiting = item.status === 'needs-admin';
     const actions = !waiting ? [] : [
+      item.kind === 'royalty' && migration.handedOffAt ? el(doc, 'button', { type: 'button', class: 'wma-btn is-primary', text: 'Update royalty',
+        disabled: busy, onclick: () => updateRoyalty(migration, item) }) : null,
       item.kind === 'split' && item.key.includes(':song:')
         ? el(doc, 'button', { type: 'button', class: 'wma-btn is-primary', text: 'Update split', disabled: busy, onclick: () => updateSplit(migration, item) })
         : item.key.startsWith('identity:registry:')
@@ -191,7 +219,7 @@ export function createMigrationAdmin({ root, doc = root.ownerDocument, fetchImpl
     const items = [...(status?.adminItems || []), ...holds];
     const waiting = items.filter(item => item.status === 'needs-admin').length;
     const state = migration.completedAt ? ['done', '✅ Migrated']
-      : holds.length ? ['waiting', 'Migration on hold']
+      : holds.length || items.some(item => item.status === 'blocked') ? ['waiting', 'Migration on hold']
       : migration.handedOffAt ? ['waiting', waiting ? `🛠 ${waiting} need${waiting === 1 ? 's' : ''} you` : '⏳ Finalizing on Base']
         : ['progress', '🧭 Migrator still working'];
     return el(doc, 'article', { class: `wma-card is-${state[0]}`, 'data-migration': migration.id },

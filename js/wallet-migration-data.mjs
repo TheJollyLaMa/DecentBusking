@@ -144,6 +144,23 @@ function identity(record, evidence) {
           : 'Update the existing registration and retain the old address in previousWalletAddresses' });
     }
   }
+  if (evidence.royalties?.error) {
+    items.push({ key: 'identity:royalties', label: 'NFT resale royalties', status: 'unavailable',
+      evidence: 'Could not verify resale royalty destinations on Base' });
+  } else {
+    for (const [key, token] of Object.entries(record.seen?.nfts || {})) {
+      const live = evidence.royalties?.items?.[key];
+      const bps = token.royaltyBps || (live?.receiver === record.oldWallet && live.bps);
+      if (!bps) continue;
+      const verified = live?.receiver === record.newWallet && live.bps === bps;
+      const pending = live?.receiver === record.oldWallet && live.bps === bps;
+      items.push({ key: `identity:royalty:${key}`, kind: 'royalty', admin: true, bps,
+        label: `Resale royalty ${bps / 100}% · ${token.name || token.contract} #${token.tokenId}`,
+        status: verified ? 'done' : pending ? 'needs-admin' : 'blocked',
+        evidence: verified ? 'Base confirms the original rate on the new wallet'
+          : pending ? 'Update this token’s royalty receiver' : 'Royalty rate or receiver changed; review on Base' });
+    }
+  }
   // On-chain DJuke payout splits can't be forwarded at read time; each one needs a split update naming the new wallet.
   const splits = evidence.splits;
   if (!splits || splits.error) {
@@ -216,7 +233,7 @@ export function evaluateWalletMigration(record, evidence = {}) {
   const awaitingAdmin = !complete && !record.cancelledAt && steps.every(step => migratorDone(step.status));
   const current = steps.find(step => !migratorDone(step.status))?.id || null;
   const adminItems = steps.flatMap(step => step.items || []).filter(item => item.admin)
-    .map(({ key, label, status, kind }) => ({ key, label, status, ...(kind ? { kind } : {}) }));
+    .map(({ key, label, status, kind, bps }) => ({ key, label, status, ...(kind ? { kind } : {}), ...(bps ? { bps } : {}) }));
   return { steps, complete, awaitingAdmin, current, adminItems,
     summary: complete ? migrationSummary(steps) : null };
 }
@@ -229,6 +246,7 @@ export function migrationSummary(steps) {
     identityForwarded: items('identity').some(item => item.key === 'identity:forwarding' && item.status === 'done'),
     registryUpdated: items('identity').filter(item => item.key.startsWith('identity:registry:') && item.status === 'done').length,
     splitsUpdated: items('identity').filter(item => item.kind === 'split' && item.status === 'done').length,
+    royaltiesUpdated: items('identity').filter(item => item.kind === 'royalty' && item.status === 'done').length,
     discordLinked: items('discord').some(item => item.key === 'discord:new' && item.evidence?.startsWith('Linked as ')),
   };
 }
@@ -245,6 +263,11 @@ export function migrationSightings(record, evidence = {}) {
     const key = nftKey(token);
     seen.nfts[key] ||= { contract: String(token.contract).toLowerCase(), tokenId: String(token.tokenId), name: token.name || '',
       startingOldBalance: String(token.balance), startingNewBalance: String(newBalances.get(key) || '0') };
+  }
+  for (const [key, royalty] of Object.entries(evidence.royalties?.items || {})) {
+    if (seen.nfts[key] && royalty.receiver === record.oldWallet && royalty.bps && !seen.nfts[key].royaltyBps) {
+      seen.nfts[key] = { ...seen.nfts[key], royaltyBps: royalty.bps };
+    }
   }
   if (evidence.contributors && !evidence.contributors.error) {
     for (const entry of registryEntries(evidence.contributors, record.oldWallet)) {

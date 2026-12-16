@@ -23,7 +23,9 @@ function units(value) {
 
 export function playbackWeekStory({ report, days = [], wallet = '', archive, estimates, now = Date.now() }) {
   const period = payrollPeriodFromKey(report.week), today = newYorkDay(now);
-  const tracks = report.tracks.filter(t => !wallet || same(t.wallet, wallet));
+  const history = report.historyWallets?.some(address => same(address, wallet)) ? report.historyWallets : [wallet];
+  const inProfile = address => !wallet || history.some(owner => same(address, owner));
+  const tracks = report.tracks.filter(t => inProfile(t.wallet));
   const inScope = new Set(tracks.map(t => t.trackId));
   const points = Array.from({ length: 7 }, (_, index) => {
     const date = dayAt(report.week.slice(3), index), bucket = days.find(d => d.date === date);
@@ -40,7 +42,7 @@ export function playbackWeekStory({ report, days = [], wallet = '', archive, est
     if (archive.refreshError && !Number.isFinite(Date.parse(archive.historyCheckedAt))) throw new Error('Payment history has no verified check date');
     const week = archive.weeks.find(w => w.week === report.week);
     const credited = new Set();
-    const rows = (week?.entries || []).filter(entry => !wallet || same(entry.wallet, wallet)).map(entry => {
+    const rows = (week?.entries || []).filter(entry => inProfile(entry.wallet)).map(entry => {
       const expected = units(entry.amountUnits);
       const seen = new Set(), payments = [];
       let disputed = Boolean(entry.paymentMismatch);

@@ -461,7 +461,7 @@ test('migrated creators get tips on their new wallet while the minted artist cre
   const moved = forwardNftPayees(nft, { [old]: fresh });
   assert.equal(moved.tipWallet, fresh);
   assert.deepEqual(moved.creatorSplits, [{ wallet: fresh, shareBps: 6000 }, { address: partner, shareBps: 4000 }]);
-  assert.equal(moved.artist, old, 'artwork and recording edits stay authorised by the minted credit');
+  assert.equal(moved.artist, old, 'the original artist credit is preserved');
   assert.equal(moved.creator, old);
   assert.equal(forwardNftPayees(nft, { [partner.replace('c3', 'd4')]: fresh }), nft, 'untouched NFTs keep their identity');
 
@@ -475,6 +475,26 @@ test('migrated creators get tips on their new wallet while the minted artist cre
   assert.deepEqual(asked.sort(), [old, partner].sort(), 'each payee wallet is looked up once');
   assert.equal(read.tipWallet, fresh);
   assert.equal(read.creatorSplits[1].address, partner, 'unmigrated payees keep their verified wallet');
+});
+
+test('direct shares and catalog cards give library edits to the verified artist, not the old wallet or payee', async () => {
+  const { forwardMigratedPayees, nftLibraryManagers } = await import(loaderUrl);
+  const { canEditArtwork } = await import('../js/artwork-update.mjs');
+  const { canEditCatalogRecording } = await import('../js/live-recording-edit.mjs');
+  const old = `0x${'a1'.repeat(20)}`, current = `0x${'b2'.repeat(20)}`, payee = `0x${'c3'.repeat(20)}`;
+  const nft = { artist: old, creator: old, artistManager: payee, tipWallet: payee,
+    tokenId: 42, contractAddress: `0x${'d4'.repeat(20)}`, audioUrl: `ipfs://${'a'.repeat(46)}` };
+  const share = await forwardMigratedPayees(nft, { library: true, service: 'https://worker.example',
+    fetchImpl: async url => {
+      const address = new URL(url).searchParams.get('address');
+      return Response.json({ currentWallet: address === old ? current : address, payoutWallet: address });
+    } });
+  assert.deepEqual(share, nftLibraryManagers(nft, { [old]: current }));
+  for (const canEdit of [canEditArtwork, canEditCatalogRecording]) {
+    assert.ok(canEdit(share, current));
+    assert.ok(!canEdit(share, old));
+    assert.ok(!canEdit(share, payee));
+  }
 });
 
 test('an unavailable migration lookup never returns a minted payment destination or a partial split', async () => {

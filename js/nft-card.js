@@ -19,10 +19,11 @@ export function canEditCreatorSplits(nft = {}, walletAddress = '') {
   const wallet = String(walletAddress || '').toLowerCase();
   if (!/^0x[0-9a-f]{40}$/.test(wallet) ||
       !(nft.audioUrl || nft.videoUrl || nft.animation_url || nft.djukeSongId)) return false;
-  const creator = String(nft.creator || nft.artist || '').toLowerCase();
+  const creator = String(nft.creatorManager ?? nft.creator ?? nft.artistManager ?? nft.artist ?? '').toLowerCase();
   const recipients = Array.isArray(nft.creatorSplits)
     ? nft.creatorSplits.map(entry => String(entry?.wallet || entry?.address || '').toLowerCase()) : [];
-  return creator === wallet || recipients.includes(wallet);
+  return creator === wallet || recipients.includes(wallet) || (!recipients.length &&
+    nft.artistManager?.toLowerCase() === wallet && nft.artist?.toLowerCase() !== wallet);
 }
 
 // NFT currently shown in the single view; previews and purchases are handled explicitly.
@@ -310,7 +311,8 @@ function _buildCardHTML(nft) {
     .replace('ipfs://', gateway);
   const listenPrice = '0.25 USDC';
 
-  const shortCreator = _shortAddr(nft.artist || nft.creator || '');
+  const profileWallet = nft.artistManager || nft.creatorManager || nft.artist || nft.creator || '';
+  const shortCreator = _shortAddr(profileWallet);
   const shortOwner = _shortAddr(nft.owner || '');
   const mintedDate   = nft.mintedAt
     ? new Date(nft.mintedAt).toLocaleDateString()
@@ -369,7 +371,7 @@ function _buildCardHTML(nft) {
         data-token="${_esc(String(nft.tokenId))}" data-title="${_esc(nft.name || nft.title || 'This NFT')}" title="Flag for admin review" aria-label="Flag this recording for admin review">⚑</button>
     </div>
     <p class="nft-watchlist-status" role="status" aria-live="polite"></p>
-    ${/^0x[0-9a-fA-F]{40}$/.test(nft.artist || nft.creator || '') ? `<button class="nft-creator-profile nft-buy-btn" type="button" data-creator="${_esc(nft.artist || nft.creator)}" data-album="${_esc(nft.djukeAlbumId || '')}">Profile / Collaborators</button>` : ''}
+    ${/^0x[0-9a-fA-F]{40}$/.test(profileWallet) ? `<button class="nft-creator-profile nft-buy-btn" type="button" data-creator="${_esc(profileWallet)}" data-album="${_esc(nft.djukeAlbumId || '')}">Profile / Collaborators</button>` : ''}
     <section class="nft-credits-section" aria-label="Credits and payout splits">
       <h4>Credits &amp; splits</h4>
       <p>${albumLabel}</p>

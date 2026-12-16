@@ -1610,13 +1610,15 @@ export function createWorkerRequestHandler({
         if (wallet && !/^0x[0-9a-fA-F]{40}$/.test(wallet)) throw new Error('Invalid wallet filter');
         const includeAllTime = requestUrl.searchParams.get('includeAllTime') === '1';
         const calendar = requestUrl.searchParams.get('calendar') === 'new-york' ? 'new-york' : undefined;
-        const history = await getRadioHistory({ weeks, wallet, includeAllTime, ...(calendar ? { calendar } : {}) });
+        const linked = wallet && walletMigrations && calendar ? walletMigrations.linkedWallets(wallet) : [];
+        const scope = linked.length ? { wallet, linked } : { wallet };
+        const history = await getRadioHistory({ weeks, ...scope, includeAllTime, ...(calendar ? { calendar } : {}) });
         const catalog = requestUrl.searchParams.get('catalog') === '1' && getRadioHistoryCatalog
-          ? await getRadioHistoryCatalog({ wallet }) : undefined;
+          ? await getRadioHistoryCatalog(scope) : undefined;
         const dayWeek = requestUrl.searchParams.get('dayWeek') || undefined;
         if (dayWeek) payrollPeriodFromKey(dayWeek);
         const periods = requestUrl.searchParams.get('periods') === '1' && getAirplayCalendar
-          ? await getAirplayCalendar({ wallet, ...(dayWeek ? { dayWeek } : {}) }) : undefined;
+          ? await getAirplayCalendar({ ...scope, ...(dayWeek ? { dayWeek } : {}) }) : undefined;
         sendJson(response, 200, { weeks: history, catalog, periods }, '*');
         return;
       }
@@ -1786,8 +1788,9 @@ export function createWorkerRequestHandler({
         const currentUri = await contract.uri(Number(body.tokenId));
         const currentMetadata = await fetchMintMetadata(currentUri, fetchImpl, { attempts: 3 });
         const artist = String(currentMetadata.artist || '').toLowerCase();
-        const isCreditedArtist = /^0x[0-9a-f]{40}$/.test(artist) && artist === body.address.toLowerCase();
-        if ((!creator || creator !== body.address.toLowerCase()) && !isCreditedArtist) {
+        const authorized = [creator, artist].some(address => /^0x[0-9a-f]{40}$/.test(address) &&
+          (walletMigrations?.forwardedTo(address) || address) === recovered);
+        if (!authorized) {
           throw new Error('Only the token creator or credited artist can request artwork changes');
         }
         const newMetadata = buildArtworkUpdateMetadata(currentMetadata, `ipfs://${artworkCid}`);

@@ -160,7 +160,12 @@ function withFrozenSplits(tracks, allocation) {
   const frozen = new Map((Array.isArray(allocation.songSplits) ? allocation.songSplits : []).map(song => [song.trackId, song.splits]));
   return tracks.map(track => {
     const { splits, ...rest } = track;
-    return frozen.has(track.trackId) ? { ...rest, splits: frozen.get(track.trackId) } : rest;
+    const saved = frozen.get(track.trackId);
+    if (!saved) return rest;
+    if (Array.isArray(saved) && saved.length === 1 && saved[0]?.shareBps === 10000 && hasPayoutWallet(saved[0].wallet)) {
+      rest.wallet = saved[0].wallet;
+    }
+    return { ...rest, splits: saved };
   });
 }
 

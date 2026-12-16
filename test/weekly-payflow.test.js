@@ -57,6 +57,65 @@ test('linked wallet weekly estimate reads preserve actual recipients and frozen 
     entry.wallet === old && entry.workReferenceText.includes(old))));
 });
 
+test('weekly estimates and frozen solo shares follow verified DJuke audio and survive the original mint report on restart', async () => {
+  const { createWeeklyPayflow } = await import(url);
+  const { radioAllocationMatchesReport } = await import('../js/radio-payroll.mjs');
+  const { options, reports, snapshots } = await fixture();
+  const old = reports[0].tracks[0].wallet, fresh = `0x${'3'.repeat(40)}`;
+  for (const report of reports) report.tracks[0].ipfsCid = 'source';
+  const song = { enabled: true, audioURI: 'ipfs://wrong', recipients: [fresh], sharesBps: [10000n] };
+  const deps = { ...options, completedPayees: () => ({ [old]: fresh }), readSong: async () => song,
+    profileIdentity: () => ({ currentWallet: fresh, wallets: [old, fresh] }) };
+  const scheduler = createWeeklyPayflow(deps);
+  await scheduler.initialize();
+  assert.equal(scheduler.getState().migrationHolds.length, 2);
+  song.audioURI = 'ipfs://source';
+  song.sharesBps = [5000n];
+  await scheduler.tick();
+  assert.equal(scheduler.getState().allocations.length, 0);
+  song.sharesBps = [10000n];
+  await scheduler.tick();
+  assert.equal(scheduler.withCurrentPayees(reports[1]).tracks[0].wallet, fresh);
+  const revised = structuredClone(reports[1]);
+  revised.tracks[0].wallet = `0x${'4'.repeat(40)}`;
+  assert.equal(scheduler.withCurrentPayees(revised).tracks[0].wallet, revised.tracks[0].wallet);
+  assert.equal(reports[0].tracks[0].wallet, old);
+  const restored = createWeeklyPayflow({ ...deps, restore: async () => snapshots.at(-1) });
+  await restored.initialize();
+  const state = restored.getState({ wallet: fresh });
+  assert.equal(state.currentSongs[0].wallet, fresh);
+  assert.equal(state.allocations.length, 2);
+  for (const { allocation } of state.allocations) {
+    assert.equal(allocation.entries[0].wallet, fresh);
+    assert.equal(radioAllocationMatchesReport(reports[0], allocation), true);
+  }
+});
+
+test('migrating a collaborator requires matching every share and never pays on a failed song read', async () => {
+  const { createWeeklyPayflow } = await import(url);
+  const { options, reports, uploads } = await fixture();
+  const old = reports[0].tracks[0].wallet, fresh = `0x${'3'.repeat(40)}`, partner = `0x${'4'.repeat(40)}`;
+  for (const report of reports) Object.assign(report.tracks[0], {
+    ipfsCid: 'duet', splits: [{ wallet: old, shareBps: 6000 }, { wallet: partner, shareBps: 4000 }],
+  });
+  let song;
+  const scheduler = createWeeklyPayflow({ ...options, completedPayees: () => ({ [old]: fresh }),
+    profileIdentity: wallet => wallet === partner ? { currentWallet: partner, wallets: [partner] }
+      : { currentWallet: fresh, wallets: [old, fresh] },
+    readSong: async () => { if (!song) throw new Error('offline'); return song; } });
+  await scheduler.initialize();
+  assert.equal(scheduler.getState().migrationHolds.length, 2);
+  song = { enabled: true, audioURI: 'ipfs://duet', recipients: [fresh, partner], sharesBps: [7000n, 3000n] };
+  await scheduler.tick();
+  assert.equal(uploads(), 0);
+  song.sharesBps = [6000n, 4000n];
+  await scheduler.tick();
+  assert.equal(uploads(), 2);
+  for (const { allocation } of scheduler.getState().allocations) {
+    assert.deepEqual(allocation.entries.map(row => [row.wallet, row.amountUnits]), [[fresh, '6000000'], [partner, '4000000']]);
+  }
+});
+
 test('unpublished weeks hold across identity changes during upload, restore, and a disappearing report; only corrected source shares release the hold', async () => {
   const { createWeeklyPayflow } = await import(url);
   const { options, reports, snapshots } = await fixture();
