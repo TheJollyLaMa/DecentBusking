@@ -469,11 +469,25 @@ test('migrated creators get tips on their new wallet while the minted artist cre
   const fetchImpl = async url => {
     const address = new URL(url).searchParams.get('address');
     asked.push(address);
-    if (address === partner) throw new Error('offline');
     return { ok: true, json: async () => ({ payoutWallet: address === old ? fresh : address }) };
   };
   const read = await forwardMigratedPayees(nft, { service: 'https://worker.example/', fetchImpl });
   assert.deepEqual(asked.sort(), [old, partner].sort(), 'each payee wallet is looked up once');
   assert.equal(read.tipWallet, fresh);
-  assert.equal(read.creatorSplits[1].address, partner, 'a failed lookup keeps the minted wallet');
+  assert.equal(read.creatorSplits[1].address, partner, 'unmigrated payees keep their verified wallet');
+});
+
+test('an unavailable migration lookup never returns a minted payment destination or a partial split', async () => {
+  const { forwardMigratedPayees } = await import(loaderUrl);
+  const old = `0x${'a1'.repeat(20)}`, fresh = `0x${'b2'.repeat(20)}`, partner = `0x${'c3'.repeat(20)}`;
+  const service = 'https://worker.example';
+  for (const response of [new Response('', { status: 503 }), Response.json({}), Response.json({ payoutWallet: `0x${'0'.repeat(40)}` })]) {
+    await assert.rejects(forwardMigratedPayees({ tipWallet: old }, { service, fetchImpl: async () => response }),
+      /lookup unavailable|No verified payout wallet/);
+  }
+  const nft = { tipWallet: old, creatorSplits: [{ wallet: old }, { wallet: partner }] };
+  await assert.rejects(forwardMigratedPayees(nft, { service, fetchImpl: async url => {
+    if (url.includes(partner)) throw new Error('offline');
+    return Response.json({ payoutWallet: fresh });
+  } }), /offline/);
 });

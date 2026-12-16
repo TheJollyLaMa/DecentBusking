@@ -6,7 +6,7 @@ import { initRadioSync, playArchiveTrack, getRadioStateSnapshot } from './radio-
 import { readLiveTipTarget } from './live-tip-target.mjs?v=20261114-live-direction';
 import { announcePaymentCelebration } from './payment-celebration.mjs';
 import { resolveNowPlayingNFT } from './space.js?v=20261030-ad-cutoff';
-import { nftArtistLabel, nftIdentity } from './nft-loader.js?v=20261012-paging';
+import { currentTipWallet, forwardMigratedPayees, nftArtistLabel, nftIdentity } from './nft-loader.js?v=20261216-verified-payees';
 import { NFT_STANDARDS, TIP_ABI, TIP_ASSET_ABI, TIP_SPLIT_ABI, createTipContext, normalizeNftGifts, normalizeTipSplit, splitTipAmounts, verifyAttributedTipReceipt, verifyNftGiftReceipt, verifySplitTipReceipt, verifyTokenTipReceipt } from './tip-protocol.mjs?v=20261123-song-splits';
 import { getBaseReadProvider, waitForAllowance } from './base-chain.mjs?v=20261018-shared-provider';
 import { BASE_USDC_ADDRESS } from './djuke-payment.mjs';
@@ -466,7 +466,7 @@ async function _handleSendTip() {
     _tipBusy = true;
     _renderTipState();
     sendBtn.disabled = true;
-    _showStatus('tip-status', '⏳ Waiting for MetaMask…');
+    _showStatus('tip-status', 'Verifying tip…');
 
     const signer = window._wallet?.signer;
     if (!signer && !_tipPending) {
@@ -490,6 +490,14 @@ async function _handleSendTip() {
     if (_tipPending) {
       receipt = await provider.getTransactionReceipt(_tipPending.txHash);
     } else {
+      if (tip.source !== 'live' && cfg.ipfsUploadServiceUrl) {
+        // Never silently change recipients after the listener has seen the payment details.
+        await Promise.all(_tipOwners(tip).map(async wallet => {
+          const current = await currentTipWallet(wallet, { service: cfg.ipfsUploadServiceUrl });
+          if (current !== wallet.toLowerCase()) throw new Error('The tip wallet changed. Reopen the hat to review it.');
+        }));
+      }
+      _showStatus('tip-status', '⏳ Waiting for MetaMask…');
       let intent = { ...tip, asset, recipient: tip.wallet, amountWei: amountWei.toString() };
       let tx;
       if (asset !== 'eth') {
@@ -943,7 +951,9 @@ async function _selectTipHistoryEntry(index, { openModal = false } = {}) {
   _tipSnapshot = null;
   _renderTipState();
   try {
-    const nft = track.nft || await resolveNowPlayingNFT(track, { requireMediaMatch: true });
+    const recording = track.nft || await resolveNowPlayingNFT(track, { requireMediaMatch: true });
+    const service = window.DecentConfig?.ipfsUploadServiceUrl;
+    const nft = recording && service ? await forwardMigratedPayees(recording, { service }) : recording;
     if (generation !== _tipLookupGeneration || _tipSelectionIndex !== index) return;
     const wallet = nft?.tipWallet || '';
     if (!/^0x[0-9a-fA-F]{40}$/.test(wallet) || /^0x0{40}$/i.test(wallet)) {

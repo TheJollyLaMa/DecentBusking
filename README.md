@@ -417,7 +417,10 @@ their original recipient and proof. New direct DMTv quotes follow the signed pro
 address supplied in NFT metadata; existing video registrations that still name the old wallet
 need a catalog-role update. Multi-artist video payees still come from the song split.
 Song tips follow a completed migration too: the worker's song catalog and chain-read share links
-show the new wallet as the tip wallet and in song splits, and tips sent there verify. The minted
+show the new wallet as the tip wallet and in song splits, and tips sent there verify. The hat
+checks cached recording recipients on opening and again before sending. If the migration
+service is unavailable, recording tips stop rather than using the minted address. Reopen the
+hat if the destination changed. The minted
 artist credit stays on the old wallet, so artwork and recording edits still need it.
 Credits already
 assigned by a legacy on-chain contract may only be claimable by the old wallet;

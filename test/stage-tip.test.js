@@ -56,7 +56,8 @@ function setup({ resolve = async () => null, receipt = async () => ({ status: 1 
   const contractTips = [];
   const copied = [];
   const context = vm.createContext({
-    console, document, setTimeout, clearTimeout, ...protocol,
+    console, document, setTimeout, clearTimeout,
+    forwardMigratedPayees: async nft => nft, currentTipWallet: async wallet => wallet, ...protocol,
     BASE_USDC_ADDRESS: `0x${'83'.repeat(20)}`, USDC_BROWSER_ABI: [], waitForAllowance: async () => {},
     navigator: { clipboard: { writeText: async value => { copied.push(value); } } },
     window: { ethereum: {}, _currentBuskerWallet: walletB, DecentConfig: { ipfsUploadServiceUrl: serviceUrl, tipRouterAddress: routerAddress, ...configExtra },
@@ -274,6 +275,33 @@ test('archive selection and confirmed ordinary radio retain their existing NFT t
   assert.equal(elements['tip-to-label'].title, walletA);
 });
 
+test('cached recording tips follow migrations and refuse a changed or unavailable recipient before signing', async () => {
+  const { forwardMigratedPayees, currentTipWallet } = await import('../js/nft-loader.js');
+  let payoutWallet = walletA;
+  const fetchImpl = async () => payoutWallet ? Response.json({ payoutWallet }) : new Response('', { status: 503 });
+  const { elements, play, transfers } = setup({ serviceUrl: 'https://worker.test', protocol: {
+    forwardMigratedPayees: (nft, options) => forwardMigratedPayees(nft, { ...options, fetchImpl }),
+    currentTipWallet: (wallet, options) => currentTipWallet(wallet, { ...options, fetchImpl }),
+  } });
+  play(songA);
+  await elements['hat-btn'].click();
+  assert.equal(elements['tip-to-label'].title, walletA);
+  payoutWallet = walletB;
+  await elements['tip-send-btn'].click();
+  assert.match(elements['tip-status'].textContent, /wallet changed/);
+  assert.equal(transfers.length, 0);
+  elements['tip-cancel-btn'].click();
+  await elements['hat-btn'].click();
+  assert.equal(elements['tip-to-label'].title, walletB);
+  payoutWallet = null;
+  await elements['tip-send-btn'].click();
+  assert.match(elements['tip-status'].textContent, /lookup unavailable/);
+  assert.equal(transfers.length, 0);
+  payoutWallet = walletB;
+  await elements['tip-send-btn'].click();
+  assert.deepEqual(transfers.map(tx => tx.to), [walletB]);
+});
+
 test('recordings with multiple creator shares fail closed instead of sending a 100% tip', async () => {
   const { elements, play, transfers, contractTips } = setup({
     serviceUrl: 'https://worker.test', liveTarget: async () => null,
@@ -422,7 +450,7 @@ test('all cached stage importers resolve to the live-tip controller', () => {
     const references = [...importer.matchAll(/['"](\.\/stage\.js[^'"]*)['"]/g)];
     assert.ok(references.length);
     for (const [, reference] of references) {
-      assert.equal(imports[reference.replace('./', './js/')], './js/stage.js?v=20261123-song-splits');
+      assert.equal(imports[reference.replace('./', './js/')], './js/stage.js?v=20261216-verified-payees');
     }
   }
   assert.equal(imports['./js/space.js?v=20261030-ad-cutoff'], imports['./js/space.js?v=20261118-artist-artwork']);

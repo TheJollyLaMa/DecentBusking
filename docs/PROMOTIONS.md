@@ -791,11 +791,13 @@ resolution. Artist actions and payouts remain on Base.
 The inviter card's clickable avatars come only from the selected referrer groups
 in currently open musician-referral campaigns, not from the full contributor
 roster. A `?promotion=…` link limits them to that campaign; a general inviter
-link shows the open campaigns' groups. For the current pilot this means only
-thejollylama.eth. Choosing a different group for the next campaign automatically
-changes the avatar choices when that campaign opens. Avatars use verified ENS
-images, with uploaded/Discord profile images as fallbacks. Clicking an avatar
-fills the name input again, even if it was edited or cleared; clicking it again
+link shows the open campaigns' groups. The card uses the current wallet's verified
+ENS avatar, uploaded/Discord picture, or public, consented DecentCanopy avatar.
+Missing or broken pictures fall back to the artist's release covers (own songs
+first, then credits), including releases linked by a wallet migration. An initial
+or music note stands in while loading or when no picture works. Clicking an avatar
+puts that picture on **That's them** and fills the name input again, even if it
+was edited or cleared. Clicking it again
 does not deselect it. The final confirmation still requires the invitee's
 signature, and the ENS/wallet input remains available for manual attribution.
 
