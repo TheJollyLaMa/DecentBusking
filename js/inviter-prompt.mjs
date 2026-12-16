@@ -93,18 +93,23 @@ function canopyAvatars() {
   return canopyRequest;
 }
 
-/** Cover art of the referrer's first release, so their picture stays put as they publish more; credited songs only when they have none of their own. */
-async function firstReleaseArt(identity, owners) {
+/** Prefer the artist's own releases, oldest first, then songs that credit them. */
+async function releaseArtwork(identity, owners) {
   const read = async offset => {
     const response = await fetch(`${service()}/api/nfts?${new URLSearchParams({ wallet: identity, limit: '25', offset: String(offset) })}`,
       { signal: AbortSignal.timeout(10000) });
     if (!response.ok) throw new Error(`Song catalog returned ${response.status}`);
     return response.json();
   };
-  let page = await read(0);
-  if (page.total > 25) page = await read(page.total - 25);
-  const oldest = (Array.isArray(page.nfts) ? page.nfts : []).filter(nft => nft?.image).reverse();
-  return (oldest.find(nft => [nft.artist, nft.creator].some(value => owners.includes(lower(value)))) || oldest[0])?.image || '';
+  const page = await read(0);
+  const oldest = page.total > 25 ? await read(page.total - 25) : null;
+  const own = [], credited = [];
+  for (const nft of [...page.nfts, ...(oldest?.nfts || [])].reverse()) {
+    if (!nft?.image) continue;
+    const images = [nft.artist, nft.creator].some(value => owners.includes(lower(value))) ? own : credited;
+    images.push(nft.image);
+  }
+  return own.concat(credited);
 }
 
 // Public gateways retire (ipfs.io now serves only a service worker), so `/ipfs/` links try the site's gateway first.
@@ -114,8 +119,16 @@ function imageSources(source) {
   return [path && creatorImageURL(`ipfs://${path}`, gateway), creatorImageURL(source, gateway)].filter(Boolean);
 }
 
-/** Name and avatars come from the referrer's current wallet; `wallet` stays the (possibly older) record key.
- * Avatars fall back from ENS → profile upload/Discord → Canopy profile → first-release cover art. */
+// Don't query the song catalog for everyone. Advance only if a source is missing or its images fail to load.
+async function avatarChoices(load, ...remaining) {
+  const avatars = [...new Set((await load()).flatMap(imageSources))];
+  if (!remaining.length) return { avatars };
+  let request;
+  const more = () => request ||= avatarChoices(...remaining);
+  return avatars.length ? { avatars, more } : more();
+}
+
+/** Name and avatars come from the referrer's current wallet; `wallet` stays the (possibly older) record key. */
 export function referrerLabel(wallet, { name = '', roster = [] } = {}) {
   const target = lower(wallet);
   if (!labels.has(target)) {
@@ -124,48 +137,52 @@ export function referrerLabel(wallet, { name = '', roster = [] } = {}) {
       return isWallet(current) ? current : target;
     }, () => target).then(identity => resolveCreatorENS(identity, workerEnsProvider).catch(() => null).then(async ens => {
       let profile = {};
-      if ((!ens?.name || !ens?.avatarURI) && service()) {
+      const profileImages = async () => {
+        if (!service()) return [];
         profile = await fetch(`${service()}/api/creator/profile?${new URLSearchParams({ address: identity })}`,
           { signal: AbortSignal.timeout(10000) }).then(response => {
             if (!response.ok) throw new Error(`Profile lookup failed (${response.status})`);
             return response.json();
           })
           .catch(error => { console.warn('[inviter] Profile avatar unavailable:', error); return {}; });
-      }
-      const sources = [...creatorPresentation(profile, ens).avatarCandidates];
-      if (!sources.length) {
-        const canopy = await canopyAvatars();
-        sources.push(canopy.get(identity) || canopy.get(target) || '');
-      }
-      if (!sources.some(Boolean) && service()) {
-        sources.push(await firstReleaseArt(identity, [identity, target, ...(profile.linkedWallets || []).map(lower)])
-          .catch(error => { console.warn('[inviter] Release artwork unavailable:', error); return ''; }));
-      }
-      const avatars = [...new Set(sources.flatMap(imageSources))];
+        return creatorPresentation(profile).avatarCandidates;
+      };
+      const pictures = await avatarChoices(
+        () => [ens?.avatarURI],
+        profileImages,
+        async () => [(await canopyAvatars()).get(identity)],
+        () => service() ? releaseArtwork(identity, [identity, target, ...(profile?.linkedWallets || []).map(lower)])
+          .catch(error => { console.warn('[inviter] Release artwork unavailable:', error); return []; }) : [],
+      );
       return {
         wallet: target,
-        label: ens?.name || profile.discord?.displayName || name || roster.find(item => owns(item, target))?.name || short(target),
-        avatar: avatars[0] || '',
-        avatars,
+        label: ens?.name || profile?.discord?.displayName || name || roster.find(item => owns(item, target))?.name || short(target),
+        avatar: pictures.avatars[0] || '',
+        ...pictures,
       };
     })));
   }
   return labels.get(target);
 }
 
-/** Shows the first avatar that loads, else the fallback glyph. */
-function showAvatar(doc, holder, found, fallback) {
-  const sources = found?.avatars || (found?.avatar ? [found.avatar] : []);
-  if (!sources.length) return;
+/** Leave the fallback visible until an image has actually loaded. */
+function showAvatar(doc, holder, found, onLoad) {
+  if (!found.avatars.length) return;
   const img = doc.createElement('img');
   img.alt = '';
-  const attempt = index => {
-    if (index >= sources.length) { img.remove(); holder.textContent = fallback; return; }
-    img.onerror = () => attempt(index + 1);
-    img.src = sources[index];
+  img.hidden = true;
+  img.onload = () => { img.hidden = false; holder.replaceChildren(img); onLoad?.(img); };
+  let index = 0;
+  img.onerror = async () => {
+    if (++index < found.avatars.length) {
+      img.src = found.avatars[index];
+      return;
+    }
+    img.remove();
+    if (found.more) showAvatar(doc, holder, await found.more(), onLoad);
   };
-  holder.replaceChildren(img);
-  attempt(0);
+  holder.append(img);
+  img.src = found.avatars[0];
 }
 
 async function resolveInput(value) {
@@ -184,11 +201,15 @@ export async function prefillInviterInput(input, value, lookupName = workerEnsPr
   if (name && input.value === value) input.value = name;
 }
 
-function avatarNode(doc, person) {
+function avatarNode(doc, person, name, onLoad) {
   const node = doc.createElement('span');
   node.className = 'inviter-avatar';
-  node.textContent = '👽';
-  void person.then?.(found => showAvatar(doc, node, found, '👽'));
+  node.setAttribute('aria-hidden', 'true');
+  node.textContent = name ? Array.from(name)[0].toUpperCase() : '♪';
+  void person.then(found => {
+    if (!found.label.startsWith('0x')) node.textContent = Array.from(found.label)[0].toUpperCase();
+    showAvatar(doc, node, found, onLoad);
+  });
   return node;
 }
 
@@ -284,7 +305,7 @@ async function showInviterPrompt({ source = 'profile', record = true, doc = docu
       <p class="inviter-status" role="status" aria-live="polite"></p>
       <div class="inviter-actions">
         <button type="button" class="inviter-skip" value="skip">Not yet</button>
-        <button type="submit" class="inviter-confirm" value="confirm" disabled>👽 That’s them</button>
+        <button type="submit" class="inviter-confirm" value="confirm" disabled>That’s them</button>
       </div>
     </form>`;
   const chipBox = dialog.querySelector('.inviter-chips');
@@ -293,9 +314,15 @@ async function showInviterPrompt({ source = 'profile', record = true, doc = docu
   const status = dialog.querySelector('.inviter-status');
   const infoText = dialog.querySelector('.inviter-info-text');
   let chosen = '';
-  const select = value => {
+  const confirmLabel = confirm.textContent;
+  const updateConfirm = image => {
+    confirm.textContent = confirmLabel;
+    if (image) confirm.prepend(image.cloneNode());
+  };
+  const select = (value, image) => {
     chosen = value;
     for (const chip of chipBox.children) chip.setAttribute('aria-checked', String(chip.dataset.wallet === value));
+    updateConfirm(image);
     confirm.disabled = !chosen && !other.value.trim();
   };
   const picks = new Map();
@@ -315,10 +342,14 @@ async function showInviterPrompt({ source = 'profile', record = true, doc = docu
       chip.title = choice.self ? `${found.label} (you; newcomers tap this)` : found.label;
       if (chosen === choice.wallet) other.value = found.label;
     });
-    chip.append(avatarNode(doc, lookup), label);
+    let picture;
+    chip.append(avatarNode(doc, lookup, choice.name, image => {
+      picture = image;
+      if (chosen === choice.wallet) updateConfirm(image);
+    }), label);
     const pick = () => {
       other.value = label.textContent;
-      select(choice.wallet);
+      select(choice.wallet, picture);
       if (choice.self) status.textContent = 'That’s you 🙂 Newcomers tap this avatar to choose you.';
     };
     picks.set(choice.wallet, pick);
@@ -456,7 +487,7 @@ export async function renderReferredBadge(element, { wallet, own = false, state 
   icon.className = 'referred-badge-icon';
   icon.setAttribute('aria-hidden', 'true');
   icon.textContent = '🛸';
-  showAvatar(doc, icon, found, '🛸');
+  showAvatar(doc, icon, found);
   const text = doc.createElement('span');
   text.textContent = `via ${found.label}`;
   link.append(icon, text);

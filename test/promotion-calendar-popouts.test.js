@@ -868,7 +868,7 @@ test('calendar campaign popouts preserve preset terms and use the public unsigne
   await page.getByRole('button', { name: '🐇 Referral steps / confirm inviter', exact: true }).click();
   await inviterDialog.waitFor();
   await page.waitForFunction(() => document.querySelector('.inviter-prompt [name="other"]').value === 'thejollylama.eth');
-  await inviterDialog.getByRole('button', { name: '👽 That’s them' }).click();
+  await inviterDialog.getByRole('button', { name: 'That’s them' }).click();
   await page.waitForFunction(() => window.commands.some(command => command.action === 'set-inviter'));
   const inviterCommand = await page.evaluate(() => window.commands.find(command => command.action === 'set-inviter'));
   assert.equal(inviterCommand.referrer, '0x807061df657a7697c04045da7d16d941861caabc');
@@ -888,17 +888,23 @@ test('a campaign referral link lands on its referrer’s card under their curren
   const { page, errors } = fixture;
   const original = '0x29185eb8cfd22aa719529217bfbade61677e0ad2';
   const art = [];
-  await page.route('https://art.test/**', route => { art.push(route.request().url()); return route.fulfill({ contentType: 'image/png',
-    body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') }); });
+  await page.route('https://art.test/**', route => {
+    const url = route.request().url();
+    art.push(url);
+    if (url.endsWith('broken') || url.endsWith('bafkjukebox')) return route.fulfill({ status: 404 });
+    return route.fulfill({ contentType: 'image/png',
+      body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') });
+  });
   await page.evaluate(async original => {
     const current = '0xe4fa0660aa101c000afd65fec97aa7ec7a544533';
+    const vacuum = '0x405bb3cdf23833bb27bad6629b7cd4f01688235f';
     const newcomer = '0x' + 'ab'.repeat(20);
     const link = { recordWallet: original, currentWallet: current };
     Object.assign(window, { commands: [], calendarOpens: [], ensLookups: [], songQueries: [] });
     window.DecentConfig = { ipfsUploadServiceUrl: 'http://worker.test', ipfsGateway: 'https://art.test/ipfs/' };
     window.mockState = { campaigns: [{ id: 'pilot', title: 'Referral Campaign', template: 'musician-referral', status: 'published',
-      startsAt: '2020-01-01T00:00:00Z', endsAt: '2099-01-01T00:00:00Z', curatedReferrers: [original],
-      curatedReferrerNames: { [original]: 'Jose Cabrera' } }], members: [], inviters: [], claims: [],
+      startsAt: '2020-01-01T00:00:00Z', endsAt: '2099-01-01T00:00:00Z', curatedReferrers: [original, vacuum],
+      curatedReferrerNames: { [original]: 'Jose Cabrera', [vacuum]: 'withinthevacuum' } }], members: [], inviters: [], claims: [],
       profileLinks: { [original]: link, [current]: link } };
     window._wallet = { address: '', connect: async () => {
       Object.assign(window._wallet, { address: newcomer,
@@ -915,8 +921,10 @@ test('a campaign referral link lands on its referrer’s card under their curren
       }
       if (path.includes('/api/ens/resolve')) return Response.json({ address: original });
       if (path.includes('/api/ens/records')) return Response.json({ avatar: 'https://images.example/old-goat.png', texts: {} });
-      if (path.includes('/api/creator/profile')) return Response.json({});
-      if (path.endsWith('/decent-creators.json')) return Response.json({ creators: [] });
+      if (path.includes('/api/creator/profile')) return Response.json(path.includes(current) ? { avatarURI: 'https://art.test/broken' } : {});
+      if (path.endsWith('/decent-creators.json')) return Response.json({ creators: [
+        { record: { wallet: vacuum, consent: true, avatar: 'ipfs://bafkvacuum' } },
+      ] });
       if (path.includes('/api/nfts?')) {
         window.songQueries.push(new URL(path).searchParams.get('wallet'));
         return Response.json({ total: 2, nfts: [{ tokenId: 42, creator: original, image: 'ipfs://bafkalgorhythm' },
@@ -938,15 +946,25 @@ test('a campaign referral link lands on its referrer’s card under their curren
   await page.waitForFunction(() => document.querySelector('.inviter-chip')?.title === 'Jose Cabrera');
   const jose = card.getByRole('radio', { name: /Jose Cabrera/ });
   assert.equal(await jose.getAttribute('aria-checked'), 'true', 'the linked referrer arrives picked');
-  await page.waitForFunction(() => document.querySelector('.inviter-chip[title="Jose Cabrera"] img')?.naturalWidth > 0);
-  assert.equal(await jose.locator('img').getAttribute('src'), 'https://art.test/ipfs/bafkjukebox',
-    'his first release’s cover replaces the 👽, never the old wallet’s ENS avatar');
+  await page.waitForFunction(() => [...document.querySelectorAll('.inviter-chip')].every(chip => chip.querySelector('img')?.naturalWidth > 0));
+  assert.equal(await jose.locator('img').getAttribute('src'), 'https://art.test/ipfs/bafkalgorhythm',
+    'a broken picture and unavailable first cover fall through to another of his releases');
+  assert.equal(await card.getByRole('radio', { name: 'withinthevacuum' }).locator('img').getAttribute('src'),
+    'https://art.test/ipfs/bafkvacuum', 'a published avatar takes priority over album art');
   assert.deepEqual(await page.evaluate(() => window.songQueries), ['0xe4fa0660aa101c000afd65fec97aa7ec7a544533']);
-  assert.deepEqual(art, ['https://art.test/ipfs/bafkjukebox']);
+  assert.deepEqual(art.filter(url => !url.endsWith('bafkvacuum')),
+    ['https://art.test/broken', 'https://art.test/ipfs/bafkjukebox', 'https://art.test/ipfs/bafkalgorhythm']);
   assert.equal(await card.locator('[name="other"]').inputValue(), 'Jose Cabrera');
+  const confirm = card.getByRole('button', { name: 'That’s them' });
+  assert.equal(await confirm.locator('img').getAttribute('src'), 'https://art.test/ipfs/bafkalgorhythm');
+  await card.getByRole('radio', { name: 'withinthevacuum' }).click();
+  assert.equal(await confirm.locator('img').getAttribute('src'), 'https://art.test/ipfs/bafkvacuum');
+  await card.locator('[name="other"]').fill('new.eth');
+  assert.equal(await confirm.locator('img').count(), 0, 'manual entry clears the previous selection’s picture');
+  await jose.click();
   assert.equal(await page.evaluate(original => window.ensLookups.some(url => url.includes(original)), original), false);
   assert.equal(await page.evaluate(() => window._wallet.address), '', 'the card is the first screen, before any wallet connects');
-  await card.getByRole('button', { name: '👽 That’s them' }).click();
+  await confirm.click();
   await page.getByRole('heading', { name: 'You’re in! Here’s what happens next' }).waitFor();
   await page.waitForSelector('dialog.inviter-prompt:not(.referral-next-steps)', { state: 'detached' });
   assert.deepEqual(await page.evaluate(() => window.commands.map(({ action, referrer, source }) => ({ action, referrer, source }))),

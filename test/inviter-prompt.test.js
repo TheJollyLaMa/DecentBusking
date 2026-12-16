@@ -187,7 +187,11 @@ test('campaign referrers without ENS still get their linked Discord name and ava
     assert.ok(path.includes(`/api/creator/profile?address=${vacuum}`), path);
     return { ok: true, json: async () => ({ discord: { displayName: 'withinthevacuum', avatarURI: avatar } }) };
   };
-  assert.deepEqual(await referrerLabel(vacuum), { wallet: vacuum, label: 'withinthevacuum', avatar, avatars: [avatar] });
+  const found = await referrerLabel(vacuum);
+  assert.equal(found.wallet, vacuum);
+  assert.equal(found.label, 'withinthevacuum');
+  assert.equal(found.avatar, avatar);
+  assert.deepEqual(found.avatars, [avatar]);
 });
 
 test('referrers without an ENS or profile picture show their Canopy avatar, then their first release’s cover art', async t => {
@@ -218,8 +222,9 @@ test('referrers without an ENS or profile picture show their Canopy avatar, then
   };
   assert.deepEqual((await referrerLabel(painter)).avatars,
     ['https://gw.example/ipfs/bafkpainter', 'https://ipfs.io/ipfs/bafkpainter'], 'retired gateways fall back to the site gateway first');
-  assert.deepEqual(await referrerLabel(musician, { name: 'Musician' }),
-    { wallet: musician, label: 'Musician', avatar: 'https://gw.example/ipfs/bafkfirst', avatars: ['https://gw.example/ipfs/bafkfirst'] });
+  const artist = await referrerLabel(musician, { name: 'Musician' });
+  assert.equal(artist.avatar, 'https://gw.example/ipfs/bafkfirst');
+  assert.deepEqual(artist.avatars, ['bafkfirst', 'bafknewest', 'bafkcreditedolder', 'bafkcredited'].map(cid => `https://gw.example/ipfs/${cid}`));
   assert.deepEqual(pages, [[musician, '0'], [musician, '2']]);
 });
 

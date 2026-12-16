@@ -51,19 +51,24 @@ export function nftPayeeWallets(nft) {
     .map(value => String(value || '').toLowerCase()).filter(value => /^0x[0-9a-f]{40}$/.test(value)))];
 }
 
-/** Forwards a chain-read NFT's payees through the worker's migration journal; a failed lookup keeps the minted wallet. */
-export async function forwardMigratedPayees(nft, { service = '', fetchImpl = globalThis.fetch } = {}) {
+export async function currentTipWallet(wallet, { service, fetchImpl = globalThis.fetch }) {
   const base = String(service || '').replace(/\/$/, '');
+  if (!base) throw new Error('Wallet migration service is not configured');
+  const response = await fetchImpl(`${base}/api/wallet-migration/identity?${new URLSearchParams({ address: wallet })}`,
+    { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new Error(`Wallet migration lookup unavailable (${response.status})`);
+  const payout = String((await response.json())?.payoutWallet || '').toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(payout) || /^0x0{40}$/.test(payout)) throw new Error('No verified payout wallet');
+  return payout;
+}
+
+/** Never use a partially verified split or fall back to an old minted address. */
+export async function forwardMigratedPayees(nft, { service = '', fetchImpl = globalThis.fetch } = {}) {
   const wallets = nftPayeeWallets(nft);
-  if (!base || !wallets.length) return nft;
   const payees = {};
   await Promise.all(wallets.map(async wallet => {
-    try {
-      const response = await fetchImpl(`${base}/api/wallet-migration/identity?${new URLSearchParams({ address: wallet })}`,
-        { cache: 'no-store', signal: AbortSignal.timeout(8000) });
-      const payout = String((response.ok ? await response.json() : null)?.payoutWallet || '').toLowerCase();
-      if (/^0x[0-9a-f]{40}$/.test(payout) && payout !== wallet) payees[wallet] = payout;
-    } catch {}
+    const payout = await currentTipWallet(wallet, { service, fetchImpl });
+    if (payout !== wallet) payees[wallet] = payout;
   }));
   return forwardNftPayees(nft, payees);
 }

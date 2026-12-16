@@ -394,7 +394,8 @@ function _buildCardHTML(nft) {
       ${shortOwner   ? `<dt>Owner</dt><dd>${_esc(shortOwner)}</dd>`   : ''}
       <dt>Minted</dt><dd>${_esc(mintedDate)} ${ageLabel ? `<em style="color:var(--text-dim)">(${_esc(ageLabel)})</em>` : ''}</dd>
       ${royaltyRow}
-      ${nft.tipWallet ? `<dt>Tip Wallet</dt><dd style="font-size:0.8em">${_esc(_shortAddr(nft.tipWallet))}</dd>` : ''}
+      ${nft.tipWallet ? `<dt>Tip Wallet</dt><dd style="font-size:0.8em">${_esc(_shortAddr(nft.tipWallet))}</dd>`
+        : nft.tipWalletUnavailable ? '<dt>Tip Wallet</dt><dd>Unavailable. Reload to verify.</dd>' : ''}
       ${nft.description ? `<dt>Description</dt><dd>${_esc(nft.description)}</dd>` : ''}
       ${audioUrl ? `<dt>${nft.videoUrl || nft.mediaType === 'video/mp4' ? 'Video' : 'Audio'} URI</dt><dd>${_esc(nft.videoUrl || nft.audioUrl || nft.animation_url)}</dd>` : ''}
       ${nft.metadataUri ? `<dt>Metadata URI</dt><dd>${_esc(nft.metadataUri)}</dd>` : ''}
