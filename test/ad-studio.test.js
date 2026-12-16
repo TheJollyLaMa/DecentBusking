@@ -221,7 +221,14 @@ test('signed collaborator credits survive submission, the admin queue and both m
   const record = store.getMintRequests()[0];
   assert.deepEqual(record.adCredits, adCredits);
   assert.deepEqual(record.adLinks, adLinks);
-  assert.throws(() => store.submitMediaTrack({ ...payload, adLinks: [] }), /different website links/);
+  // A collaborator's site added before the owner mints replaces the queued buttons; after minting they are fixed.
+  const withSite = [...adLinks, { url: 'https://withinthevacuum.example/', label: 'withinthevacuum' }];
+  store.submitMediaTrack({ ...payload, adLinks: withSite });
+  assert.deepEqual(record.adLinks.map(link => link.url), withSite.map(link => link.url));
+  store.submitMediaTrack({ ...payload, adLinks });
+  record.mintStatus = 'minted';
+  assert.throws(() => store.submitMediaTrack({ ...payload, adLinks: [] }), /already minted; its playback buttons/);
+  record.mintStatus = 'requested';
   // Sale figures are signed with the submission and shares may only go to credited collaborator wallets.
   const people = adCredits.collaborators.filter(person => person.wallet);
   const adSale = { supply: 8888, pool: 4444, priceUsdc: '10', shares: people.map(person => ({ name: person.name, wallet: person.wallet, bps: 10000 / people.length })) };
