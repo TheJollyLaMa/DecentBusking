@@ -23,6 +23,7 @@ export function adKitText({ title, cid, gateway, contract, tokenId, collaborator
 /**
  * The hosted DReach widget asks its same-origin host for the connected wallet through `CanopyDReach.identity` and
  * listens for `decentcanopy:wallet-change` (names kept from its first host, DecentCanopy). This gives it the Busking wallet.
+ * `CanopyDReach.advert` offers the minted ad, so a new OutReach multi-project campaign email opens with it.
  */
 export function mountDReachHost(win = window, doc = document) {
   if (!win.CanopyDReach) {
@@ -33,3 +34,7 @@ export function mountDReachHost(win = window, doc = document) {
   }
   return win.CanopyDReach;
 }
+
+/** The minted ad in the shape OutReach reads from `CanopyDReach.advert`; null until the owner has minted it. */
+export const dreachAdvert = (minted, title, contract = minted?.contract) => minted?.status === 'minted' && contract
+  ? { v: 1, contract, tokenId: String(minted.tokenId), title: String(title || '').slice(0, 120) } : null;

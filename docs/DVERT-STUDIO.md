@@ -65,9 +65,11 @@ picker; use it only to replace the cover (a chosen file adds one upload signatur
 
 1. **▶ Run on DVert radio**: choose the number of weeks and confirm. It costs 5 USDC a week on Base and puts the
    ad into the ordinary DVert rotation. Nothing is charged until you confirm in your wallet.
-2. **☿ Decent OutReach**: click the banner to open the OutReach widget inside the Studio. Press **📋 Copy the ad
-   opener** (the ad to watch, who made it and where to buy its commemorative edition), add your contacts and
-   projects in OutReach, and paste the opener at the top of your campaign message. Contacts, email accounts and
+2. **☿ Decent OutReach**: click the banner to open the OutReach widget inside the Studio. In **Campaigns → New
+   multi-project campaign** the minted ad fills in by itself: the email opens with the ad's cover, who made it,
+   **▷ Watch the ad** and **△ Collect the commemorative token**, then each project's section and voicemail, and closes
+   with an invitation to DecentCanopy. **New project → From DecentCanopy** fills a project in from its Canopy profile.
+   For a single-project message, press **📋 Copy the ad opener** and paste it at the top. Contacts, email accounts and
    sending stay in OutReach on your side; the Studio never sees them. OutReach needs its own access Supporter token.
 
 ## Project art (step 2), in order
