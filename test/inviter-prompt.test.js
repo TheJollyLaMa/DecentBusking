@@ -183,10 +183,27 @@ test('campaign referrers without ENS still get their linked Discord name and ava
   global.fetch = async url => {
     const path = String(url);
     if (path.includes('/api/ens/lookup?')) return { ok: true, json: async () => ({ results: { [vacuum]: null } }) };
+    if (path.endsWith('/api/promotions')) return { ok: true, json: async () => ({}) };
     assert.ok(path.includes(`/api/creator/profile?address=${vacuum}`), path);
     return { ok: true, json: async () => ({ discord: { displayName: 'withinthevacuum', avatarURI: avatar } }) };
   };
   assert.deepEqual(await referrerLabel(vacuum), { wallet: vacuum, label: 'withinthevacuum', avatar });
+});
+
+test('referral links show the campaign in DCal for closed campaigns and for wallets that need no inviter', async t => {
+  const { watchReferralLanding } = await import('../js/inviter-prompt.mjs');
+  const previous = { window: global.window, fetch: global.fetch };
+  t.after(() => Object.assign(global, previous));
+  global.window = { DecentConfig: { ipfsUploadServiceUrl: 'https://worker.example' } };
+  const pilot = { id: 'pilot', template: 'musician-referral', status: 'published', startsAt: '2020-01-01', endsAt: '2099-01-01', curatedReferrers: [vacuum] };
+  global.fetch = async url => ({ ok: true, json: async () => String(url).endsWith('/api/promotions') ? { campaigns: [pilot] } : {} });
+  const events = [];
+  const doc = { addEventListener() {}, dispatchEvent: event => events.push(event), createElement() { throw new Error('No card expected'); } };
+  await watchReferralLanding({ doc, search: `?promotion=closed-campaign&ref=${jolly}` });
+  global.window._wallet = { address: jolly };
+  await watchReferralLanding({ doc, search: `?promotion=pilot&ref=${vacuum}` });
+  assert.deepEqual(events.map(event => [event.type, event.detail.campaignId]),
+    [['open-radio-schedule', 'closed-campaign'], ['open-radio-schedule', 'pilot']]);
 });
 
 test('DBusker nudges a first-time Discord uploader once, and stays quiet when the inviter is known', async () => {

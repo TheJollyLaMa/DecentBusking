@@ -78,13 +78,17 @@ export function inviterChoices(wallet, { roster = [], campaigns = [], profileLin
   return [...choices.values()];
 }
 
+/** Name and avatar come from the referrer's current wallet; `wallet` stays the (possibly older) record key. */
 export function referrerLabel(wallet, { name = '', roster = [] } = {}) {
   const target = lower(wallet);
   if (!labels.has(target)) {
-    labels.set(target, resolveCreatorENS(target, workerEnsProvider).catch(() => null).then(async ens => {
+    labels.set(target, loadPromotionsState().then(state => {
+      const current = lower(state?.profileLinks?.[target]?.currentWallet);
+      return isWallet(current) ? current : target;
+    }, () => target).then(identity => resolveCreatorENS(identity, workerEnsProvider).catch(() => null).then(async ens => {
       let profile = {};
       if ((!ens?.name || !ens?.avatarURI) && service()) {
-        profile = await fetch(`${service()}/api/creator/profile?${new URLSearchParams({ address: target })}`,
+        profile = await fetch(`${service()}/api/creator/profile?${new URLSearchParams({ address: identity })}`,
           { signal: AbortSignal.timeout(10000) }).then(response => {
             if (!response.ok) throw new Error(`Profile lookup failed (${response.status})`);
             return response.json();
@@ -96,7 +100,7 @@ export function referrerLabel(wallet, { name = '', roster = [] } = {}) {
         label: ens?.name || profile.discord?.displayName || name || roster.find(item => owns(item, target))?.name || short(target),
         avatar: creatorImageURL(creatorPresentation(profile, ens).avatarURI, window.DecentConfig?.ipfsGateway),
       };
-    }));
+    })));
   }
   return labels.get(target);
 }
@@ -132,7 +136,7 @@ function avatarNode(doc, person) {
   return node;
 }
 
-let openDialog = null;
+let promptRequest = null;
 let nextStepsDialog = null;
 
 /** "What happens next": the musician's live referral checklist, with the bunny tour one tap away. */
@@ -195,13 +199,18 @@ export async function openReferralNextSteps({ doc = document, referrer = '', wel
 /**
  * Shows the "who brought you here?" card. Resolves with the chosen wallet, or '' when skipped/closed.
  * `record` signs `set-inviter` (default); pass `record: false` when the caller records it another way.
+ * `connect` opens the card before a wallet is connected; confirming then connects first.
  */
-export async function openInviterPrompt({ source = 'profile', record = true, doc = document } = {}) {
-  const current = window._wallet;
-  if (!isWallet(current?.address)) return '';
-  if (openDialog) return openDialog;
-  const wallet = lower(current.address);
-  const [roster, state] = await Promise.all([loadRoster(), loadPromotionsState()]);
+export function openInviterPrompt(options = {}) {
+  if (!options.connect && !isWallet(window._wallet?.address)) return Promise.resolve('');
+  promptRequest ||= showInviterPrompt(options).finally(() => { promptRequest = null; });
+  return promptRequest;
+}
+
+async function showInviterPrompt({ source = 'profile', record = true, doc = document } = {}) {
+  let wallet = lower(window._wallet?.address);
+  const [roster, loaded] = await Promise.all([loadRoster(), loadPromotionsState()]);
+  let state = loaded;
   const choices = inviterChoices(wallet, { roster, campaigns: state.campaigns || [], profileLinks: state.profileLinks, includeSelf: true,
     campaignId: new URLSearchParams(location.search).get('promotion') || '' });
   const dialog = doc.createElement('dialog');
@@ -233,6 +242,7 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
     for (const chip of chipBox.children) chip.setAttribute('aria-checked', String(chip.dataset.wallet === value));
     confirm.disabled = !chosen && !other.value.trim();
   };
+  const picks = new Map();
   for (const choice of choices) {
     const chip = doc.createElement('button');
     chip.type = 'button';
@@ -250,17 +260,22 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
       if (chosen === choice.wallet) other.value = found.label;
     });
     chip.append(avatarNode(doc, lookup), label);
-    chip.addEventListener('click', () => {
+    const pick = () => {
       other.value = label.textContent;
       select(choice.wallet);
       if (choice.self) status.textContent = 'That’s you 🙂 Newcomers tap this avatar to choose you.';
-    });
+    };
+    picks.set(choice.wallet, pick);
+    chip.addEventListener('click', pick);
     chipBox.append(chip);
   }
   chipBox.hidden = !choices.length;
   const ref = new URLSearchParams(location.search).get('ref');
   const initial = ref || inviterFor(wallet, { ...state, roster })?.wallet;
-  if (initial) {
+  // A link naming one of the chips (by any of that person's wallets) arrives with it picked, so one press confirms.
+  const linked = isWallet(initial) && choices.find(choice => promotionRecordWallet(state, choice.wallet) === promotionRecordWallet(state, initial));
+  if (linked) picks.get(linked.wallet)();
+  else if (initial) {
     void prefillInviterInput(other, initial).catch(error => {
       console.warn('[inviter] ENS prefill unavailable:', error);
       if (other.value === initial) status.textContent = 'ENS lookup unavailable. You can still confirm the wallet address.';
@@ -270,7 +285,7 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
   other.addEventListener('input', () => select(''));
   dialog.querySelector('.inviter-info').addEventListener('click', () => { infoText.hidden = !infoText.hidden; });
   doc.body.append(dialog);
-  openDialog = new Promise(resolve => {
+  const result = new Promise(resolve => {
     let finished = false;
     const finish = (value, guide = false, nextSteps = false) => {
       if (finished) return;
@@ -282,7 +297,6 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
         if (guide) doc.dispatchEvent(new CustomEvent('dbusk:tutorial:start', { detail: { card: 'referrals' } }));
         if (nextSteps) void openReferralNextSteps({ doc, referrer: value, welcomed: true });
       }, value ? 650 : 180);
-      openDialog = null;
       resolve(value);
     };
     dialog.querySelector('.inviter-skip').addEventListener('click', () => {
@@ -297,6 +311,22 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
       status.textContent = '…';
       try {
         const referrer = chosen || await resolveInput(other.value);
+        if (!isWallet(wallet)) {
+          if (!isWallet(window._wallet?.address)) {
+            status.textContent = '🔗';
+            await window._wallet?.connect?.();
+          }
+          if (!isWallet(window._wallet?.address)) throw new Error('🔗 Connect a wallet to save your inviter');
+          wallet = lower(window._wallet.address);
+          stateRequest = null;
+          state = await loadPromotionsState();
+          if (!needsInviter(wallet, { ...state, roster })) {
+            status.textContent = '';
+            finish('');
+            void openReferralNextSteps({ doc });
+            return;
+          }
+        }
         if (promotionRecordWallet(state, referrer) === promotionRecordWallet(state, wallet)) throw new Error('That’s you 🙂');
         if (record) {
           status.textContent = '✍️';
@@ -316,7 +346,7 @@ export async function openInviterPrompt({ source = 'profile', record = true, doc
     });
   });
   dialog.showModal();
-  return openDialog;
+  return result;
 }
 
 /** Asks until an inviter is recorded; "Not yet" waits for the next visit, wallet connection or finished tour. */
@@ -419,8 +449,40 @@ export function watchInviterLink({ doc = document, search = globalThis.location?
   void ask();
 }
 
+const referralLanding = search => {
+  const params = new URLSearchParams(search);
+  return params.get('promotion') && params.get('ref') ? params.get('promotion') : '';
+};
+
+/** Campaign referral links (`?promotion=<id>&ref=<referrer>`) land on "Who brought you here?" with that referrer picked.
+ * Wallets that need no inviter (already invited, admin), and closed campaigns before a wallet connects, see the campaign in DCal instead. */
+export async function watchReferralLanding({ doc = document, search = globalThis.location?.search || '' } = {}) {
+  const campaignId = referralLanding(search);
+  if (!campaignId) return;
+  const showCampaign = async () => {
+    const calendar = doc.getElementById?.('dbusk-public-calendar');
+    if (calendar && !calendar.dataset.mounted) await new Promise(resolve => doc.addEventListener('DOMContentLoaded', resolve, { once: true }));
+    doc.dispatchEvent(new CustomEvent('open-radio-schedule', { detail: { campaignId } }));
+  };
+  const ask = ignoreSnooze => isWallet(window._wallet?.address)
+    ? maybePromptInviter({ source: 'link', doc }, { ignoreSnooze })
+    : openInviterPrompt({ source: 'link', doc, connect: true });
+  doc.addEventListener('wallet-connected', () => { snoozed.clear(); if (!promptRequest) void ask(); });
+  doc.addEventListener('dbusk:tutorial:ended', () => { if (!promptRequest) void ask(true); });
+  try {
+    const [roster, state] = await Promise.all([loadRoster(), loadPromotionsState()]);
+    const wallet = lower(window._wallet?.address);
+    const open = inviterChoices('', { campaigns: state.campaigns || [], campaignId, includeSelf: true }).length > 0;
+    if (isWallet(wallet) ? !needsInviter(wallet, { ...state, roster }) : !open) return await showCampaign();
+    return await ask(false);
+  } catch (error) {
+    console.warn('[inviter] Referral link landing unavailable:', error);
+    return showCampaign();
+  }
+}
+
 export function watchInviterNeeded({ doc = document, search = globalThis.location?.search || '' } = {}) {
-  if (new URLSearchParams(search).get('inviter') === '1') return;
+  if (new URLSearchParams(search).get('inviter') === '1' || referralLanding(search)) return;
   const ask = ignoreSnooze => maybePromptInviter({ source: 'profile', doc }, { ignoreSnooze });
   doc.addEventListener('wallet-connected', () => { snoozed.clear(); void ask(); });
   doc.addEventListener('dbusk:tutorial:ended', () => { void ask(true); });
@@ -429,4 +491,5 @@ export function watchInviterNeeded({ doc = document, search = globalThis.locatio
 if (typeof document !== 'undefined') {
   watchInviterLink();
   watchInviterNeeded();
+  void watchReferralLanding();
 }
