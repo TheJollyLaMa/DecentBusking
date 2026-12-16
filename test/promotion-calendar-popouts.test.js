@@ -887,12 +887,15 @@ test('a campaign referral link lands on its referrer’s card under their curren
   if (!fixture) return;
   const { page, errors } = fixture;
   const original = '0x29185eb8cfd22aa719529217bfbade61677e0ad2';
+  const art = [];
+  await page.route('https://art.test/**', route => { art.push(route.request().url()); return route.fulfill({ contentType: 'image/png',
+    body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') }); });
   await page.evaluate(async original => {
     const current = '0xe4fa0660aa101c000afd65fec97aa7ec7a544533';
     const newcomer = '0x' + 'ab'.repeat(20);
     const link = { recordWallet: original, currentWallet: current };
-    Object.assign(window, { commands: [], calendarOpens: [], ensLookups: [] });
-    window.DecentConfig = { ipfsUploadServiceUrl: 'http://worker.test' };
+    Object.assign(window, { commands: [], calendarOpens: [], ensLookups: [], songQueries: [] });
+    window.DecentConfig = { ipfsUploadServiceUrl: 'http://worker.test', ipfsGateway: 'https://art.test/ipfs/' };
     window.mockState = { campaigns: [{ id: 'pilot', title: 'Referral Campaign', template: 'musician-referral', status: 'published',
       startsAt: '2020-01-01T00:00:00Z', endsAt: '2099-01-01T00:00:00Z', curatedReferrers: [original],
       curatedReferrerNames: { [original]: 'Jose Cabrera' } }], members: [], inviters: [], claims: [],
@@ -913,6 +916,12 @@ test('a campaign referral link lands on its referrer’s card under their curren
       if (path.includes('/api/ens/resolve')) return Response.json({ address: original });
       if (path.includes('/api/ens/records')) return Response.json({ avatar: 'https://images.example/old-goat.png', texts: {} });
       if (path.includes('/api/creator/profile')) return Response.json({});
+      if (path.endsWith('/decent-creators.json')) return Response.json({ creators: [] });
+      if (path.includes('/api/nfts?')) {
+        window.songQueries.push(new URL(path).searchParams.get('wallet'));
+        return Response.json({ total: 2, nfts: [{ tokenId: 42, creator: original, image: 'ipfs://bafkalgorhythm' },
+          { tokenId: 62, creator: original, image: 'ipfs://bafkjukebox' }] });
+      }
       if (!path.includes('worker.test/api/promotions')) throw new Error(`Unexpected request: ${path}`);
       if (options?.method === 'POST') {
         const { command, address } = JSON.parse(options.body);
@@ -929,7 +938,11 @@ test('a campaign referral link lands on its referrer’s card under their curren
   await page.waitForFunction(() => document.querySelector('.inviter-chip')?.title === 'Jose Cabrera');
   const jose = card.getByRole('radio', { name: /Jose Cabrera/ });
   assert.equal(await jose.getAttribute('aria-checked'), 'true', 'the linked referrer arrives picked');
-  assert.equal(await jose.locator('img').count(), 0, 'the old wallet’s ENS avatar does not follow the migration');
+  await page.waitForFunction(() => document.querySelector('.inviter-chip[title="Jose Cabrera"] img')?.naturalWidth > 0);
+  assert.equal(await jose.locator('img').getAttribute('src'), 'https://art.test/ipfs/bafkjukebox',
+    'his first release’s cover replaces the 👽, never the old wallet’s ENS avatar');
+  assert.deepEqual(await page.evaluate(() => window.songQueries), ['0xe4fa0660aa101c000afd65fec97aa7ec7a544533']);
+  assert.deepEqual(art, ['https://art.test/ipfs/bafkjukebox']);
   assert.equal(await card.locator('[name="other"]').inputValue(), 'Jose Cabrera');
   assert.equal(await page.evaluate(original => window.ensLookups.some(url => url.includes(original)), original), false);
   assert.equal(await page.evaluate(() => window._wallet.address), '', 'the card is the first screen, before any wallet connects');

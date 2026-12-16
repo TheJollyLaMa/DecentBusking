@@ -78,7 +78,44 @@ export function inviterChoices(wallet, { roster = [], campaigns = [], profileLin
   return [...choices.values()];
 }
 
-/** Name and avatar come from the referrer's current wallet; `wallet` stays the (possibly older) record key. */
+const CANOPY_CREATORS = 'https://thejollylama.github.io/DecentCanopy/data/decent-creators.json';
+let canopyRequest;
+
+/** Avatars creators published (with consent) on their DecentCanopy profile, by wallet. Failures retry on the next lookup. */
+function canopyAvatars() {
+  canopyRequest ||= fetch(CANOPY_CREATORS, { signal: AbortSignal.timeout(10000) }).then(response => {
+    if (!response.ok) throw new Error(`Canopy creators returned ${response.status}`);
+    return response.json();
+  }).then(data => new Map((Array.isArray(data?.creators) ? data.creators : []).map(item => item?.record)
+    .filter(record => record?.consent === true && isWallet(record.wallet) && record.avatar)
+    .map(record => [lower(record.wallet), record.avatar])))
+    .catch(error => { canopyRequest = null; console.warn('[inviter] Canopy avatars unavailable:', error); return new Map(); });
+  return canopyRequest;
+}
+
+/** Cover art of the referrer's first release, so their picture stays put as they publish more; credited songs only when they have none of their own. */
+async function firstReleaseArt(identity, owners) {
+  const read = async offset => {
+    const response = await fetch(`${service()}/api/nfts?${new URLSearchParams({ wallet: identity, limit: '25', offset: String(offset) })}`,
+      { signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error(`Song catalog returned ${response.status}`);
+    return response.json();
+  };
+  let page = await read(0);
+  if (page.total > 25) page = await read(page.total - 25);
+  const oldest = (Array.isArray(page.nfts) ? page.nfts : []).filter(nft => nft?.image).reverse();
+  return (oldest.find(nft => [nft.artist, nft.creator].some(value => owners.includes(lower(value)))) || oldest[0])?.image || '';
+}
+
+// Public gateways retire (ipfs.io now serves only a service worker), so `/ipfs/` links try the site's gateway first.
+function imageSources(source) {
+  const gateway = window.DecentConfig?.ipfsGateway;
+  const path = String(source || '').trim().match(/^https:\/\/[^/]+\/ipfs\/([a-zA-Z0-9]+(?:\/[^\s?#]*)?)$/)?.[1];
+  return [path && creatorImageURL(`ipfs://${path}`, gateway), creatorImageURL(source, gateway)].filter(Boolean);
+}
+
+/** Name and avatars come from the referrer's current wallet; `wallet` stays the (possibly older) record key.
+ * Avatars fall back from ENS → profile upload/Discord → Canopy profile → first-release cover art. */
 export function referrerLabel(wallet, { name = '', roster = [] } = {}) {
   const target = lower(wallet);
   if (!labels.has(target)) {
@@ -95,14 +132,40 @@ export function referrerLabel(wallet, { name = '', roster = [] } = {}) {
           })
           .catch(error => { console.warn('[inviter] Profile avatar unavailable:', error); return {}; });
       }
+      const sources = [...creatorPresentation(profile, ens).avatarCandidates];
+      if (!sources.length) {
+        const canopy = await canopyAvatars();
+        sources.push(canopy.get(identity) || canopy.get(target) || '');
+      }
+      if (!sources.some(Boolean) && service()) {
+        sources.push(await firstReleaseArt(identity, [identity, target, ...(profile.linkedWallets || []).map(lower)])
+          .catch(error => { console.warn('[inviter] Release artwork unavailable:', error); return ''; }));
+      }
+      const avatars = [...new Set(sources.flatMap(imageSources))];
       return {
         wallet: target,
         label: ens?.name || profile.discord?.displayName || name || roster.find(item => owns(item, target))?.name || short(target),
-        avatar: creatorImageURL(creatorPresentation(profile, ens).avatarURI, window.DecentConfig?.ipfsGateway),
+        avatar: avatars[0] || '',
+        avatars,
       };
     })));
   }
   return labels.get(target);
+}
+
+/** Shows the first avatar that loads, else the fallback glyph. */
+function showAvatar(doc, holder, found, fallback) {
+  const sources = found?.avatars || (found?.avatar ? [found.avatar] : []);
+  if (!sources.length) return;
+  const img = doc.createElement('img');
+  img.alt = '';
+  const attempt = index => {
+    if (index >= sources.length) { img.remove(); holder.textContent = fallback; return; }
+    img.onerror = () => attempt(index + 1);
+    img.src = sources[index];
+  };
+  holder.replaceChildren(img);
+  attempt(0);
 }
 
 async function resolveInput(value) {
@@ -125,14 +188,7 @@ function avatarNode(doc, person) {
   const node = doc.createElement('span');
   node.className = 'inviter-avatar';
   node.textContent = '👽';
-  void person.then?.(found => {
-    if (!found?.avatar) return;
-    const img = doc.createElement('img');
-    img.alt = '';
-    img.src = found.avatar;
-    img.onerror = () => img.remove();
-    node.replaceChildren(img);
-  });
+  void person.then?.(found => showAvatar(doc, node, found, '👽'));
   return node;
 }
 
@@ -399,13 +455,8 @@ export async function renderReferredBadge(element, { wallet, own = false, state 
   const icon = doc.createElement('span');
   icon.className = 'referred-badge-icon';
   icon.setAttribute('aria-hidden', 'true');
-  if (found.avatar) {
-    const img = doc.createElement('img');
-    img.alt = '';
-    img.src = found.avatar;
-    img.onerror = () => { img.remove(); icon.textContent = '🛸'; };
-    icon.append(img);
-  } else icon.textContent = '🛸';
+  icon.textContent = '🛸';
+  showAvatar(doc, icon, found, '🛸');
   const text = doc.createElement('span');
   text.textContent = `via ${found.label}`;
   link.append(icon, text);

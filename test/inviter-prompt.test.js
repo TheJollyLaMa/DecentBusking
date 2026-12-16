@@ -187,7 +187,40 @@ test('campaign referrers without ENS still get their linked Discord name and ava
     assert.ok(path.includes(`/api/creator/profile?address=${vacuum}`), path);
     return { ok: true, json: async () => ({ discord: { displayName: 'withinthevacuum', avatarURI: avatar } }) };
   };
-  assert.deepEqual(await referrerLabel(vacuum), { wallet: vacuum, label: 'withinthevacuum', avatar });
+  assert.deepEqual(await referrerLabel(vacuum), { wallet: vacuum, label: 'withinthevacuum', avatar, avatars: [avatar] });
+});
+
+test('referrers without an ENS or profile picture show their Canopy avatar, then their first release’s cover art', async t => {
+  const { referrerLabel } = await import('../js/inviter-prompt.mjs');
+  const { _resetEnsClientCache } = await import('../js/ens-client.mjs?v=20261016-ens-worker');
+  const previous = { window: global.window, fetch: global.fetch };
+  t.after(() => { Object.assign(global, previous); _resetEnsClientCache(); });
+  _resetEnsClientCache();
+  const painter = '0x' + '34'.repeat(20), musician = '0x' + '56'.repeat(20);
+  global.window = { DecentConfig: { ipfsUploadServiceUrl: 'https://worker.example', ipfsGateway: 'https://gw.example/ipfs/' } };
+  const pages = [];
+  global.fetch = async url => {
+    const path = String(url);
+    const json = body => ({ ok: true, json: async () => body });
+    if (path.includes('/api/ens/lookup?')) return json({ results: {} });
+    if (path.endsWith('/api/promotions')) return json({});
+    if (path.includes('/api/creator/profile?')) return json({});
+    if (path.endsWith('/decent-creators.json')) return json({ creators: [
+      { record: { consent: true, wallet: painter, avatar: 'https://ipfs.io/ipfs/bafkpainter' } },
+      { record: { consent: false, wallet: musician, avatar: 'https://images.example/unpublished.png' } }] });
+    assert.ok(path.includes('/api/nfts?'), path);
+    const params = new URL(path).searchParams;
+    pages.push([params.get('wallet'), params.get('offset')]);
+    // Newest first; the last page holds their first own release after two older songs that only credit them.
+    return json({ total: 27, nfts: params.get('offset') === '0' ? [{ tokenId: 90, creator: musician, image: 'ipfs://bafknewest' }]
+      : [{ tokenId: 3, creator: musician, image: 'ipfs://bafkfirst' }, { tokenId: 2, creator: jolly, image: 'ipfs://bafkcredited' },
+        { tokenId: 1, creator: jolly, image: 'ipfs://bafkcreditedolder' }] });
+  };
+  assert.deepEqual((await referrerLabel(painter)).avatars,
+    ['https://gw.example/ipfs/bafkpainter', 'https://ipfs.io/ipfs/bafkpainter'], 'retired gateways fall back to the site gateway first');
+  assert.deepEqual(await referrerLabel(musician, { name: 'Musician' }),
+    { wallet: musician, label: 'Musician', avatar: 'https://gw.example/ipfs/bafkfirst', avatars: ['https://gw.example/ipfs/bafkfirst'] });
+  assert.deepEqual(pages, [[musician, '0'], [musician, '2']]);
 });
 
 test('referral links show the campaign in DCal for closed campaigns and for wallets that need no inviter', async t => {
