@@ -43,7 +43,7 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j8i8AAAAASUVORK5CYII=', 'base64');
   const uploads = [];
   const readings = [];
-  let pins = 0;
+  let pins = 0, outreachLoads = 0;
   let failNextStudioSave = false;
   const pinnedCids = [artRoot.slice(7), STARTER_AD.music.cid,
     'bafkreidnftk6k43uhi6cjlmjukgpqdswpuqpoj633g6ax4d6cmukp57lxq', 'QmS3cQE9PmfXR6aW7hovbomEic3qb57S8iK2jrF6uCWQki'];
@@ -141,6 +141,10 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   const seed = 'ipfs://QmSrWH6EcmXsPfjfTa99G3D2xCqgXWSyLK6o5B1m7Smu3A';
   await page.route('https://**/*', async route => {
     const url = route.request().url();
+    if (url === 'https://thejollylama.github.io/DecentCanopy/dreach/web/index.html') {
+      outreachLoads++;
+      return route.fulfill({ contentType: 'text/html', body: '<p>OutReach fixture</p>' });
+    }
     if (pinnedCids.some(cid => url.includes(cid))) return route.fulfill({ contentType: 'image/png', body: imageBytes,
       headers: { 'access-control-allow-origin': '*' } });
     const feeds = {
@@ -164,6 +168,21 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   await page.locator('#ads-promote:not(.ads-locked)').waitFor({ state: 'attached' });
   assert.match(await page.locator('[data-promote-state]').innerText(), /Token #250/);
   assert.match(await page.locator('[data-adkit]').inputValue(), /^🎬 Canopy Connections\nWatch: .*\n🪙 Buy a commemorative edition.*tokenId=250/);
+  // OutReach opens inside Promote, and ↻ reloads it in place.
+  assert.equal(await page.locator('[data-dreach-frame][src]').count(), 0, 'the OutReach widget is not loaded until it is opened');
+  await page.locator('[data-dreach-toggle]').click();
+  const served = async count => { for (let n = 0; outreachLoads < count; n++) {
+    if (n > 140) throw new Error(`OutReach loaded ${outreachLoads} times, not ${count}`);
+    await new Promise(resolve => setTimeout(resolve, 50));
+  } };
+  await served(1);
+  await page.locator('[data-dreach-reload]').click();
+  await served(2);
+  await page.locator('[data-dreach-reload]:not([disabled])', { hasText: '↻ Load the newest OutReach' }).waitFor();
+  if (process.env.AD_STUDIO_SCREENSHOT) {
+    await page.locator('[data-dreach-panel]').screenshot({ path: process.env.AD_STUDIO_SCREENSHOT.replace(/\.png$/, '-outreach.png') });
+  }
+  await page.locator('[data-dreach-toggle]').click();
   await page.locator('[data-draft]').selectOption(first.id);
   await page.waitForFunction(title => document.querySelector('[data-field="title"]').value === title, first.title);
   const micBeat = first.beats.find(b => b.line);
@@ -256,7 +275,6 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
     return [incomplete, document.querySelector('[data-sale-pool]').value, document.querySelector('[data-sale-summary]').textContent, donated];
   });
   assert.equal(await page.locator('#ads-promote.ads-locked').count(), 1, 'Promote stays locked until the ad is minted');
-  assert.equal(await page.locator('[data-dreach-frame][src]').count(), 0, 'the OutReach widget is not loaded until it is opened');
   assert.match(saleSummary[0], /⚠️ Enter the price in USDC/);
   assert.equal(saleSummary[1], '4444');
   assert.match(saleSummary[2], /8,888 editions: 4,444 for sale together at 10 USDC each; TheJollyLaMa keeps 2,222 and 50%/);
@@ -453,4 +471,51 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   assert.equal(await page.locator('#radio-ad-links').isVisible(), false, 'a delayed lookup cannot restore links after the ad ends');
   await page.evaluate(() => window.stopAdLinks());
   assert.deepEqual(errors, []);
+});
+
+test('Loading the newest OutReach swaps in a deploy the browser cache would hide and keeps its sign-in', { timeout: 30000 }, async t => {
+  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || (process.platform === 'darwin'
+    ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome');
+  if (!await fs.access(executablePath).then(() => true, () => false)) return t.skip('A Chromium executable is needed for this browser test');
+  const root = resolve(__dirname, '..');
+  let deployed = 'before';
+  // Served like GitHub Pages, with a 10-minute cache and no request interception, which would bypass the cache.
+  const widget = {
+    'index.html': () => '<!doctype html><script type="module" src="./app.mjs"></script>',
+    'app.mjs': () => `import { version } from './creator.mjs';
+      document.documentElement.dataset.version = version;
+      document.documentElement.dataset.signIn = sessionStorage.getItem('dreach-embed-session') || 'none';
+      sessionStorage.setItem('dreach-embed-session', 'kept');`,
+    'creator.mjs': () => `export const version = ${JSON.stringify(deployed)};`,
+  };
+  const server = http.createServer(async (req, res) => {
+    const { pathname } = new URL(req.url, 'http://localhost');
+    const file = pathname.match(/^\/DecentCanopy\/dreach\/web\/([\w.]+)$/)?.[1];
+    res.setHeader('cache-control', 'max-age=600');
+    res.setHeader('content-type', file?.endsWith('.html') || pathname === '/' ? 'text/html' : 'text/javascript');
+    if (pathname === '/') res.end(`<!doctype html><iframe data-src="http://${req.headers.host}/DecentCanopy/dreach/web/index.html"></iframe>
+      <script type="module">import { reloadDReach } from '/js/ad-promote.mjs'; window.reloadDReach = reloadDReach;</script>`);
+    else if (widget[file]) res.end(widget[file]());
+    else if (pathname === '/js/ad-promote.mjs') res.end(await fs.readFile(join(root, 'js/ad-promote.mjs')));
+    else { res.statusCode = 404; res.end(); }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const browser = await chromium.launch({ executablePath, channel: 'chrome', headless: true, timeout: 15000 });
+  t.after(async () => { await browser.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+  const page = await browser.newPage();
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.waitForFunction(() => window.reloadDReach);
+  const shown = () => page.frameLocator('iframe').locator('html').evaluate(el => [el.dataset.version, el.dataset.signIn]);
+  const loaded = () => page.evaluate(() => new Promise(done => {
+    const frame = document.querySelector('iframe');
+    frame.addEventListener('load', done, { once: true });
+    if (!frame.src) frame.src = frame.dataset.src;
+  }));
+  await loaded();
+  assert.deepEqual(await shown(), ['before', 'none']);
+  deployed = 'after';
+  await Promise.all([loaded(), page.evaluate(() => { const frame = document.querySelector('iframe'); frame.src = frame.dataset.src; })]);
+  assert.deepEqual(await shown(), ['before', 'kept'], 'a plain frame reload keeps running the cached widget');
+  await Promise.all([loaded(), page.evaluate(() => window.reloadDReach(document.querySelector('iframe')))]);
+  assert.deepEqual(await shown(), ['after', 'kept'], 'the newest widget loads in place, still signed in');
 });

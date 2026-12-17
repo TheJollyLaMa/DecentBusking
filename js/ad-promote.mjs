@@ -35,6 +35,22 @@ export function mountDReachHost(win = window, doc = document) {
   return win.CanopyDReach;
 }
 
+/**
+ * Loads the newest deployed OutReach into its frame, so a studio left open across a deploy picks it up in place.
+ * A plain reload can reuse modules from the browser's 10-minute cache, so the same-origin files the frame loaded are
+ * fetched fresh first. OutReach keeps its sign-in in this tab's sessionStorage, so it survives the reload.
+ */
+export async function reloadDReach(frame) {
+  const src = frame.dataset.src, root = new URL('..', src).href;
+  try {
+    const win = frame.contentWindow;
+    const files = [win.location.href, ...win.performance.getEntriesByType('resource').map(entry => entry.name)]
+      .filter(url => url.startsWith(root) && /\.(m?js|css|html|json)$/.test(new URL(url).pathname));
+    await Promise.all([...new Set(files)].map(url => win.fetch(url, { cache: 'reload' }).catch(() => null)));
+  } catch (error) { if (error.name !== 'SecurityError') throw error; }
+  frame.src = src;
+}
+
 /** The minted ad in the shape OutReach reads from `CanopyDReach.advert`; null until the owner has minted it. */
 export const dreachAdvert = (minted, title, contract = minted?.contract) => minted?.status === 'minted' && contract
   ? { v: 1, contract, tokenId: String(minted.tokenId), title: String(title || '').slice(0, 120) } : null;
