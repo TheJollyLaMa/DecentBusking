@@ -550,6 +550,38 @@ test('French and Spanish questions reach the English evidence, get a visitor-lan
   assert.equal(f.calls.length, before);
 });
 
+test('project cards appear once after grounded answers and never after an abstention', async t => {
+  const f = await fixture(t);
+  const session = await f.login();
+  const first = await f.request('/chat', {
+    message: 'I want to make a playlist for the radio.', consent: true,
+  }, session.token);
+  assert.equal(first.body.projectRecommendation.id, 'djuke');
+  assert.equal(first.body.projectRecommendation.url, 'https://a-decent-agency.github.io/DecentJukebox/');
+
+  const later = await f.request('/chat', {
+    message: 'What other projects are being built?', consent: true,
+  }, session.token);
+  assert.equal(later.body.projectRecommendation, null);
+
+  const french = await fixture(t);
+  const frenchSession = await french.login();
+  const localized = await french.request('/chat', {
+    message: 'Je veux créer une liste de lecture.', consent: true,
+  }, frenchSession.token);
+  assert.equal(localized.body.projectRecommendation.id, 'djuke');
+  assert.match(localized.body.projectRecommendation.reason, /Puisque vous parlez/);
+
+  const abstaining = await fixture(t, { modelCall: async () => ({
+    answer: 'I cannot verify that.', abstained: true, review: 'insufficient_evidence', sources: [],
+  }) });
+  const abstainingSession = await abstaining.login();
+  const answer = await abstaining.request('/chat', {
+    message: 'I want to make a playlist for the radio.', consent: true,
+  }, abstainingSession.token);
+  assert.equal(answer.body.projectRecommendation, null);
+});
+
 test('long conversations trim old context while preserving the byte ceiling and latest question', async t => {
   const inputs = [];
   const f = await fixture(t, { modelCall: async input => {

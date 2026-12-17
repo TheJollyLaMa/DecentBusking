@@ -6,13 +6,14 @@ import path from 'node:path';
 import { chunkSource, sourceDisposition, createRetriever, matchTopics } from './knowledge.mjs';
 import { modelContext } from './model.mjs';
 import { conversationLanguage, languageNote } from './language.mjs';
+import { validateProjectPathways } from './project-pathways.mjs';
 import { validateRouting, fitContext } from './routing.mjs';
 
 export const directory = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(directory);
 
 export function readHandoff(base = directory) {
-  const files = ['voice.md', 'boundaries.md', 'participation.md', 'topics.json', 'evaluation.json', 'sources.json', 'routing.json', 'stewardship.md', 'welcome.md', 'chain.md', 'opportunities.md', 'languages.md'];
+  const files = ['voice.md', 'boundaries.md', 'participation.md', 'topics.json', 'evaluation.json', 'sources.json', 'routing.json', 'stewardship.md', 'welcome.md', 'chain.md', 'opportunities.md', 'languages.md', 'project-pathways.json'];
   const contents = files.map(file => readFileSync(path.join(base, 'handoff', file), 'utf8'));
   const digest = createHash('sha256').update(JSON.stringify(contents)).digest('hex');
   const snapshot = JSON.parse(contents[5]);
@@ -39,7 +40,8 @@ export function readHandoff(base = directory) {
   return {
     digest, instructions: `${contents[0]}\n\n${contents[1]}\n\n${contents[2]}`,
     topics, evaluation: JSON.parse(contents[4]), routing: validateRouting(JSON.parse(contents[6])),
-    stewardship: contents[7], welcome: contents[8], chain: contents[9], opportunities: contents[10], languages: contents[11], ...snapshot,
+    stewardship: contents[7], welcome: contents[8], chain: contents[9], opportunities: contents[10], languages: contents[11],
+    projectPathways: validateProjectPathways(JSON.parse(contents[12]), topics), ...snapshot,
   };
 }
 

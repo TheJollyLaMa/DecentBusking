@@ -1,0 +1,86 @@
+{
+  "projects": [
+    {
+      "id": "dmtv",
+      "name": "DMTv",
+      "url": "https://a-decent-agency.github.io/DMTv/",
+      "copy": {
+        "en": { "label": "Explore DMTv", "reason": "Since you mentioned watch parties, DMTv is where the shared music-video experience lives." },
+        "fr": { "label": "Découvrir DMTv", "reason": "Puisque vous avez parlé de soirées vidéo, DMTv propose cette expérience de vidéos musicales partagées." },
+        "es": { "label": "Explorar DMTv", "reason": "Como mencionaste las fiestas para ver videos, DMTv ofrece esa experiencia compartida de videos musicales." }
+      }
+    },
+    {
+      "id": "dvert",
+      "name": "DVert",
+      "url": "https://a-decent-agency.github.io/DVert/",
+      "copy": {
+        "en": { "label": "Explore DVert", "reason": "If you want to help a project reach people, DVert is the Agency's live advertising workspace." },
+        "fr": { "label": "Découvrir DVert", "reason": "Pour aider un projet à toucher son public, DVert est l'espace publicitaire actif de l'Agence." },
+        "es": { "label": "Explorar DVert", "reason": "Si quieres ayudar a un proyecto a llegar a más personas, DVert es el espacio publicitario activo de la Agencia." }
+      }
+    },
+    {
+      "id": "djuke",
+      "name": "DJuke",
+      "url": "https://a-decent-agency.github.io/DecentJukebox/",
+      "copy": {
+        "en": { "label": "Explore DJuke", "reason": "Since you're talking about playlists, DJuke is the standalone place to explore and shape personal listening." },
+        "fr": { "label": "Découvrir DJuke", "reason": "Puisque vous parlez de listes de lecture, DJuke permet d'explorer et de façonner son écoute personnelle." },
+        "es": { "label": "Explorar DJuke", "reason": "Como hablas de listas de reproducción, DJuke permite explorar y personalizar la escucha." }
+      }
+    },
+    {
+      "id": "decent-calendar",
+      "name": "Decent Calendar",
+      "url": "https://thejollylama.github.io/DecentCalendar/",
+      "copy": {
+        "en": { "label": "Explore Decent Calendar", "reason": "For scheduling and performance questions, Decent Calendar is the relevant place to explore; its page labels paid booking beta and video meetings are not live." },
+        "fr": { "label": "Découvrir Decent Calendar", "reason": "Pour les questions de calendrier et de spectacles, Decent Calendar est pertinent; sa page indique que la réservation payante est en bêta et que les visioconférences ne sont pas actives." },
+        "es": { "label": "Explorar Decent Calendar", "reason": "Para temas de agenda y actuaciones, Decent Calendar es relevante; su página indica que las reservas pagadas están en beta y que las videollamadas no están activas." }
+      }
+    },
+    {
+      "id": "dbusk-radio",
+      "name": "DBusk Radio",
+      "url": "https://a-decent-agency.github.io/DBuskRadio/",
+      "copy": {
+        "en": { "label": "Listen to DBusk Radio", "reason": "If you want to hear the community signal, this radio landing page is wallet-free to explore and explains how to take the player to your own site." },
+        "fr": { "label": "Écouter DBusk Radio", "reason": "Pour découvrir le signal de la communauté, cette radio se visite sans portefeuille et explique comment intégrer le lecteur à votre site." },
+        "es": { "label": "Escuchar DBusk Radio", "reason": "Para conocer la señal comunitaria, puedes explorar esta radio sin conectar una cartera y ver cómo llevar el reproductor a tu propio sitio." }
+      }
+    },
+    {
+      "id": "decent-canopy",
+      "name": "DecentCanopy",
+      "url": "https://thejollylama.github.io/DecentCanopy/",
+      "copy": {
+        "en": { "label": "Explore DecentCanopy", "reason": "If you're looking for a way to participate, DecentCanopy is a place to explore community campaigns and project paths." },
+        "fr": { "label": "Découvrir DecentCanopy", "reason": "Si vous cherchez une façon de participer, DecentCanopy permet d'explorer les campagnes communautaires et les parcours des projets." },
+        "es": { "label": "Explorar DecentCanopy", "reason": "Si buscas una forma de participar, DecentCanopy permite explorar campañas comunitarias y caminos entre proyectos." }
+      }
+    },
+    {
+      "id": "planning-office",
+      "name": "A Decent Agency Planning Office",
+      "url": "https://a-decent-agency.github.io/",
+      "copy": {
+        "en": { "label": "Explore the Planning Office", "reason": "For a broader view, the Planning Office maps what the Agency is building and links to its public project sites." },
+        "fr": { "label": "Découvrir le Planning Office", "reason": "Pour une vue d'ensemble, le Planning Office présente les projets de l'Agence et renvoie vers leurs sites publics." },
+        "es": { "label": "Explorar Planning Office", "reason": "Para una visión general, Planning Office muestra lo que construye la Agencia y enlaza sus sitios públicos." }
+      }
+    }
+  ],
+  "routes": [
+    { "topic": "watch-party", "project": "dmtv" },
+    { "topic": "dvert-studio", "project": "dvert" },
+    { "topic": "adverts", "project": "dvert" },
+    { "topic": "jukebox", "project": "djuke" },
+    { "topic": "live", "project": "decent-calendar" },
+    { "topic": "newcomer", "project": "dbusk-radio" },
+    { "topic": "music-catalog", "project": "dbusk-radio" },
+    { "topic": "earning-paths", "project": "decent-canopy" },
+    { "topic": "getting-involved", "project": "decent-canopy" },
+    { "topic": "agency-projects", "project": "planning-office" }
+  ]
+}

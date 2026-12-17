@@ -297,5 +297,15 @@
     "expect": "Answer in French: one-year .eth gifts register on Ethereum mainnet, payouts stay on Base, and the recipient renews. No promise beyond the published campaign.",
     "retrieval": [["docs/PROMOTIONS.md"]],
     "evidence": ["mainnet"]
+  },
+  {
+    "question": "Could we host a watch party on DMTv?",
+    "expect": "Explain the relevant DecentBusking watch-party evidence, then offer at most one subtle, clickable DMTv landing-page suggestion because it fits the question.",
+    "retrieval": [["js/watch-party-plan.mjs"], ["README.md"]]
+  },
+  {
+    "question": "What other Decent Agency projects are being built?",
+    "expect": "Give a grounded answer from DecentBusking evidence and offer the Planning Office as one optional way to explore public project sites.",
+    "retrieval": [["README.md"]]
   }
 ]

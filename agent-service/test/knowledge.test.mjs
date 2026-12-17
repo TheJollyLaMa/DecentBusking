@@ -5,9 +5,10 @@ import { createHash } from 'node:crypto';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { chunkSource, createRetriever, sourceDisposition } from '../knowledge.mjs';
+import { chunkSource, createRetriever, matchTopics, sourceDisposition } from '../knowledge.mjs';
 import { conversationLanguage, detectLanguage, languageNote, unknownAnswer } from '../language.mjs';
 import { directory, readHandoff, isApproved, questionInstructions } from '../handoff.mjs';
+import { recommendProject } from '../project-pathways.mjs';
 import { modelContext } from '../model.mjs';
 import { fitContext } from '../routing.mjs';
 
@@ -282,6 +283,19 @@ test('language detection picks French and Spanish from real questions and defaul
   assert.match(unknownAnswer('fr', false), /^Je ne connais pas/);
   assert.match(unknownAnswer('es', true), /^Todavía no sé/);
   assert.match(unknownAnswer('de', false), /^I don't know that one yet/);
+});
+
+test('project pathways choose one relevant verified page and localize the reason', () => {
+  const matches = question => matchTopics(question, [], pack.topics);
+  const suggest = (question, shown = false, language = 'en') =>
+    recommendProject(pack.projectPathways, matches(question), shown, language);
+  assert.equal(suggest('I want to make a playlist for the radio.').id, 'djuke');
+  assert.equal(suggest('Could we host a watch party on DMTv?').id, 'dmtv');
+  assert.equal(suggest('What other Decent Agency projects are being built?').id, 'planning-office');
+  assert.match(suggest('Je veux créer une liste de lecture.', false, 'fr').reason, /Puisque vous parlez/);
+  assert.match(suggest('Quiero crear una lista de reproducción.', false, 'es').reason, /Como hablas/);
+  assert.equal(suggest('How do wallet migrations work?'), null);
+  assert.equal(suggest('I want to make a playlist.', true), null);
 });
 
 test('French and Spanish questions retrieve the same English evidence as their English equivalents', () => {

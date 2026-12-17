@@ -20,6 +20,7 @@ import { fetchLiveMusicEvidence } from './live-music.mjs';
 import { fetchLiveOpportunities, opportunityIntent } from './live-opportunities.mjs';
 import { fetchProfileIdentity, identityEndpoint, invitationGrant, OPEN_ACCESS } from './invitation-access.mjs';
 import { conversationLanguage, unknownAnswer } from './language.mjs';
+import { recommendProject } from './project-pathways.mjs';
 
 const SESSION_MS = 15 * 60 * 1000;
 const NONCE_MS = 5 * 60 * 1000;
@@ -280,7 +281,10 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
         const invitedBy = await grant(challenge.wallet);
         if (!invitedBy) throw problem(403, 'This wallet is not invited to DBusker.');
         const credential = token(), expires = now() + SESSION_MS;
-        sessions.set(hash(credential), { wallet: challenge.wallet, invitedBy, expires, messages: [], calls: 0, verified });
+        sessions.set(hash(credential), {
+          wallet: challenge.wallet, invitedBy, expires, messages: [], calls: 0, verified,
+          projectRecommendationShown: false,
+        });
         return send(200, { token: credential, expiresAt: expires, wallet: challenge.wallet,
           capabilities: { chain: settings.chainEnabled === true, reviews: verified },
           ...(verified ? { usage: accounting.usage(challenge.wallet) } : {}),
@@ -310,8 +314,10 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
             review: 'insufficient_evidence', escalation: 'missing_evidence' } });
         const language = conversationLanguage(message, session.messages);
         const sources = retrieve(message, session.messages);
-        const needsMusic = matchTopics(message, session.messages, pack.topics)
-          .some(({ topic }) => topic.id === 'music-catalog');
+        const topicMatches = matchTopics(message, session.messages, pack.topics);
+        const needsMusic = topicMatches.some(({ topic }) => topic.id === 'music-catalog');
+        const projectRecommendation = recommendProject(pack.projectPathways, topicMatches,
+          session.projectRecommendationShown, language);
         const instructions = [questionInstructions(pack, message, session.messages, { opportunities: needsOpportunities }), ...(intent ? [pack.chain] : []),
           ...(!session.verified ? ['Private review and unanswered-question capture are disabled in this session. Do not claim that a question or answer was saved or shared with the steward.'] : [])].join('\n\n');
         const messages = [...session.messages, { role: 'user', content: message.trim() }].slice(-7);
@@ -404,10 +410,13 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
           ready();
           await authorized(request);
           const answer = finalAnswer(candidate);
+          const projectCard = !answer.abstained ? projectRecommendation : null;
+          if (projectCard) session.projectRecommendationShown = true;
           session.messages = [...context.messages, { role: 'assistant', content: answer.answer }].slice(-6);
           session.task = route.task;
           const result = { answer: answer.answer,
             sources: chainSource ? [chainSource, ...answer.sources.filter(source => source.id !== chainSource.id)] : answer.sources,
+            projectRecommendation: projectCard,
             abstained: answer.abstained,
             handoffDigest: pack.digest, routing: {
               mode, task: route.task, models: used.map(item => item.model), tiers: used.map(item => item.tier),
