@@ -574,10 +574,11 @@ export function initDBusker({ document = globalThis.document, window = globalThi
       if (answer.routing) {
         find('.route-result').textContent = answer.routing.attempts
           ? `Last answer: ${answer.routing.mode} / ${answer.routing.models.join(' → ')} / ${answer.routing.attempts} provider pass${answer.routing.attempts === 1 ? '' : 'es'}. ${answer.routing.attempts > 1 ? 'One deeper review used. ' : ''}Self-check: ${answer.routing.review.replaceAll('_', ' ')}; not independent fact verification.`
-          : 'No provider call: approved evidence was not found.';
+          : answer.abstained ? 'No provider call: approved evidence was not found.' : 'No provider call.';
       }
       question.value = '';
-      status.textContent = answer.abstained ? "DBusker doesn't know all of this yet." : 'Answer ready. Follow the links to check for yourself.';
+      status.textContent = answer.abstained ? "DBusker doesn't know all of this yet."
+        : answer.sources?.length ? 'Answer ready. Follow the links to check for yourself.' : '';
     } catch (error) {
       if (attempt === generation) status.textContent = `${mode.options[mode.selectedIndex].text} did not return an answer: ${error.message}`;
     } finally {

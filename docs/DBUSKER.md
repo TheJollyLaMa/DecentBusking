@@ -811,8 +811,12 @@ close the gap without a translation service:
   (`j'ai`); only then is [languages.md](../agent-service/handoff/languages.md)
   added. A very short follow-up inherits the previous message's language.
   Anything else, including other languages, behaves exactly as before.
-- **Fixed replies.** The "I don't know that one yet" answer (no model call) is
-  given in French or Spanish. The English text is unchanged.
+- **Fixed replies.** Standalone greetings and language checks such as
+  "Parlez-vous français ?", "parle vous francaise?" and "¿Hablas español?"
+  get a direct reply without a search, provider call or unanswered report.
+  Short follow-ups inherit that language. A greeting followed by a real question
+  still uses the evidence path, including the localized "I don't know" reply
+  when no evidence matches.
 
 **Filing an issue in your own language.** A visitor can describe an idea in French
 or Spanish and ask DBusker to help. It asks short questions, then returns an

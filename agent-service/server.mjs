@@ -19,7 +19,7 @@ import { createBilling } from './billing.mjs';
 import { fetchLiveMusicEvidence } from './live-music.mjs';
 import { fetchLiveOpportunities, opportunityIntent } from './live-opportunities.mjs';
 import { fetchProfileIdentity, identityEndpoint, invitationGrant, OPEN_ACCESS } from './invitation-access.mjs';
-import { conversationLanguage, unknownAnswer } from './language.mjs';
+import { conversationLanguage, languageOpener, unknownAnswer } from './language.mjs';
 import { recommendProject } from './project-pathways.mjs';
 
 const SESSION_MS = 15 * 60 * 1000;
@@ -312,6 +312,14 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
         if (intent?.clarification) return send(200, { answer: intent.clarification, abstained: true, sources: [],
           handoffDigest: pack.digest, routing: { mode, task: 'sensitive', models: [], tiers: [], attempts: 0,
             review: 'insufficient_evidence', escalation: 'missing_evidence' } });
+        const messages = [...session.messages, { role: 'user', content: message.trim() }].slice(-7);
+        const opener = languageOpener(message);
+        if (opener) {
+          session.messages = [...messages, { role: 'assistant', content: opener.answer }].slice(-6);
+          metrics.question('answered');
+          return send(200, { answer: opener.answer, abstained: false, sources: [], handoffDigest: pack.digest,
+            routing: { mode, task: 'guidance', models: [], tiers: [], attempts: 0, review: 'ready', escalation: 'not_needed' } });
+        }
         const language = conversationLanguage(message, session.messages);
         const sources = retrieve(message, session.messages);
         const topicMatches = matchTopics(message, session.messages, pack.topics);
@@ -320,7 +328,6 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
           session.projectRecommendationShown, language);
         const instructions = [questionInstructions(pack, message, session.messages, { opportunities: needsOpportunities }), ...(intent ? [pack.chain] : []),
           ...(!session.verified ? ['Private review and unanswered-question capture are disabled in this session. Do not claim that a question or answer was saved or shared with the steward.'] : [])].join('\n\n');
-        const messages = [...session.messages, { role: 'user', content: message.trim() }].slice(-7);
         let route = selectRoute(pack.routing, mode, message, session.task);
         if (!sources.length && !intent && !needsOpportunities) {
           const answer = unknownAnswer(language, session.verified);
