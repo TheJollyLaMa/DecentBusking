@@ -139,7 +139,7 @@ export function initDBusker({ document = globalThis.document, window = globalThi
         <details class="privacy-info" hidden><summary aria-label="About DBusker privacy and access">i</summary>
           <p>Questions, recent chat and requested public Base evidence go to OpenAI, including wallet addresses and payment details when relevant. Don't share secrets. Chat stays in server memory for up to 15 minutes; OpenAI's retention policy also applies. Usage is counted against the claimed wallet, which is not verified. Private review records are unavailable in this mode, and unanswered questions are not saved for review. <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener noreferrer">Provider data policy</a></p>
         </details>
-        <textarea id="dbusker-question" aria-label="Your question" placeholder="Your question" maxlength="2000" rows="3" required disabled></textarea>
+        <textarea id="dbusker-question" aria-label="Your question" placeholder="Your question" enterkeyhint="send" title="Enter to send, Shift+Enter for a new line" maxlength="2000" rows="3" required disabled></textarea>
         <div class="composer-actions"><label class="mode-label" title="Automatic chooses a model and may use a deeper pass. Efficient uses one light pass; Deep dive uses one stronger pass."><span aria-hidden="true">🤖</span><select id="dbusker-mode" aria-label="Answer style" aria-describedby="dbusker-mode-note">
           <option value="efficient">Efficient</option>
           <option value="balanced" selected>Automatic</option>
@@ -472,8 +472,9 @@ export function initDBusker({ document = globalThis.document, window = globalThi
     void submitQuestion();
   }));
   root.addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return;
+    // Outside the shadow root the camera sees the host, not the focused chat control.
     event.stopPropagation();
+    if (event.key !== 'Escape') return;
     if (!pathways.hidden) { portrait.focus(); setPathsOpen(false); }
     else if (!panel.hidden) hide();
   });
@@ -587,6 +588,12 @@ export function initDBusker({ document = globalThis.document, window = globalThi
       if (attempt === generation && credential) void refreshBudget(attempt);
     }
   }
+  question.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+    event.preventDefault();
+    if (!event.repeat && !send.disabled && question.value.trim()) question.form.requestSubmit(send);
+  });
   find('form').addEventListener('submit', event => { event.preventDefault(); void submitQuestion(); });
   const walletChanged = () => {
     if ((wallet && window._wallet?.address?.toLowerCase() !== wallet) || pending ||

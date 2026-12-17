@@ -282,7 +282,7 @@ test('consent is required and the widget reuses the site wallet without connecti
   assert.equal(f.calls.length, 0);
 });
 
-test('address-only chat checks the invitation and opens a session without a wallet signature', async t => {
+async function addressOnlyChat(t) {
   const { root, window, document } = await fixture(t);
   const calls = [];
   window.fetch = async (url, init) => {
@@ -308,6 +308,11 @@ test('address-only chat checks the invitation and opens a session without a wall
   };
   document.dispatchEvent(new window.Event('wallet-connected'));
   await new Promise(resolve => window.setTimeout(resolve, 5));
+  return { root, window, document, calls };
+}
+
+test('address-only chat checks the invitation and opens a session without a wallet signature', async t => {
+  const { root, window, document, calls } = await addressOnlyChat(t);
   assert.equal(root.querySelector('.consent').hidden, true);
   assert.equal(root.querySelector('.signin').hidden, true);
   assert.equal(root.querySelector('.privacy-info').hidden, false);
@@ -343,6 +348,33 @@ test('address-only chat checks the invitation and opens a session without a wall
   assert.match(root.querySelector('.from-dbusker:last-child').textContent, /je parle français/);
   assert.doesNotMatch(root.querySelector('.route-result').textContent, /not found/);
   assert.doesNotMatch(root.querySelector('.status').textContent, /links|doesn't know/);
+});
+
+test('chat keeps native arrow editing and sends only on plain Enter', async t => {
+  const { root, window, calls } = await addressOnlyChat(t);
+  const question = root.querySelector('textarea');
+  const press = (key, options) => question.dispatchEvent(new window.KeyboardEvent('keydown',
+    { key, bubbles: true, composed: true, cancelable: true, ...options }));
+  const flightKeys = [];
+  window.addEventListener('keydown', event => {
+    flightKeys.push(event.key);
+    if (event.key.startsWith('Arrow')) event.preventDefault();
+  });
+  question.value = '   ';
+  press('Enter');
+  question.value = 'Bonjour\nDBusker';
+  for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'w']) assert.ok(press(key), key);
+  assert.deepEqual(flightKeys, []);
+  assert.ok(press('Enter', { shiftKey: true }));
+  assert.ok(press('Enter', { isComposing: true }));
+  press('Enter', { repeat: true });
+  assert.equal(calls.some(call => call.url.endsWith('/challenge')), false);
+  assert.equal(press('Enter'), false);
+  press('Enter');
+  await new Promise(resolve => window.setTimeout(resolve, 10));
+  const chats = calls.filter(call => call.url.endsWith('/chat'));
+  assert.deepEqual(chats.map(call => JSON.parse(call.init.body).message), ['Bonjour\nDBusker']);
+  assert.equal(question.value, '');
 });
 
 test('shortcuts respect signed-session consent instead of sending or opening a wallet prompt', async t => {

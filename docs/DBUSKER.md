@@ -684,6 +684,10 @@ links, without signing or starting a tutorial or audio. Decorations are hidden
 from assistive technology; shortcuts, information buttons and links remain
 keyboard-accessible.
 
+In the question box, **Enter** sends and **Shift+Enter** inserts a new line.
+The arrow keys move the cursor instead of flying the camera. Enter used to
+confirm text in an input method does not send the draft.
+
 ### Temporary open window
 
 For a limited trial the operator can let **every wallet connected on Base** use
