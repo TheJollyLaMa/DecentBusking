@@ -295,6 +295,10 @@ test('address-only chat checks the invitation and opens a session without a wall
     });
     if (url.endsWith('/budget')) return Response.json({ spent: 5, monthlyBudget: 50, currency: 'usd',
       month: new Date().toISOString().slice(0, 7), updatedAt: new Date().toISOString() });
+    if (url.endsWith('/chat') && JSON.parse(init.body).message === 'parle vous francaise?') {
+      return Response.json({ answer: 'Oui, je parle français !', abstained: false,
+        sources: [], routing: { attempts: 0, review: 'ready' } });
+    }
     if (url.endsWith('/chat')) return Response.json({ answer: 'Hello', sources: [{
       kind: 'live-opportunities', file: 'Current earning opportunities', line: 1,
       url: 'https://decentbusking.onrender.com/api/promotions',
@@ -332,6 +336,13 @@ test('address-only chat checks the invitation and opens a session without a wall
   await new Promise(resolve => window.setTimeout(resolve, 10));
   assert.match(JSON.parse(calls.filter(call => call.url.endsWith('/chat')).at(-1).init.body).message, /bug catcher/);
   assert.equal(reports, 0, 'The bug shortcut asks DBusker; it does not silently submit a report');
+
+  root.querySelector('textarea').value = 'parle vous francaise?';
+  root.querySelector('form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await new Promise(resolve => window.setTimeout(resolve, 10));
+  assert.match(root.querySelector('.from-dbusker:last-child').textContent, /je parle français/);
+  assert.doesNotMatch(root.querySelector('.route-result').textContent, /not found/);
+  assert.doesNotMatch(root.querySelector('.status').textContent, /links|doesn't know/);
 });
 
 test('shortcuts respect signed-session consent instead of sending or opening a wallet prompt', async t => {

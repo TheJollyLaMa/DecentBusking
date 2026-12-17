@@ -529,6 +529,31 @@ test('open window settings are explicit, zoned, short and bounded', () => {
   assert.throws(() => loadSettings({ DBUSKER_OPEN_TOTAL_CALLS: '99999' }), /OPEN_TOTAL_CALLS/);
 });
 
+test('language checks answer locally, then a short issue question inherits French and uses evidence', async t => {
+  const f = await fixture(t);
+  const session = await f.login();
+  const ask = message => f.request('/chat', { message, consent: true }, session.token);
+  for (const [message, expected] of [['¿Hablas español?', /hablo español/], ['parle vous francaise?', /je parle français/]]) {
+    const { status, body } = await ask(message);
+    assert.equal(status, 200);
+    assert.match(body.answer, expected);
+    assert.equal(body.abstained, false);
+    assert.equal(body.routing.attempts, 0);
+    assert.equal(body.routing.review, 'ready');
+    assert.deepEqual(body.sources, []);
+    assert.equal(body.captured, undefined);
+  }
+  assert.equal(f.calls.length, 0);
+  assert.equal(readState(f.settings.stateFile).calls, 0);
+  const followup = await ask('Une issue GitHub ?');
+  assert.equal(followup.status, 200);
+  assert.match(f.calls[0].instructions, /The visitor is writing in French/);
+  assert.ok(f.calls[0].sources.some(source => source.file === 'docs/PAYROLL.md'));
+  const mixed = await ask('Parlez-vous français ? Comment proposer une idée sur GitHub ?');
+  assert.equal(mixed.body.routing.attempts, 1);
+  assert.match(f.calls[1].instructions, /The visitor is writing in French/);
+});
+
 test('French and Spanish questions reach the English evidence, get a visitor-language hint and abstain in their language', async t => {
   const f = await fixture(t);
   const session = await f.login();

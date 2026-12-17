@@ -6,7 +6,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chunkSource, createRetriever, matchTopics, sourceDisposition } from '../knowledge.mjs';
-import { conversationLanguage, detectLanguage, languageNote, unknownAnswer } from '../language.mjs';
+import { conversationLanguage, detectLanguage, languageNote, languageOpener, unknownAnswer } from '../language.mjs';
 import { directory, readHandoff, isApproved, questionInstructions } from '../handoff.mjs';
 import { recommendProject } from '../project-pathways.mjs';
 import { modelContext } from '../model.mjs';
@@ -283,6 +283,21 @@ test('language detection picks French and Spanish from real questions and defaul
   assert.match(unknownAnswer('fr', false), /^Je ne connais pas/);
   assert.match(unknownAnswer('es', true), /^Todavía no sé/);
   assert.match(unknownAnswer('de', false), /^I don't know that one yet/);
+});
+
+test('language checks tolerate informal spelling without swallowing a project question', () => {
+  for (const text of ['parle vous francaise?', 'Parlez-vous français ?', 'Tu parles français ?',
+    'Bonjour DBusker, est-ce que vous parlez le français ?', 'Do you speak French?', 'Salut !']) {
+    assert.equal(languageOpener(text)?.language, 'fr', text);
+    assert.equal(detectLanguage(text), 'fr', text);
+  }
+  for (const text of ['Hablas espanol?', 'Hola, ¿habla usted español?', '¡Hola!', 'Spanish please']) {
+    assert.equal(languageOpener(text)?.language, 'es', text);
+  }
+  for (const text of ['Can I upload a French song?', 'Parlez-vous français ? Comment participer ?',
+    '¿Hablas español? ¿Cómo abro un issue?', 'Bonjour, IPFS ?', 'francaise123']) {
+    assert.equal(languageOpener(text), null, text);
+  }
 });
 
 test('project pathways choose one relevant verified page and localize the reason', () => {
