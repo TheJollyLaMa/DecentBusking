@@ -4,8 +4,15 @@ Make a project's debut or announcement ad for DBusk radio and DMTv, then send it
 owner mint queue. This playbook is based on the first DecentCanopy ad. Use it for any
 project in the Decent pipeline, without needing a developer.
 
-Open it from the owner wallet. Press the 🎬 **Studio** button in the DVert header. Every
-step has an ⓘ for details and a how-to line in its card.
+Open it from a wallet that holds a **DVert Supporter** (#73) or **DecentBusking Supporter**
+(#75) DNFT on Base, or from the owner wallet; withinthevacuum's wallet is also allowed. Press the 🎬 **Studio** button in
+the DVert header. Every step has an ⓘ for details and a how-to line in its card.
+
+Supporter holders see only their own ads and voices, and narrate with a voice made from their own locked reading.
+Their paid AI steps (DBusker scripts, ElevenLabs voice, Runway scenes and moves) share a **$10 weekly budget per
+wallet**, shown in the cost line; once used, paid steps pause until the oldest spend is a week old, and saving and
+editing still work. A step that is already running finishes, so a week can end slightly over. The owner wallet has no
+cap and sees every ad (holder ads are marked 👤 with their wallet).
 
 ## The eight steps
 

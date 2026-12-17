@@ -347,6 +347,7 @@ export function createWorkerRequestHandler({
   promotions,
   communityPoster,
   adStudio,
+  adStudioMember = async () => false,
   onMediaSubmission,
   onReleaseBatch,
   artworkUpdateQueue,
@@ -373,6 +374,8 @@ export function createWorkerRequestHandler({
   const radioOrigins = new Set([...allowedOrigins, ...radioAllowedOrigins]);
   const expectedOwner = ownerWallet.toLowerCase();
   const posterSessions = new Map();
+  // Ad Studio sessions remember their wallet: Supporter holders may use the Studio but never the owner-only endpoints.
+  const studioSessions = new Map();
   let fundsRead;
   let fundsReadAt = 0;
   let fundsReading = false;
@@ -551,6 +554,28 @@ export function createWorkerRequestHandler({
       const session = randomBytes(24).toString('hex');
       posterSessions.set(session, now() + 2 * 60 * 60_000);
       return session;
+    };
+    const studioActor = async body => {
+      for (const [token, entry] of studioSessions) if (entry.expires <= now()) studioSessions.delete(token);
+      const known = typeof body.session === 'string' && studioSessions.get(body.session);
+      if (known) return { session: body.session, actor: known.actor };
+      const issuedAtMs = Date.parse(body.issuedAt);
+      if (!/^0x[0-9a-fA-F]{40}$/.test(body.address || '') || typeof body.signature !== 'string' ||
+          !Number.isFinite(issuedAtMs) || Math.abs(now() - issuedAtMs) > MAX_SIGNATURE_AGE_MS) {
+        sendJson(response, 401, { error: 'Sign in to the DVert ad studio', sessionExpired: true }, corsOrigin);
+        return null;
+      }
+      const wallet = verifyMessage(buildAdStudioAdminMessage({ address: body.address, origin, issuedAt: body.issuedAt }), body.signature).toLowerCase();
+      if (wallet !== body.address.toLowerCase()) throw new Error('The Studio signature does not match the wallet');
+      const admin = wallet === expectedOwner;
+      if (!admin && !await adStudioMember(wallet)) {
+        sendJson(response, 403, { error: 'The Ad Studio is for DVert or DecentBusking Supporter token holders on Base.', notMember: true }, corsOrigin);
+        return null;
+      }
+      const session = randomBytes(24).toString('hex');
+      const actor = { wallet, admin };
+      studioSessions.set(session, { actor, expires: now() + 2 * 60 * 60_000 });
+      return { session, actor };
     };
     const radioCorsOrigin = radioOrigins.has(origin) ? origin : '';
 
@@ -1659,13 +1684,18 @@ export function createWorkerRequestHandler({
         const readingMatch = /^\/api\/ad-studio\/reading\/([0-9a-f]{12})\/([0-9a-f]{6})\/(revoice-reading|lock-reading)\/([a-f0-9-]{36})$/.exec(requestUrl.pathname);
         if (request.method === 'POST' && readingMatch) {
           if (!corsOrigin) throw new Error('Origin is not allowed');
-          const session = ownerSession({ session: /^Bearer ([a-f0-9]{48})$/.exec(request.headers.authorization || '')?.[1] },
-            buildAdStudioAdminMessage, 'the DVert ad studio');
-          if (!session) return;
+          const signedIn = await studioActor({ session: /^Bearer ([a-f0-9]{48})$/.exec(request.headers.authorization || '')?.[1] });
+          if (!signedIn) return;
           const [, id, beatId, action, requestId] = readingMatch;
           const reading = { type: String(request.headers['content-type'] || '').split(';')[0], bytes: await readRawBody(request, MAX_READING_BYTES) };
-          const draft = await adStudio.command({ id, beatId, action, requestId, reading });
-          sendJson(response, 200, { draft, inbox: await adStudio.inbox() }, corsOrigin, 'no-store');
+          const draft = await adStudio.command({ id, beatId, action, requestId, reading }, signedIn.actor);
+          sendJson(response, 200, { draft, inbox: await adStudio.inbox(signedIn.actor) }, corsOrigin, 'no-store');
+          return;
+        }
+        if (request.method === 'GET' && requestUrl.pathname === '/api/ad-studio/access') {
+          const wallet = String(requestUrl.searchParams.get('wallet') || '').toLowerCase();
+          const member = /^0x[0-9a-f]{40}$/.test(wallet) && (wallet === expectedOwner || await adStudioMember(wallet));
+          sendJson(response, 200, { member: !!member }, '*', 'no-store');
           return;
         }
         const mediaMatch = requestUrl.pathname.match(/^\/api\/ad-studio\/(?:audio|media)\/([0-9a-f]{12}-[0-9a-f]{8}\.(?:mp3|png|jpg|mp4|m4a))$/);
@@ -1695,15 +1725,16 @@ export function createWorkerRequestHandler({
         if (request.method === 'POST' && requestUrl.pathname === '/api/ad-studio') {
           if (!corsOrigin) throw new Error('Origin is not allowed');
           const body = await readJson(request);
-          const session = ownerSession(body, buildAdStudioAdminMessage, 'the DVert ad studio');
-          if (!session) return;
+          const signedIn = await studioActor(body);
+          if (!signedIn) return;
+          const { session, actor } = signedIn;
           const action = String(body.action || 'inbox');
-          const result = action === 'inbox' ? {} : action === 'voices' ? { voices: await adStudio.voices() }
+          const result = action === 'inbox' ? {} : action === 'voices' ? { voices: await adStudio.voices(actor) }
             : { draft: await adStudio.command({ action, id: body.id, voiceId: body.voiceId, sceneNote: body.sceneNote,
               beatId: body.beatId, template: body.template, requestId: body.requestId, mode: body.mode, file: body.file, seconds: body.seconds,
               segment: body.segment,
-              draft: body.draft && typeof body.draft === 'object' ? body.draft : undefined }) };
-          sendJson(response, 200, { session, ...result, inbox: await adStudio.inbox() }, corsOrigin);
+              draft: body.draft && typeof body.draft === 'object' ? body.draft : undefined }, actor) };
+          sendJson(response, 200, { session, ...result, inbox: await adStudio.inbox(actor) }, corsOrigin);
           return;
         }
       }

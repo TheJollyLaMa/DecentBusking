@@ -54,6 +54,35 @@ const OLD_ART_LABEL = 'DecentCanopy Supporter artwork';
 const ADMIN_WALLET = '0x807061DF657A7697c04045dA7d16D941861cAABc';
 const WITHIN_WALLET = '0x405bb3cdf23833bb27bad6629b7cd4f01688235f';
 
+/** Who may use the Studio besides the admin: holders of the DVert (#73) or DecentBusking (#75) Supporter DNFT on Base. */
+export const AD_STUDIO_PASS = Object.freeze({ chainId: 8453, contract: '0xe63EC9f8228720bAAC2fD528C0A6d06B3Dc5439B',
+  tokenIds: Object.freeze(['73', '75']), wallets: Object.freeze([WITHIN_WALLET]) });
+export const HOLDER_WEEKLY_USD = 10;
+const WEEK_MS = 7 * 24 * 60 * 60_000;
+// Approximate provider prices: Runway API credits are $0.01; ElevenLabs overage ~$0.30 per 1,000 characters.
+export const spendUsd = s => (s?.runwayCredits || 0) * 0.01 + (s?.voiceCharacters || 0) * 0.0003 + (s?.scriptTokens || 0) * 0.000005;
+const ADMIN_ACTOR = Object.freeze({ wallet: ADMIN_WALLET.toLowerCase(), admin: true });
+const PAID_ACTIONS = new Set(['script', 'weekly-brief', 'revoice-reading', 'voice', 'sample', 'cut', 'canopy-sample', 'canopy-cut',
+  'motion', 'scene', 'animate']);
+
+/** Whether a wallet holds a Studio pass, cached for five minutes; RPC errors deny access rather than open it. */
+export function createStudioPass({ balanceOf, now = () => Date.now(), pass = AD_STUDIO_PASS }) {
+  const cache = new Map();
+  return async wallet => {
+    const key = String(wallet || '').toLowerCase();
+    if (!/^0x[0-9a-f]{40}$/.test(key)) return false;
+    if (pass.wallets.some(w => w.toLowerCase() === key)) return true;
+    const hit = cache.get(key);
+    if (hit && hit.at > now() - 5 * 60_000) return hit.member;
+    let member = false;
+    try {
+      for (const id of pass.tokenIds) if (BigInt(await balanceOf(key, id)) > 0n) { member = true; break; }
+    } catch { return false; }
+    cache.set(key, { at: now(), member });
+    return member;
+  };
+}
+
 /** The first production, retained for existing drafts; new ads start empty. */
 export const STARTER_AD = {
   template: 'canopy',
@@ -422,12 +451,14 @@ export async function pinQueuedAdMint({ track, metadata, pin, save = async () =>
 export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', elevenLabsApiKey = '',
   runwayApiKey = '', runwayReserve = 150, model = 'gpt-5.4-mini', fetchImpl = fetch, now = () => Date.now(),
   getWeeklyFacts = null, getTracks = () => [], generateArt = generateRunwayArt, generateVideo = generateRunwayVideo, render = renderAdVideo,
-  burnCredits = canBurnCredits, measure = audioSeconds, toJpeg = stillToJpeg, stitch = stitchMotion, latestPoster = null, pinFile = null, coverFrame = frameToJpeg } = {}) {
+  burnCredits = canBurnCredits, measure = audioSeconds, toJpeg = stillToJpeg, stitch = stitchMotion, latestPoster = null, pinFile = null, coverFrame = frameToJpeg, weeklyCapUsd = HOLDER_WEEKLY_USD } = {}) {
   const statePath = join(dir, 'state.json');
   let state = { schemaVersion: 2, drafts: {} };
   let busy = false;
   let creditsBurn = null;
   let balances = { at: 0, value: null };
+  // The wallet the running command acts for; commands run one at a time (busy), so this is never shared.
+  let actor = ADMIN_ACTOR;
   const ready = (async () => {
     await mkdir(dir, { recursive: true });
     try { state = JSON.parse(await readFile(statePath, 'utf8')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -442,6 +473,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     }
     state.schemaVersion = Math.max(previousVersion, 5);
     state.voiceOwners ||= {};
+    state.walletSpend ||= {};
     if (previousVersion < 5) await save();
   })();
   const save = async () => {
@@ -459,9 +491,17 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     }
     return response;
   };
+  const ownerOf = draft => (draft.ownerWallet || ADMIN_WALLET).toLowerCase();
+  const mine = (draft, who = actor) => who.admin || ownerOf(draft) === who.wallet;
+  const asActor = who => who?.admin ? ADMIN_ACTOR : { wallet: String(who?.wallet || '').toLowerCase(), admin: false };
+  const weekSpent = wallet => {
+    const recent = (state.walletSpend[wallet] || []).filter(e => Date.parse(e.at) > now() - WEEK_MS);
+    if (recent.length) state.walletSpend[wallet] = recent; else delete state.walletSpend[wallet];
+    return { usd: recent.reduce((sum, e) => sum + e.usd, 0), resetsAt: recent[0] ? new Date(Date.parse(recent[0].at) + WEEK_MS).toISOString() : null };
+  };
   const draftOf = id => {
     const draft = ID.test(String(id)) && state.drafts[id];
-    if (!draft) throw new Error('Unknown ad draft');
+    if (!draft || !mine(draft)) throw new Error('Unknown ad draft');
     return draft;
   };
   const beatOf = (draft, beatId) => {
@@ -745,13 +785,16 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       throw new Error('ElevenLabs did not confirm the new voice. Check your ElevenLabs voice library before trying again.');
     }
     const { voice_id: id, requires_verification: verificationPending } = created;
-    state.voiceOwners[id] = { ...contributor, verificationPending };
+    state.voiceOwners[id] = { ...contributor, verificationPending, createdBy: actor.wallet };
     draft.readingVoice = { id, name, verificationPending, requestId };
     draft.production.voice.voiceId = id;
   }
 
   async function voiceLines(draft, beatId, dropped, clip, afterTake) {
     const { voice: settings, narrationStyle, narratorBy } = draft.production;
+    if (!actor.admin && state.voiceOwners[settings.voiceId]?.createdBy !== actor.wallet) {
+      throw new Error('Use a voice made from your own reading in this Studio: record a reading and lock it.');
+    }
     const contributor = contributorOf(draft, narratorBy);
     const targets = Array.isArray(beatId) ? beatId.map(id => beatOf(draft, id)) :
       beatId === 'all' ? draft.beats.filter(b => b.line && !b.take) : [beatOf(draft, beatId)];
@@ -803,7 +846,8 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       if (afterTake) await afterTake();
     }
     balances.at = 0;
-    state.voiceOwners[settings.voiceId] = { name: contributor.name, wallet: contributor.wallet, ens: contributor.ens };
+    const createdBy = state.voiceOwners[settings.voiceId]?.createdBy;
+    state.voiceOwners[settings.voiceId] = { name: contributor.name, wallet: contributor.wallet, ens: contributor.ens, ...(createdBy ? { createdBy } : {}) };
     if (draft.readingVoice?.id === settings.voiceId) draft.readingVoice.verificationPending = false;
     return quota.character_limit - quota.character_count - characters;
   }
@@ -952,48 +996,60 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     return balances.value;
   }
 
-  async function voices() {
+  async function voices(who) {
     await ready;
+    who = asActor(who ?? ADMIN_ACTOR);
     const { voices: list = [] } = await (await eleven('voices')).json();
-    return list.filter(v => ['cloned', 'professional'].includes(v.category))
+    return list.filter(v => ['cloned', 'professional'].includes(v.category) && (who.admin || state.voiceOwners[v.voice_id]?.createdBy === who.wallet))
       .map(v => ({ voiceId: v.voice_id, name: v.name, category: v.category, contributor: state.voiceOwners[v.voice_id] || null }));
   }
 
-  async function inbox() {
+  async function inbox(who) {
     await ready;
+    who = asActor(who ?? ADMIN_ACTOR);
+    const week = who.admin ? null : weekSpent(who.wallet);
     return { seeds: SEED_ADS, maxSeconds: DEVERT_MAX_AD_SECONDS, maxBeats: MAX_BEATS, musicModes: MUSIC_MODES,
       capabilities: { script: !!openaiApiKey, weeklyBrief: !!openaiApiKey && !!getWeeklyFacts,
         voice: !!elevenLabsApiKey, visuals: !!runwayApiKey, poster: !!latestPoster, assemble: true },
       costs: { creditsPerStill: RUNWAY_CREDITS_PER_ART, creditsPerVideoSecond: RUNWAY_CREDITS_PER_VIDEO_SECOND,
         creditsPerMotionSecond: RUNWAY_CREDITS_PER_MOTION_SECOND, motionModel: RUNWAY_MOTION_MODEL, reserve: runwayReserve },
       maxMotionSeeds: MAX_MOTION_SEEDS, maxCuts: MAX_CUTS,
-      balances: await readBalances(),
+      balances: who.admin ? await readBalances() : null,
+      budget: week && { capUsd: weeklyCapUsd, spentUsd: Math.round(week.usd * 10000) / 10000, resetsAt: week.resetsAt },
       tracks: getTracks().filter(t => !t.isDevertAd && t.ipfsCid && t.mintRecipient && t.mintStatus === 'minted')
         .map(t => ({ cid: t.ipfsCid, name: t.title || t.filename, artist: t.uploader || t.artist,
           wallet: t.mintRecipient, tokenId: t.tokenId })).slice(0, 500),
-      drafts: Object.values(state.drafts).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(view) };
+      drafts: Object.values(state.drafts).filter(d => mine(d, who)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(view) };
   }
 
   async function command({ action, id, draft: input = {}, beatId, sceneNote, template, mode, file, seconds, segment, voiceId, requestId,
-    reading } = {}) {
+    reading } = {}, who = ADMIN_ACTOR) {
     await ready;
     if (busy) throw new Error('The studio is busy with another step');
     busy = true;
+    actor = asActor(who);
     const at = new Date(now()).toISOString();
+    let draft = null, startUsd = 0;
     try {
+      if (!actor.admin && PAID_ACTIONS.has(action) && weekSpent(actor.wallet).usd >= weeklyCapUsd) {
+        const { resetsAt } = weekSpent(actor.wallet);
+        throw new Error(`Your $${weeklyCapUsd} weekly AI budget is used up; it frees up ${new Date(resetsAt).toUTCString().slice(0, 22)} UTC. Saving and editing still work.`);
+      }
       if (action === 'new') {
-        const existing = Object.values(state.drafts).find(d => requestId && d.creationKey === requestId ||
-          template === 'canopy' && isCanopyStarter(d));
+        const existing = Object.values(state.drafts).find(d => ownerOf(d) === actor.wallet && (requestId && d.creationKey === requestId ||
+          template === 'canopy' && isCanopyStarter(d)));
         if (existing) return view(existing);
         id = newId(6);
         const draft = fromTemplate(template === 'canopy' ? STARTER_AD : BLANK_AD, id, at);
+        if (!actor.admin) draft.ownerWallet = actor.wallet;
         if (requestId) draft.creationKey = clean(requestId, 80);
         draft.updatedAt = at;
         state.drafts[id] = draft;
         await save();
         return view(draft);
       }
-      const draft = structuredClone(draftOf(id));
+      draft = structuredClone(draftOf(id));
+      startUsd = spendUsd(draft.spend);
       if (action === 'delete') {
         delete state.drafts[draft.id];
         await save();
@@ -1127,7 +1183,16 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       const live = new Set(filesOf(draft));
       for (const f of new Set(dropped)) if (f && before.has(f) && !live.has(f)) await forget(f, draft.id);
       return view(draft);
-    } finally { busy = false; }
+    } finally {
+      // Spent money is counted even when a step fails part-way.
+      const usd = draft && !actor.admin ? spendUsd(draft.spend) - startUsd : 0;
+      if (usd > 0) {
+        (state.walletSpend[actor.wallet] ||= []).push({ at, usd: Math.round(usd * 10000) / 10000, draft: draft.id });
+        await save().catch(() => {});
+      }
+      actor = ADMIN_ACTOR;
+      busy = false;
+    }
   }
 
   /**

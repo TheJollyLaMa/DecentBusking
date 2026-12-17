@@ -61,7 +61,7 @@ Canopy `ens-project-tree.mjs` / `prepareTreeStep`; path-bearing ENS artwork is
 materialized as a file CID only when the Studio needs it. The manifest validator is
 vendored unchanged into Canopy; test both receivers when this contract changes.
 
-The owner-only Studio opens saved productions. **New ad** starts a blank production;
+The Studio (owner wallet, plus DVert #73 or DecentBusking #75 Supporter holders, each with their own ads, voices and a $10 weekly AI budget; see [the playbook](../docs/DVERT-STUDIO.md)) opens saved productions. **New ad** starts a blank production;
 opening the Studio does not create one. Switching drafts saves first. **Archive** keeps
 files and takes and is reversible; **🗑 Delete** on the archived list removes the draft and
 forgets files no other draft references. **⧉ Copy as next ad** copies people, voice, song, art,

@@ -1,7 +1,7 @@
 import { createRadioAnnouncements, deserializeAnnouncements } from './radio-announcements.js';
 import { createCommunityReminder, deserializeCommunityReminders } from './community-reminder.js';
 import { collectPosterDigest, createCommunityPoster, posterWeek } from './community-poster.js';
-import { createAdStudio, pinQueuedAdMint } from './ad-studio.js';
+import { AD_STUDIO_PASS, createAdStudio, createStudioPass, pinQueuedAdMint } from './ad-studio.js';
 import { setAdIpfsGateways } from './ad-render.js';
 import { mintedMatchesSale } from '../js/ad-sale.mjs';
 import { createLiveBookings } from './live-bookings.js';
@@ -2195,6 +2195,8 @@ async function main() {
         githubToken: process.env.GITHUB_TOKEN || '', strict: true });
     } });
   adStudio.ready.catch(error => console.error('[ad-studio] Studio unavailable:', error.message));
+  const adStudioMember = createStudioPass({ balanceOf: (wallet, id) =>
+    new Contract(AD_STUDIO_PASS.contract, NFT_BALANCE_ABI, getRpcRouter().provider('read', 'ad-studio-pass')).balanceOf(wallet, id) });
   const communityReminder = createCommunityReminder({
     store: communityReminderStore, siteUrl: config.siteUrl,
     getPoster: date => communityPoster.approvedFor(date),
@@ -2564,6 +2566,7 @@ async function main() {
     promotions,
     communityPoster,
     adStudio,
+    adStudioMember,
     getMediaGateways: async () => [await discoverDedicatedGateway(config) || config.ipfsGateway],
     radioAnnouncements,
     liveBookings,
