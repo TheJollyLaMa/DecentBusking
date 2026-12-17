@@ -48,7 +48,7 @@ export function adStudioMessage({ address, origin, issuedAt }) {
 
 async function studioCommand(command) {
   const wallet = window._wallet;
-  if (!wallet?.signer || !wallet.address) throw new Error('Connect the admin wallet first');
+  if (!wallet?.signer || !wallet.address) throw new Error('Connect your wallet first');
   if (!service()) throw new Error('The Render worker URL is not configured');
   const key = `${SESSION_KEY}:${wallet.address.toLowerCase()}`;
   const post = body => fetch(`${service()}/api/ad-studio`, { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -65,6 +65,14 @@ async function studioCommand(command) {
   if (!response.ok) throw new Error(result.error || `Studio request failed (${response.status})`);
   if (result.session) sessionStorage.setItem(key, result.session);
   return result;
+}
+
+export async function studioAccess(wallet, fetchImpl = fetch) {
+  if (!service() || !/^0x[0-9a-f]{40}$/i.test(wallet || '')) return false;
+  try {
+    const response = await fetchImpl(`${service()}/api/ad-studio/access?wallet=${wallet.toLowerCase()}`, { signal: AbortSignal.timeout(15_000) });
+    return response.ok && (await response.json()).member === true;
+  } catch { return false; }
 }
 
 const i = text => `<span class="ads-help"><button type="button" class="ads-i" data-help aria-label="More information" aria-expanded="false">ⓘ</button><span class="ads-help-text" role="note" hidden>${esc(text)}</span></span>`;
@@ -576,7 +584,7 @@ export function mountAdStudio(button) {
   const fill = () => {
     dirty = false;
     const drafts = inbox?.drafts || [];
-    $('[data-draft]').innerHTML = drafts.filter(d => !d.archived).map(d => `<option value="${d.id}">${esc(d.title)} · ${d.id.slice(-4)}</option>`).join('');
+    $('[data-draft]').innerHTML = drafts.filter(d => !d.archived).map(d => `<option value="${d.id}">${d.ownerWallet ? '👤 ' : ''}${esc(d.title)} · ${d.id.slice(-4)}${d.ownerWallet ? ` · ${esc(d.ownerWallet.slice(0, 6))}` : ''}</option>`).join('');
     $('[data-archives]').hidden = !drafts.some(d => d.archived);
     $('[data-archive-list]').innerHTML = drafts.filter(d => d.archived).map(d =>
       `<div class="ads-row"><button type="button" class="ads-btn ads-ghost" data-restore="${d.id}">Restore ${esc(d.title)} · ${d.id.slice(-4)}</button>
@@ -690,7 +698,9 @@ export function mountAdStudio(button) {
     const s = current.spend || {};
     const b = inbox.balances || {};
     $('[data-costs]').textContent = `🧾 This ad: DBusker ${s.scriptTokens || 0} tokens (< $0.01) · ElevenLabs ${s.voiceCharacters || 0} characters${s.unmeteredReadings ? ` + ${s.unmeteredReadings} re-voice(s) with cost not reported` : ''} · Runway ${s.runwayCredits || 0} credits (~$${((s.runwayCredits || 0) / 100).toFixed(2)})` +
-      ` · Left: ${b.voiceCharacters ?? '?'} characters, ${b.runwayCredits ?? '?'} Runway credits`;
+      (inbox.budget ? ` · 💳 Your week: $${inbox.budget.spentUsd.toFixed(2)} of $${inbox.budget.capUsd} AI budget used` +
+        (inbox.budget.resetsAt ? `, frees up ${when(inbox.budget.resetsAt)}` : '')
+        : ` · Left: ${b.voiceCharacters ?? '?'} characters, ${b.runwayCredits ?? '?'} Runway credits`);
     projectArtPanel?.sync();
     gate();
   };
@@ -1524,10 +1534,22 @@ export function mountAdStudio(button) {
     return dialog;
   }
 
-  const sync = () => { button.hidden = !isAdminWallet(); if (button.hidden) { inbox = null; current = null; voicesLoaded = false; dialog?.close(); } };
+  // Open to the admin and to DVert/DecentBusking Supporter holders; the worker enforces the same pass.
+  let checking = '';
+  const hide = () => { button.hidden = true; inbox = null; current = null; voicesLoaded = false; dialog?.close(); };
+  const sync = async () => {
+    const wallet = window._wallet?.address?.toLowerCase() || '';
+    if (!wallet) { checking = ''; hide(); return; }
+    if (isAdminWallet()) { button.hidden = false; return; }
+    if (checking === wallet) return;
+    checking = wallet;
+    const member = await studioAccess(wallet);
+    if (checking !== wallet) return;
+    if (member) button.hidden = false; else hide();
+  };
   for (const name of ['wallet-connected', 'wallet-disconnected']) document.addEventListener(name, sync);
   button.addEventListener('click', () => void open());
-  sync();
+  void sync();
 }
 
 function initialize() {

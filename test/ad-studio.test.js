@@ -865,3 +865,49 @@ test('project art manifests persist with the draft and do not leak into the next
   await assert.rejects(studio.command({ action: 'save', id: ad.id,
     draft: { projectArt: { ...projectArt, manifest: { ...projectArt.manifest, version: 99 } } } }), /Unsupported/);
 });
+
+test('Supporter holders get their own Studio: own drafts and voices, a weekly AI budget, strangers refused', { timeout: 20000 }, async t => {
+  const { createWorkerRequestHandler } = await import('../discord-bot/ipfs-worker.js');
+  const { buildAdStudioAdminMessage, createStudioPass, AD_STUDIO_PASS } = await import('../discord-bot/ad-studio.js');
+  const holder = Wallet.createRandom();
+  const { s } = await studio(t, { weeklyCapUsd: 0.001 });
+  const asked = [];
+  const member = createStudioPass({ balanceOf: async (wallet, id) => { asked.push(id); return wallet === holder.address.toLowerCase() && id === '75' ? 2n : 0n; } });
+  assert.equal(await member(AD_STUDIO_PASS.wallets[0]), true, 'withinthevacuum is allowed by wallet');
+  assert.equal(await createStudioPass({ balanceOf: async () => { throw new Error('rpc down'); } })(holder.address), false);
+  const server = http.createServer(createWorkerRequestHandler({ ownerWallet: owner.address, allowedOrigins: [ORIGIN], adStudio: s,
+    adStudioMember: member }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  const base = `http://127.0.0.1:${server.address().port}/api/ad-studio`;
+  const send = body => fetch(base, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const signed = async wallet => {
+    const issuedAt = new Date().toISOString();
+    return { address: wallet.address, issuedAt,
+      signature: await wallet.signMessage(buildAdStudioAdminMessage({ address: wallet.address, origin: ORIGIN, issuedAt })) };
+  };
+  const access = async wallet => (await (await fetch(`${base}/access?wallet=${wallet.address}`)).json()).member;
+  assert.deepEqual([await access(owner), await access(holder), await access(stranger)], [true, true, false]);
+  assert.equal((await send({ action: 'inbox', ...await signed(stranger) })).status, 403);
+
+  const ownerDraft = await s.command({ action: 'new', template: 'blank' });
+  const mine = await (await send({ action: 'new', template: 'blank', ...await signed(holder) })).json();
+  const session = mine.session;
+  assert.equal(mine.draft.ownerWallet, holder.address.toLowerCase());
+  assert.deepEqual(mine.inbox.drafts.map(d => d.id), [mine.draft.id], 'a holder sees only their own ads');
+  assert.equal(mine.inbox.balances, null);
+  assert.deepEqual(mine.inbox.budget, { capUsd: 0.001, spentUsd: 0, resetsAt: null });
+  assert.match((await (await send({ action: 'save', id: ownerDraft.id, draft: { title: 'mine now' }, session })).json()).error, /Unknown ad draft/);
+  assert.equal((await s.inbox()).drafts.length, 2, 'the owner sees every ad');
+  assert.deepEqual((await (await send({ action: 'voices', session })).json()).voices, [], 'the owner’s cloned voices are not offered');
+  await send({ action: 'save', id: mine.draft.id, draft: { production: { ...mine.draft.production,
+    voice: { ...mine.draft.production.voice, voiceId: 'clonedvoice01' } } }, session });
+  assert.match((await (await send({ action: 'voice', id: mine.draft.id, beatId: 'all', session })).json()).error, /your own reading/);
+
+  await send({ action: 'save', id: mine.draft.id, draft: { prompt: 'A forest opens.' }, session });
+  const scripted = await (await send({ action: 'script', id: mine.draft.id, session })).json();
+  assert.ok(scripted.inbox.budget.spentUsd > 0 && scripted.inbox.budget.resetsAt);
+  assert.match((await (await send({ action: 'script', id: mine.draft.id, session })).json()).error, /weekly AI budget is used up/);
+  assert.equal((await send({ action: 'save', id: mine.draft.id, draft: { title: 'Still editable' }, session })).status, 200);
+  assert.ok((await s.command({ action: 'script', id: ownerDraft.id, draft: { prompt: 'Owner ad.' } })).beats.length, 'the owner has no cap');
+});
