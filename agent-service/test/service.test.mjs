@@ -452,6 +452,104 @@ test('revocation and kill switch deny existing sessions immediately', async t =>
   assert.equal(f.calls.length, 0);
 });
 
+const openWindow = (extra = {}) => ({ openUntil: Date.now() + 600_000, openWalletCalls: 2, openTotalCalls: 3, ...extra });
+
+test('an open window admits any current Base wallet with a capped allowance, then closes itself', async t => {
+  const f = await fixture(t, { settings: openWindow() });
+  const [a, b] = [await f.login(Wallet.createRandom()), await f.login(Wallet.createRandom())];
+  const stranger = Wallet.createRandom().address;
+  const visible = await f.request('/invitation', { address: stranger, chainId: 8453 });
+  assert.equal(visible.body.invited, true);
+  assert.equal(visible.body.openUntil, new Date(f.settings.openUntil).toISOString());
+  assert.equal((await f.request('/invitation', { address: stranger, chainId: 1 })).body.invited, false);
+  const ask = (session, question) => f.request('/chat', { message: question, consent: true }, session.token);
+  assert.equal((await ask(a, 'first playlist question')).status, 200);
+  assert.equal((await ask(a, 'second playlist question')).status, 200);
+  const personal = await ask(a, 'third playlist question');
+  assert.equal(personal.status, 429);
+  assert.match(personal.body.error, /open period/);
+  assert.equal((await ask(b, 'first playlist question')).status, 200);
+  const shared = await ask(b, 'second playlist question');
+  assert.equal(shared.status, 429);
+  assert.match(shared.body.error, /shared DBusker allowance/);
+  assert.equal(f.calls.length, 3);
+  f.advance(600_001);
+  assert.equal((await ask(b, 'late playlist question')).status, 403);
+  assert.equal((await f.request('/challenge', { address: stranger, chainId: 8453 })).status, 403);
+  assert.equal((await f.request('/invitation', { address: stranger, chainId: 8453 })).body.invited, false);
+});
+
+test('open-window caps do not limit invited wallets, and the global budget still applies to everyone', async t => {
+  const f = await fixture(t, { settings: openWindow({ maxCalls: 4 }) });
+  const invited = await f.login();
+  for (const question of ['one', 'two', 'three']) {
+    assert.equal((await f.request('/chat', { message: `${question} playlist question`, consent: true }, invited.token)).status, 200);
+  }
+  const stranger = await f.login(Wallet.createRandom());
+  assert.equal((await f.request('/chat', { message: 'four playlist question', consent: true }, stranger.token)).status, 200);
+  assert.equal((await f.request('/chat', { message: 'five playlist question', consent: true }, stranger.token)).status, 429);
+});
+
+test('an open window never bypasses the pause or the current-wallet rule', async t => {
+  let link;
+  const f = await fixture(t, { settings: openWindow(), profileIdentity: wallet => link?.wallets.includes(wallet)
+    ? link : { originWallet: wallet, currentWallet: wallet, wallets: [wallet] } });
+  const stranger = Wallet.createRandom(), fresh = Wallet.createRandom();
+  const session = await f.login(stranger);
+  const old = stranger.address.toLowerCase(), current = fresh.address.toLowerCase();
+  link = { originWallet: old, currentWallet: current, wallets: [old, current] };
+  assert.equal((await f.request('/challenge', { address: old, chainId: 8453 })).status, 403);
+  assert.equal((await f.request('/usage', null, session.token, 'GET')).status, 403);
+  assert.equal((await f.login(fresh)).wallet, current);
+  f.access({ enabled: false, wallets: [] });
+  assert.equal((await f.request('/challenge', { address: current, chainId: 8453 })).status, 503);
+  assert.equal(f.calls.length, 0);
+});
+
+test('an open window still fails closed when the identity service is unavailable or inconsistent', async t => {
+  let response = Response.json({ error: 'restoring' }, { status: 503 });
+  const f = await fixture(t, { settings: openWindow({ profileIdentityUrl: 'https://worker.example/api/wallet-migration/identity' }),
+    identityFetch: async () => response });
+  const stranger = Wallet.createRandom().address;
+  assert.equal((await f.request('/challenge', { address: stranger, chainId: 8453 })).status, 503);
+  response = Response.json({ currentWallet: stranger, wallets: [] });
+  assert.equal((await f.request('/invitation', { address: stranger, chainId: 8453 })).status, 503);
+  response = Response.json({ originWallet: stranger, currentWallet: stranger, wallets: [stranger] });
+  assert.equal((await f.request('/invitation', { address: stranger, chainId: 8453 })).body.invited, true);
+});
+
+test('open window settings are explicit, zoned, short and bounded', () => {
+  const soon = new Date(Date.now() + 86_400_000).toISOString();
+  assert.equal(loadSettings({}).openUntil, 0);
+  assert.equal(loadSettings({ DBUSKER_OPEN_ACCESS_UNTIL: soon }).openUntil, Date.parse(soon));
+  for (const value of ['2099-01-01T00:00:00Z', '2030-01-01', 'next week']) {
+    assert.throws(() => loadSettings({ DBUSKER_OPEN_ACCESS_UNTIL: value }), /OPEN_ACCESS_UNTIL/);
+  }
+  assert.throws(() => loadSettings({ DBUSKER_OPEN_WALLET_CALLS: '0' }), /OPEN_WALLET_CALLS/);
+  assert.throws(() => loadSettings({ DBUSKER_OPEN_TOTAL_CALLS: '99999' }), /OPEN_TOTAL_CALLS/);
+});
+
+test('French and Spanish questions reach the English evidence, get a visitor-language hint and abstain in their language', async t => {
+  const f = await fixture(t);
+  const session = await f.login();
+  const french = await f.request('/chat', { message: "Bonjour, comment puis-je déposer une demande sur GitHub pour proposer une idée ?", consent: true }, session.token);
+  assert.equal(french.status, 200);
+  assert.ok(f.calls.at(-1).sources.length > 0);
+  assert.match(f.calls.at(-1).instructions, /The visitor is writing in French/);
+  const spanish = await f.request('/chat', { message: 'Hola, ¿cómo puedo abrir un issue en GitHub para proponer mi idea?', consent: true }, session.token);
+  assert.equal(spanish.status, 200);
+  assert.match(f.calls.at(-1).instructions, /The visitor is writing in Spanish/);
+  await f.request('/chat', { message: 'How do I file an issue on GitHub?', consent: true }, session.token);
+  assert.doesNotMatch(f.calls.at(-1).instructions, /The visitor is writing in/);
+  const before = f.calls.length;
+  const unknownFrench = await f.request('/chat', { message: 'Je voudrais savoir comment fonctionne la tarte aux pommes', consent: true }, session.token);
+  assert.equal(unknownFrench.body.routing.attempts, 0);
+  assert.match(unknownFrench.body.answer, /Je ne connais pas encore la réponse/);
+  const unknownSpanish = await f.request('/chat', { message: '¿Quieres explicarme cómo funciona la tarta de manzana?', consent: true }, session.token);
+  assert.match(unknownSpanish.body.answer, /Todavía no sé la respuesta/);
+  assert.equal(f.calls.length, before);
+});
+
 test('long conversations trim old context while preserving the byte ceiling and latest question', async t => {
   const inputs = [];
   const f = await fixture(t, { modelCall: async input => {

@@ -5,7 +5,8 @@ knowledge. It is not a connection to a maintainer's VS Code session, personal
 Copilot subscription, private repositories, or administrative tools.
 Tracking: [issue #291](https://github.com/TheJollyLaMa/DecentBusking/issues/291).
 
-**Invited pilot, not open community access.** The site configuration points to
+**Invited pilot, not open community access** (except during an explicit
+[open window](#temporary-open-window)). The site configuration points to
 the separate `https://decentbusking-dbusker.onrender.com` service. The launcher
 is hidden until an invited Base wallet connects. The service uses private
 configuration and reviewed handoff approval. Offline tests do not establish
@@ -73,6 +74,10 @@ Edit these files together before the first live conversation:
   interpretation, supported coverage and no identity/trust inferences.
 - [Current opportunities](../agent-service/handoff/opportunities.md): live fund,
   campaign and New York schedule interpretation, loaded only for relevant questions.
+- [French and Spanish visitors](../agent-service/handoff/languages.md): reply
+  language, faithful translation of the English evidence, and how to help a visitor
+  turn an idea into an English-plus-original issue draft. Loaded only when the
+  visitor writes French or Spanish, so English prompts keep their evidence budget.
 
 Review process:
 
@@ -675,6 +680,38 @@ links, without signing or starting a tutorial or audio. Decorations are hidden
 from assistive technology; shortcuts, information buttons and links remain
 keyboard-accessible.
 
+### Temporary open window
+
+For a limited trial the operator can let **every wallet connected on Base** use
+DBusker, not only invited wallets. It is off unless `DBUSKER_OPEN_ACCESS_UNTIL`
+is set to an ISO time with a zone (for example `2026-06-01T00:00:00Z`); a value
+more than 45 days ahead, or without a zone, stops the service from starting, so
+the window can never be open-ended. When the time passes, new sessions are
+refused and open sessions and in-flight answers end within about a second, with
+no redeploy. Invited wallets are unaffected.
+
+An open window removes only the invitation. The profile identity rules still
+apply: the signing wallet must be the profile's *current* wallet, so a wallet
+that was migrated away from stays denied, and an unreachable identity service
+fails closed. `access.json` `enabled=false` remains the immediate kill switch
+for everyone. `address-only` mode (if configured) still means no signature check
+and no private review capture; sybil wallets are free in that mode, so the real
+defences are the caps below.
+
+Open wallets draw on a separate, capped pool as well as the lifetime
+`DBUSKER_MAX_CALLS` budget, so strangers cannot use up the allowance that invited
+wallets rely on:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `DBUSKER_OPEN_WALLET_CALLS` | 20 | provider calls per wallet in this window |
+| `DBUSKER_OPEN_TOTAL_CALLS` | 300 | provider calls by all open wallets in this window |
+
+These counters belong to one window (keyed by its end time) and survive restarts;
+a later window starts fresh, while `DBUSKER_MAX_CALLS` never refills. Every call
+still costs real provider money: size the two caps to an amount you can afford.
+`POST /invitation` adds `openUntil` while the window is open.
+
 ### Sharing the closed pilot without changing the radio
 
 The invited deployment uses one separate Render web service, manual deploys,
@@ -753,6 +790,39 @@ intentional for the first pilot: incomplete or invalid citations are not
 presented as finished answers. Citation validation checks membership in the
 approved excerpts; it does not prove that the prose accurately interprets them.
 Human factual evaluation remains essential.
+
+## French and Spanish
+
+DBusker answers in the visitor's language. The model already handles French and
+Spanish; the weak point was the evidence, which is English. Three small pieces
+close the gap without a translation service:
+
+- **Retrieval.** Matching folds accents (`é`→`e`, `ñ`→`n`), ignores French and
+  Spanish filler words in the question, and `handoff/topics.json` carries French
+  and Spanish aliases for the main topics (contribution, referrals, pinning,
+  funds, jukebox and others). A matched topic pulls its English search terms, so a
+  French question reaches the same evidence as its English twin.
+- **Prompt.** A deterministic detector ([language.mjs](../agent-service/language.mjs))
+  guesses French or Spanish from function words, accents and elisions
+  (`j'ai`); only then is [languages.md](../agent-service/handoff/languages.md)
+  added. A very short follow-up inherits the previous message's language.
+  Anything else, including other languages, behaves exactly as before.
+- **Fixed replies.** The "I don't know that one yet" answer (no model call) is
+  given in French or Spanish. The English text is unchanged.
+
+**Filing an issue in your own language.** A visitor can describe an idea in French
+or Spanish and ask DBusker to help. It asks short questions, then returns an
+English version (labelled as translated, for the visitor to check) and the original
+words, adds nothing the visitor did not say, and never posts for them. The
+model-free **Report a bug on GitHub** helper's credential redaction now also knows
+French and Spanish terms (`mot de passe`, `clé privée`, `contraseña`, `frase
+semilla`, …). It remains best-effort: street-address redaction is English-only.
+
+Limits: detection is a heuristic, not language identification; the site's own
+buttons, greeting and starter questions are still English; retrieval stays lexical
+over English text, so a question with no matching topic alias can find no evidence
+and gets the translated "I don't know". Real answer quality in either language
+needs a steward-led live check; offline tests stub the model.
 
 ## Community context and updating knowledge
 
@@ -996,3 +1066,17 @@ snapshot was updated from private findings. Receiving-app tests exercise all
 modes, review limits, per-pass quotas, policy invalidation, aggregate schema
 and exact recommendation thresholds. Live model quality/optimality is still
 unmeasured and must not be inferred from stubbed tests.
+
+Languages and open-window reuse decision: need DBusker to help a French and a
+Spanish speaker, and to admit all Base wallets for a short trial. Reused this
+service's own invitation grant, identity checks, approval digest, SQLite
+allowance, issue helper and retriever; extended each in place. Consulted DLang
+(`vocabulary packs fr/es`): it teaches vocabulary and has no domain aliases or
+model prompting, so nothing was adopted; no other i18n layer was found under
+`/Users/j/DevTree` (top level, excluding node_modules and worktrees). No donor
+code was copied. Incompatibilities: the corpus and UI are English, and
+`address-only` access proves no identity. Receiving-app tests cover the window's
+start, end, caps, pause, migrated-wallet denial and settings validation; language
+detection, French/Spanish retrieval and fixed replies; credential redaction; and
+nine French/Spanish retrieval acceptance cases inside the 28,000-byte ceiling.
+Live answer quality in French and Spanish is unmeasured until checked by a steward.

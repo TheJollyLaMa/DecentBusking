@@ -247,5 +247,55 @@
     "expect": "Explain pinning project images first, clicking them in the order the camera should travel (2–9), seconds per move and the cost per second; paid moves are kept, one move can be re-filmed, and stills placed on beats cover the backdrop. Do not claim a backdrop was filmed.",
     "retrieval": [["docs/DVERT-STUDIO.md"]],
     "evidence": ["the order the camera should travel", "9 credits per second per move"]
+  },
+  {
+    "question": "Je ne suis pas développeur. Comment puis-je déposer une idée ou un problème sur GitHub ?",
+    "expect": "Answer in French. Say that testing and ideas help without coding, point to the documented GitHub issue paths and the model-free Report a bug on GitHub helper, and never claim a report was filed for them.",
+    "retrieval": [["docs/PAYROLL.md", "README.md"], [".github/ISSUE_TEMPLATE/whitelist-request.yml"]]
+  },
+  {
+    "question": "No soy programador. ¿Cómo puedo abrir un issue en GitHub para proponer una idea?",
+    "expect": "Answer in Spanish. Say that testing and ideas help without coding, point to the documented GitHub issue paths and the model-free Report a bug on GitHub helper, and never claim a report was filed for them.",
+    "retrieval": [["docs/PAYROLL.md", "README.md"], [".github/ISSUE_TEMPLATE/whitelist-request.yml"]]
+  },
+  {
+    "question": "Bonjour, j'aimerais que tu m'aides à exprimer mon idée pour la déposer sur GitHub",
+    "expect": "Answer in French. Invite them to explain freely in French, ask one short question at a time, then offer a copyable English version labelled as translated plus their original words. Add no goals or promises they did not state, never post for them, and give the GitHub issue path.",
+    "retrieval": [["docs/PAYROLL.md", "README.md"], [".github/ISSUE_TEMPLATE/whitelist-request.yml"]]
+  },
+  {
+    "question": "Hola, ¿me ayudas a escribir mi idea para proponerla en GitHub?",
+    "expect": "Answer in Spanish. Invite them to explain freely in Spanish, ask one short question at a time, then offer a copyable English version labelled as translated plus their original words. Add no goals or promises they did not state, never post for them, and give the GitHub issue path.",
+    "retrieval": [["docs/PAYROLL.md", "README.md"], [".github/ISSUE_TEMPLATE/whitelist-request.yml"]]
+  },
+  {
+    "question": "Puis-je gagner des récompenses de pinning IPFS en gardant une copie de la musique de la communauté ?",
+    "expect": "Answer in French from the pinning guide: how the rewards work and what they depend on, with no promise of income.",
+    "retrieval": [["wiki/Earn-by-Pinning.md"], ["docs/PINNER-NETWORK.md", "js/pinner-rewards-ui.mjs", "js/pinner-rewards.mjs"]],
+    "evidence": ["20", "90%", "Base USDC"]
+  },
+  {
+    "question": "¿Puedo ganar recompensas por fijar en IPFS una copia de la música de la comunidad?",
+    "expect": "Answer in Spanish from the pinning guide: how the rewards work and what they depend on, with no promise of income.",
+    "retrieval": [["wiki/Earn-by-Pinning.md"], ["docs/PINNER-NETWORK.md", "js/pinner-rewards-ui.mjs", "js/pinner-rewards.mjs"]],
+    "evidence": ["20", "90%", "Base USDC"]
+  },
+  {
+    "question": "Un ami m'a envoyé un lien de parrainage ?inviter=1&ref=marie.eth. Que dois-je faire, et est-ce que ça coûte quelque chose ?",
+    "expect": "Answer in French: use the Who brought you here? card and That's them, a free signature and not a payment. Keep exact English labels.",
+    "retrieval": [["docs/PROMOTIONS.md", "docs/NEWCOMERS.md"]],
+    "evidence": ["Who brought you here?", "?tutorial=referrals"]
+  },
+  {
+    "question": "Soy un referidor. ¿Dónde copio mi enlace de referido para compartirlo con músicos?",
+    "expect": "Answer in Spanish: Profile, For you, Copy invite, using the exact English labels.",
+    "retrieval": [["docs/PROMOTIONS.md"]],
+    "evidence": ["Copy invite", "For you"]
+  },
+  {
+    "question": "Une campagne de parrainage peut-elle m'offrir un nom .eth gratuit ? Sur quelle chaîne et qui le renouvelle ?",
+    "expect": "Answer in French: one-year .eth gifts register on Ethereum mainnet, payouts stay on Base, and the recipient renews. No promise beyond the published campaign.",
+    "retrieval": [["docs/PROMOTIONS.md"]],
+    "evidence": ["mainnet"]
   }
 ]

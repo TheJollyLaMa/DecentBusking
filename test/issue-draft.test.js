@@ -27,6 +27,23 @@ test('local report drafts remove encoded secrets and private identifiers before 
   assert.ok(draft.redacted);
 });
 
+test('French and Spanish credential labels are redacted like the English ones, ordinary prose is kept', async () => {
+  const { sanitizeIssueText } = await import('../js/issue-draft.mjs');
+  const secrets = [
+    'Mon mot de passe est hunter2fr', 'ma clé privée : abc def secretfr', 'phrase de récupération: uno dos tres',
+    'mi contraseña es hunter2es', 'mi clave privada = sinsecretos', 'frase semilla: uno dos tres', 'mi frase de recuperación es uno dos',
+    'le jeton est zzzfr', 'las credenciales: usuario y clave',
+  ];
+  for (const secret of secrets) {
+    const cleaned = sanitizeIssueText(`Le bouton ne répond pas.\n${secret}`);
+    assert.match(cleaned, /\[redacted\]/, secret);
+    assert.ok(!/hunter2|secretfr|uno dos|sinsecretos|zzzfr|usuario/.test(cleaned), cleaned);
+    assert.match(cleaned, /Le bouton ne répond pas\./);
+  }
+  const prose = 'Quiero que el botón de la ayuda aparezca en la página principal, por favor.';
+  assert.equal(sanitizeIssueText(prose), prose);
+});
+
 test('interview creates required sections and rejects malformed, oversized or missing content explicitly', async () => {
   const { buildIssueDraft, reviewIssueDraft, sanitizeIssueText } = await import('../js/issue-draft.mjs');
   const input = {

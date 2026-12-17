@@ -3,7 +3,7 @@
     "id": "newcomer",
     "entryFiles": ["README.md", "docs/NEWCOMERS.md"],
     "entryEvidence": { "README.md": "Drop a track. Join the loop.", "docs/NEWCOMERS.md": ["### Website Route", "You can listen and explore without connecting a wallet", "IPFS files can be downloaded"] },
-    "aliases": ["what is this", "what's this", "what is decentbusking", "what's decentbusking", "what is decent busking", "what's this all about", "what is this all about", "i'm new", "im new", "first visit", "listen without", "add my music", "add music", "my music", "submit a song", "submit music", "upload a song", "upload music", "bring a song", "bring my music", "i'm an artist"],
+    "aliases": ["what is this", "what's this", "what is decentbusking", "what's decentbusking", "what is decent busking", "what's this all about", "what is this all about", "i'm new", "im new", "first visit", "listen without", "add my music", "add music", "my music", "submit a song", "submit music", "upload a song", "upload music", "bring a song", "bring my music", "i'm an artist", "c'est quoi", "qu'est-ce que c'est", "qu'est-ce que decentbusking", "je suis nouveau", "je suis nouvelle", "première visite", "ajouter ma musique", "ma musique", "proposer une chanson", "qué es esto", "qué es decentbusking", "soy nuevo", "soy nueva", "primera visita", "agregar mi música", "añadir mi música", "mi música", "subir una canción"],
     "terms": ["community listening room radio JukeLoop briefcase Bring your sound Website Route Submit for Approval Queued owner review Public Uploads rights"],
     "files": ["README.md", "docs/NEWCOMERS.md", "js/tutorial.js"]
   },
@@ -19,7 +19,7 @@
     "id": "steward",
     "entryFiles": ["NOTICE", "docs/PAYROLL.md"],
     "entryEvidence": { "NOTICE": "The Jolly LaMa", "docs/PAYROLL.md": "## Base Payroll Panel" },
-    "aliases": ["jolly", "thejollylama", "the jolly lama", "jollyEast", "jolly east", "who made this", "who made all this", "the one who made all this", "who built this", "who created this", "creator of decentbusking", "founder", "steward", "depends on you", "depends on him", "depends on jolly", "without jolly", "single point of failure", "who controls", "who runs", "who maintains"],
+    "aliases": ["jolly", "thejollylama", "the jolly lama", "jollyEast", "jolly east", "who made this", "who made all this", "the one who made all this", "who built this", "who created this", "creator of decentbusking", "founder", "steward", "depends on you", "depends on him", "depends on jolly", "without jolly", "single point of failure", "who controls", "who runs", "who maintains", "qui a fait", "qui a créé", "qui a construit", "créateur", "fondateur", "quién hizo", "quién creó", "quién construyó", "creador", "fundador"],
     "terms": ["owner admin approval maintainers settlement review hosting attribution NOTICE"],
     "files": ["NOTICE", "README.md", "docs/PAYROLL.md", "docs/CONTRACTS.md", "discord-bot/README.md", "discord-bot/ipfs-worker.js"]
   },
@@ -34,7 +34,7 @@
     "id": "getting-involved",
     "entryFiles": ["README.md", "docs/PAYROLL.md"],
     "entryEvidence": { "README.md": "## Help Without Coding", "docs/PAYROLL.md": "## Contributor Requests" },
-    "aliases": ["help the community", "help out", "get involved", "contribute", "contribution", "little money", "where should I start"],
+    "aliases": ["help the community", "help out", "get involved", "contribute", "contribution", "little money", "where should I start", "aider la communauté", "m'impliquer", "participer", "contribuer", "par où commencer", "peu d'argent", "ayudar a la comunidad", "involucrarme", "colaborar", "contribuir", "por dónde empezar", "poco dinero"],
     "terms": ["help testing art documentation issue bounty contributor consent"],
     "files": ["README.md", "docs/PAYROLL.md", ".github/ISSUE_TEMPLATE/whitelist-request.yml"]
   },
@@ -42,7 +42,7 @@
     "id": "contribution",
     "entryFiles": ["docs/PAYROLL.md", ".github/ISSUE_TEMPLATE/whitelist-request.yml"],
     "entryEvidence": { "docs/PAYROLL.md": "## Contributor Requests" },
-    "aliases": ["repo dev", "repo development", "bounty", "bounties", "contributor", "whitelist", "whitelisted", "file an issue", "report a bug", "help without coding", "not a coder", "test the site", "help with development"],
+    "aliases": ["repo dev", "repo development", "bounty", "bounties", "contributor", "whitelist", "whitelisted", "file an issue", "report a bug", "help without coding", "not a coder", "test the site", "help with development", "déposer une demande", "ouvrir un ticket", "ticket github", "ouvrir une issue", "créer une issue", "une issue", "signaler un bug", "signaler un problème", "signaler une erreur", "rapport de bug", "contributeur", "contributrice", "récompense", "liste blanche", "aider sans coder", "tester le site", "proposer une idée", "proposer une fonctionnalité", "proposer une amélioration", "abrir un issue", "abrir una issue", "crear un issue", "crear una issue", "un issue", "reportar un bug", "reportar un error", "reportar un problema", "informe de error", "contribuidor", "colaborador", "recompensa", "ayudar sin programar", "probar el sitio", "proponer una idea", "proponer una función", "proponer una mejora", "aider à écrire", "aider à rédiger", "écrire mon idée", "écrire ma proposition", "écrire ma demande", "mon idée", "ma proposition", "ayudarme a escribir", "ayudas a escribir", "ayudar a escribir", "ayudar a redactar", "escribir mi idea", "escribir mi propuesta", "escribir mi solicitud", "mi idea", "mi propuesta", "déposer une idée", "déposer un problème", "déposer un bug", "problème sur github", "idée sur github", "exprimer mon idée", "exprimer ma proposition", "problema en github", "idea en github"],
     "terms": ["contributor request bounty testing issue assignment approval merged payroll"],
     "files": ["docs/PAYROLL.md", ".github/ISSUE_TEMPLATE/whitelist-request.yml", "README.md", "scripts/processMergedBounty.js", "scripts/processTestingBounty.js"]
   },
@@ -50,7 +50,7 @@
     "id": "pinning",
     "entryFiles": ["wiki/Earn-by-Pinning.md", "js/pinner-rewards.mjs"],
     "entryEvidence": { "wiki/Earn-by-Pinning.md": ["DecentBusking publishes a list of music to keep on IPFS", "at least 90% passing"] },
-    "aliases": ["ipfs", "pinning", "pinner", "pinners", "pin content", "keep a copy", "preserve music", "earn by pinning", "pinning rewards", "become a pinner"],
+    "aliases": ["ipfs", "pinning", "pinner", "pinners", "pin content", "keep a copy", "preserve music", "earn by pinning", "pinning rewards", "become a pinner", "épingler", "épinglage", "garder une copie", "préserver la musique", "gagner en épinglant", "anclar", "fijar contenido", "guardar una copia", "preservar la música", "ganar anclando"],
     "terms": ["pinning pinner rewards active admin approval node ownership reachability availability weekly Base USDC payout IPFS Desktop newcomer"],
     "files": ["wiki/Earn-by-Pinning.md", "docs/PINNER-NETWORK.md", "js/pinner-rewards.mjs", "js/community-pinning.mjs", "js/pinner-rewards-ui.mjs", "discord-bot/community-pinner-client.js", "test/pinner-rewards.test.js"]
   },
@@ -73,14 +73,14 @@
   {
     "id": "funds",
     "entryFiles": ["js/fund-tour.mjs"],
-    "aliases": ["fund", "funds", "fund allocation", "follow the money", "trace", "traceable", "funding history", "paid the artists"],
+    "aliases": ["fund", "funds", "fund allocation", "follow the money", "trace", "traceable", "funding history", "paid the artists", "fonds", "cagnotte", "suivre l'argent", "historique de financement", "fondos", "seguir el dinero", "historial de financiación", "pago a los artistas"],
     "terms": ["fund allocation pending confirmed payment proof ledger"],
     "files": ["js/fund-tour.mjs", "docs/PAYROLL.md", "js/fund-header.mjs", "discord-bot/fund-ledger.js", "discord-bot/payment-ledger.js"]
   },
   {
     "id": "adverts",
     "entryFiles": ["docs/DVERT-PAID-QUEUE.md", "js/devert-history.mjs"],
-    "aliases": ["dvert", "devert", "advert", "advertising", "ad campaign", "ads", "promote my"],
+    "aliases": ["dvert", "devert", "advert", "advertising", "ad campaign", "ads", "promote my", "publicité", "campagne publicitaire", "promouvoir mon", "publicidad", "anuncio", "anuncios", "campaña publicitaria", "promocionar mi"],
     "terms": ["DVert campaign funding history priority purchase settlement"],
     "files": ["docs/DVERT-PAID-QUEUE.md", "js/devert-history.mjs", "js/devert-campaigns.mjs", "js/devert-tab.mjs"]
   },
@@ -88,35 +88,35 @@
     "id": "dvert-studio",
     "entryFiles": ["docs/DVERT-STUDIO.md"],
     "entryEvidence": { "docs/DVERT-STUDIO.md": "until the step before it is done" },
-    "aliases": ["ad studio", "dvert studio", "devert studio", "advert studio", "make an ad", "make a dvert", "make a devert", "make an advert", "next ad", "debut ad", "announcement ad", "storyboard", "moving backdrop", "motion backdrop", "lock my reading"],
+    "aliases": ["ad studio", "dvert studio", "devert studio", "advert studio", "make an ad", "make a dvert", "make a devert", "make an advert", "next ad", "debut ad", "announcement ad", "storyboard", "moving backdrop", "motion backdrop", "lock my reading", "studio de pub", "créer une pub", "faire une pub", "estudio de anuncios", "crear un anuncio", "hacer un anuncio"],
     "terms": ["DVert Ad Studio playbook steps direct people art voice storyboard scenes motion backdrop preview render cut mint queue costs"],
     "files": ["docs/DVERT-STUDIO.md", "discord-bot/README.md", "js/ad-studio-ui.mjs"]
   },
   {
     "id": "jukebox",
     "entryFiles": ["js/tutorial.js"],
-    "aliases": ["djuke", "jukebox", "playlist", "playlists", "personal play", "takeover", "take over", "listener"],
+    "aliases": ["djuke", "jukebox", "playlist", "playlists", "personal play", "takeover", "take over", "listener", "juke box", "liste de lecture", "listes de lecture", "auditeur", "auditrice", "mettre une chanson", "lista de reproducción", "listas de reproducción", "oyente", "pedir una canción"],
     "terms": ["DJuke personal playlist save radio playback fee"],
     "files": ["js/tutorial.js", "docs/NEWCOMERS.md", "docs/DJUKE-PLAYLISTS.md", "js/djuke-playlists.mjs"]
   },
   {
     "id": "splits",
     "entryFiles": ["README.md", "js/creator-splits.mjs"],
-    "aliases": ["collaborator", "collaborators", "split", "splits", "album", "albums"],
+    "aliases": ["collaborator", "collaborators", "split", "splits", "album", "albums", "collaborateur", "collaborateurs", "collaboratrice", "répartition", "répartitions", "partage des revenus", "colaboradores", "reparto", "repartos", "división de ingresos"],
     "terms": ["collaborator album song split payment consent version"],
     "files": ["js/tutorial.js", "js/creator-splits.mjs", "js/creator-split-proposal.mjs", "docs/DJUKE-ROLLOUT.md", "README.md"]
   },
   {
     "id": "live",
     "entryFiles": ["docs/LIVE_PERFORMANCE_RUNBOOK.md", "js/live-bookings.mjs"],
-    "aliases": ["live performance", "live performer", "live performers", "performer", "performers", "book a show", "escrow"],
+    "aliases": ["live performance", "live performer", "live performers", "performer", "performers", "book a show", "escrow", "performance en direct", "concert", "spectacle", "réserver un spectacle", "actuación en vivo", "presentación en vivo", "concierto", "reservar un show", "depósito en garantía"],
     "terms": ["Live Performance booking invitation acceptance funding escrow review claim terms"],
     "files": ["docs/LIVE_PERFORMANCE_RUNBOOK.md", "docs/LIVE_PERFORMANCE_TERMS_V2.json", "js/live-bookings.mjs", "discord-bot/live-bookings.js"]
   },
   {
     "id": "weekly-artists",
     "entryFiles": ["docs/PAYROLL.md"],
-    "aliases": ["top10", "top 10", "playback", "weekly reward", "weekly rewards", "song prizes"],
+    "aliases": ["top10", "top 10", "playback", "weekly reward", "weekly rewards", "song prizes", "récompense hebdomadaire", "récompenses hebdomadaires", "prix des chansons", "recompensa semanal", "recompensas semanales", "premios de canciones"],
     "terms": ["Top10 Playback qualified artist song weekly allocation payout"],
     "files": ["docs/PAYROLL.md", "js/top-ten-prizes.mjs", "js/radio-payroll.mjs", "js/fund-tour.mjs"]
   },
@@ -132,7 +132,7 @@
       "docs/PROMOTIONS.md": "## Funding and offers",
       "docs/DVERT-PAID-QUEUE.md": "## Agreed policy"
     },
-    "aliases": ["earn money", "make money", "where can i earn", "ways to earn", "earning opportunities", "earn around here", "get paid around here", "how do i get paid", "how can i get paid", "paid for helping", "money around here"],
+    "aliases": ["earn money", "make money", "where can i earn", "ways to earn", "earning opportunities", "earn around here", "get paid around here", "how do i get paid", "how can i get paid", "paid for helping", "money around here", "gagner de l'argent", "comment être payé", "comment gagner", "être payé pour aider", "ganar dinero", "cómo me pagan", "cómo puedo ganar", "cómo cobrar", "formas de ganar", "me pagan por ayudar"],
     "terms": ["artist playback Top10 weekly fund eligibility qualified plays votes settlement payment report issue bug catcher bounty contributor developer tester pinner pinning IPFS availability live performance performer booking referral referrals promotion promotions promotional campaign DVert advertiser advertising ads"],
     "files": ["docs/PAYROLL.md", "docs/BUG_REPORTS.md", "wiki/Earn-by-Pinning.md", "docs/PINNER-NETWORK.md", "docs/LIVE_PERFORMANCE_RUNBOOK.md", "docs/DVERT-PAID-QUEUE.md", "docs/PROMOTIONS.md", "README.md", ".github/ISSUE_TEMPLATE/whitelist-request.yml"]
   },
@@ -143,14 +143,14 @@
       "README.md": "The archive initially loads the latest 25 music NFTs.",
       "docs/DJUKE-ROLLOUT.md": "The browser fetches only the first 25."
     },
-    "aliases": ["latest songs", "latest music", "newest songs", "new music", "latest tracks", "latest albums", "new albums", "recently added music", "latest additions", "latest uploads", "what songs have we added", "what albums did we add", "music just added", "what songs are on the radio", "whats on the radio", "what s on the radio", "what is playing now", "what s playing", "what s playing right now", "whats playing", "who is playing right now", "now playing", "current song", "browse music", "music archive", "latest artists"],
+    "aliases": ["latest songs", "latest music", "newest songs", "new music", "latest tracks", "latest albums", "new albums", "recently added music", "latest additions", "latest uploads", "what songs have we added", "what albums did we add", "music just added", "what songs are on the radio", "whats on the radio", "what s on the radio", "what is playing now", "what s playing", "what s playing right now", "whats playing", "who is playing right now", "now playing", "current song", "browse music", "music archive", "latest artists", "dernières chansons", "dernière musique", "nouvelles chansons", "nouvelle musique", "derniers albums", "musique récemment ajoutée", "chanson en cours", "últimas canciones", "última música", "canciones nuevas", "música nueva", "últimos álbumes", "qué suena en la radio", "canción actual"],
     "terms": ["verified music NFT catalog newest minted title artist release album live radio now playing current song music archive latest 25"],
     "files": ["README.md", "docs/DJUKE-ROLLOUT.md", "docs/DJUKE-PLAYLISTS.md", "js/nft-loader.js", "js/space.js"]
   },
   {
     "id": "tutorial",
     "entryFiles": ["js/tutorial.js", "js/fund-tour.mjs"],
-    "aliases": ["bunny", "rabbit", "tutorial", "tutorials", "walkthrough", "show me around"],
+    "aliases": ["bunny", "rabbit", "tutorial", "tutorials", "walkthrough", "show me around", "tutoriel", "tutoriels", "visite guidée", "lapin", "guide pas à pas", "tutoriales", "recorrido", "conejo", "guía paso a paso"],
     "terms": ["tutorial bunny rabbit guide hops"],
     "files": ["js/tutorial.js", "js/fund-tour.mjs", "docs/NEWCOMERS.md", "js/split-tutorial-surfaces.mjs"]
   },
@@ -158,7 +158,7 @@
     "id": "independent-host",
     "entryFiles": ["NOTICE", "discord-bot/README.md"],
     "entryEvidence": { "NOTICE": "Not covered by these licenses", "discord-bot/README.md": "Prerequisites" },
-    "aliases": ["clone", "fork", "hosting", "host my own", "own community", "own radio", "own beacon", "own signal"],
+    "aliases": ["clone", "fork", "hosting", "host my own", "own community", "own radio", "own beacon", "own signal", "cloner", "héberger", "ma propre radio", "ma propre communauté", "clonar", "alojar", "mi propia radio", "mi propia comunidad"],
     "terms": ["setup configuration independent hosting license attribution permission"],
     "files": ["README.md", "NOTICE", "discord-bot/README.md", "WHITEPAPER.md", "docs/CONTRACTS.md"]
   },
@@ -169,7 +169,7 @@
       "docs/PROMOTIONS.md": ["### Who brought you here? (inviters)", "Referral enrollment is automatic", "correct-inviter"],
       "docs/NEWCOMERS.md": ["### Join a referral campaign with the bunny", "anonymous old votes cannot"]
     },
-    "aliases": ["who brought you here", "who invited you", "invite link", "invitation link", "referral link", "my inviter", "inviter", "referrer", "referral", "referrals", "referral campaign", "refer a musician", "refer a friend", "referred", "that s them", "thats them", "copy invite", "musician referral", "invited me"],
+    "aliases": ["who brought you here", "who invited you", "invite link", "invitation link", "referral link", "my inviter", "inviter", "referrer", "referral", "referrals", "referral campaign", "refer a musician", "refer a friend", "referred", "that s them", "thats them", "copy invite", "musician referral", "invited me", "parrainage", "parrain", "marraine", "parrainer", "filleul", "lien d'invitation", "lien de parrainage", "qui t'a invité", "qui vous a invité", "inviter un ami", "inviter un musicien", "campagne de parrainage", "referido", "referidos", "referir", "enlace de invitación", "enlace de referido", "quién te invitó", "invitar a un amigo", "invitar a un músico", "campaña de referidos", "programa de referidos", "recomendar a un amigo"],
     "terms": ["referral inviter referrer invitation campaign minted song mintRecipient signed radio votes enroll automatic claim review Base DCal For you Copy invite set-inviter"],
     "files": ["docs/PROMOTIONS.md", "docs/NEWCOMERS.md", "js/inviter-prompt.mjs", "js/profile-inbox.mjs", "js/promotions.mjs", "discord-bot/promotions.js", "js/tutorial.js"]
   },
@@ -177,14 +177,14 @@
     "id": "ens-gift",
     "entryFiles": ["docs/PROMOTIONS.md"],
     "entryEvidence": { "docs/PROMOTIONS.md": "#### One-year ENS name gifts" },
-    "aliases": ["eth name", "ens name", "ens gift", "name gift", "free ens", "renew my ens", "renew the name", "renew my name", "one year name"],
+    "aliases": ["eth name", "ens name", "ens gift", "name gift", "free ens", "renew my ens", "renew the name", "renew my name", "one year name", "nom eth", "nom ens", "nom gratuit", "renouveler mon nom", "nombre eth", "nombre ens", "nombre gratis", "renovar mi nombre"],
     "terms": ["ENS one-year eth name gift Ethereum mainnet registration recipient renew expiry grace period cap"],
     "files": ["docs/PROMOTIONS.md", "js/ens-name-gift.mjs", "js/profile-inbox.mjs"]
   },
   {
     "id": "wallet-change",
     "entryFiles": ["README.md"],
-    "aliases": ["new wallet", "change wallet", "change wallets", "changing wallets", "change my wallet", "switch wallet", "switch wallets", "migrate wallet", "migrate wallets", "migrate my wallet", "wallet migration", "move my nfts", "old wallet", "discord name", "discord avatar", "unlink discord", "relink discord", "creator-link"],
+    "aliases": ["new wallet", "change wallet", "change wallets", "changing wallets", "change my wallet", "switch wallet", "switch wallets", "migrate wallet", "migrate wallets", "migrate my wallet", "wallet migration", "move my nfts", "old wallet", "discord name", "discord avatar", "unlink discord", "relink discord", "creator-link", "nouveau portefeuille", "changer de portefeuille", "changer mon portefeuille", "migrer le portefeuille", "migration de portefeuille", "ancien portefeuille", "déplacer mes nft", "nom discord", "nueva billetera", "nueva cartera", "cambiar de billetera", "cambiar de cartera", "migrar la billetera", "migración de billetera", "billetera antigua", "mover mis nft", "nombre de discord"],
     "terms": ["wallet migration profile Discord link unlink creator-link"],
     "files": ["README.md"]
   }

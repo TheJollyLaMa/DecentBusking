@@ -7,7 +7,15 @@ const textExtensions = new Set([
 ]);
 const stopWords = new Set(('a an the and or to of in on for with from is it its this that these those ' +
   'i me my we our you your how what which where when why can could would should do does did have ' +
-  'has be been are as at by about want know please tell some more there they them their not').split(' '));
+  'has be been are as at by about want know please tell some more there they them their not ' +
+  // French and Spanish function words (diacritics are folded before matching), so a question in either language
+  // is matched on its content words instead of on filler that happens to appear in code.
+  'je tu il elle nous vous ils elles le la les un une des du de au aux et ou mais pour avec sans sur dans que qui quoi est sont ' +
+  'suis comment pourquoi quand peux peut pouvez veux voudrais voulez ce cette ces mon ma mes ton ta tes son sa ses notre ' +
+  'votre pas ne bonjour merci qu ai ' +
+  'yo el ella nosotros ustedes los las una unos unas del al y pero para por con en sobre que quien es soy somos como porque cuando ' +
+  'puedo puede pueden quiero quisiera tus su sus nuestro hola gracias favor esta este estos estas muy tambien donde ' +
+  'cual cuales lo se necesito puedes ayudas').split(' '));
 
 export function sourceDisposition(file, mode = '100644') {
   if (!['100644', '100755'].includes(mode)) return 'non-regular Git entry';
@@ -65,7 +73,9 @@ export function chunkSource(file, text, commit) {
 }
 
 export function words(text) {
-  return text.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().match(/[a-z0-9]+/g) || [];
+  // Fold accents (é, ñ, ç ...) so "développeur" and "developpeur" meet in the same index term.
+  return text.normalize('NFD').replace(/\p{M}+/gu, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
+    .match(/[a-z0-9]+/g) || [];
 }
 
 export function matchTopics(message, history, topics) {

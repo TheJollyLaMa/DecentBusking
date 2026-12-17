@@ -6,6 +6,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chunkSource, createRetriever, sourceDisposition } from '../knowledge.mjs';
+import { conversationLanguage, detectLanguage, languageNote, unknownAnswer } from '../language.mjs';
 import { directory, readHandoff, isApproved, questionInstructions } from '../handoff.mjs';
 import { modelContext } from '../model.mjs';
 import { fitContext } from '../routing.mjs';
@@ -264,4 +265,42 @@ test('community routes, mission, evaluation and corpus all invalidate prior appr
     assert.equal(isApproved(readHandoff(dir), approval), false, file);
     writeFileSync(target, original);
   }
+});
+
+test('language detection picks French and Spanish from real questions and defaults to English for everything else', () => {
+  assert.equal(detectLanguage("Bonjour, j'aimerais proposer une idée pour la plateforme"), 'fr');
+  assert.equal(detectLanguage('Hola, ¿me ayudas a escribir mi idea para la plataforma?'), 'es');
+  for (const text of ['How do I file an issue on GitHub?', '0xD3244Ac3552e983bdf2b9DD5c0FE51410447b778', 'cafe acab face 0123',
+    "It's the dev's plan, don't you think?", 'ok', '', null]) assert.equal(detectLanguage(text), 'en', String(text));
+  const french = [{ role: 'user', content: "Bonjour, j'aimerais proposer une idée pour la plateforme" }];
+  assert.equal(conversationLanguage('ok', french), 'fr');
+  assert.equal(conversationLanguage('How do I file an issue on GitHub for this idea today?', french), 'en');
+  assert.equal(conversationLanguage('ok', []), 'en');
+  assert.match(languageNote('fr'), /French/);
+  assert.match(languageNote('es'), /Spanish/);
+  assert.equal(languageNote('en'), '');
+  assert.match(unknownAnswer('fr', false), /^Je ne connais pas/);
+  assert.match(unknownAnswer('es', true), /^Todavía no sé/);
+  assert.match(unknownAnswer('de', false), /^I don't know that one yet/);
+});
+
+test('French and Spanish questions retrieve the same English evidence as their English equivalents', () => {
+  const files = question => new Set(retrieve(question).map(source => source.file));
+  const english = files('How do I open an issue on GitHub to propose an idea?');
+  assert.ok(english.size > 0);
+  for (const question of ["Comment déposer une demande sur GitHub pour proposer une idée ?", 'Cómo abrir un issue en GitHub para proponer una idea?',
+    "J'aimerais du parrainage pour inviter des amis"]) {
+    assert.ok(files(question).size > 0, question);
+  }
+  assert.ok([...files('Comment déposer une demande sur GitHub pour proposer une idée ?')].some(file => english.has(file)));
+  const accented = files('Où est la page de parrainage ?'), plain = files('Ou est la page de parrainage ?');
+  assert.deepEqual([...accented].sort(), [...plain].sort());
+});
+
+test('the language guide is part of the reviewed pack and reaches only French and Spanish prompts', () => {
+  assert.match(pack.languages, /English version/);
+  const english = questionInstructions(pack, 'How do I file an issue on GitHub?', []);
+  assert.ok(!english.includes(pack.languages));
+  assert.ok(questionInstructions(pack, "Bonjour, j'aimerais proposer une idée pour la plateforme", []).includes(pack.languages));
+  assert.ok(questionInstructions(pack, 'Hola, ¿me ayudas a escribir mi idea para la plataforma?', []).includes(pack.languages));
 });
