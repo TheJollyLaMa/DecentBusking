@@ -1,9 +1,13 @@
 const address = value => typeof value === 'string' && /^0x[0-9a-f]{40}$/i.test(value) && !/^0x0{40}$/i.test(value)
   ? value.toLowerCase() : '';
 
-// Invitation only. Never resolve a steward signature, session wallet, private
-// review owner, spending record or payment destination through this function.
-export function invitationGrant(wallet, invitations, profileIdentity) {
+export const OPEN_ACCESS = 'open-window';
+
+// Invitation, or an explicit time-boxed open window. Never resolve a steward signature, session wallet,
+// private review owner, spending record or payment destination through this function.
+// An open window skips only the invitation: the profile identity checks still apply, so a wallet that was
+// migrated away from stays denied.
+export function invitationGrant(wallet, invitations, profileIdentity, { open = false } = {}) {
   const signer = address(wallet);
   if (!signer) return null;
   const profile = profileIdentity(signer);
@@ -13,7 +17,7 @@ export function invitationGrant(wallet, invitations, profileIdentity) {
     throw new Error('Unverified wallet identity');
   }
   if (address(profile.currentWallet) !== signer) return null;
-  return linked.find(account => invitations.has(account)) || null;
+  return linked.find(account => invitations.has(account)) || (open ? OPEN_ACCESS : null);
 }
 
 export function identityEndpoint(value) {

@@ -2,7 +2,7 @@
 // Local text only: no wallet, chat, logs, storage, model or posting credentials.
 export const ISSUE_DESTINATION = 'https://github.com/TheJollyLaMa/DecentBusking/issues/new';
 export const ISSUE_LIMITS = Object.freeze({ field: 1500, title: 120, body: 5000, url: 7500 });
-const CREDENTIAL = String.raw`\b[a-z0-9_-]{0,64}(?:authorization|bearer|password|passwd|secret|seed(?:\s+phrase)?|mnemonic|private[\s_-]*key|api[\s_-]*key|client[\s_-]*secret|(?:access|refresh|session)[\s_-]*(?:key|token)|token|credential|jwt)\b`;
+const CREDENTIAL = String.raw`\b[a-z0-9_-]{0,64}(?:authorization|bearer|password|passwd|secret|seed(?:\s+phrase)?|mnemonic|private[\s_-]*key|api[\s_-]*key|client[\s_-]*secret|(?:access|refresh|session)[\s_-]*(?:key|token)|token|credential|jwt|mot[\s_-]+de[\s_-]+passe|cl[eé]f?[\s_-]+(?:priv[eé]e|secr[eè]te|api)|phrase[\s_-]+(?:secr[eè]te|de[\s_-]+r[eé]cup[eé]ration)|jetons?|contrase(?:ñ|n)as?|clave[\s_-]+(?:privada|secreta|api)|frase[\s_-]+(?:semilla|secreta|de[\s_-]+recuperaci[oó]n)|semilla|credenciales?)\b`;
 const ADDRESS = /0x[a-f0-9]{40}\b|\b(?:bc1|tb1)[a-z0-9]{25,87}\b|\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b|[\p{L}\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b(?:[a-f0-9]{1,4}:){2,}[a-f0-9:]{1,4}\b|::[a-f0-9]{1,4}\b|\b\d{1,6}\s+(?:[\p{L}\d.'-]+\s+){0,5}(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|court|ct|boulevard|blvd)\b/giu;
 
 export function sanitizeIssueText(value, limit = ISSUE_LIMITS.field) {

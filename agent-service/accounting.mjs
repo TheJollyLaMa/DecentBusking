@@ -19,7 +19,9 @@ export function createAccounting(db, now = Date.now) {
       failed INTEGER NOT NULL, cancelled INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS shared_reviews (
       id TEXT PRIMARY KEY, wallet TEXT NOT NULL, created_at INTEGER NOT NULL,
-      expires_at INTEGER NOT NULL, exchange TEXT NOT NULL);`);
+      expires_at INTEGER NOT NULL, exchange TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS open_window_usage (
+      period TEXT NOT NULL, wallet TEXT NOT NULL, calls INTEGER NOT NULL, PRIMARY KEY (period, wallet));`);
   db.prepare(`INSERT OR IGNORE INTO accounting_meta
     SELECT 1, ?, calls FROM budget WHERE id=1`).run(new Date(now()).toISOString());
   const globalReserve = db.prepare('UPDATE budget SET calls=calls+1 WHERE id=1 AND calls < ? RETURNING calls');
@@ -28,6 +30,9 @@ export function createAccounting(db, now = Date.now) {
   const finish = db.prepare(`UPDATE wallet_usage SET input_tokens=input_tokens+?, output_tokens=output_tokens+?,
     usage_missing=usage_missing-?, failed=failed+?, cancelled=cancelled+? WHERE wallet=?`);
   const purge = () => db.prepare('DELETE FROM shared_reviews WHERE expires_at<=?').run(now());
+  const openWallet = db.prepare('SELECT calls FROM open_window_usage WHERE period=? AND wallet=?');
+  const openTotal = db.prepare('SELECT COALESCE(SUM(calls),0) AS calls FROM open_window_usage WHERE period=?');
+  const openBump = db.prepare(`INSERT INTO open_window_usage VALUES (?,?,1) ON CONFLICT(period,wallet) DO UPDATE SET calls=calls+1`);
   return {
     reserve(wallet, maxCalls) {
       const address = normalized(wallet);
@@ -41,6 +46,29 @@ export function createAccounting(db, now = Date.now) {
         db.exec('ROLLBACK');
         throw error;
       }
+    },
+    // Wallets admitted only by an open window draw on a separate, capped pool as well as the lifetime budget,
+    // so strangers cannot use up the allowance that invited visitors rely on. Counters belong to one window.
+    reserveOpen(wallet, maxCalls, { period, walletCalls, totalCalls }) {
+      const address = normalized(wallet);
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        let reason = (openWallet.get(period, address)?.calls || 0) >= walletCalls ? 'wallet'
+          : openTotal.get(period).calls >= totalCalls ? 'total' : null;
+        if (!reason) {
+          if (globalReserve.get(maxCalls)) { walletReserve.run(address); openBump.run(period, address); }
+          else reason = 'budget';
+        }
+        db.exec('COMMIT');
+        return reason ? { ok: false, reason } : { ok: true };
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+    openUsage(period) {
+      return { calls: openTotal.get(period).calls,
+        wallets: db.prepare('SELECT count(*) AS count FROM open_window_usage WHERE period=?').get(period).count };
     },
     finish(wallet, outcome, suppliedUsage) {
       const usage = validUsage(suppliedUsage);

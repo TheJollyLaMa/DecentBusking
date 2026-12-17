@@ -18,13 +18,31 @@ import { createAccounting, validUsage } from './accounting.mjs';
 import { createBilling } from './billing.mjs';
 import { fetchLiveMusicEvidence } from './live-music.mjs';
 import { fetchLiveOpportunities, opportunityIntent } from './live-opportunities.mjs';
-import { fetchProfileIdentity, identityEndpoint, invitationGrant } from './invitation-access.mjs';
+import { fetchProfileIdentity, identityEndpoint, invitationGrant, OPEN_ACCESS } from './invitation-access.mjs';
+import { conversationLanguage, unknownAnswer } from './language.mjs';
 
 const SESSION_MS = 15 * 60 * 1000;
 const NONCE_MS = 5 * 60 * 1000;
 const hash = value => createHash('sha256').update(value).digest('hex');
 const problem = (status, message) => Object.assign(new Error(message), { status });
 const token = () => randomBytes(32).toString('hex');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+// An optional, explicit end time for letting every Base wallet in. It can never be open-ended: a value more than
+// 45 days ahead is rejected as a typo, and a value in the past simply means the window is closed.
+function openAccessSettings(env) {
+  const raw = env.DBUSKER_OPEN_ACCESS_UNTIL || '';
+  const walletCalls = Number(env.DBUSKER_OPEN_WALLET_CALLS || 20);
+  const totalCalls = Number(env.DBUSKER_OPEN_TOTAL_CALLS || 300);
+  if (!Number.isSafeInteger(walletCalls) || walletCalls < 1 || walletCalls > 200) throw new Error('Invalid DBUSKER_OPEN_WALLET_CALLS');
+  if (!Number.isSafeInteger(totalCalls) || totalCalls < 1 || totalCalls > 10000) throw new Error('Invalid DBUSKER_OPEN_TOTAL_CALLS');
+  if (!raw) return { openUntil: 0, openWalletCalls: walletCalls, openTotalCalls: totalCalls };
+  const openUntil = Date.parse(raw);
+  if (!/(?:Z|[+-]\d\d:\d\d)$/.test(raw) || !Number.isFinite(openUntil) || openUntil > Date.now() + 45 * DAY_MS) {
+    throw new Error('DBUSKER_OPEN_ACCESS_UNTIL must be an ISO time with a zone, at most 45 days ahead');
+  }
+  return { openUntil, openWalletCalls: walletCalls, openTotalCalls: totalCalls };
+}
 
 export function loadSettings(env = process.env) {
   const site = new URL(env.DBUSKER_SITE_URL || 'http://localhost:8080');
@@ -35,6 +53,7 @@ export function loadSettings(env = process.env) {
   if (!Number.isSafeInteger(maxCalls) || maxCalls < 1 || maxCalls > 10000) throw new Error('Invalid DBUSKER_MAX_CALLS');
   const accessMode = env.DBUSKER_ACCESS_MODE || 'signed';
   if (!['signed', 'address-only'].includes(accessMode)) throw new Error('Invalid DBUSKER_ACCESS_MODE');
+  const openWindow = openAccessSettings(env);
   if (env.DBUSKER_MODEL) throw new Error('DBUSKER_MODEL has been replaced by reviewed handoff/routing.json; remove the environment override.');
   return {
     enabled: env.DBUSKER_ENABLED === 'true', siteUrl: site.href, origin: site.origin,
@@ -42,7 +61,7 @@ export function loadSettings(env = process.env) {
     accessFile: path.resolve(env.DBUSKER_ACCESS_FILE || path.join(directory, 'access.json')),
     approvalFile: path.resolve(env.DBUSKER_APPROVAL_FILE || path.join(directory, 'approval.json')),
     stateFile: path.resolve(env.DBUSKER_STATE_FILE || path.join(directory, 'state.sqlite')), maxCalls,
-    chainEnabled: env.DBUSKER_CHAIN_ENABLED === 'true', accessMode,
+    chainEnabled: env.DBUSKER_CHAIN_ENABLED === 'true', accessMode, ...openWindow,
     profileIdentityUrl: identityEndpoint(env.DBUSKER_PROFILE_IDENTITY_URL),
     billingKey: env.DBUSKER_BILLING_KEY || '', billingProject: env.DBUSKER_BILLING_PROJECT_ID || '',
     monthlyBudget: Number(env.DBUSKER_MONTHLY_BUDGET_USD || 0),
@@ -64,6 +83,12 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
     monthlyBudget: settings.monthlyBudget, now, fetchImpl: billingFetch });
   const challenges = new Map(), sessions = new Map(), rates = new Map(), active = new Map();
   let closed = false;
+  const openNow = () => settings.openUntil > now();
+  const openLimit = {
+    wallet: 'You have used your DBusker answers for this open period. Thanks for trying it!',
+    total: "This open period's shared DBusker allowance is used up. Please contact the steward.",
+    budget: 'The pilot usage budget is exhausted. Please contact the steward.',
+  };
   function access() {
     const value = JSON.parse(readFileSync(settings.accessFile, 'utf8'));
     if (typeof value.enabled !== 'boolean' || !Array.isArray(value.wallets) ||
@@ -94,7 +119,7 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
       : () => ({ originWallet: wallet, currentWallet: wallet, wallets: [wallet] }));
     const identity = await resolve(wallet);
     const live = access();
-    return live.enabled && invitationGrant(wallet, live.wallets, () => identity);
+    return live.enabled && invitationGrant(wallet, live.wallets, () => identity, { open: openNow() });
   }
   function credentialSession(request) {
     const credential = request.headers.authorization;
@@ -214,8 +239,9 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
         const { address, chainId } = await body(request);
         let wallet;
         try { wallet = getAddress(address); } catch { throw problem(400, 'Invalid wallet address.'); }
-        return send(200, { invited: chainId === 8453 && !!await grant(wallet.toLowerCase()),
-          accessMode: settings.accessMode });
+        const invited = chainId === 8453 && !!await grant(wallet.toLowerCase());
+        return send(200, { invited, accessMode: settings.accessMode,
+          ...(invited && openNow() ? { openUntil: new Date(settings.openUntil).toISOString() } : {}) });
       }
       if (request.url === '/challenge' && request.method === 'POST') {
         limit(`ip:${request.socket.remoteAddress}`, 15);
@@ -282,6 +308,7 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
         if (intent?.clarification) return send(200, { answer: intent.clarification, abstained: true, sources: [],
           handoffDigest: pack.digest, routing: { mode, task: 'sensitive', models: [], tiers: [], attempts: 0,
             review: 'insufficient_evidence', escalation: 'missing_evidence' } });
+        const language = conversationLanguage(message, session.messages);
         const sources = retrieve(message, session.messages);
         const needsMusic = matchTopics(message, session.messages, pack.topics)
           .some(({ topic }) => topic.id === 'music-catalog');
@@ -290,9 +317,7 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
         const messages = [...session.messages, { role: 'user', content: message.trim() }].slice(-7);
         let route = selectRoute(pack.routing, mode, message, session.task);
         if (!sources.length && !intent && !needsOpportunities) {
-          const answer = session.verified
-            ? "I don't know that one yet. I've noted the question for the steward. Meanwhile, try the public newcomer guide or ask the community."
-            : "I don't know that one yet. Try the public newcomer guide or ask the community.";
+          const answer = unknownAnswer(language, session.verified);
           session.messages = [...messages, { role: 'assistant', content: answer }].slice(-6);
           session.task = route.task;
           const result = { answer, abstained: true, sources: [], handoffDigest: pack.digest,
@@ -348,7 +373,11 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
               throw problem(413, 'Ask about earning opportunities separately from the transaction; the live evidence will not fit together.');
             }
             if (session.calls >= 20) throw problem(429, 'This session has reached its pilot provider-call limit.');
-            if (!accounting.reserve(session.wallet, settings.maxCalls)) throw problem(429, 'The pilot usage budget is exhausted. Please contact the steward.');
+            if (session.invitedBy === OPEN_ACCESS) {
+              const reserved = accounting.reserveOpen(session.wallet, settings.maxCalls, { period: new Date(settings.openUntil).toISOString(),
+                walletCalls: settings.openWalletCalls, totalCalls: settings.openTotalCalls });
+              if (!reserved.ok) throw problem(429, openLimit[reserved.reason]);
+            } else if (!accounting.reserve(session.wallet, settings.maxCalls)) throw problem(429, openLimit.budget);
             session.calls++;
             used.push(route);
             const started = performance.now();
@@ -423,7 +452,9 @@ export function createAgentServer(settings, { modelCall = askModel, chainRead = 
       try {
         ready();
         const session = sessions.get(key);
-        if (!session || !access().wallets.has(session.invitedBy)) throw problem(403, 'DBusker access has ended.');
+        if (!session || (session.invitedBy === OPEN_ACCESS ? !openNow() : !access().wallets.has(session.invitedBy))) {
+          throw problem(403, 'DBusker access has ended.');
+        }
       } catch {
         controller.abort(problem(403, 'DBusker access ended or the service was paused.'));
       }
@@ -441,7 +472,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const settings = loadSettings();
   const server = createAgentServer(settings);
   server.listen(Number(process.env.DBUSKER_PORT || 8788), process.env.DBUSKER_HOST || '127.0.0.1', () => {
-    console.log(`[dbusker] listening; live chat ${settings.enabled ? 'enabled subject to approval/access checks' : 'disabled'}`);
+    console.log(`[dbusker] listening; live chat ${settings.enabled ? 'enabled subject to approval/access checks' : 'disabled'}` +
+      (settings.openUntil > Date.now() ? `; open to every Base wallet until ${new Date(settings.openUntil).toISOString()}` : ''));
   });
   for (const event of ['SIGINT', 'SIGTERM']) process.on(event, () => server.close());
 }

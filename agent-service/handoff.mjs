@@ -5,13 +5,14 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { chunkSource, sourceDisposition, createRetriever, matchTopics } from './knowledge.mjs';
 import { modelContext } from './model.mjs';
+import { conversationLanguage, languageNote } from './language.mjs';
 import { validateRouting, fitContext } from './routing.mjs';
 
 export const directory = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(directory);
 
 export function readHandoff(base = directory) {
-  const files = ['voice.md', 'boundaries.md', 'participation.md', 'topics.json', 'evaluation.json', 'sources.json', 'routing.json', 'stewardship.md', 'welcome.md', 'chain.md', 'opportunities.md'];
+  const files = ['voice.md', 'boundaries.md', 'participation.md', 'topics.json', 'evaluation.json', 'sources.json', 'routing.json', 'stewardship.md', 'welcome.md', 'chain.md', 'opportunities.md', 'languages.md'];
   const contents = files.map(file => readFileSync(path.join(base, 'handoff', file), 'utf8'));
   const digest = createHash('sha256').update(JSON.stringify(contents)).digest('hex');
   const snapshot = JSON.parse(contents[5]);
@@ -38,7 +39,7 @@ export function readHandoff(base = directory) {
   return {
     digest, instructions: `${contents[0]}\n\n${contents[1]}\n\n${contents[2]}`,
     topics, evaluation: JSON.parse(contents[4]), routing: validateRouting(JSON.parse(contents[6])),
-    stewardship: contents[7], welcome: contents[8], chain: contents[9], opportunities: contents[10], ...snapshot,
+    stewardship: contents[7], welcome: contents[8], chain: contents[9], opportunities: contents[10], languages: contents[11], ...snapshot,
   };
 }
 
@@ -62,6 +63,9 @@ export function questionInstructions(pack, message, history = [], { opportunitie
   if (matches.some(({ topic }) => topic.id === 'wallet-change')) {
     guides.push('For wallet or Discord changes: Discord name/avatar is Profile → Edit profile → Discord; unlink, then relink from the wanted wallet with a fresh /creator-link code used only in Discord. A new wallet uses Profile → Edit profile → Changing wallets? → Migrate wallets. Both wallets sign; selected NFTs move in one MetaMask batch per collection, so compare destination, token IDs and quantities first. Profile, playlists, referrals, votes and claims follow automatically; no money is moved and amounts owed are claimed from the new wallet. ✓ Pending admin approval means the visitor is done and the admin finishes contract splits or registry entries. Never ask for keys, seed phrases or codes, and never promise to reroute an already-prepared payout; send blockers to the steward.');
   }
+  // Kept out of the always-on prompt so English questions keep their full evidence budget.
+  const language = conversationLanguage(message, history);
+  if (languageNote(language)) guides.push(pack.languages, languageNote(language));
   return [pack.instructions, ...guides].join('\n\n');
 }
 
