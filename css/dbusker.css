@@ -108,6 +108,10 @@ article.from-visitor { margin-left: 20px; background: #162a32; border-color: #4a
 article strong { display: block; color: var(--mint); font-size: 11px; margin-bottom: 5px; }
 article p { white-space: pre-wrap; overflow-wrap: anywhere; }
 article a { display: block; font-size: 11px; margin-top: 7px; }
+.project-recommendation { margin-top: 12px; padding: 10px 12px; border: 1px solid #5b8a7b; border-radius: 12px; background: #0b2427; }
+.project-recommendation a { display: inline-block; color: #b6f6dd; font-size: 12px; font-weight: 650; text-decoration: none; border-bottom: 1px solid #8decc5; }
+.project-recommendation a:hover, .project-recommendation a:focus-visible { color: #efffff; background: #8decc514; }
+.project-recommendation p { margin-top: 5px; color: #d3e6e2; font-size: 11px; }
 form { display: flex; flex: 1; flex-direction: column; gap: 8px; padding: 0; border: 0; background: transparent; }
 .has-messages form { flex: 0 0 auto; }
 form label { font-size: 11px; color: #c7e4ea; }

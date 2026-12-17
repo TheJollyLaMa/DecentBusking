@@ -1,5 +1,15 @@
 const DISMISSED = 'decentbusking:dbusker:dismissed:v1';
 
+const PROJECT_URLS = Object.freeze({
+  dmtv: 'https://a-decent-agency.github.io/DMTv/',
+  dvert: 'https://a-decent-agency.github.io/DVert/',
+  djuke: 'https://a-decent-agency.github.io/DecentJukebox/',
+  'decent-calendar': 'https://thejollylama.github.io/DecentCalendar/',
+  'dbusk-radio': 'https://a-decent-agency.github.io/DBuskRadio/',
+  'decent-canopy': 'https://thejollylama.github.io/DecentCanopy/',
+  'planning-office': 'https://a-decent-agency.github.io/',
+});
+
 const PATHS = [
   { title: 'Earn today or this week', label: 'Find an opportunity', note: 'Live funds, campaigns & shows.', icon: 'sun',
     question: 'Where can I earn a buck today or this week on DecentBusking? Check the live funds, running campaigns and scheduled events, and explain what I need to qualify.' },
@@ -40,6 +50,14 @@ export function validServiceUrl(value) {
       ['localhost', '127.0.0.1'].includes(url.hostname))) || url.username || url.password ||
       url.search || url.hash) throw new Error('DBusker requires an HTTPS service URL (HTTP only on localhost).');
   return url.href.replace(/\/$/, '');
+}
+
+export function projectRecommendationUrl(project) {
+  const url = new URL(project?.url);
+  if (PROJECT_URLS[project.id] !== url.href || url.protocol !== 'https:' || url.username || url.password) {
+    throw new Error('DBusker returned an unexpected project URL.');
+  }
+  return url.href;
 }
 
 export function companionBlocked(document) {
@@ -387,7 +405,7 @@ export function initDBusker({ document = globalThis.document, window = globalThi
     if (returnFocus?.isConnected && returnFocus !== document.body) returnFocus.focus();
     else launcher.focus();
   }
-  function append(role, text, sources = []) {
+  function append(role, text, sources = [], projectRecommendation = null) {
     const article = document.createElement('article');
     const label = document.createElement('strong');
     label.textContent = role;
@@ -417,6 +435,20 @@ export function initDBusker({ document = globalThis.document, window = globalThi
         link.textContent = item.label;
         article.append(link);
       }
+    }
+    if (projectRecommendation) {
+      const { label, reason } = projectRecommendation;
+      const card = document.createElement('aside');
+      card.className = 'project-recommendation';
+      const link = document.createElement('a');
+      link.href = projectRecommendationUrl(projectRecommendation);
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = label;
+      const why = document.createElement('p');
+      why.textContent = reason;
+      card.append(link, why);
+      article.append(card);
     }
     transcript.append(article);
     article.className = role === 'DBusker' ? 'from-dbusker' : 'from-visitor';
@@ -526,7 +558,7 @@ export function initDBusker({ document = globalThis.document, window = globalThi
     try {
       const answer = await request('/chat', { message, ...(accessMode === 'signed' ? { consent: true } : {}), mode: mode.value }, { signal: controller.signal });
       if (attempt !== generation) return;
-      append('DBusker', answer.answer, answer.sources);
+      append('DBusker', answer.answer, answer.sources, answer.projectRecommendation);
       if (answer.captured) {
         exchangeId = null;
         find('.review-status').textContent = "DBusker didn't know this one, so the question was saved for steward review. You can delete it below.";

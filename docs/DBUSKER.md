@@ -78,6 +78,10 @@ Edit these files together before the first live conversation:
   language, faithful translation of the English evidence, and how to help a visitor
   turn an idea into an English-plus-original issue draft. Loaded only when the
   visitor writes French or Spanish, so English prompts keep their evidence budget.
+- [Project pathways](../agent-service/handoff/project-pathways.json): a reviewed
+  map from conversation topics to verified Agency landing pages. DBusker may show
+  at most one relevant, localized project card per chat, only after a grounded
+  answer; it does not interrupt abstentions or repeat suggestions.
 
 Review process:
 
@@ -103,7 +107,7 @@ Review process:
    accessibility checks, data-policy review and a real operating-budget review.
    There is no auto-publish or automatic learning from visitor messages.
 
-Changing **any** of the eleven handoff files invalidates approval. A running
+Changing **any** handoff file invalidates approval. A running
 service detects edits and refuses new answers; restart with the newly approved
 pack. Approval is an operator workflow, not a cryptographic defense against a
 server administrator who can edit both the pack and its approval.

@@ -187,5 +187,20 @@
     "aliases": ["new wallet", "change wallet", "change wallets", "changing wallets", "change my wallet", "switch wallet", "switch wallets", "migrate wallet", "migrate wallets", "migrate my wallet", "wallet migration", "move my nfts", "old wallet", "discord name", "discord avatar", "unlink discord", "relink discord", "creator-link", "nouveau portefeuille", "changer de portefeuille", "changer mon portefeuille", "migrer le portefeuille", "migration de portefeuille", "ancien portefeuille", "déplacer mes nft", "nom discord", "nueva billetera", "nueva cartera", "cambiar de billetera", "cambiar de cartera", "migrar la billetera", "migración de billetera", "billetera antigua", "mover mis nft", "nombre de discord"],
     "terms": ["wallet migration profile Discord link unlink creator-link"],
     "files": ["README.md"]
+  },
+  {
+    "id": "watch-party",
+    "entryFiles": ["README.md", "js/watch-party-plan.mjs"],
+    "aliases": ["watch party", "watchparty", "watch a video together", "watch videos together", "music video party", "dmtv", "soirée vidéo", "regarder une vidéo ensemble", "fiesta para ver videos", "ver videos juntos"],
+    "terms": ["DMTv video watch party shared music videos radio"],
+    "files": ["README.md", "js/watch-party-plan.mjs", "js/watch-party.mjs", "js/watch-party-booking.mjs"]
+  },
+  {
+    "id": "agency-projects",
+    "entryFiles": ["README.md"],
+    "entryEvidence": { "README.md": "Drop a track. Join the loop." },
+    "aliases": ["other decent agency projects", "other agency projects", "other projects", "what else is being built", "what other projects", "projects across the agency", "decent agency sites", "autres projets de l'agence", "autres projets decent agency", "quels autres projets", "otros proyectos de la agencia", "otros proyectos decent agency", "qué otros proyectos"],
+    "terms": ["A Decent Agency public projects Planning Office ecosystem landing pages"],
+    "files": ["README.md", "docs/NEWCOMERS.md"]
   }
 ]
