@@ -10,7 +10,7 @@ import { findSiteIcon, imageLoads } from './site-favicon.mjs';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
 import { submitMediaForApproval } from './mint-submission.js?v=20261217-agency';
 import { describeAdSale, evenShares, normalizeAdSale } from './ad-sale.mjs?v=20261217-agency';
-import { adKitText, adSaleUrl, dreachAdvert, DREACH_BANNER_URL, DREACH_WIDGET_URL, mountDReachHost } from './ad-promote.mjs?v=20261220-campaign-ad';
+import { adKitText, adSaleUrl, dreachAdvert, DREACH_BANNER_URL, DREACH_WIDGET_URL, mountDReachHost, reloadDReach } from './ad-promote.mjs?v=20261221-outreach-reload';
 import { DEVERT_BROWSER_ABI, DEVERT_USDC_ABI, DEVERT_USDC_ADDRESS, purchaseDevertCampaign } from './devert-tab.mjs?v=20261107-review';
 
 const GATEWAY = 'https://gateway.pinata.cloud/ipfs/';
@@ -277,7 +277,9 @@ function studioDialog() {
         <div class="ads-dreach-panel" id="ads-dreach-panel" data-dreach-panel hidden>
           <p class="ads-how">① OutReach → Campaigns → New multi-project campaign: this ad opens the email. ② Pick your projects and contacts, then send. ${i('New project → From DecentCanopy fills a project in from its Canopy profile, art included. Sending one project only? Copy the opener below into its message. Your contacts and email stay in OutReach, on your side.')}</p>
           <textarea data-adkit rows="5" readonly aria-label="Ad opener for your outreach message"></textarea>
-          <button type="button" class="ads-btn ads-ghost" data-adkit-copy>📋 Copy the ad opener</button>
+          <div class="ads-row"><button type="button" class="ads-btn ads-ghost" data-adkit-copy>📋 Copy the ad opener</button>
+          <button type="button" class="ads-btn ads-ghost" data-dreach-reload>↻ Load the newest OutReach</button>
+          ${i('Brings OutReach updates in right here, without leaving the studio. You stay signed in, and your contacts, campaigns and recordings are kept.')}</div>
           <iframe data-dreach-frame title="Decent OutReach workspace" data-src="${DREACH_WIDGET_URL}" loading="lazy"></iframe>
         </div>
       </section>
@@ -1493,6 +1495,14 @@ export function mountAdStudio(button) {
       panel.hidden = !open;
       $('[data-dreach-toggle]').setAttribute('aria-expanded', String(open));
       if (open && !frame.hasAttribute('src')) { mountDReachHost(); offerAdvert(); frame.src = frame.dataset.src; }
+    });
+    $('[data-dreach-reload]').addEventListener('click', async () => {
+      const button = $('[data-dreach-reload]'), frame = $('[data-dreach-frame]'), idle = button.textContent;
+      button.disabled = true;
+      button.textContent = '⏳ Loading the newest OutReach…';
+      frame.addEventListener('load', () => { button.disabled = false; button.textContent = idle; }, { once: true });
+      try { mountDReachHost(); offerAdvert(); await reloadDReach(frame); }
+      catch (error) { button.disabled = false; button.textContent = idle; say(`OutReach could not reload: ${error.message}`); }
     });
     $('[data-adkit-copy]').addEventListener('click', async () => {
       try { await navigator.clipboard.writeText($('[data-adkit]').value); say('Ad opener copied. Paste it at the top of your OutReach message.'); }
