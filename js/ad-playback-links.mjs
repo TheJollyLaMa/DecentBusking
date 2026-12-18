@@ -70,6 +70,20 @@ export function renderAdPlaybackLinks(container, nft, config = {}) {
   container.hidden = false;
 }
 
+// The radio video is letterboxed (object-fit: contain), so the picture's corner is inside the element's box.
+function radioVideoCorner(doc) {
+  const stage = doc.getElementById('radio-video-stage');
+  const video = doc.getElementById('radio-video-player');
+  if (!stage || stage.hidden || !video) return null;
+  const box = video.getBoundingClientRect();
+  if (!box.width || !box.height) return null;
+  const scale = video.videoWidth && video.videoHeight
+    ? Math.min(box.width / video.videoWidth, box.height / video.videoHeight) : 0;
+  const width = scale ? video.videoWidth * scale : box.width;
+  const height = scale ? video.videoHeight * scale : box.height;
+  return { right: box.left + (box.width + width) / 2, bottom: box.top + (box.height + height) / 2 };
+}
+
 export function initRadioAdLinks({ document: doc = document, config = window.DecentConfig || {},
   fetchPage = async options => (await import('./nft-loader.js')).fetchNftCatalogPage(options) } = {}) {
   const container = doc.createElement('nav');
@@ -78,6 +92,21 @@ export function initRadioAdLinks({ document: doc = document, config = window.Dec
   container.setAttribute('aria-label', 'Current advert links');
   container.hidden = true;
   doc.body.append(container);
+  const view = doc.defaultView;
+  const place = () => {
+    const corner = !container.hidden && radioVideoCorner(doc);
+    container.classList.toggle('on-video', Boolean(corner));
+    const root = doc.documentElement;
+    container.style.right = corner ? `${Math.max(0, root.clientWidth - corner.right) + 10}px` : '';
+    container.style.bottom = corner ? `${Math.max(0, root.clientHeight - corner.bottom) + 10}px` : '';
+  };
+  const stage = doc.getElementById('radio-video-stage');
+  const video = doc.getElementById('radio-video-player');
+  const watcher = stage && view?.MutationObserver ? new view.MutationObserver(place) : null;
+  watcher?.observe(stage, { attributes: true, attributeFilter: ['hidden'] });
+  view?.addEventListener('resize', place);
+  video?.addEventListener('loadedmetadata', place);
+  video?.addEventListener('resize', place);
   let generation = 0, cachedAt = 0, cached = null;
   const catalog = () => {
     if (cached && Date.now() - cachedAt < 60000) return cached;
@@ -111,11 +140,13 @@ export function initRadioAdLinks({ document: doc = document, config = window.Dec
       const records = detail.nft ? [] : await catalog();
       if (current !== generation) return;
       renderAdPlaybackLinks(container, playingAdNft(detail, records), config);
+      place();
     } catch (error) {
       if (current !== generation) return;
       console.warn('[DVert] Playback links unavailable:', error.message);
       container.textContent = 'Ad links unavailable';
       container.hidden = false;
+      place();
     }
   }
   const playing = ({ detail }) => {
@@ -138,6 +169,10 @@ export function initRadioAdLinks({ document: doc = document, config = window.Dec
     stopped();
     doc.removeEventListener('dbusk-now-playing', playing);
     doc.removeEventListener('dbusk-now-playing-stopped', stopped);
+    watcher?.disconnect();
+    view?.removeEventListener('resize', place);
+    video?.removeEventListener('loadedmetadata', place);
+    video?.removeEventListener('resize', place);
     container.remove();
   };
 }

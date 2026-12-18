@@ -428,6 +428,11 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
     audio.id = 'audio-player';
     Object.defineProperty(audio, 'paused', { value: true, writable: true });
     document.body.append(audio);
+    const stage = document.createElement('section');
+    stage.id = 'radio-video-stage';
+    stage.hidden = true;
+    stage.innerHTML = '<video id="radio-video-player"></video>';
+    document.body.append(stage);
     const nft = { tokenId: 7, contractAddress: '0x1111111111111111111111111111111111111111', chainId: 8453,
       isDevertAd: true, videoUrl: 'ipfs://test-ad', adLinks };
     window.stopAdLinks = initRadioAdLinks({ config: { chainId: 8453 }, fetchPage: async () => ({ nfts: [nft], nextOffset: null }) });
@@ -448,6 +453,13 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
     assert.match(await buttons.nth(2).getAttribute('href'), /DecentMarket\/\?supporters=1&chainId=8453&nftContract=0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b&tokenId=79$/);
     assert.equal(await buttons.nth(2).getAttribute('aria-label'), 'Visit DecentCanopy Supporter #79');
   }
+  await page.evaluate(() => { document.getElementById('radio-video-stage').hidden = false; });
+  await page.waitForFunction(() => document.getElementById('radio-ad-links').classList.contains('on-video'));
+  const [links, picture] = await Promise.all(['#radio-ad-links', '#radio-video-player'].map(s => page.locator(s).boundingBox()));
+  const gaps = [picture.x + picture.width - (links.x + links.width), picture.y + picture.height - (links.y + links.height)];
+  assert.ok(gaps.every(gap => gap >= 0 && gap <= 20), `links sit in the video's lower-right corner (${gaps})`);
+  await page.evaluate(() => { document.getElementById('radio-video-stage').hidden = true; });
+  await page.waitForFunction(() => !document.getElementById('radio-ad-links').classList.contains('on-video'));
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.locator('#radio-ad-links').evaluate(el => el.getBoundingClientRect().right <= innerWidth), true);
   await audio.evaluate(el => { el.paused = true; el.dispatchEvent(new Event('pause')); });
