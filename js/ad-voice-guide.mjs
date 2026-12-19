@@ -22,6 +22,8 @@ export const VOICE_DELIVERIES = Object.freeze({
     direction: 'hushed, curious and playful; notice what is on screen and leave space for discovery' },
   calm: { label: 'Warm invitation', speed: 0.95, stability: 0.65, style: 0.15,
     direction: 'warm and welcoming, as if inviting one friend rather than selling to a crowd' },
+  warm: { label: 'Warm & unhurried', speed: 0.85, stability: 0.45, style: 0.3,
+    direction: 'relaxed, warm and unhurried, like a late-night story for one friend; let each sentence land before the next' },
   storyteller: { label: 'Intimate storyteller', speed: 0.9, stability: 0.6, style: 0.35,
     direction: 'conversational and intimate, with deliberate pauses and a gentle sense of wonder' },
   playful: { label: 'Playful discovery', speed: 1, stability: 0.5, style: 0.4,

@@ -30,9 +30,13 @@ const SONG_BED = 0.3;
 export const FINALE_SONG = 10;
 const HOOK_GAP = 0.4;
 const LOOP_SEAM = 1;
+/** A separated bed is a whole recording, so its loop uses a longer crossfade than a chosen song window. */
+const BED_SEAM = 2;
+/** Seconds before a kept original ends that the continuation's bed starts rising under its fade. */
+const BED_HANDOFF = 2;
 const ORIGINAL_BLEND = 0.06;
 /** Changes when the renderer's look or mix changes, so earlier cuts show as needing a re-render. */
-export const RENDER_STYLE = 4;
+export const RENDER_STYLE = 5;
 // The Canopy tutorial was captured with Playwright's action captions in its top band. Its local-demo label sits
 // in the bottom-left corner (about 1–29 % across, 94–98 % down) and stays fully opaque.
 const DEMO_CAPTION_BAND = 0.065;
@@ -43,12 +47,18 @@ const FFMPEG = () => process.env.FFMPEG_PATH || 'ffmpeg';
 export const CREDIT_FONT = fileURLToPath(new URL('./assets/poster-fonts/WorkSans.ttf', import.meta.url));
 const CREDIT_DISPLAY_FONT = fileURLToPath(new URL('./assets/poster-fonts/Shrikhand-Regular.ttf', import.meta.url));
 const CREDIT_VINE_FONT = fileURLToPath(new URL('./assets/poster-fonts/HennyPenny-Regular.ttf', import.meta.url));
-/** Credit lettering per style: the font, how far it sways (px at 720p) and whether the scene's own light fills the letters. */
+/**
+ * Credit lettering per style: the font, how far it sways (px at 720p) and whether the scene's own light fills the letters.
+ * Optional: `name`/`role`/`gap` sizes as a share of the height, `drift` (px of side-to-side wander), `hue` (seconds per
+ * colour cycle), `glow` (halo colour and strength instead of a dark outline), `split` (px of colour fringing) and `opacity`.
+ */
 const CREDIT_LOOKS = {
   readable: { font: CREDIT_FONT, sway: 0, lit: false, wide: 0.56 },
   flourish: { font: CREDIT_DISPLAY_FONT, sway: 3, lit: true, wide: 0.6 },
   wild: { font: CREDIT_VINE_FONT, sway: 5, lit: true, wide: 0.56 },
   untamed: { font: CREDIT_VINE_FONT, sway: 8, lit: true, wide: 0.56 },
+  cosmic: { font: CREDIT_VINE_FONT, sway: 6, lit: true, wide: 0.56, name: 0.05, role: 0.032, gap: 0.042, drift: 14, hue: 9,
+    glow: { color: '0x5b2bd6', strength: 0.5 }, split: 3, opacity: 0.85 },
 };
 const CREDIT_HOLD = { min: 2, max: 5 };
 const CREDIT_LOGOS = Object.fromEntries(['elevenlabs', 'runway'].map(name =>
@@ -378,9 +388,12 @@ export function buildAdRenderArgs({ plan, production, musicPath, atmosphere = nu
     video = `p${i}`;
   });
   const finish = [];
-  // Credits and tool logos wait for the finale so the opening artwork and its title stay clear.
-  const creditBeat = beats.find(b => b.music === 'finale') || beats[1] || beats[0];
-  const creditFrom = n(Math.min(creditBeat.start, Math.max(0, D - 10)));
+  // Credits and tool logos wait for the finale so the opening artwork and its title stay clear. A remix with no song
+  // finale keeps its original part clean and starts them on the first new beat.
+  const lastOwn = beats.findLastIndex(b => b.own);
+  const afterOwn = lastOwn >= 0 ? beats[lastOwn + 1] : null;
+  const creditBeat = beats.find(b => b.music === 'finale') || afterOwn || beats[1] || beats[0];
+  const creditFrom = n(Math.max(afterOwn?.start || 0, Math.min(creditBeat.start, Math.max(0, D - 10))));
   const fadeIn = `fade=t=in:st=${creditFrom}:d=1.5:alpha=1`;
   const shown = when(`gte(t,${creditFrom})`, notDemo);
   logos.forEach((logo, i) => {
@@ -409,28 +422,44 @@ export function buildAdRenderArgs({ plan, production, musicPath, atmosphere = nu
     const bandH = even(H * 0.3), bandY = even(H * 0.6);
     const fit = (text, size) => Math.round(Math.min(size, W * 0.9 / (Math.max(1, text.length) * look.wide)));
     const sway = look.sway ? `+${n(look.sway * H / 720)}*sin(2*PI*t/6)` : '';
+    const drift = look.drift ? `+${n(look.drift * H / 720)}*sin(2*PI*t/11)` : '';
     const letters = cards.flatMap(card => {
       const end = n(card.start + card.seconds);
       const fade = n(Math.min(0.6, card.seconds / 4));
-      const timing = `alpha='max(0,min(1,min((t-${card.start})/${fade},(${end}-t)/${fade})))':enable='between(t,${card.start},${end})'`;
-      const nameSize = fit(card.name, H * 0.08), roleSize = fit(card.role, H * 0.042);
+      const timing = `alpha='${look.opacity ? `${look.opacity}*` : ''}max(0,min(1,min((t-${card.start})/${fade},(${end}-t)/${fade})))':` +
+        `enable='between(t,${card.start},${end})'`;
+      const nameSize = fit(card.name, H * (look.name || 0.08)), roleSize = fit(card.role, H * (look.role || 0.042));
       const top = Math.round(bandH * 0.3) + (look.lit ? 0 : bandY);
       const line = (path, size, y) => `drawtext=fontfile=${filterPath(look.font)}:textfile=${filterPath(path)}:fontsize=${size}:fontcolor=white:expansion=none:` +
         (look.lit ? '' : `borderw=${Math.max(1, Math.round(H * 0.003))}:bordercolor=0x0b1a10@0.7:shadowcolor=0x000000@0.5:shadowx=1:shadowy=2:`) +
-        `x=(w-tw)/2:y='${y}-${n(H / 240)}*(t-${card.start})${sway}':${timing}`;
-      return [...(card.role ? [line(card.rolePath, roleSize, top)] : []), line(card.namePath, nameSize, top + Math.round(H * 0.058))];
+        `x='(w-tw)/2${drift}':y='${y}-${n(H / 240)}*(t-${card.start})${sway}':${timing}`;
+      return [...(card.role ? [line(card.rolePath, roleSize, top)] : []), line(card.namePath, nameSize, top + Math.round(H * (look.gap || 0.058)))];
     });
     if (look.lit) {
       // The letters are cut from the scene itself, brightened: they carry its colours and move with it. A soft dark
-      // halo of the same shape keeps them readable on any picture.
+      // halo of the same shape keeps them readable on any picture; a glow look trades that halo for coloured light.
       const during = `:enable='between(t,${cards[0].start},${n(cards.at(-1).start + cards.at(-1).seconds)})'`;
+      const halo = look.glow ? { color: look.glow.color, sigma: H / 60, level: `min(235,val*4)*${look.glow.strength}` }
+        : { color: '0x04140a', sigma: H / 80, level: 'min(235,val*4)' };
       graph.push(`[${video}]split[cmain][cband]`,
-        `[cband]crop=${W}:${bandH}:0:${bandY},gblur=sigma=${n(H / 180)},eq=saturation=1.6,lutyuv=y='185+val*0.27'[cfill]`,
+        `[cband]crop=${W}:${bandH}:0:${bandY},gblur=sigma=${n(H / 180)},eq=saturation=1.6,` +
+          `${look.hue ? `hue=H='2*PI*t/${look.hue}':s=1.5,` : ''}lutyuv=y='185+val*0.27'[cfill]`,
         `color=c=black:s=${W}x${bandH}:r=${FPS}:d=${D},format=gray,${letters.join(',')},split[cm1][cm2]`,
         '[cfill][cm1]alphamerge[clit]',
-        `[cm2]gblur=sigma=${n(H / 80)},lut=y='min(235,val*4)'[chm]`,
-        `color=c=0x04140a:s=${W}x${bandH}:r=${FPS}:d=${D},format=yuv420p[chc]`, '[chc][chm]alphamerge[chalo]',
-        `[cmain][chalo]overlay=0:${bandY}${during}[ch]`, `[ch][clit]overlay=0:${bandY}${during}[credited]`);
+        `[cm2]gblur=sigma=${n(halo.sigma)},lut=y='${halo.level}'[chm]`,
+        `color=c=${halo.color}:s=${W}x${bandH}:r=${FPS}:d=${D},format=yuv420p[chc]`, '[chc][chm]alphamerge[chalo]',
+        `[cmain][chalo]overlay=0:${bandY}${during}[ch]`);
+      let lit = 'ch';
+      if (look.split) {
+        // Faint magenta and cyan copies either side fringe the letters like light through a prism.
+        const shift = Math.max(1, Math.round(look.split * H / 720));
+        graph.push('[clit]split=3[clit0][cmag][ccyan]',
+          '[cmag]format=rgba,colorchannelmixer=rr=1:gg=0:bb=1:aa=0.45[cmagf]',
+          '[ccyan]format=rgba,colorchannelmixer=rr=0:gg=1:bb=1:aa=0.45[ccyanf]',
+          `[ch][cmagf]overlay=-${shift}:${bandY}${during}[chm1]`, `[chm1][ccyanf]overlay=${shift}:${bandY}${during}[chm2]`);
+        lit = 'chm2';
+      }
+      graph.push(`[${lit}][${look.split ? 'clit0' : 'clit'}]overlay=0:${bandY}${during}[credited]`);
       video = 'credited';
     } else finish.push(...letters);
   }
@@ -441,8 +470,8 @@ export function buildAdRenderArgs({ plan, production, musicPath, atmosphere = nu
   graph.push(`[${video}]${finish.join(',')}[v]`);
 
   const fmt = `aresample=${RATE},aformat=sample_fmts=fltp:channel_layouts=stereo`;
-  const birdStart = atmosphere ? 0 : production.birdStart ?? 0;
-  const birdEnd = atmosphere ? atmosphere.seconds : production.birdEnd ?? birdStart + 8;
+  const birdStart = atmosphere ? atmosphere.loop?.start ?? 0 : production.birdStart ?? 0;
+  const birdEnd = atmosphere ? atmosphere.loop?.end ?? atmosphere.seconds : production.birdEnd ?? birdStart + 8;
   const finale = beats.filter(b => !atmosphere && !b.own && b.music === 'finale');
   // A kept original brings its own atmosphere. Never layer a second copy of its bed or dialogue.
   const birdLevel = beat => beat.own ? 0 : atmosphere ? 1 : BIRD_LEVELS[beat.music];
@@ -450,15 +479,16 @@ export function buildAdRenderArgs({ plan, production, musicPath, atmosphere = nu
   for (let i = 1; i < beats.length; i++) {
     const before = beats[i - 1], next = beats[i];
     if (before.own && next.own) continue;
-    const start = next.own ? next.start - ORIGINAL_BLEND : next.start;
-    const end = next.own ? next.start : Math.min(next.start + (before.own ? ORIGINAL_BLEND : RAMP), next.start + next.seconds);
+    // Leaving an original, the bed rises under its closing fade so the continuation never opens on silence.
+    const start = next.own ? next.start - ORIGINAL_BLEND : before.own ? Math.max(before.start, next.start - BED_HANDOFF) : next.start;
+    const end = next.own || before.own ? next.start : Math.min(next.start + RAMP, next.start + next.seconds);
     birdPoints.push([start, birdLevel(before)], [end, birdLevel(next)]);
   }
   graph.push(`[0:a]${fmt},asplit=2[m1][m2]`);
   // The loop's tail crossfades into its own head, so each repeat flows on without a skip. Built from afade + amix
   // because acrossfade fed from one asplit outputs nothing on FFmpeg 7.
   const loopFrom = Math.round(birdStart * RATE), loopTo = Math.round(birdEnd * RATE), loopLength = loopTo - loopFrom;
-  const seam = Math.max(1, Math.round(Math.min(LOOP_SEAM, (birdEnd - birdStart) / 4) * RATE));
+  const seam = Math.max(1, Math.round(Math.min(atmosphere ? BED_SEAM : LOOP_SEAM, (birdEnd - birdStart) / 4) * RATE));
   graph.push(`[m1]atrim=start_sample=${loopFrom}:end_sample=${loopTo},asetpts=N/SR/TB,asplit=3[lm][lt][lh]`,
     `[lm]atrim=start_sample=${seam}:end_sample=${loopLength - seam},asetpts=N/SR/TB[lbody]`,
     `[lt]atrim=start_sample=${loopLength - seam},asetpts=N/SR/TB,afade=t=out:ns=${seam}:curve=qsin[lout]`,
@@ -522,21 +552,54 @@ export function buildAdRenderArgs({ plan, production, musicPath, atmosphere = nu
   return args;
 }
 
-function run(args, { timeoutMs = 20 * 60_000, spawnImpl = spawn } = {}) {
+function run(args, { timeoutMs = 20 * 60_000, spawnImpl = spawn, keep = false } = {}) {
   return new Promise((resolve, reject) => {
     // Low priority: the same instance streams the radio, which must not stutter while an ad renders.
     const child = process.platform === 'win32' ? spawnImpl(FFMPEG(), args) : spawnImpl('nice', ['-n', '15', FFMPEG(), ...args]);
     let stderr = '', stdout = 0;
+    const chunks = [];
     const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
     child.stderr?.on('data', chunk => { stderr = (stderr + chunk).slice(-2000); });
-    child.stdout?.on('data', chunk => { stdout += chunk.length; });
+    child.stdout?.on('data', chunk => { stdout += chunk.length; if (keep) chunks.push(chunk); });
     child.once('error', error => { clearTimeout(timer); reject(new Error(`ffmpeg unavailable (${error.code || error.message})`)); });
     child.once('close', code => {
       clearTimeout(timer);
-      if (code === 0) resolve(stdout);
+      if (code === 0) resolve(keep ? Buffer.concat(chunks) : stdout);
       else reject(new Error(`ffmpeg failed (${code}): ${stderr.trim().split('\n').pop() || 'no detail'}`));
     });
   });
+}
+
+/**
+ * The steady stretch of a bed, from its loudness in `step`-second windows (dB). A separated stem can open on a gap
+ * where speech was removed and close on a fade; looping those would drop to silence on every repeat. The loop keeps
+ * the span from the first to the last 2 seconds that stay within 12 dB of the median, or null when that is too short.
+ */
+export function steadySpan(levels, step = 0.5) {
+  const sorted = levels.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  const floor = sorted[Math.floor(sorted.length / 2)] - 12;
+  const hold = Math.max(1, Math.round(2 / step));
+  const steady = i => i >= 0 && i + hold <= levels.length && levels.slice(i, i + hold).every(level => level >= floor);
+  let first = 0, last = levels.length - hold;
+  while (first <= last && !steady(first)) first++;
+  while (last >= first && !steady(last)) last--;
+  if (first > last || (last + hold - first) * step < Math.max(4, levels.length * step / 2)) return null;
+  return { start: n(first * step), end: n((last + hold) * step) };
+}
+
+/** Loop points for a separated bed, measured from the file; null keeps the whole recording. */
+export async function bedLoop(path, options) {
+  const rate = 8000, step = 0.5, size = rate * step;
+  const pcm = await run(['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', path, '-map', '0:a:0', '-vn',
+    '-ac', '1', '-ar', String(rate), '-f', 's16le', 'pipe:1'], { timeoutMs: 120_000, ...options, keep: true });
+  const levels = [];
+  for (let at = 0; at + size * 2 <= pcm.length; at += size * 2) {
+    let sum = 0;
+    for (let i = 0; i < size; i++) sum += (pcm.readInt16LE(at + i * 2) / 32768) ** 2;
+    levels.push(10 * Math.log10(sum / size || 1e-12));
+  }
+  return steadySpan(levels, step);
 }
 
 /** Seconds of decoded audio in a local file. */
@@ -691,6 +754,8 @@ export async function renderAdVideo({ production, musicCid, atmosphere = null, b
     ? { path: await local(backdrop), seconds: backdrop.seconds, seeds: backdrop.seeds, joinAt: backdrop.joinAt,
       ...(startAt > 0 ? { from: n(startAt) } : {}) } : null;
   const musicPath = musicCid ? await cachedIpfs(musicCid, fetchImpl) : null;
+  const bed = atmosphere && !atmosphere.loop
+    ? { ...atmosphere, loop: await bedLoop(atmosphere.path, { spawnImpl }).catch(() => null) } : atmosphere;
   const work = join(tmpdir(), `dvert-${process.pid}-${Date.now()}`);
   await mkdir(work, { recursive: true });
   try {
@@ -706,7 +771,7 @@ export async function renderAdVideo({ production, musicCid, atmosphere = null, b
     const span = beat ? { start: beat.start - 1, seconds: beat.seconds + 2 } : window;
     const clamp = span && { start: n(Math.max(0, span.start)), seconds: n(Math.min(span.seconds, plan.D - Math.max(0, span.start))) };
     const framePath = !moving && plan.clips.some(c => c.scene.protectedDemo) && demoFrame ? await local(demoFrame) : null;
-    await run(buildAdRenderArgs({ plan, production, musicPath, atmosphere, voicePaths, scenePaths, framePath, credits, backdrop: moving,
+    await run(buildAdRenderArgs({ plan, production, musicPath, atmosphere: bed, voicePaths, scenePaths, framePath, credits, backdrop: moving,
       creditLogos: preview ? [] : creditLogos, out, stemOut: preview ? null : stemOut, size: preview ? PREVIEW_SIZE : FINAL_SIZE,
       window: clamp }), { spawnImpl });
     const { size } = await stat(out);

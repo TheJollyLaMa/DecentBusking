@@ -17,7 +17,7 @@ import { CANOPY_REFERRAL_GIFT } from '../js/canopy-referral-split.mjs';
 import { normalizeDraftArt, projectArtUrl } from '../js/project-art.mjs';
 import { DEVERT_MAX_AD_SECONDS } from '../js/devert-scheduler.mjs';
 import { audioSeconds, cachedIpfs, canBurnCredits, frameToJpeg, lastFrameToJpeg, probeMedia, remixAudio,
-  RENDER_STYLE, renderAdVideo, stillToJpeg, stitchMotion } from './ad-render.js';
+  RENDER_STYLE, renderAdVideo, stillToJpeg, stitchMotion, VOICE_LEAD } from './ad-render.js';
 import { DMTV, DMTV_DIRECTION, DMTV_ENDING, savedEnding, separatedStems, sourceForm, transcriptSegments } from './ad-remix.js';
 import { generateRunwayArt, generateRunwayVideo, readRunwayBalance, RUNWAY_CREDITS_PER_ART, RUNWAY_CREDITS_PER_MOTION_SECOND,
   RUNWAY_CREDITS_PER_VIDEO_SECOND, RUNWAY_MOTION_MODEL } from './community-poster.js';
@@ -181,6 +181,9 @@ export const spokenWords = line => (String(line || '').replace(PAUSE, ' ').match
 /** Comfortable word budget for a beat: the voice starts 0.6 s in and leaves 0.6 s before the next beat. */
 export const beatWordBudget = (seconds, speed = 1) => Math.max(0, Math.floor((seconds - 1.2) * 2.4 * speed));
 const pauseSeconds = line => [...String(line || '').matchAll(PAUSE)].reduce((sum, m) => sum + Math.min(3, Number(m[1])), 0);
+/** Seconds of bed after a remix continuation line before the next one begins, and after the last line before the end. */
+const REMIX_BREATH = 1.4;
+const REMIX_LINGER = 4;
 const toSpeech = line => String(line).replace(PAUSE, (_, s) => ` <break time="${Math.min(3, Number(s))}s" /> `).replace(/\s+/g, ' ').trim();
 
 export function defaultAdStudioDir(env = process.env) {
@@ -864,6 +867,12 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       if (base.projectArt) draft.projectArt = structuredClone(base.projectArt);
       draft.adLinks = structuredClone(base.adLinks || []);
     }
+    if (dmtv) {
+      // The DMTv ending is a slow, dreamlike journey: relaxed narration and credits that melt into it.
+      const { speed, stability, style } = VOICE_DELIVERIES.warm;
+      Object.assign(draft.production, { narrationStyle: 'warm', creditStyle: 'cosmic' });
+      Object.assign(draft.production.voice, { speed, stability, style });
+    }
     const ending = (dmtv ? DMTV_ENDING : [{ label: 'Continuation', seconds: Math.min(12, Math.floor(DEVERT_MAX_AD_SECONDS - seconds)),
       line: '', visual: 'Continue from the last frame of the original.' }]).map((beat, index) => {
       const existing = selected?.[index];
@@ -1201,6 +1210,12 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       await writeFile(join(dir, file), bytes);
       const seconds = await measure(join(dir, file)).catch(() => null);
       if (beat.take?.file) dropped.push(beat.take.file);
+      // A remix continuation follows its new reading: a breath between lines instead of minutes of quiet bed.
+      if (draft.remix && !beat.original?.original && seconds > 0) {
+        const after = beat === draft.beats.at(-1) ? REMIX_LINGER : REMIX_BREATH;
+        const room = DEVERT_MAX_AD_SECONDS - draft.beats.reduce((sum, b) => sum + (b === beat ? 0 : b.seconds), 0);
+        beat.seconds = Math.min(60, Math.floor(room * 10) / 10, Math.max(2, Math.round((seconds + VOICE_LEAD + after) * 10) / 10));
+      }
       beat.take = { file, voiceId: settings.voiceId, name: voice.name, characters: charactersUsed, seconds,
         ...(owner?.grant ? { grant: owner.grant } : {}),
         ...(clip ? { fromReading: true } : {}),

@@ -231,6 +231,8 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
   assert.equal(await page.locator('[data-ending]').inputValue(), blank.id);
   await page.locator('[data-remix-dmtv]').click();
   await page.locator('#ads-board [data-keep]').nth(4).waitFor();
+  assert.match(await page.locator('#ads-board [data-words]').first().innerText(), /^🔒 Original recording · [\d.]+ s$/,
+    'a kept original shows its recording, not a word budget it could overrun');
   const fitsMobile = async () => {
     await page.setViewportSize({ width: 360, height: 740 });
     const overflow = await page.locator('#ad-studio, [data-body], .ads-card:visible').evaluateAll(elements =>
