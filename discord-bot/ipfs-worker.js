@@ -1681,7 +1681,7 @@ export function createWorkerRequestHandler({
       }
       if (requestUrl.pathname.startsWith('/api/ad-studio')) {
         if (!adStudio) throw new Error('The DVert ad studio is not configured');
-        const readingMatch = /^\/api\/ad-studio\/reading\/([0-9a-f]{12})\/([0-9a-f]{6})\/(revoice-reading|lock-reading)\/([a-f0-9-]{36})$/.exec(requestUrl.pathname);
+        const readingMatch = /^\/api\/ad-studio\/reading\/([0-9a-f]{12})\/([0-9a-f]{6}|sample)\/(revoice-reading|lock-reading)\/([a-f0-9-]{36})$/.exec(requestUrl.pathname);
         if (request.method === 'POST' && readingMatch) {
           if (!corsOrigin) throw new Error('Origin is not allowed');
           const signedIn = await studioActor({ session: /^Bearer ([a-f0-9]{48})$/.exec(request.headers.authorization || '')?.[1] });
@@ -1694,8 +1694,15 @@ export function createWorkerRequestHandler({
         }
         if (request.method === 'GET' && requestUrl.pathname === '/api/ad-studio/access') {
           const wallet = String(requestUrl.searchParams.get('wallet') || '').toLowerCase();
-          const member = /^0x[0-9a-f]{40}$/.test(wallet) && (wallet === expectedOwner || await adStudioMember(wallet));
-          sendJson(response, 200, { member: !!member }, '*', 'no-store');
+          const fresh = requestUrl.searchParams.get('fresh') === '1';
+          let member;
+          try {
+            member = /^0x[0-9a-f]{40}$/.test(wallet) && (wallet === expectedOwner || await adStudioMember(wallet, { fresh, report: true }));
+          } catch (error) {
+            sendJson(response, 503, { error: error.message }, '*', 'no-store');
+            return;
+          }
+          sendJson(response, 200, { member: !!member, fresh }, '*', 'no-store');
           return;
         }
         const mediaMatch = requestUrl.pathname.match(/^\/api\/ad-studio\/(?:audio|media)\/([0-9a-f]{12}-[0-9a-f]{8}\.(?:mp3|png|jpg|mp4|m4a))$/);
@@ -1732,7 +1739,7 @@ export function createWorkerRequestHandler({
           const result = action === 'inbox' ? {} : action === 'voices' ? { voices: await adStudio.voices(actor) }
             : { draft: await adStudio.command({ action, id: body.id, voiceId: body.voiceId, sceneNote: body.sceneNote,
               beatId: body.beatId, template: body.template, requestId: body.requestId, mode: body.mode, file: body.file, seconds: body.seconds,
-              segment: body.segment,
+              segment: body.segment, remix: body.remix, design: body.design, permission: body.permission,
               draft: body.draft && typeof body.draft === 'object' ? body.draft : undefined }, actor) };
           sendJson(response, 200, { session, ...result, inbox: await adStudio.inbox(actor) }, corsOrigin);
           return;

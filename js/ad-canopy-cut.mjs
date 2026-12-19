@@ -16,10 +16,22 @@ export function demoBeats(draft) {
   return draft.beats.filter(b => ids.has(b.id) && b.line.trim());
 }
 
+export const keepsRecording = beat => !!beat.take && (beat.take.original || beat.keep === true ||
+  (beat.keep !== false && !!beat.take.uri && !beat.take.voiceId));
+
 export function needsLockedTake(beat, production, lockedId) {
   if (!beat.line.trim()) return false;
   const take = beat.take;
+  if (keepsRecording(beat)) return false;
   return !take?.file || take.voiceId !== lockedId || (!take.fromReading &&
     (take.settings?.speed !== production.voice.speed || take.settings?.stability !== production.voice.stability ||
     (take.settings?.style !== undefined && take.settings.style !== production.voice.style)));
+}
+
+export function firstVoiceSampleBeat(draft, production, lockedId) {
+  const previous = draft.beats.find(beat => beat.id === draft.canopySample?.beat && !keepsRecording(beat) &&
+    beat.take?.file && beat.take.file === draft.canopySample.file);
+  if (previous) return previous;
+  const pending = draft.beats.filter(beat => needsLockedTake(beat, production, lockedId));
+  return demoBeats(draft).find(beat => pending.includes(beat)) || pending[0] || null;
 }

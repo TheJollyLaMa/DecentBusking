@@ -1,31 +1,37 @@
 # DVert AI Ad Studio playbook
 
 Make a project's debut or announcement ad for DBusk radio and DMTv, then send it to the
-owner mint queue. This playbook is based on the first DecentCanopy ad. Use it for any
-project in the Decent pipeline, without needing a developer.
+owner mint queue. Start fresh like the DecentCanopy invitation, or [remix an existing ad](#remix-an-existing-ad).
 
-Open it from a wallet that holds a **DVert Supporter** (#73) or **DecentBusking Supporter**
-(#75) DNFT on Base, or from the owner wallet; withinthevacuum's wallet is also allowed. Press the 🎬 **Studio** button in
-the DVert header. Every step has an ⓘ for details and a how-to line in its card.
+## Getting in
 
-Supporter holders see only their own ads and voices, and narrate with a voice made from their own locked reading.
+Press **DVert → 🎬 Studio**. The owner, withinthevacuum and holders of either **DVert
+Supporter #73** or **DecentBusking Supporter #75** on Base can go straight in. Otherwise,
+check an existing pass or choose a card showing its live Base USDC price and stock. One
+press connects, checks membership, requests the exact approval if needed, buys one edition
+and rechecks access. Confirm transactions in your wallet. If a purchase is pending, use
+the BaseScan link and **Check my pass** instead of buying again.
+
+Supporter holders see their own ads and voices, including characters they design.
 Their paid AI steps (DBusker scripts, ElevenLabs voice, Runway scenes and moves) share a **$10 weekly budget per
 wallet**, shown in the cost line; once used, paid steps pause until the oldest spend is a week old, and saving and
-editing still work. A step that is already running finishes, so a week can end slightly over. The owner wallet has no
+editing still work. Provider costs are estimates, not invoices. The owner wallet has no
 cap and sees every ad (holder ads are marked 👤 with their wallet).
 
 ## The eight steps
 
-A step stays dimmed with 🔒 until the step before it is done. The banner above a locked
-step says what is missing and has a button that jumps to it. The step bar marks
-finished steps ✓ and glows on the next one.
+One step appears at a time. Use the roadmap, arrows or Playbook to jump. 🔒 shows what's
+missing and where to do it; ✓ marks completion and ! flags work that needs attention.
+Draft edits autosave after a short pause. Wait for **Saved ✓** before leaving the page.
+If the session expires, **Retry** signs back in. Background saves never open the wallet or
+upload selected files. The optional weekly brief sits with the other shortcuts.
 
 | # | Step | You do | Done when | Opens |
 |---|------|--------|-----------|-------|
 | 1 | 🎬 **Direct** | Title, director's prompt (story, feeling, order, call to action), optional target length (15–120 s), playback buttons (websites and tokens; add each collaborator's site with ＋ Website; the Studio finds and previews the site's own icon, and asks for one when the site has none — resubmitting before the owner mints updates them, after minting they are fixed) | Title and prompt are filled | People, Storyboard |
 | 2 | 🤝 **People, art & music** | ① Credit everyone who made something. ② Load the project's art and style. ③ Choose the song (optional: with none, the ad renders voice and scenes over silence). | Someone is credited | Voice; with lines, Preview |
-| 3 | 🎙️ **Voice** | Choose a cloned voice, or record one reading and lock it | A voice is chosen or locked | — |
-| 4 | 🗺️ **Storyboard** | ✨ Draft beats from the prompt, edit the lines, voice them | Every line has a take | Scenes, Preview |
+| 3 | 🎙️ **Voice** | Choose, record or design a voice; listen to one line | A voice is chosen or locked | — |
+| 4 | 🗺️ **Storyboard** | Draft beats, edit the lines, keep or replace recordings | Every line has a take | Scenes and Preview open as soon as there is a line |
 | 5 | 🎨 **Scenes & motion** | Put a picture or recording on each beat. Tick 🖥 on screen recordings. Optionally film a moving backdrop. | A scene or backdrop exists | — |
 | 6 | 🎞️ **Preview & render** | ① Hear one beat in the locked voice → ② voice the rest and render. Watch it, write notes, render again. | There is a current cut | Mint queue |
 | 7 | 🪙 **Mint queue** | Set the editions and sale, then submit the cut you like | The cut is waiting in the owner mint queue | Promote, once minted |
@@ -89,6 +95,8 @@ picker; use it only to replace the cover (a chosen file adds one upload signatur
 2. **Check**: untick anything you don't want. Choose who made unnamed images. A library holds up to 64
    images; a bigger brand folder (up to 500) still opens whole, starts unticked, and the counter
    shows how many of the 64 you have ticked.
+   If another draft has a pinned library, **Reuse a library from a past ad** loads that same
+   manifest and its pinned images without uploading them again.
 3. **③ 📌 Pin selected library**: pins the ticked images and a manifest. Only pinned
    images can be motion seeds, credited and minted. Pin before steps 4 and 5.
 4. **④ 🎨 Use this style**: copies the style guidance into *Look & feel*. Every painted
@@ -101,13 +109,56 @@ The library's manifest URI can be published in the ENS text record
 `eth.decentagency.assets` from Canopy. The Studio then finds the whole art set by name
 the next time.
 
+The song is optional. **✕ Clear song** removes its music credit only when that credit has no
+other files or uses in this ad. Contributor names are rendered as text; wallet-only identities
+show the shortened address and four breathing icons.
+
+## Remix an existing ad
+
+1. **🔁 Remix an ad** → choose a past cut, a minted ad or a video CID → **Transcribe & remix**.
+   This makes a new draft. ElevenLabs transcribes the source, times the speakers and separates
+   the background. Review speaker labels and credits; correcting a transcript doesn't rerecord it.
+2. For **DMTv #194**, choose your saved ending by title, draft suffix, take count and artwork
+   count, then press **❄ Prepare DMTv #194**. Look for **3/3 takes**. A fresh example has
+   sample lines, not your recordings. The preset keeps the voice-changed intro and recorded
+   reading, imports the selected ending and project library, and adds no song.
+3. Review **Storyboard**. Leave **🔒 Keep original** on recordings to preserve. Choose
+   **Re-voice** only on lines to replace. **＋** inserts a beat after the current one;
+   **Rewrite lines only** lets DBusker work on new lines without rewriting originals.
+   **Restyle picture** changes the scene, not its audio; **Original picture** restores the footage.
+4. If all lines have takes, go straight to **Scenes & motion**. **Morph the whole picture**
+   uses the opening and ending frames as anchors. **Keep footage** starts the new motion
+   at the original ending instead. **Extend background sound** loops the separated bed,
+   never the dialogue. If separation failed, **Separate background only** retries that
+   paid step without buying the transcript again. A selected song replaces the bed.
+5. Check the Runway estimate and press **🎬 Paint, film & render**. Studio paints missing
+   keyframes, films the moves, joins them and opens the cut. Review the audio transition,
+   motion and credits before submitting anything. Rendering does **not** mint or publish.
+
 ## Voice (steps 3–4) without reading every line
 
-1. On any storyboard beat, press 🎤 **Record a reading**, read the line, then stop and listen.
-2. Press **Lock my reading for this ad**. It makes an ElevenLabs voice from that recording.
-3. In step 6, **① Hear one beat in my locked voice** voices one beat and frames a preview.
-4. If you like it, **② Voice the rest & render the ad** voices every other line in the same
-   voice and renders the full cut. To change accent, record and lock a new reading.
+1. Credit the narrator in **People**. In **Voice**, choose **Narrated by** and a saved voice,
+   **Record a voice sample** before writing any lines, or **Design a character**. Listen
+   locally before locking your own reading. For design, choose age, tone, pace and mood,
+   listen to the three previews, name one and save it to the library.
+2. Keep originals and voice only new words, or choose **One voice throughout** to mark
+   originals for replacement. **Keep originals** brings the saved recordings back.
+3. **① Hear one beat** auditions the indicated line, with the original beside it when
+   available. With no line to voice, use **Hear a test line**. To keep your timing on
+   one line, use **Record a reading** on its beat and re-voice your performance.
+4. Voice the remaining lines in **Voice** or use **② Voice the rest & render the ad**
+   in step 6. Neither action purchases Runway motion. Locked originals are not re-voiced.
+
+**Voice from this ad** is separate from keeping an authentic recording. Matching a speaker
+for new words requires verified self-ownership or an admin-reviewed written grant from
+the speaker or rights holder, including scope, date and a public HTTPS or IPFS document.
+Do not link private material. Audition one beat first. Permission credits travel with the
+cut and mint metadata. A single-ad grant does not transfer to another ad. Without permission,
+keep the original reading and use your own voice or a distinct designed character for new words.
+
+Each line shows its live character count, estimated spoken seconds and word budget. **✂️ Split
+into beats** divides a multi-sentence line at sentence boundaries and sizes each new beat to the
+chosen pace. A beat with an existing take must have that take removed before splitting.
 
 ## Moving backdrop (step 5)
 
@@ -121,12 +172,14 @@ opening picture first and the finale picture last on the camera path. A still on
 whose image is on the path is replaced by the moving backdrop.
 
 1. Pin the images first (step 2).
+   A Runway-painted still can be 📌 pinned as a keyframe on its first selection; the scene keeps
+   its worker file for rendering and the pinned image is added to its contributor's sources.
 2. Click them in **📍 the order the camera should travel**. ↑ moves one earlier, ✕ removes it.
    Use 2–9 images.
 3. Set seconds per move (3–15) and an optional camera direction.
 4. The cost line shows what is new, at 9 credits per second per move. Changing the order only
    films new pairs; paid moves are kept.
-5. Press **🎬 Film the moves** and approve the credits. Each move is saved as soon as it is
+5. Press **🎬 Film the moves**. Each move is saved as soon as it is
    filmed. If it stops part-way, pressing it again carries on.
 6. Watch each move. **🔁 Film again** re-films just one move. The stitched backdrop appears below.
 7. Render (step 6) to see it in the ad.
@@ -148,11 +201,13 @@ The first time the Kling look is used, film two images and render before filming
 
 ## What it costs
 
-Costs are shown before anything paid runs. Nothing paid runs without your click and confirm.
+Paid actions start when pressed. Review the estimates and budget before starting.
 
 | Action | Provider | Cost |
 |--------|----------|------|
 | Draft beats, rewrite lines, weekly brief | DBusker (OpenAI) | < $0.01 each |
+| Prepare a remix | ElevenLabs | transcription + two-stem separation, based on source length |
+| Design a character | ElevenLabs | three voice previews |
 | Voice a line | ElevenLabs | characters of that line |
 | Paint a still | Runway | ~8 credits |
 | Animate a still | Runway | 5 credits per second |
@@ -164,6 +219,15 @@ Costs are shown before anything paid runs. Nothing paid runs without your click 
 When Runway stops at the reserve, nothing is charged and finished work is kept. The status line
 shows **➕ Top up Runway credits**, which opens the Runway developer portal (your organization →
 Billing). API credits are separate from Runway app credits. Then press the same button again.
+Studio saves Runway task IDs and progress as it paints or films. If the wait expires,
+resume the still in **Storyboard** or the video in **Scenes & motion**. This checks
+the same task without submitting a second generation. Continue the automatic pass to reuse
+finished work. Failed jobs are separate; replacements may spend more credits.
+**Paint missing scenes** checks the total estimate against the reserve, then paints eligible beats
+two at a time. Only saved images count as painted. Check flagged beats in **Storyboard**:
+**Resume Runway task** checks the existing job, while **Paint again** starts a new paid one.
+**Repaint this still** is available
+when a beat already has a still; it keeps the current image until the replacement finishes.
 
 ## Feature checklist
 

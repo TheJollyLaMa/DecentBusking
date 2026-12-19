@@ -197,29 +197,36 @@ export async function readRunwayUsage({ apiKey, startDate, beforeDate, fetchImpl
 }
 
 export async function generateRunwayArt({ apiKey, promptText, ratio = '1080:1440', fetchImpl = fetch, tags = [],
-  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeoutMs = 240_000, reserve = 150, onTask = () => {}, referenceImages = [] }) {
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeoutMs = 240_000, reserve = 150, onTask = () => {},
+  onProgress = () => {}, resumeTaskId = '', balanceBefore: savedBalance = null, referenceImages = [] }) {
   const headers = { authorization: `Bearer ${apiKey}`, 'x-runway-version': RUNWAY_VERSION, 'content-type': 'application/json' };
   const startHeaders = tags.length ? { ...headers, 'x-runway-tags': tags.join(',') } : headers;
-  const balance = await readRunwayBalance({ apiKey, fetchImpl });
-  if (balance < reserve + RUNWAY_CREDITS_PER_ART) throw new Error(`Runway credits (${balance}) are at the ${reserve}-credit reserve`);
-  const start = await fetchImpl(`${RUNWAY_API}/text_to_image`, { method: 'POST', headers: startHeaders, signal: AbortSignal.timeout(30_000),
-    body: JSON.stringify({ model: 'gen4_image', promptText, ratio, ...(referenceImages.length ? { referenceImages } : {}) }) });
-  if (!start.ok) throw new Error(`Runway rejected the poster art (${start.status}): ${clean(await start.text(), 200)}`);
-  const { id } = await start.json();
-  if (!id) throw new Error('Runway did not return a task id');
-  onTask(id);
+  let balance = Number.isFinite(savedBalance) ? savedBalance : null;
+  let id = resumeTaskId;
+  if (!id) {
+    balance = await readRunwayBalance({ apiKey, fetchImpl });
+    if (balance < reserve + RUNWAY_CREDITS_PER_ART) throw new Error(`Runway credits (${balance}) are at the ${reserve}-credit reserve`);
+    const start = await fetchImpl(`${RUNWAY_API}/text_to_image`, { method: 'POST', headers: startHeaders, signal: AbortSignal.timeout(30_000),
+      body: JSON.stringify({ model: 'gen4_image', promptText, ratio, ...(referenceImages.length ? { referenceImages } : {}) }) });
+    if (!start.ok) throw new Error(`Runway rejected the poster art (${start.status}): ${clean(await start.text(), 200)}`);
+    ({ id } = await start.json());
+    if (!id) throw new Error('Runway did not return a task id');
+    await onTask({ taskId: id, balanceBefore: balance });
+  }
+  if (!id) throw new Error('Runway task id is required to resume art generation');
   for (const deadline = Date.now() + timeoutMs; Date.now() < deadline;) {
     await sleep(4000);
     const poll = await fetchImpl(`${RUNWAY_API}/tasks/${encodeURIComponent(id)}`, { headers, signal: AbortSignal.timeout(20_000) });
     if (!poll.ok) continue;
     const task = await poll.json();
+    await onProgress({ taskId: id, status: task.status, progress: Number(task.progress) || 0 });
     if (task.status === 'SUCCEEDED') {
       const image = await fetchImpl(task.output?.[0], { signal: AbortSignal.timeout(60_000) });
       if (!image.ok) throw new Error('Runway art download failed');
       const bytes = Buffer.from(await image.arrayBuffer());
       const balanceAfter = await readRunwayBalance({ apiKey, fetchImpl }).catch(() => null);
       return { taskId: id, balanceBefore: balance, balanceAfter, bytes, type: image.headers.get('content-type') || 'image/png',
-        creditsSpent: balanceAfter == null ? RUNWAY_CREDITS_PER_ART : Math.max(0, balance - balanceAfter) };
+        creditsSpent: balanceAfter == null || balance == null ? RUNWAY_CREDITS_PER_ART : Math.max(0, balance - balanceAfter) };
     }
     if (['FAILED', 'CANCELLED'].includes(task.status)) throw new Error(`Runway task ${task.status}: ${clean(task.failure, 160)}`);
   }
@@ -233,33 +240,39 @@ export const RUNWAY_MOTION_MODEL = 'kling3.0_standard';
 export const RUNWAY_CREDITS_PER_MOTION_SECOND = 9;
 
 export async function generateRunwayVideo({ apiKey, promptImage, lastImage = '', promptText, seconds = 5, fetchImpl = fetch, tags = [],
-  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeoutMs = 480_000, reserve = 150 }) {
-  const duration = lastImage ? Math.min(15, Math.max(3, Math.round(seconds))) : Math.min(10, Math.max(2, Math.round(seconds)));
-  const rate = lastImage ? RUNWAY_CREDITS_PER_MOTION_SECOND : RUNWAY_CREDITS_PER_VIDEO_SECOND;
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeoutMs = 480_000, reserve = 150,
+  onTask = () => {}, onProgress = () => {}, resumeTaskId = '', resumeMotion = false }) {
+  const motion = !!lastImage || (resumeTaskId && resumeMotion);
+  const duration = motion ? Math.min(15, Math.max(3, Math.round(seconds))) : Math.min(10, Math.max(2, Math.round(seconds)));
+  const rate = motion ? RUNWAY_CREDITS_PER_MOTION_SECOND : RUNWAY_CREDITS_PER_VIDEO_SECOND;
   const headers = { authorization: `Bearer ${apiKey}`, 'x-runway-version': RUNWAY_VERSION, 'content-type': 'application/json' };
-  const balance = await readRunwayBalance({ apiKey, fetchImpl });
-  if (balance < reserve + duration * rate) throw new Error(`Runway credits (${balance}) would dip under the ${reserve}-credit reserve`);
-  const request = lastImage
-    ? { model: RUNWAY_MOTION_MODEL, promptImage: [{ uri: promptImage, position: 'first' }, { uri: lastImage, position: 'last' }],
-      promptText: clean(promptText, 1000), ratio: '1280:720', duration, audio: false }
-    : { model: 'gen4_turbo', promptImage, promptText: clean(promptText, 1000), ratio: '1280:720', duration };
-  const start = await fetchImpl(`${RUNWAY_API}/image_to_video`, { method: 'POST', signal: AbortSignal.timeout(60_000),
-    headers: tags.length ? { ...headers, 'x-runway-tags': tags.join(',') } : headers, body: JSON.stringify(request) });
-  if (!start.ok) throw new Error(`Runway rejected the animation (${start.status}): ${clean(await start.text(), 200)}`);
-  const { id } = await start.json();
-  if (!id) throw new Error('Runway did not return a task id');
+  let id = resumeTaskId;
+  if (!id) {
+    const balance = await readRunwayBalance({ apiKey, fetchImpl });
+    if (balance < reserve + duration * rate) throw new Error(`Runway credits (${balance}) would dip under the ${reserve}-credit reserve`);
+    const request = lastImage
+      ? { model: RUNWAY_MOTION_MODEL, promptImage: [{ uri: promptImage, position: 'first' }, { uri: lastImage, position: 'last' }],
+        promptText: clean(promptText, 1000), ratio: '1280:720', duration, audio: false }
+      : { model: 'gen4_turbo', promptImage, promptText: clean(promptText, 1000), ratio: '1280:720', duration };
+    const start = await fetchImpl(`${RUNWAY_API}/image_to_video`, { method: 'POST', signal: AbortSignal.timeout(60_000),
+      headers: tags.length ? { ...headers, 'x-runway-tags': tags.join(',') } : headers, body: JSON.stringify(request) });
+    if (!start.ok) throw new Error(`Runway rejected the animation (${start.status}): ${clean(await start.text(), 200)}`);
+    ({ id } = await start.json());
+    if (!id) throw new Error('Runway did not return a task id');
+    await onTask({ taskId: id });
+  }
   for (const deadline = Date.now() + timeoutMs; Date.now() < deadline;) {
     await sleep(5000);
     const poll = await fetchImpl(`${RUNWAY_API}/tasks/${encodeURIComponent(id)}`, { headers, signal: AbortSignal.timeout(20_000) });
     if (!poll.ok) continue;
     const task = await poll.json();
+    await onProgress({ taskId: id, status: task.status, progress: Number(task.progress) || 0 });
     if (task.status === 'SUCCEEDED') {
+      if (!task.output?.[0]) throw new Error(`Runway task ${id} has no downloadable video yet`);
       const video = await fetchImpl(task.output?.[0], { signal: AbortSignal.timeout(120_000) });
       if (!video.ok) throw new Error('Runway video download failed');
       const bytes = Buffer.from(await video.arrayBuffer());
-      const balanceAfter = await readRunwayBalance({ apiKey, fetchImpl }).catch(() => null);
-      return { taskId: id, bytes, seconds: duration,
-        creditsSpent: balanceAfter == null ? duration * rate : Math.max(0, balance - balanceAfter) };
+      return { taskId: id, bytes, seconds: duration, creditsSpent: duration * rate };
     }
     if (['FAILED', 'CANCELLED'].includes(task.status)) throw new Error(`Runway task ${task.status}: ${clean(task.failure, 160)}`);
   }

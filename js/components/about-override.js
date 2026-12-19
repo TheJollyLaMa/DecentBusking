@@ -97,6 +97,7 @@ export async function loadVerifiedSupporterListing(listingId) {
       && l.tokenId === BigInt(config.tokenId) && l.priceETH === 0n
       && l.priceToken.toLowerCase() === _USDC_ADDRESS.toLowerCase()
       && l.priceAmount === BigInt(config.expectedPriceAmount);
+    if (matches && l.available === 0n) return { ok: false, message: 'Sold out' };
     if (!matches || !l.active || l.available < 1n) {
       return { ok: false, message: 'The configured Base Supporter listing is unavailable or its terms changed.' };
     }
@@ -109,10 +110,10 @@ export async function loadVerifiedSupporterListing(listingId) {
 }
 
 // Runs the reviewed USDC approve-then-purchase flow outside the About modal.
-export function buySupporterListing(listingId, price, btn, statusEl) {
+export function buySupporterListing(listingId, price, btn, statusEl, checkout) {
   const terms = supporterListingTerms(listingId);
   if (!terms) throw new Error('This Supporter listing is not in the reviewed config.');
-  return DecentBuskingAboutModal.prototype._handleBuy.call(DecentBuskingAboutModal.prototype, listingId, price, btn, statusEl, terms);
+  return DecentBuskingAboutModal.prototype._handleBuy.call(DecentBuskingAboutModal.prototype, listingId, price, btn, statusEl, terms, checkout);
 }
 
 class DecentBuskingAboutModal extends HTMLElement {
@@ -174,7 +175,7 @@ class DecentBuskingAboutModal extends HTMLElement {
     }
   }
 
-  async _handleBuy(listingId, price, btn, statusEl, terms = window.DecentConfig.supporterDnft) {
+  async _handleBuy(listingId, price, btn, statusEl, terms = window.DecentConfig.supporterDnft, checkout) {
     const setStatus = (msg, color = '#aaa') => {
       statusEl.style.color = color;
       statusEl.textContent = msg;
@@ -190,18 +191,24 @@ class DecentBuskingAboutModal extends HTMLElement {
       btn.disabled = true;
       btn.textContent = '⏳ Connecting wallet…';
 
-      const wallet = window.DecentHead?.getWallet?.();
+      const wallet = checkout?.raw ? null : window.DecentHead?.getWallet?.();
       let address;
-      if (wallet && !wallet.snapshot().connected) await wallet.connect();
+      if (wallet && !wallet.snapshot().connected) {
+        if (checkout) throw new Error('Reconnect your wallet before buying a Studio pass.');
+        await wallet.connect();
+      }
       const raw = wallet ? wallet.rawProvider : window._wallet?.rawProvider || window.ethereum;
       if (!raw) throw new Error('No wallet provider found. Connect a wallet and try again.');
       if (wallet) {
         address = wallet.snapshot().address;
       } else {
-        const accounts = await raw.request({ method: 'eth_requestAccounts' });
+        const accounts = await raw.request({ method: checkout ? 'eth_accounts' : 'eth_requestAccounts' });
         address = accounts?.[0];
       }
       if (!address) throw new Error('No wallet account is available.');
+      if (checkout && (address.toLowerCase() !== checkout.address || checkout.raw && raw !== checkout.raw)) {
+        throw new Error('The wallet changed. No purchase started.');
+      }
       const generation = wallet?.generation;
       if (BigInt(await raw.request({ method: 'eth_chainId' })) !== _BASE_CHAIN_ID) {
         setStatus('⏳ Switching to Base…');
@@ -232,7 +239,9 @@ class DecentBuskingAboutModal extends HTMLElement {
       const assertWallet = async expectedAddress => {
         const current = wallet?.snapshot();
         const accounts = await raw.request({ method: 'eth_accounts' });
-        if ((wallet && (wallet.rawProvider !== raw || wallet.generation !== generation
+        if ((checkout && (window._wallet?.address?.toLowerCase() !== checkout.address || expectedAddress.toLowerCase() !== checkout.address ||
+            checkout.raw && window._wallet?.rawProvider !== checkout.raw)) ||
+          (wallet && (wallet.rawProvider !== raw || wallet.generation !== generation
             || current.address?.toLowerCase() !== expectedAddress.toLowerCase()))
           || accounts?.[0]?.toLowerCase() !== expectedAddress.toLowerCase()
           || BigInt(await raw.request({ method: 'eth_chainId' })) !== _BASE_CHAIN_ID) {
@@ -241,8 +250,8 @@ class DecentBuskingAboutModal extends HTMLElement {
       };
       await assertWallet(address);
       const provider = new ethers.BrowserProvider(raw, 'any');
-      await this._doPurchase(provider, ethers, listingId, price, btn, setStatus, {
-        assertWallet,
+      return await this._doPurchase(provider, ethers, listingId, price, btn, setStatus, {
+        assertWallet, submitted: checkout?.submitted,
       }, terms);
     } catch (err) {
       const submissionUncertain = err?.purchaseSubmitted === true;
@@ -256,6 +265,7 @@ class DecentBuskingAboutModal extends HTMLElement {
       } else {
         setStatus(`⚠ ${err.reason || err.message || 'Unknown error'}`, '#ff4444');
       }
+      return { confirmed: false, uncertain: submissionUncertain };
     }
   }
 
@@ -339,16 +349,17 @@ class DecentBuskingAboutModal extends HTMLElement {
     setStatus('⏳ Confirm purchase in wallet…');
     btn.textContent = '⏳ Purchasing…';
     const purchaseTx = await escrow.purchaseWithToken(listingId, 1);
-
-    setStatus('⏳ Waiting for purchase confirmation…');
     let receipt;
     try {
+      session.submitted?.(purchaseTx.hash);
+      setStatus('⏳ Waiting for purchase confirmation…');
       receipt = await purchaseTx.wait();
     } catch (error) {
-      error.purchaseSubmitted = true;
+      error.purchaseSubmitted = error.receipt?.status !== 0;
       throw error;
     }
-    if (receipt?.status !== 1) throw new Error('Supporter DNFT purchase did not confirm');
+    if (receipt?.status !== 1) throw Object.assign(new Error('Supporter DNFT purchase did not confirm'),
+      { purchaseSubmitted: receipt?.status !== 0 });
     const iface = escrow.interface;
     const purchaseEvent = receipt.logs.some(log => {
       if (log.address.toLowerCase() !== _ESCROW_ADDRESS.toLowerCase()) return false;
@@ -383,7 +394,8 @@ class DecentBuskingAboutModal extends HTMLElement {
       '#00e5ff'
     );
 
-    this._loadDecentBuskingListings();
+    if (this instanceof DecentBuskingAboutModal) this._loadDecentBuskingListings();
+    return { confirmed: true, buyer, hash: receipt.hash || purchaseTx.hash };
   }
 
   // ── PayPal purchase flow ──────────────────────────────────────────────────

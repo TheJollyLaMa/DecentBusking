@@ -1,6 +1,22 @@
 export const MAX_READING_BYTES = 4 * 1024 * 1024;
 export const MAX_READING_SECONDS = 120;
 
+// Only these character traits go to Voice Design, never names, a script, or reference recordings.
+export const CHARACTER_TRAITS = {
+  age: ['mature adult', 'young adult', 'middle-aged adult', 'older adult'],
+  tone: ['warm and resonant', 'bright and airy', 'low and gravelly', 'clear and crisp', 'soft and intimate'],
+  pace: ['unhurried with thoughtful pauses', 'steady and precise', 'lively and quick', 'slow and dreamlike'],
+  mood: ['curious and playful', 'reflective and mysterious', 'calm and reassuring', 'joyful and amused', 'bold and dramatic'],
+};
+
+export function characterDescription(traits) {
+  if (!traits || Object.keys(traits).length !== Object.keys(CHARACTER_TRAITS).length ||
+      Object.entries(CHARACTER_TRAITS).some(([key, options]) => !options.includes(traits[key]))) {
+    throw new Error('Choose age, tone, pace and mood for an original character, not the name or likeness of a real person.');
+  }
+  return `An original ${traits.age} storyteller. ${traits.tone} voice, ${traits.pace}, ${traits.mood}. Clear studio sound.`;
+}
+
 export const VOICE_DELIVERIES = Object.freeze({
   documentary: { label: 'Observant documentary', speed: 0.9, stability: 0.7, style: 0.25,
     direction: 'hushed, curious and playful; notice what is on screen and leave space for discovery' },
