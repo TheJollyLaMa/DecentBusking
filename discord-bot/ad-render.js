@@ -259,7 +259,10 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
   const { D, beats, clips, posters, voices } = plan;
   const { width: W, height: H } = size;
   const preview = size.width < FINAL_SIZE.width;
-  const args = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', musicPath];
+  // No song: a silent bed of the same shape keeps the bird loop, finale and ducking graph unchanged.
+  const silence = n(D + (production.birdEnd ?? (production.birdStart ?? 0) + 8) + Math.max(0, production.finaleStart ?? 0) + 10);
+  const args = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
+    ...(musicPath ? ['-i', musicPath] : ['-f', 'lavfi', '-t', String(silence), '-i', `anullsrc=r=${RATE}:cl=stereo`])];
   for (const voice of voices) args.push('-i', voicePaths[voice.beat]);
   const firstClip = 1 + voices.length;
   const starts = clips.map((_, i) => n(clips.slice(0, i).reduce((sum, c) => sum + c.seconds, 0)));
@@ -593,7 +596,7 @@ export async function renderAdVideo({ production, musicCid, beats, scenes, fallb
   }
   const moving = backdrop && (plan.clips.some(c => c.scene.kind === 'backdrop' || c.scene.protectedDemo || c.scene.vision))
     ? { path: await local(backdrop), seconds: backdrop.seconds, seeds: backdrop.seeds } : null;
-  const musicPath = await cachedIpfs(musicCid, fetchImpl);
+  const musicPath = musicCid ? await cachedIpfs(musicCid, fetchImpl) : null;
   const work = join(tmpdir(), `dvert-${process.pid}-${Date.now()}`);
   await mkdir(work, { recursive: true });
   try {
