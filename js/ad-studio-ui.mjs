@@ -4,7 +4,7 @@ import { VOICE_DELIVERIES, VOICE_READING } from './ad-voice-guide.mjs';
 import { openReadingRecorder } from './ad-reading-recorder.mjs';
 import { CANOPY_DEMO, CANOPY_FOREST, demoBeats, needsLockedTake } from './ad-canopy-cut.mjs?v=20261216-makers';
 import { loadAdArtLibrary, matchAdArt } from './ad-art-library.mjs';
-import { mountProjectArt, pinProjectImage } from './ad-project-art-ui.mjs?v=20261216-makers';
+import { mountProjectArt, pinProjectImage } from './ad-project-art-ui.mjs?v=20261218-art-select';
 import { MAX_AD_LINKS, normalizeAdLinks } from './ad-links.mjs';
 import { findSiteIcon, imageLoads } from './site-favicon.mjs';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
