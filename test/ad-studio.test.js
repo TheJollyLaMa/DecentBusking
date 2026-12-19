@@ -398,6 +398,11 @@ test('the timeline stretches beats to their takes, continues recordings and plac
     'each credit is its own card from the finale on, so the opening title stays clear and no line is cut off');
   assert.match(climaxGraph, /crop=1280:216:0:432,[^;]*\[cfill\].*\[cfill\]\[cm1\]alphamerge/, 'the letters are cut from the scene behind them');
   assert.doesNotMatch(climaxGraph, /w-mod/, 'no wrapping ticker');
+  const silent = buildAdRenderArgs({ plan, production, musicPath: null, voicePaths: { b: '/v.mp3' }, scenePaths, out: '/o.mp4' });
+  assert.deepEqual(silent.slice(5, 11), ['-f', 'lavfi', '-t', String(Number((plan.D + 6.5 + 95 + 10).toFixed(3))), '-i', 'anullsrc=r=44100:cl=stereo'],
+    'with no song a silent bed long enough for the loop and finale stands in for it');
+  assert.ok(!silent.includes('/m') && silent.includes('/v.mp3'));
+  assert.match(graph(silent), /sidechaincompress/, 'the voice still mixes and ducks the (silent) bed');
   assert.doesNotMatch(climaxGraph, /black@0\.5/);
   assert.match(graph(args), /sidechaincompress/);
   assert.match(graph(args), /colorchannelmixer=aa=0\.16,fade=t=in:st=22\.7/);
@@ -510,6 +515,9 @@ test('ffmpeg renders a playable cut, a narration stem and a single-beat preview'
   assert.match(probe(out), /Video: h264.*1280x720/);
   assert.match(probe(out), /Duration: 00:00:19\.2/);
   assert.match(probe(join(dir, 'stem.m4a')), /Audio: aac/);
+  const quiet = await renderAdVideo({ ...job, musicCid: null, fetchImpl: async () => { throw new Error('no song to fetch'); }, out: join(dir, 'quiet.mp4') });
+  assert.equal(quiet.plan.D, 19.2);
+  assert.match(probe(join(dir, 'quiet.mp4')), /Audio: aac[\s\S]*Duration: 00:00:19\.2|Duration: 00:00:19\.2[\s\S]*Audio: aac/, 'a songless cut still has the voice track');
   const framedScenes = job.scenes.map(s => ({ ...s, protectedDemo: s.kind === 'video' }));
   framedScenes.push({ ...framedScenes[0], beat: 'b' });
   const preview = await renderAdVideo({ ...job, scenes: framedScenes, demoFrame: { path: join(dir, 'art.png') },
@@ -590,6 +598,10 @@ test('the studio paints, animates, imports the poster, previews and renders, and
   assert.equal(rendered[1].fallbackScene.cid, normalizeMediaCid(STARTER_AD.production.visualSeedUri));
   assert.match(draft.render.stemUrl, /\.m4a$/);
   assert.equal((await s.media(draft.render.stem)).type, 'audio/mp4');
+  assert.equal(draft.render.stale, false);
+  draft = await s.command({ action: 'save', id: draft.id, draft: { music: null } });
+  draft = await s.command({ action: 'render', id: draft.id });
+  assert.equal(rendered.at(-1).musicCid, null, 'an ad with no song renders over silence');
   assert.equal(draft.render.stale, false);
   draft = await s.command({ action: 'save', id: draft.id, draft: { scenes: draft.scenes.slice(0, 1) } });
   assert.equal(draft.render.stale, true);

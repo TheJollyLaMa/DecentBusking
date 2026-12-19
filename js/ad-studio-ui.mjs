@@ -35,7 +35,7 @@ const NEEDS = {
   voice: [['people', 'people', 'Credit at least one person; the narrator must be credited']],
   board: [['direction', 'direct', 'Write the director’s prompt; the storyboard is drafted from it']],
   scenes: [['lines', 'board', 'Draft the storyboard so pictures have beats to sit on']],
-  cut: [['music', 'people', 'Choose the song'], ['lines', 'board', 'Write at least one narrated line']],
+  cut: [['lines', 'board', 'Write at least one narrated line']],
   mint: [['cut', 'cut', 'Render a final cut that includes your latest changes']],
   promote: [['minted', 'mint', 'Submit the cut; it opens once the owner has minted it']],
 };
@@ -142,7 +142,7 @@ function studioDialog() {
           <label>Place selected artwork on<select data-art-beat></select></label>
           <p class="ads-meta" data-art-status></p><div class="ads-scenes" data-art-results></div>
         </details>
-        <h4>🎵 Song</h4>
+        <h4>🎵 Song ${i('No song? Leave it empty — the ad renders over silence.')}</h4>
         <label>From the platform<select data-platform-song><option value="">Choose a minted track…</option></select></label>
         <div class="ads-cues">
           <label>Song title<input data-music-field="name" maxlength="120"></label>
@@ -776,7 +776,7 @@ export function mountAdStudio(button) {
     const lines = current.beats.some(b => b.line.trim());
     const cut = current.render;
     return { direction: !!(value('[data-field="title"]') && value('[data-field="prompt"]')),
-      people: readPeople().some(p => p.name), music: !!value('[data-music-field="cid"]'), lines,
+      people: readPeople().some(p => p.name), lines,
       voice: !!$('[data-voice]').value || !!current.readingVoice,
       takes: lines && current.beats.every(b => !b.line.trim() || !!(b.pending === null ? null : b.pending || b.take)),
       scenes: current.scenes.length > 0 || !!current.motion?.file,
@@ -786,7 +786,7 @@ export function mountAdStudio(button) {
     if (!current || !inbox) { $('[data-archive]').disabled = true; $('[data-copy]').disabled = true; return; }
     const caps = inbox.capabilities || {};
     const has = readiness();
-    const done = { direct: has.direction, people: has.people && has.music, voice: has.voice, board: has.takes, scenes: has.scenes, cut: has.cut,
+    const done = { direct: has.direction, people: has.people, voice: has.voice, board: has.takes, scenes: has.scenes, cut: has.cut,
       mint: !!current.submission };
     drawPromote();
     let next = null;

@@ -911,7 +911,6 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
   }
 
   async function renderCut(draft, { preview = false, beatId = null } = {}) {
-    if (!draft.music?.cid) throw new Error('Choose the song first');
     const creditsText = !preview && draft.rollingCredits ? adCreditText(draft) : '';
     if (creditsText && !await (creditsBurn ??= burnCredits())) {
       throw new Error("This worker's ffmpeg cannot draw text; turn off rolling credits or install ffmpeg with libfreetype");
@@ -959,7 +958,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         }
       }
     }
-    const out = await render({ production: draft.production, musicCid: normalizeMediaCid(draft.music.cid), beats, scenes,
+    const out = await render({ production: draft.production, musicCid: draft.music?.cid ? normalizeMediaCid(draft.music.cid) : null, beats, scenes,
       demoFrame: frame ? { cid: normalizeMediaCid(frame) } : null, backdrop,
       fallbackScene: seed ? { key: seed, kind: 'image', cid: normalizeMediaCid(seed) } : null,
       creditsText, creditLogos: !preview && creditsText && draft.production.robotLogos !== false ? usedAdRobots(draft) : [],
@@ -1122,7 +1121,6 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         const canopy = canopyDemoBeats(draft).length > 0;
         const demo = demoBeats(draft)[0] || draft.beats.find(b => b.line.trim());
         if (!demo) throw new Error('Write the narration lines first.');
-        if (!draft.music?.cid) throw new Error('Choose the music for this ad first.');
         const locked = draft.readingVoice?.id;
         const owner = state.voiceOwners[locked];
         if (!locked || !owner) throw new Error('Record a reading and lock it for this ad first.');
