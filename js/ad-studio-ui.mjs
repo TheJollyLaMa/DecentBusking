@@ -162,7 +162,7 @@ function studioDialog() {
       </section>
       <section class="ads-card" id="ads-voice">
         <h3>🎙️ Voice ${i('Redo one beat without replacing the rest. Pace changes speed; steadiness reduces variation; expression exaggerates the clone’s style. The source recording still matters.')}</h3>
-        <p class="ads-how">Choose a cloned voice, or press 🎤 on any storyboard beat, read it once and lock it. One locked reading voices the whole ad.</p>
+        <p class="ads-how">Choose a cloned or designed voice, or press 🎤 on any storyboard beat, read it once and lock it. One locked reading voices the whole ad.</p>
         <div class="ads-cues">
           <label>Cloned voice<select data-voice><option value="">Choose a voice…</option></select></label>
           <label>Narrated by<select data-cue="narratorBy" data-people-select></select></label>
@@ -875,7 +875,7 @@ export function mountAdStudio(button) {
 
   const loadVoices = async () => {
     if (voicesLoaded || !inbox?.capabilities?.voice) return;
-    const result = await run({ action: 'voices' }, 'Finding your cloned voices…');
+    const result = await run({ action: 'voices' }, 'Finding your voices…');
     if (!result?.voices) return;
     voicesLoaded = true;
     voiceLibrary = result.voices;
