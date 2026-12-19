@@ -28,6 +28,65 @@ test('weekly DVert facts fail visibly when the public GitHub source is unavailab
   }), /GitHub weekly update lookup failed \(503\)/);
 });
 
+test('Runway still generation can resume a timed-out task without submitting another task', async () => {
+  const { generateRunwayArt } = await import('../discord-bot/community-poster.js');
+  let starts = 0, polls = 0;
+  const fetchImpl = async url => {
+    if (String(url).endsWith('/organization')) return Response.json({ creditBalance: 208 });
+    if (String(url).endsWith('/text_to_image')) { starts++; return Response.json({ id: 'runway-task-123' }); }
+    if (String(url).endsWith('/tasks/runway-task-123')) {
+      polls++;
+      return Response.json(polls === 1 ? { status: 'RUNNING', progress: 0.7 }
+        : { status: 'SUCCEEDED', progress: 1, output: ['https://runway.example/still.png'] });
+    }
+    if (String(url) === 'https://runway.example/still.png') return new Response('png', { headers: { 'content-type': 'image/png' } });
+    throw new Error(`Unexpected Runway URL: ${url}`);
+  };
+  let task;
+  await assert.rejects(generateRunwayArt({ apiKey: 'fixture', promptText: 'A still', fetchImpl, timeoutMs: 1,
+    sleep: async () => new Promise(resolve => setTimeout(resolve, 2)),
+    onTask: value => { task = value; } }), /Runway task runway-task-123 timed out/);
+  const updates = [];
+  const art = await generateRunwayArt({ apiKey: 'fixture', promptText: 'A still', fetchImpl, timeoutMs: 100,
+    sleep: async () => {}, resumeTaskId: task.taskId, balanceBefore: task.balanceBefore,
+    onProgress: update => updates.push(update) });
+  assert.equal(starts, 1);
+  assert.equal(art.taskId, 'runway-task-123');
+  assert.equal(art.bytes.toString(), 'png');
+  assert.deepEqual(updates, [{ taskId: 'runway-task-123', status: 'SUCCEEDED', progress: 1 }]);
+});
+
+test('Runway resumes a silent first-to-last move after a polling interruption without buying another video', async () => {
+  const { generateRunwayVideo } = await import('../discord-bot/community-poster.js');
+  const requests = [], updates = [];
+  let polls = 0;
+  const fetchImpl = async (url, init) => {
+    if (url.endsWith('/organization')) return Response.json({ creditBalance: 222 });
+    if (url.endsWith('/image_to_video')) {
+      requests.push(JSON.parse(init.body));
+      return Response.json({ id: 'move-1' });
+    }
+    if (url.endsWith('/tasks/move-1')) {
+      if (++polls === 1) return Response.json({ status: 'RUNNING', progress: 0.79 });
+      if (polls === 2) throw new Error('Connection interrupted');
+      return Response.json({ status: 'SUCCEEDED', progress: 1, output: ['https://runway.example/move.mp4'] });
+    }
+    if (url === 'https://runway.example/move.mp4') return new Response('motion');
+    throw new Error(`Unexpected Runway URL: ${url}`);
+  };
+  let taskId;
+  const config = { apiKey: 'fixture', seconds: 8, fetchImpl, sleep: async () => {},
+    onTask: task => { taskId = task.taskId; }, onProgress: job => updates.push(job.progress) };
+  await assert.rejects(generateRunwayVideo({ ...config, promptImage: 'first.jpg', lastImage: 'last.jpg', promptText: 'Drift' }),
+    /Connection interrupted/);
+  const result = await generateRunwayVideo({ ...config, resumeTaskId: taskId, resumeMotion: true });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].audio, false);
+  assert.deepEqual(requests[0].promptImage, [{ uri: 'first.jpg', position: 'first' }, { uri: 'last.jpg', position: 'last' }]);
+  assert.deepEqual(updates, [0.79, 1]);
+  assert.deepEqual([result.taskId, result.creditsSpent, result.bytes.toString()], ['move-1', 72, 'motion']);
+});
+
 async function inbox({ artLimit = 2, art = async () => ({ bytes: Buffer.from('art'), type: 'image/png', taskId: 't', creditsSpent: 8, balanceAfter: 744 }),
   posted = {}, editPosted = null, balance = 752, usage = null } = {}) {
   const { createCommunityPoster } = await import('../discord-bot/community-poster.js');

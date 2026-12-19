@@ -1,7 +1,7 @@
 import { MAX_READING_BYTES, MAX_READING_SECONDS, VOICE_READING } from './ad-voice-guide.mjs';
 
 /** The source stays in this modal's memory; only the two explicit provider actions send it. */
-export function openReadingRecorder({ label, line, narrator, hasVoice, send }) {
+export function openReadingRecorder({ label, line, narrator, hasVoice, sample = false, send }) {
   const dialog = document.createElement('dialog');
   dialog.className = 'ad-studio ads-mic';
   dialog.setAttribute('aria-label', 'Record a reading');
@@ -21,6 +21,10 @@ export function openReadingRecorder({ label, line, narrator, hasVoice, send }) {
   $('[data-label]').textContent = `${label} · ${narrator}`;
   $('[data-line]').textContent = line;
   $('[data-passage]').textContent = VOICE_READING;
+  if (sample) {
+    $('details').hidden = $('[data-revoice]').hidden = true;
+    $('.ads-meta').textContent = 'Record only your own voice. Listen locally first. Lock sends this sample to ElevenLabs to create a reusable voice. It is not published to IPFS.';
+  }
   document.body.append(dialog);
   let stream, recorder, timer, url, clip, requestId, waiting = false, sending = false, closed = false, locked = false;
   const message = text => { $('[data-message]').textContent = text; };
@@ -109,7 +113,7 @@ export function openReadingRecorder({ label, line, narrator, hasVoice, send }) {
       if (action === 'lock-reading') {
         locked = true;
         message(result.pending ? 'Voice saved. Verify it in ElevenLabs before generating any lines.' :
-          'Voice locked. Close, audition Voice line on another beat, then choose Voice every un-voiced line if it sounds right.');
+          'Voice locked. Hear one beat or a test line in Voice before voicing the rest.');
       } else {
         $('[data-take]').src = result.url;
         $('[data-result]').hidden = false;
@@ -120,7 +124,8 @@ export function openReadingRecorder({ label, line, narrator, hasVoice, send }) {
   };
   $('[data-revoice]').onclick = () => void submit('revoice-reading');
   $('[data-lock]').onclick = () => void submit('lock-reading');
-  message(hasVoice ? 'Read the line in the accent and pace you want.' : 'Record and lock a reading, or select a cloned voice first to use Re-voice.');
+  message(sample ? 'Read in a quiet room at your natural pace. Aim for 1–2 minutes.' :
+    hasVoice ? 'Read the line in the accent and pace you want.' : 'Record and lock a reading, or choose a voice first to use Re-voice.');
   dialog.showModal();
   return close;
 }

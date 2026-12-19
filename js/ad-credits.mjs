@@ -2,6 +2,20 @@ export const MAX_AD_COLLABORATORS = 20;
 export const MAX_COLLABORATOR_FILES = 12;
 const IPFS_URI = /^ipfs:\/\/(?:b[a-z2-7]{20,120}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/;
 
+export function normalizeVoiceGrant(value) {
+  const { grantor, scope, date, document, speaker, kind } = value || {};
+  const name = text => typeof text === 'string' && !!text.trim() && text.length <= 80 && !/[\u0000-\u001f<>]/.test(text);
+  const url = typeof document === 'string' && URL.canParse(document) ? new URL(document) : null;
+  const linked = url && url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash;
+  if (!name(grantor) || !name(speaker) || !['ad', 'series'].includes(scope) || !['self', 'written'].includes(kind) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date ||
+      typeof document !== 'string' || document.length > 512 || (kind === 'written' && !document) ||
+      (document && !IPFS_URI.test(document) && !linked)) {
+    throw new Error('Record the speaker, grantor, scope and date. Written permission needs a public HTTPS or IPFS document link.');
+  }
+  return { grantor: grantor.trim(), speaker: speaker.trim(), kind, scope, date, document };
+}
+
 export function normalizeAdCredits(value) {
   if (!value || !Array.isArray(value.collaborators) || value.collaborators.length > MAX_AD_COLLABORATORS ||
       typeof value.rolling !== 'boolean') throw new Error('Invalid ad collaborators or credit-strip setting');
@@ -36,11 +50,16 @@ export function normalizeAdCredits(value) {
   if (new Set(collaborators.map(p => p.name.toLowerCase())).size !== collaborators.length) {
     throw new Error('Use a distinct name for each collaborator so files and voices stay correctly attributed');
   }
-  return { collaborators, rolling: value.rolling };
+  if (value.voiceGrants !== undefined && (!Array.isArray(value.voiceGrants) || value.voiceGrants.length > 12)) {
+    throw new Error('Invalid voice permission records');
+  }
+  return { collaborators, rolling: value.rolling,
+    ...(value.voiceGrants?.length ? { voiceGrants: value.voiceGrants.map(normalizeVoiceGrant) } : {}) };
 }
 
 export function rollingAdCreditText(value) {
-  return value.collaborators.map(person => `${person.role}: ${person.name}${person.ens ? ` (${person.ens})` : ''}`).join('  •  ');
+  return [...value.collaborators.map(person => `${person.role}: ${person.name}${person.ens ? ` (${person.ens})` : ''}`),
+    ...(value.voiceGrants || []).map(grant => `Voice used with permission of ${grant.grantor}`)].join('  •  ');
 }
 
 /** How far the credits may go wild in Runway's art. The clean burned-in ticker always rolls too, so every style stays readable. */
@@ -55,18 +74,24 @@ export const CREDIT_STYLES = Object.freeze({
 });
 
 export const usedAdRobots = ({ beats = [], scenes = [], motion = null }) => [
-  beats.some(b => b.take?.file || b.take?.voiceId) && 'elevenlabs',
+  beats.some(b => !b.take?.original && (b.take?.file || b.take?.voiceId)) && 'elevenlabs',
   (scenes.some(s => s.provider === 'runway' || /^Runway\b/.test(s.by || '')) || !!motion?.segments?.some(Boolean)) && 'runway',
 ].filter(Boolean);
 
 /** The credits line: the admin's own words if set, otherwise every person plus the AI tools this ad actually used. */
+export function usedVoiceGrants(draft) {
+  const grants = [...(draft.sourceGrants || []), ...(draft.beats || []).filter(b => b.take?.grant).map(b => b.take.grant)];
+  return [...new Map(grants.map(grant => [JSON.stringify(grant), grant])).values()];
+}
+
 export function adCreditText(draft) {
   const own = String(draft.production?.creditText || '').trim();
-  if (own) return own;
+  const permissions = usedVoiceGrants(draft).map(grant => `Voice used with permission of ${grant.grantor}`);
+  if (own) return [own, ...permissions].join('  •  ');
   const people = rollingAdCreditText({ collaborators: draft.collaborators || [] });
   const fallback = !people && draft.music ? `music: ${draft.music.artist}` : '';
   return [people || fallback || `Made with DVert Ad Studio${draft.title ? ` · ${draft.title}` : ''}`,
-    ...usedAdRobots(draft).map(robot => robot === 'elevenlabs' ? 'voice: ElevenLabs' : 'visuals: Runway')].join('  •  ');
+    ...permissions, ...usedAdRobots(draft).map(robot => robot === 'elevenlabs' ? 'voice: ElevenLabs' : 'visuals: Runway')].join('  •  ');
 }
 
 /** The prompt sentence that brings the credits into Runway art for this style ('' keeps the art text-free). */

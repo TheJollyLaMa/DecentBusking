@@ -1,5 +1,5 @@
 import { fetchEnsRecords } from './ens-client.mjs?v=20261213-project-art';
-import { loadEnsProjectArt, MAX_PROJECT_ART, normalizeProjectArt, projectArtFolder, projectArtReviewLink, projectArtUri,
+import { loadEnsProjectArt, MAX_PROJECT_ART, normalizeProjectArt, projectArtFolder, projectArtUri,
   projectArtUrl, readProjectArt } from './project-art.mjs?v=20261218-art-select';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -48,11 +48,12 @@ export async function pinProjectImage(asset, upload) {
   return upload(await projectImageFile(file));
 }
 
-export function mountProjectArt(dialog, { people, draft, saveLibrary, place, applyStyle, upload, busy, say }) {
+export function mountProjectArt(dialog, { people, draft, libraries, saveLibrary, place, applyStyle, upload, busy, say }) {
   const root = dialog.querySelector('[data-project-art]');
   root.innerHTML = `<h4>🎨 Project art &amp; style</h4>
-    <p class="ads-how">① Load the project ENS or choose its art folder. ② Tick the images to use and credit unnamed ones. ③ 📌 Pin them so the ad, the moving backdrop and the mint can use them. ④ 🎨 Copy the style guidance into Look &amp; feel. ⑤ 🖼 Place images on empty beats.</p>
+    <p class="ads-how">A folder builds a reusable art library. For one image on one beat, use Scenes &amp; motion → Upload. ① Load a project ENS or folder. ② Tick images and credit unnamed art. ③ 📌 Pin the selection so scenes, motion and credits can use it. ④ 🎨 Apply its style to future scenes.</p>
     <p class="ads-meta">Nothing is published just by loading.</p>
+    <label data-project-past-wrap hidden>Reuse a library from a past ad<select data-project-past><option value="">Choose a pinned library…</option></select></label>
     <label>Project ENS or manifest URL<input data-project-source maxlength="2048" placeholder="yourproject.decentagency.eth or ipfs://..."></label>
     <div class="ads-row"><button type="button" class="ads-btn" data-project-load>Load project art</button>
       <label class="ads-btn ads-ghost">Choose art folder<input type="file" data-project-folder webkitdirectory multiple hidden></label></div>
@@ -112,8 +113,8 @@ export function mountProjectArt(dialog, { people, draft, saveLibrary, place, app
       </figure>`).join('');
     count();
     const publication = $('[data-project-publication]');
-    publication.textContent = library.uri ? `Pinned library: ${library.uri}. ` : 'Pin a library to make it reusable from ENS and future releases. Only checked images are included.';
-    if (library.uri && m.project.ens) publication.innerHTML += `<a class="ads-btn ads-ghost" href="${esc(projectArtReviewLink(m.project.ens, library.uri, m.release))}" target="_blank" rel="noopener noreferrer">Review ENS art record in Canopy</a>`;
+    publication.textContent = library.uri ? `Pinned library: ${library.uri}. No ENS transaction was sent.` :
+      'Pin a library to make it reusable from ENS and future releases. Only checked images are included.';
   };
   const sync = () => {
     const ad = draft();
@@ -124,9 +125,20 @@ export function mountProjectArt(dialog, { people, draft, saveLibrary, place, app
     library = ad?.projectArt ? structuredClone(ad.projectArt) : null;
     entries = library?.manifest.assets || [];
     $('[data-project-source]').value = library?.source || (ad?.template === 'canopy' ? 'decentcanopy.decentagency.eth' : '');
+    const available = (libraries?.() || []).filter(item => item.id !== ad?.id && item.projectArt?.uri);
+    $('[data-project-past]').innerHTML = '<option value="">Choose a pinned library…</option>' +
+      available.map(item => `<option value="${esc(item.id)}">${esc(item.title)} · ${esc(item.projectArt.manifest.project.name || 'Project art')}</option>`).join('');
+    $('[data-project-past-wrap]').hidden = !available.length;
     status('');
     draw();
   };
+  $('[data-project-past]').addEventListener('change', () => void run(async () => {
+    const source = (libraries?.() || []).find(item => item.id === $('[data-project-past]').value);
+    if (!source?.projectArt) return;
+    if (!await saveLibrary(structuredClone(source.projectArt))) return;
+    sync();
+    status(`Reused the pinned library from “${source.title}”.`);
+  }));
   $('[data-project-load]').addEventListener('click', () => void run(async () => {
     const source = $('[data-project-source]').value.trim();
     status('Reading project art...');
@@ -194,7 +206,7 @@ export function mountProjectArt(dialog, { people, draft, saveLibrary, place, app
     const uri = await uploader(new File([JSON.stringify(manifest, null, 2)], 'project-art.json', { type: 'application/json' }));
     if (!await saveLibrary({ source: manifest.project.ens || uri, uri, manifest })) return;
     sync();
-    status(`Library pinned.${duplicateCount ? ` ${duplicateCount} exact duplicate image${duplicateCount === 1 ? '' : 's'} omitted.` : ''} Review its ENS pointer in Canopy; no ENS transaction was sent.`);
+    status(`Library pinned.${duplicateCount ? ` ${duplicateCount} exact duplicate image${duplicateCount === 1 ? '' : 's'} omitted.` : ''} No ENS transaction was sent.`);
   }));
   $('[data-project-images]').addEventListener('change', event => {
     const box = event.target.closest('[data-project-selected]');

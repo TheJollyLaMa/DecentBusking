@@ -11,6 +11,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { DEVERT_MAX_AD_SECONDS } from '../js/devert-scheduler.mjs';
+import { backdropStretch } from '../js/ad-motion-plan.mjs';
 
 export const FINAL_SIZE = { width: 1280, height: 720 };
 export const PREVIEW_SIZE = { width: 640, height: 360 };
@@ -29,6 +30,7 @@ const SONG_BED = 0.3;
 export const FINALE_SONG = 10;
 const HOOK_GAP = 0.4;
 const LOOP_SEAM = 1;
+const ORIGINAL_BLEND = 0.06;
 /** Changes when the renderer's look or mix changes, so earlier cuts show as needing a re-render. */
 export const RENDER_STYLE = 4;
 // The Canopy tutorial was captured with Playwright's action captions in its top band. Its local-demo label sits
@@ -170,15 +172,18 @@ const MAX_PACE = 1.6;
  * FINALE_SONG seconds for the song); a beat with no scenes continues the previous picture; a recording
  * assigned to consecutive beats keeps playing from where it left off. A recording on a stretched beat slows
  * down (up to MAX_PACE) so it still shows only that beat's part, and the next line starts on its own step.
+ * `originals` maps a beat id to the length of a kept original's own soundtrack: it plays from the beat's first
+ * frame, with no lead-in or tail, so it stays in step with the video it came with.
  */
-export function planTimeline({ beats, scenes, takeSeconds = {}, posterSeconds = 5.5, fallbackScene = null }) {
+export function planTimeline({ beats, scenes, takeSeconds = {}, originals = {}, posterSeconds = 5.5, fallbackScene = null }) {
   if (!beats.length) throw new Error('Add at least one beat');
   let t = 0;
   const planned = beats.map(beat => {
     const voice = takeSeconds[beat.id];
-    const room = voice ? voice + VOICE_LEAD + (beat.music === 'finale' ? HOOK_GAP + FINALE_SONG : VOICE_TAIL) : 0;
-    const seconds = n(Math.max(beat.seconds, room));
-    const row = { id: beat.id, music: beat.music, start: n(t), seconds, stretched: n(seconds - beat.seconds) };
+    const original = originals[beat.id];
+    const room = original || (voice ? voice + VOICE_LEAD + (beat.music === 'finale' ? HOOK_GAP + FINALE_SONG : VOICE_TAIL) : 0);
+    const seconds = n(original || Math.max(beat.seconds, room));
+    const row = { id: beat.id, music: beat.music, start: n(t), seconds, stretched: n(seconds - beat.seconds), ...(original ? { own: true } : {}) };
     t += seconds;
     return row;
   });
@@ -191,7 +196,16 @@ export function planTimeline({ beats, scenes, takeSeconds = {}, posterSeconds = 
     let own = scenes.filter(s => s.beat === beat.id && s.role !== 'poster');
     if (own.some(s => s.protectedDemo)) own = own.filter(s => s.protectedDemo);
     const planned = beat.seconds - beat.stretched;
-    if (own.length) for (const scene of own) clips.push({ scene, seconds: beat.seconds / own.length, span: planned / own.length });
+    if (own.length) for (const scene of own) {
+      const last = clips.at(-1);
+      // Speaker boundaries are not picture edits. Read a continuous source only once.
+      if (own.length === 1 && last?.scene.key === scene.key && (scene.kind === 'backdrop' ||
+          scene.hold && last.scene.hold && !beat.stretched && last.span === last.seconds &&
+          n(last.scene.from + last.seconds) === n(scene.from))) {
+        last.seconds += beat.seconds;
+        last.span += planned;
+      } else clips.push({ scene, seconds: beat.seconds / own.length, span: planned / own.length });
+    }
     else if (clips.length) { clips.at(-1).seconds += beat.seconds; clips.at(-1).span += planned; }
     else if (fallbackScene) clips.push({ scene: fallbackScene, seconds: beat.seconds, span: planned });
     else throw new Error('Give the first beat a scene');
@@ -212,7 +226,9 @@ export function planTimeline({ beats, scenes, takeSeconds = {}, posterSeconds = 
     if (pace > 1.02) clip.pace = n(pace);
     cursor.set(key, n(clip.from + clip.seconds / (clip.pace ? pace : 1)));
   }
-  const voices = planned.filter(b => takeSeconds[b.id]).map(b => ({ beat: b.id, at: n(b.start + VOICE_LEAD), seconds: takeSeconds[b.id] }));
+  const voices = planned.filter(b => b.own || takeSeconds[b.id]).map(b => b.own
+    ? { beat: b.id, at: b.start, seconds: originals[b.id], own: true, from: beats.find(beat => beat.id === b.id).take?.from || 0 }
+    : { beat: b.id, at: n(b.start + VOICE_LEAD), seconds: takeSeconds[b.id] });
   return { D, beats: planned, clips, posters, voices };
 }
 
@@ -254,7 +270,7 @@ function screenInForest({ i, W, H, depth, vision, length, plain = false, pace = 
 }
 
 /** ffmpeg arguments for a planned timeline; paths come from `files` keyed by scene key / beat id. */
-export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}, scenePaths, framePath = null, credits = [],
+export function buildAdRenderArgs({ plan, production, musicPath, atmosphere = null, voicePaths = {}, scenePaths, framePath = null, credits = [],
   creditLogos = [], out, stemOut = null, size = FINAL_SIZE, window = null, backdrop = null }) {
   const { D, beats, clips, posters, voices } = plan;
   const { width: W, height: H } = size;
@@ -262,17 +278,28 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
   // No song: a silent bed of the same shape keeps the bird loop, finale and ducking graph unchanged.
   const silence = n(D + (production.birdEnd ?? (production.birdStart ?? 0) + 8) + Math.max(0, production.finaleStart ?? 0) + 10);
   const args = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
-    ...(musicPath ? ['-i', musicPath] : ['-f', 'lavfi', '-t', String(silence), '-i', `anullsrc=r=${RATE}:cl=stereo`])];
-  for (const voice of voices) args.push('-i', voicePaths[voice.beat]);
+    ...(atmosphere || musicPath ? ['-i', atmosphere?.path || musicPath] : ['-f', 'lavfi', '-t', String(silence), '-i', `anullsrc=r=${RATE}:cl=stereo`])];
+  for (const voice of voices) {
+    if (voice.own) args.push('-ss', String(voice.from), '-t', String(voice.seconds));
+    args.push('-i', voicePaths[voice.beat]);
+  }
   const firstClip = 1 + voices.length;
   const starts = clips.map((_, i) => n(clips.slice(0, i).reduce((sum, c) => sum + c.seconds, 0)));
   // A motion backdrop's whole journey maps onto the whole ad (slowed, or at most twice as fast), so every picture that
   // uses it reads the matching stretch and the scenery keeps moving on behind each step. Each use is its own short input.
-  const stretch = backdrop ? Math.max(0.5, D / backdrop.seconds) : 1;
-  const backdropInput = (start, length) => ['-threads', '2', '-ss', String(n(Math.min(start / stretch, Math.max(0, backdrop.seconds - 1)))),
-    '-t', String(n(length / stretch + 0.5)), '-i', backdrop.path];
-  const backdropMove = length => `setpts=(PTS-STARTPTS)*${n(stretch)},fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=increase,` +
-    `crop=${W}:${H},tpad=stop_mode=clone:stop_duration=${n(length)}`;
+  // With `backdrop.from` a kept original fills [0, from] and the journey begins there instead: its first picture is
+  // the original's last frame, so the cut to the generated picture is invisible. Clips that start earlier wait on it.
+  const from = backdrop?.from > 0 ? backdrop.from : 0;
+  const joinAt = backdrop?.joinAt;
+  const stretch = backdrop ? backdropStretch(D, joinAt?.ad ?? from, backdrop.seconds - (joinAt?.video || 0)) : 1;
+  const speedAt = start => joinAt && start < joinAt.ad ? joinAt.ad / joinAt.video : stretch;
+  const videoAt = start => joinAt && start >= joinAt.ad ? joinAt.video + (start - joinAt.ad) / stretch :
+    Math.max(0, start - from) / speedAt(start);
+  const lead = start => Math.max(0, from - start);
+  const backdropInput = (start, length) => ['-threads', '2', '-ss', String(n(Math.min(videoAt(start), Math.max(0, backdrop.seconds - 1)))),
+    '-t', String(n(Math.max(0, length - lead(start)) / speedAt(start) + 0.5)), '-i', backdrop.path];
+  const backdropMove = (length, start = 0) => `setpts=(PTS-STARTPTS)*${n(speedAt(start))},fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=increase,` +
+    `crop=${W}:${H},tpad=${lead(start) > 0 ? `start_mode=clone:start_duration=${n(lead(start))}:` : ''}stop_mode=clone:stop_duration=${n(length)}`;
   clips.forEach((clip, i) => {
     const length = n(clip.seconds + (i < clips.length - 1 ? FADE : 0) + 0.2);
     if (clip.scene.kind === 'backdrop') {
@@ -280,7 +307,8 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
       args.push(...backdropInput(starts[i], length));
       return;
     }
-    args.push(...(clip.scene.kind === 'video' ? ['-threads', '2', '-ss', String(clip.from), '-stream_loop', '-1', '-t', String(n(length / (clip.pace || 1)))]
+    // A held recording plays once and freezes on its last frame (for the crossfade) instead of looping its opening.
+    args.push(...(clip.scene.kind === 'video' ? ['-threads', '2', '-ss', String(clip.from), ...(clip.scene.hold ? [] : ['-stream_loop', '-1']), '-t', String(n(length / (clip.pace || 1)))]
       : ['-loop', '1', '-framerate', String(FPS), '-t', String(length)]), '-i', scenePaths[clip.scene.key]);
   });
   const firstPoster = firstClip + clips.length;
@@ -313,11 +341,12 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
     const frames = Math.max(1, Math.ceil(length * FPS));
     // Stills drift slowly in or out so the forest keeps breathing; recordings and the backdrop keep their own motion.
     const paced = clip.pace ? `setpts=${clip.pace}*(PTS-STARTPTS),` : '';
-    let move = clip.scene.kind === 'video' ? `${paced}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}`
-      : clip.scene.kind === 'backdrop' ? backdropMove(length) : drift(i, frames);
+    let move = clip.scene.kind === 'video' ? `${paced}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}` +
+      (clip.scene.hold ? `,tpad=stop_mode=clone:stop_duration=${n(length)}` : '')
+      : clip.scene.kind === 'backdrop' ? backdropMove(length, starts[i]) : drift(i, frames);
     if (inForest(clip)) {
       const vision = !clip.scene.protectedDemo;
-      const forest = backdrop ? backdropMove(length) : vision ? drift(i, frames) : `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`;
+      const forest = backdrop ? backdropMove(length, starts[i]) : vision ? drift(i, frames) : `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`;
       graph.push(`[${frameInputs.get(i)}:v]${forest},setsar=1[forest${i}]`);
       const depth = vision ? 1 : demos.length > 1 ? demos.indexOf(clip) / (demos.length - 1) : 0;
       move = screenInForest({ i, W, H, depth, vision, length, plain: !!clip.scene.plain, pace: clip.pace || 1 });
@@ -365,8 +394,9 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
     const start = starts[i], end = n(start + clip.seconds);
     const makers = backdrop?.seeds || [];
     if (clip.scene.kind !== 'backdrop' || makers.length < 2) return [{ start, end, by: clip.scene.by || '', art: clip.scene.kind === 'image' }];
-    const move = backdrop.seconds * stretch / (makers.length - 1);
-    const edges = makers.flatMap((seed, k) => [[k * move - move * 0.35, seed.by || ''], [k * move + move * 0.35, 'Runway']]);
+    const move = backdrop.seconds / (makers.length - 1);
+    const at = t => joinAt && t >= joinAt.video ? joinAt.ad + (t - joinAt.video) * stretch : from + t * speedAt(0);
+    const edges = makers.flatMap((seed, k) => [[at((k - 0.35) * move), seed.by || ''], [at((k + 0.35) * move), 'Runway']]);
     return edges.map(([at, by], k) => ({ start: n(Math.max(start, at)), end: n(Math.min(end, edges[k + 1]?.[0] ?? end)), by, art: true }))
       .filter(span => span.end > span.start);
   });
@@ -404,17 +434,25 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
       video = 'credited';
     } else finish.push(...letters);
   }
-  finish.push('fade=t=in:st=0:d=1.5', `fade=t=out:st=${n(Math.max(0, D - 2.5))}:d=2.5`, `trim=duration=${D}`, 'setpts=PTS-STARTPTS');
+  // A kept original opens as it was made; only an ad that starts fresh fades in.
+  if (!beats[0].own) finish.push('fade=t=in:st=0:d=1.5');
+  if (!beats.at(-1).own) finish.push(`fade=t=out:st=${n(Math.max(0, D - 2.5))}:d=2.5`);
+  finish.push(`trim=duration=${D}`, 'setpts=PTS-STARTPTS');
   graph.push(`[${video}]${finish.join(',')}[v]`);
 
   const fmt = `aresample=${RATE},aformat=sample_fmts=fltp:channel_layouts=stereo`;
-  const birdStart = production.birdStart ?? 0;
-  const birdEnd = production.birdEnd ?? birdStart + 8;
-  const finale = beats.filter(b => b.music === 'finale');
-  const birdPoints = [[0, BIRD_LEVELS[beats[0].music]]];
+  const birdStart = atmosphere ? 0 : production.birdStart ?? 0;
+  const birdEnd = atmosphere ? atmosphere.seconds : production.birdEnd ?? birdStart + 8;
+  const finale = beats.filter(b => !atmosphere && !b.own && b.music === 'finale');
+  // A kept original brings its own atmosphere. Never layer a second copy of its bed or dialogue.
+  const birdLevel = beat => beat.own ? 0 : atmosphere ? 1 : BIRD_LEVELS[beat.music];
+  const birdPoints = [[0, birdLevel(beats[0])]];
   for (let i = 1; i < beats.length; i++) {
-    birdPoints.push([beats[i].start, BIRD_LEVELS[beats[i - 1].music]],
-      [Math.min(beats[i].start + RAMP, beats[i].start + beats[i].seconds), BIRD_LEVELS[beats[i].music]]);
+    const before = beats[i - 1], next = beats[i];
+    if (before.own && next.own) continue;
+    const start = next.own ? next.start - ORIGINAL_BLEND : next.start;
+    const end = next.own ? next.start : Math.min(next.start + (before.own ? ORIGINAL_BLEND : RAMP), next.start + next.seconds);
+    birdPoints.push([start, birdLevel(before)], [end, birdLevel(next)]);
   }
   graph.push(`[0:a]${fmt},asplit=2[m1][m2]`);
   // The loop's tail crossfades into its own head, so each repeat flows on without a skip. Built from afade + amix
@@ -438,7 +476,7 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
     // quietly under the narration, joined to the same timeline, so it flows straight into the climax.
     const hook = n(spoken.length ? Math.min(to, Math.max(from, Math.max(...spoken) + HOOK_GAP)) : from);
     const shift = production.finaleStart != null ? production.finaleStart - hook : birdStart;
-    const bedBeat = beats.find(b => b.music === 'bed' && b.start < hook);
+    const bedBeat = beats.find(b => b.music === 'bed' && !b.own && b.start < hook);
     let enter = Math.max(bedBeat ? bedBeat.start : hook, -shift);
     // Never replay the stretch of song the bird loop is cut from.
     if (enter + shift < birdEnd && hook + shift > birdStart) enter = Math.max(enter, birdEnd - shift);
@@ -453,16 +491,26 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
     bed = 'bed';
   } else graph.push('[m2]anullsink');
   let mix = bed;
-  if (voices.length) {
-    voices.forEach((voice, i) => graph.push(`[${1 + i}:a]${fmt},adelay=${Math.round(voice.at * 1000)}:all=1[v${i}]`));
-    const parts = voices.map((_, i) => `[v${i}]`).join('');
-    graph.push(`${parts}amix=inputs=${voices.length}:duration=longest:normalize=0,apad=whole_dur=${D},atrim=end=${D},` +
+  // Narration ducks the bed and goes into the narration stem; a kept original's soundtrack does neither.
+  const talk = voices.map((voice, i) => ({ voice, i })).filter(({ voice }) => !voice.own);
+  const kept = voices.map((voice, i) => ({ voice, i })).filter(({ voice }) => voice.own);
+  voices.forEach((voice, i) => graph.push(`[${1 + i}:a]${fmt},${voice.own ? `atrim=duration=${voice.seconds},asetpts=N/SR/TB,` : ''}` +
+    `adelay=${Math.round(voice.at * 1000)}:all=1[v${i}]`));
+  if (talk.length) {
+    const parts = talk.map(({ i }) => `[v${i}]`).join('');
+    graph.push(`${parts}amix=inputs=${talk.length}:duration=longest:normalize=0,apad=whole_dur=${D},atrim=end=${D},` +
       `asplit=${stemOut ? 3 : 2}[vmix][vkey]${stemOut ? '[stem]' : ''}`);
     graph.push(`[${bed}][vkey]sidechaincompress=threshold=0.02:ratio=8:attack=15:release=450[ducked]`);
     graph.push('[ducked][vmix]amix=inputs=2:duration=first:normalize=0[mixed]');
     mix = 'mixed';
   }
-  graph.push(`[${mix}]atrim=end=${D},afade=t=in:d=1.5,afade=t=out:st=${n(Math.max(0, D - 3))}:d=3,alimiter=limit=0.95[a]`);
+  if (kept.length) {
+    graph.push(`${kept.map(({ i }) => `[v${i}]`).join('')}amix=inputs=${kept.length}:duration=longest:normalize=0[original]`,
+      `[${mix}][original]amix=inputs=2:duration=first:normalize=0[withoriginal]`);
+    mix = 'withoriginal';
+  }
+  graph.push(`[${mix}]atrim=end=${D}${beats[0].own ? '' : ',afade=t=in:d=1.5'}` +
+    `${beats.at(-1).own ? '' : `,afade=t=out:st=${n(Math.max(0, D - 3))}:d=3`},alimiter=limit=0.95[a]`);
   // Render reports the host's 16 cores to a 1-CPU, 2 GiB instance; default per-core threads added ~270 MB at peak.
   args.push('-filter_complex_threads', '2', '-filter_complex', graph.join(';'), '-map', '[v]', '-map', '[a]');
   if (window) args.push('-ss', String(n(window.start)), '-t', String(n(window.seconds)));
@@ -470,7 +518,7 @@ export function buildAdRenderArgs({ plan, production, musicPath, voicePaths = {}
   args.push('-c:v', 'libx264', '-preset', preview ? 'ultrafast' : 'veryfast', '-crf', preview ? '30' : '22',
     '-pix_fmt', 'yuv420p', '-r', String(FPS), '-threads', '2', '-c:a', 'aac', '-b:a', preview ? '96k' : '160k',
     '-movflags', '+faststart', out);
-  if (stemOut && voices.length) args.push('-map', '[stem]', '-c:a', 'aac', '-b:a', '128k', stemOut);
+  if (stemOut && talk.length) args.push('-map', '[stem]', '-c:a', 'aac', '-b:a', '128k', stemOut);
   return args;
 }
 
@@ -497,6 +545,44 @@ export async function audioSeconds(path, options) {
     '-ac', '1', '-ar', '48000', '-f', 's16le', 'pipe:1'], { timeoutMs: 120_000, ...options });
   if (!bytes) throw new Error('The recording has no audio');
   return Number((bytes / (48000 * 2)).toFixed(2));
+}
+
+/**
+ * What a media file holds, read from ffmpeg's own report (ffprobe is not installed on every worker). The picture
+ * stream of an audio file's cover art is not counted as video.
+ */
+export async function probeMedia(path, { spawnImpl = spawn, timeoutMs = 60_000 } = {}) {
+  const report = await new Promise((resolve, reject) => {
+    const child = spawnImpl(FFMPEG(), ['-nostdin', '-hide_banner', '-i', path]);
+    let text = '';
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+    child.stderr?.on('data', chunk => { text = (text + chunk).slice(-20_000); });
+    child.once('error', error => { clearTimeout(timer); reject(new Error(`ffmpeg unavailable (${error.code || error.message})`)); });
+    // ffmpeg exits with an error here (no output file was given); the report is what matters.
+    child.once('close', () => { clearTimeout(timer); resolve(text); });
+  });
+  const time = report.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+  const video = report.split('\n').find(line => /Stream #[^\n]*Video:/.test(line) && !/attached pic/.test(line));
+  const size = video?.match(/[\s,](\d{2,5})x(\d{2,5})[\s,\[]/);
+  const fps = video?.match(/([\d.]+) fps/);
+  if (!time) throw new Error('That file is not a video or audio recording');
+  return {
+    seconds: Number((Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3])).toFixed(2)),
+    hasVideo: !!video, hasAudio: /Stream #[^\n]*Audio:/.test(report),
+    width: size ? Number(size[1]) : 0, height: size ? Number(size[2]) : 0, fps: fps ? Number(fps[1]) : 0,
+  };
+}
+
+/** The last picture of a video as a 16:9 JPEG at the backdrop's size, so a continuation can begin on exactly that frame. */
+export async function lastFrameToJpeg(path, out, options) {
+  await run(['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-threads', '2', '-sseof', '-1', '-i', path, '-an', '-vf',
+    `scale=${FINAL_SIZE.width}:${FINAL_SIZE.height}:force_original_aspect_ratio=increase,crop=${FINAL_SIZE.width}:${FINAL_SIZE.height}`,
+    '-update', '1', '-q:v', '2', out], options);
+}
+
+export async function remixAudio(path, out, from, seconds, options) {
+  await run(['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-ss', String(from), '-t', String(seconds),
+    '-threads', '2', '-i', path, '-map', '0:a:0', '-vn', '-ar', '44100', '-ac', '2', '-b:a', '160k', out], options);
 }
 
 /** A Runway-sized JPEG of a still, for image-to-video prompts. */
@@ -579,23 +665,31 @@ export async function cachedIpfs(cid, fetchImpl = fetch, { retryMs = GATEWAY_RET
  * Renders a studio timeline. Scenes and takes are `{ path }` (studio files) or `{ cid }` (IPFS).
  * `window` renders only part of the ad, low-res, for spot checks.
  */
-export async function renderAdVideo({ production, musicCid, beats, scenes, fallbackScene = null, demoFrame = null, backdrop = null, creditsText = '',
+export async function renderAdVideo({ production, musicCid, atmosphere = null, beats, scenes, fallbackScene = null, demoFrame = null, backdrop = null, creditsText = '',
   creditLogos = [], out, stemOut = null, preview = false, window = null, fetchImpl = fetch, spawnImpl = spawn, measure = audioSeconds }) {
   const local = async source => source.path || cachedIpfs(source.cid, fetchImpl);
   const takeSeconds = {};
+  const originals = {};
   const voicePaths = {};
   for (const beat of beats) {
     if (!beat.take) continue;
     voicePaths[beat.id] = await local(beat.take);
-    takeSeconds[beat.id] = beat.take.seconds || await measure(voicePaths[beat.id], { spawnImpl });
+    const seconds = beat.take.seconds || await measure(voicePaths[beat.id], { spawnImpl });
+    (beat.take.original ? originals : takeSeconds)[beat.id] = seconds;
   }
-  const plan = planTimeline({ beats, scenes, takeSeconds, posterSeconds: production.posterSeconds || 5.5, fallbackScene });
+  const plan = planTimeline({ beats, scenes, takeSeconds, originals, posterSeconds: production.posterSeconds || 5.5, fallbackScene });
+  // A backdrop `from` is a beat id or seconds; it is read from the plan, where a stretched beat has already moved what follows.
+  const startAt = backdrop?.from === undefined || backdrop.from === null ? 0
+    : typeof backdrop.from === 'string' ? plan.beats.find(b => b.id === backdrop.from)?.start : backdrop.from;
+  if (startAt === undefined) throw new Error('The motion backdrop starts at a beat that is no longer in the ad');
+  if (startAt > 0 && startAt > plan.D - 1) throw new Error('The motion backdrop must begin before the last second of the ad');
   const scenePaths = {};
   for (const scene of [...plan.clips.map(c => c.scene), ...plan.posters.map(p => p.scene)]) {
     if (scene.kind !== 'backdrop') scenePaths[scene.key] ||= await local(scene);
   }
   const moving = backdrop && (plan.clips.some(c => c.scene.kind === 'backdrop' || c.scene.protectedDemo || c.scene.vision))
-    ? { path: await local(backdrop), seconds: backdrop.seconds, seeds: backdrop.seeds } : null;
+    ? { path: await local(backdrop), seconds: backdrop.seconds, seeds: backdrop.seeds, joinAt: backdrop.joinAt,
+      ...(startAt > 0 ? { from: n(startAt) } : {}) } : null;
   const musicPath = musicCid ? await cachedIpfs(musicCid, fetchImpl) : null;
   const work = join(tmpdir(), `dvert-${process.pid}-${Date.now()}`);
   await mkdir(work, { recursive: true });
@@ -612,11 +706,11 @@ export async function renderAdVideo({ production, musicCid, beats, scenes, fallb
     const span = beat ? { start: beat.start - 1, seconds: beat.seconds + 2 } : window;
     const clamp = span && { start: n(Math.max(0, span.start)), seconds: n(Math.min(span.seconds, plan.D - Math.max(0, span.start))) };
     const framePath = !moving && plan.clips.some(c => c.scene.protectedDemo) && demoFrame ? await local(demoFrame) : null;
-    await run(buildAdRenderArgs({ plan, production, musicPath, voicePaths, scenePaths, framePath, credits, backdrop: moving,
+    await run(buildAdRenderArgs({ plan, production, musicPath, atmosphere, voicePaths, scenePaths, framePath, credits, backdrop: moving,
       creditLogos: preview ? [] : creditLogos, out, stemOut: preview ? null : stemOut, size: preview ? PREVIEW_SIZE : FINAL_SIZE,
       window: clamp }), { spawnImpl });
     const { size } = await stat(out);
-    return { plan, takeSeconds, bytes: size, seconds: clamp ? clamp.seconds : plan.D, stem: !preview && !!stemOut && plan.voices.length > 0 };
+    return { plan, takeSeconds, bytes: size, seconds: clamp ? clamp.seconds : plan.D, stem: !preview && !!stemOut && plan.voices.some(v => !v.own) };
   } finally {
     await rm(work, { recursive: true, force: true });
   }
