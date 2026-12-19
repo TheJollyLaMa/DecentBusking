@@ -510,6 +510,8 @@ test('remixing keeps original windows, retries only the bed, and restores takes 
   const command = { action: 'remix', requestId: 'same-prepare', remix: { cid: DMTV, endingDraft: saved.id } };
   let remix = await s.command(command);
   const { id } = remix;
+  assert.deepEqual([remix.production.narrationStyle, remix.production.creditStyle, remix.production.voice.speed],
+    ['warm', 'cosmic', 0.85], 'DMTv starts warm and unhurried with cosmic credits');
   assert.equal((await s.command(command)).id, id);
   assert.deepEqual(remix.beats.slice(0, 2).map(b => [b.line, b.take.from, b.seconds, b.take.by]), [
     ['You have been programmed.', 0, 3.5, by], ['Fixture reading.', 3.5, 23.5, 'Terence McKenna']]);
@@ -553,6 +555,7 @@ test('remixing keeps original windows, retries only the bed, and restores takes 
   assert.equal(calls.filter(c => c.url.includes('/text-to-speech/')).length, 1);
   assert.equal(usedVoiceGrants(sampled)[0].document, grant.document);
   const voiced = await s.command({ action: 'cut', id: other.id });
+  assert.deepEqual(voiced.beats.map(b => b.seconds), [3.5, 23.5, 31.6], 'a new line fits its take; re-voiced originals keep their timing');
   assert.ok(voiced.beats.every(b => b.take?.grant?.grantor === grant.grantor));
   assert.match(adCreditText(voiced), /Voice used with permission of Fixture rights holder/);
   assert.equal(voiced.render.voiceGrants.length, 1);
@@ -706,6 +709,27 @@ test('ffmpeg renders a playable cut, a narration stem and a single-beat preview'
   assert.ok(blue(inside, 8, 180), 'the backdrop surrounds the recording');
   const bar = [...inside.subarray(3 * (40 * 640 + 200), 3 * (40 * 640 + 200) + 3)];
   assert.ok(!blue(inside, 200, 40) && bar[0] + bar[1] + bar[2] > 300, `the recording’s top rows stay visible (${bar})`);
+});
+
+test('a remix bed loops only its steady span, rises under the original, and cosmic credits wait for the new part', async () => {
+  const { planTimeline, buildAdRenderArgs, steadySpan } = await import('../discord-bot/ad-render.js');
+  assert.deepEqual(steadySpan([-90, -90, -90, ...Array(40).fill(-38), -60, -90]), { start: 1.5, end: 21.5 },
+    'the gap where speech was removed and the closing fade stay out of the loop');
+  assert.equal(steadySpan([-90, -38, -38, -38, -38, -90]), null, 'too little steady sound keeps the whole recording');
+  const beats = [{ id: 'a', seconds: 6, music: 'birds' }, { id: 'b', seconds: 8, music: 'bed' }];
+  const plan = planTimeline({ beats, originals: { a: 6 },
+    scenes: [{ key: 'o', kind: 'video', beat: 'a', hold: true }, { key: 'j', kind: 'image', beat: 'b' }] });
+  const credits = [{ role: 'Remix', name: 'Vac', rolePath: '/r0.txt', namePath: '/n0.txt' }];
+  const args = buildAdRenderArgs({ plan, production: { creditStyle: 'cosmic' }, musicPath: '/bed.mp3', credits,
+    atmosphere: { path: '/bed.mp3', seconds: 26.1, loop: { start: 2.5, end: 25.5 } }, scenePaths: { o: '/o.mp4', j: '/j.png' }, out: '/x.mp4' });
+  const graph = args[args.indexOf('-filter_complex') + 1];
+  assert.match(graph, /atrim=start_sample=110250:end_sample=1124550.*afade=t=out:ns=88200.*aloop=loop=-1:size=926100/,
+    'the bed loops 2.5–25.5 s with a 2 s crossfade');
+  assert.match(graph, /volume='if\(lt\(t,4\),0,if\(lt\(t,6\),0\+1\*\(t-4\)\/2,1\)\)'/, 'the bed rises over the original’s last 2 s');
+  assert.match(graph, /HennyPenny[^;]*x='\(w-tw\)\/2\+14\*sin\(2\*PI\*t\/11\)'[^;]*alpha='0\.85\*[^;]*enable='between\(t,6,/,
+    'drifting, translucent credits start when the original part ends, even in a short ad');
+  assert.match(graph, /hue=H='2\*PI\*t\/9':s=1\.5.*color=c=0x5b2bd6.*colorchannelmixer=rr=1:gg=0:bb=1:aa=0\.45/,
+    'the letters shift colour, glow violet and fringe like a prism');
 });
 
 test('FFmpeg keeps source audio at zero and the correct offset, holds its last picture and extends only the bed', async t => {

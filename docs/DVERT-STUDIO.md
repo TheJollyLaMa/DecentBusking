@@ -129,11 +129,20 @@ show the shortened address and four breathing icons.
 4. If all lines have takes, go straight to **Scenes & motion**. **Morph the whole picture**
    uses the opening and ending frames as anchors. **Keep footage** starts the new motion
    at the original ending instead. **Extend background sound** loops the separated bed,
-   never the dialogue. If separation failed, **Separate background only** retries that
+   never the dialogue. The loop skips the bed's quiet gaps and closing fade and crossfades
+   over 2 s, and it rises under the original's last 2 s, so the hand-off never drops to silence.
+   If separation failed, **Separate background only** retries that
    paid step without buying the transcript again. A selected song replaces the bed.
 5. Check the Runway estimate and press **🎬 Paint, film & render**. Studio paints missing
    keyframes, films the moves, joins them and opens the cut. Review the audio transition,
    motion and credits before submitting anything. Rendering does **not** mint or publish.
+
+Voicing a new remix line fits its beat to the take: 1.4 s of bed before the next line,
+and 4 s after the last one. Raise a beat's seconds afterwards for a longer pause.
+Kept originals show **🔒 Original recording** instead of a word budget. Their words are
+what was said, not a script to fit. In a remix with no song finale, credits start on the
+first new beat. DMTv remixes start with **Warm & unhurried** delivery and **Cosmic drift**
+credits: smaller vine lettering that glows, drifts and shifts colour. It is easiest to read when paused.
 
 ## Voice (steps 3–4) without reading every line
 

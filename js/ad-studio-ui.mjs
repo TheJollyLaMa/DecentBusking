@@ -1,6 +1,6 @@
 import { mountStudioPass } from './ad-studio-pass.mjs?v=20261219-remix';
-import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, usedVoiceGrants, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261219-permissions';
-import { CHARACTER_TRAITS, VOICE_DELIVERIES, VOICE_READING } from './ad-voice-guide.mjs?v=20261219-design';
+import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, usedVoiceGrants, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261220-polish';
+import { CHARACTER_TRAITS, VOICE_DELIVERIES, VOICE_READING } from './ad-voice-guide.mjs?v=20261220-polish';
 import { openReadingRecorder } from './ad-reading-recorder.mjs?v=20261219-sample';
 import { CANOPY_DEMO, CANOPY_FOREST, firstVoiceSampleBeat, needsLockedTake, keepsRecording } from './ad-canopy-cut.mjs?v=20261219-remix';
 import { motionOrigin, plannedSeconds, remixPath } from './ad-motion-plan.mjs?v=20261219-remix';
@@ -24,9 +24,21 @@ const asUri = value => { const v = String(value || '').trim(); return v && !v.st
 const spoken = line => (String(line || '').replace(/\[pause\s+[\d.]+\]/gi, ' ').match(/[\p{L}\p{N}'’]+/gu) || []).length;
 const budget = (seconds, speed) => Math.max(0, Math.floor((seconds - 1.2) * 2.4 * speed));
 const sentences = line => String(line || '').trim().split(/(?<=[.!?…])\s+/u).filter(Boolean);
-const lineStats = (beat, rate, pace) => {
+/** A kept recording plays as recorded, and a voiced take stretches its beat, so only an unvoiced line can run over. */
+const lineMeter = (beat, rate) => {
+  const long = beat.line.length > 400, near = beat.line.length >= 360;
+  if (keepsRecording(beat)) {
+    return { text: `🔒 ${beat.original?.original ? 'Original recording' : 'Kept take'} · ${beat.take?.seconds ?? beat.seconds} s`, over: long, near };
+  }
   const words = spoken(beat.line), room = budget(beat.seconds, rate);
-  return `${beat.line.length}/400 chars · about ${Math.ceil(words / (2.4 * rate) + 1.2)} s · ${words}/${room} words at ${pace}×`;
+  return { text: `${beat.line.length}/400 chars · about ${Math.ceil(words / (2.4 * rate) + 1.2)} s · ${words}/${room} words at ${rate}×`,
+    over: long || words > room && !beat.take?.seconds, near };
+};
+const showMeter = (label, beat, rate) => {
+  const meter = lineMeter(beat, rate);
+  label.textContent = meter.text;
+  label.classList.toggle('ads-over', meter.over);
+  label.classList.toggle('ads-near-limit', !meter.over && meter.near);
 };
 const shortWallet = address => `${esc(address.slice(0, 6))}${Array.from({ length: 4 }, () =>
   '<img src="img/Ens_Eth_Breathe.png" alt="" aria-hidden="true">').join('')}${esc(address.slice(-4))}`;
@@ -163,7 +175,7 @@ function studioDialog() {
         <div class="ads-cues" data-credit-tools hidden>
           <label>Credits text ${i('Blank uses everyone above and the AI tools actually used. With no people yet, it shows the ad title and DVert Studio. Custom text changes the credits shown in the video, not the saved contributor records. Put • between credits; “role: name” shows the role above the name.')}
             <textarea data-cue="creditText" rows="2" maxlength="600"></textarea></label>
-          <label>Credits style ${i('From the finale on, each credit appears as its own title card, so none is cut off. A person’s card shows while their own work is on screen, and the ElevenLabs and Runway cards keep off pictures a person made. Readable: plain white. Flourish: bold lettering lit by the scene behind it. Wild and Untamed: vine lettering lit by the scene, swaying more. New paintings also ask Runway for matching lettering (may be imperfect).')}
+          <label>Credits style ${i('From the finale on (in a remix with no finale, once the original part ends), each credit appears as its own title card, so none is cut off. A person’s card shows while their own work is on screen, and the ElevenLabs and Runway cards keep off pictures a person made. Readable: plain white. Flourish: bold lettering lit by the scene behind it. Wild and Untamed: vine lettering lit by the scene, swaying more. Cosmic drift: smaller vine letters that glow, split and shift colour as they drift, best read when paused. New paintings also ask Runway for matching lettering (may be imperfect; never for Readable or Cosmic drift).')}
             <select data-cue="creditStyle">${Object.entries(CREDIT_STYLES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select></label>
         </div>
         <div class="ads-credit-preview" data-credit-preview aria-label="Credit strip preview" hidden><span></span></div>
@@ -681,8 +693,7 @@ export function mountAdStudio(button) {
       `<span class="ads-total${total > inbox.maxSeconds ? ' ads-over' : ''}" title="Beats grow when a voiced line runs long">${Math.round(total)} s${target ? ` · aim ${target} s` : ''} · max ${inbox.maxSeconds} s</span>`;
   };
   const beatCard = (beat, n) => {
-    const words = spoken(beat.line);
-    const room = budget(beat.seconds, speed());
+    const meter = lineMeter(beat, speed());
     const take = beat.pending === null ? null : beat.pending || beat.take;
     const takeSrc = take ? recording(take) : '';
     const kept = keepsRecording(beat);
@@ -707,7 +718,7 @@ export function mountAdStudio(button) {
       </div>` : ''}
       <label><span>On screen</span><input data-b="visual" maxlength="300" value="${esc(beat.visual)}" placeholder="What we see during this beat"></label>
       <div class="ads-thumbs">${scenes.map(s => `<img src="${s.kind === 'video' && s.stillUrl ? `${service()}${s.stillUrl}` : s.kind === 'image' ? src(s) : ''}" alt="${esc(s.label)}" title="${esc(s.label)}"${s.kind === 'video' && !s.stillUrl ? ' hidden' : ''}>${s.kind === 'video' && !s.stillUrl ? `<span class="ads-chip" title="${esc(s.label)}">🎥 ${esc(s.label || 'recording')}</span>` : ''}`).join('') || '<span class="ads-meta">continues the previous picture</span>'}</div>
-      <label><span>Line <small class="${words > room ? 'ads-over' : beat.line.length >= 360 ? 'ads-near-limit' : ''}" data-words>${lineStats(beat, speed(), speed())}</small></span>
+      <label><span>Line <small class="${meter.over ? 'ads-over' : meter.near ? 'ads-near-limit' : ''}" data-words>${esc(meter.text)}</small></span>
         <textarea data-b="line" rows="2" placeholder="(silence)">${esc(beat.line)}</textarea></label>
       <div class="ads-row">
         ${take ? `<span class="ads-row" data-active-take><audio controls preload="none" src="${takeSrc}"></audio><small class="ads-meta">${take.original ? 'Original soundtrack' : take.uri ? '📎 own recording' : `🎙️ ${esc(take.name || '')}`}${take.seconds ? ` · ${take.seconds}s` : ''}${!take.original && take.seconds > beat.seconds - 1.2 ? ' · beat will stretch' : ''}</small>
@@ -1048,7 +1059,7 @@ export function mountAdStudio(button) {
     const attention = {
       voice: has.lines && current.beats.some(beat => beat.line.trim() && !beat.take) && !has.voice,
       board: Object.keys(current.sceneJobs || {}).length || current.beats.some(beat => beat.line.trim() && !beat.take && !beat.pending) ||
-        current.beats.some(beat => !keepsRecording(beat) && spoken(beat.line) > budget(beat.seconds, speed())),
+        current.beats.some(beat => lineMeter(beat, speed()).over),
       scenes: current.videoJob || current.videoFailure || current.remix?.stemError ||
         ['partial', 'interrupted'].includes(current.sceneBatch?.status),
       cut: Boolean(current.render?.stale),
@@ -1659,12 +1670,7 @@ export function mountAdStudio(button) {
     for (const field of ['speed', 'stability', 'style']) $(`[data-cue="${field}"]`).addEventListener('input', event => {
       $(`[data-out="${field}"]`).textContent = field === 'speed' ? `${event.target.value}×` : event.target.value;
       if (field === 'speed') dialog.querySelectorAll('.ads-beat').forEach(card => {
-        const beat = current.beats.find(b => b.id === card.dataset.beat);
-        const words = spoken(beat.line), room = budget(beat.seconds, speed());
-        const label = card.querySelector('[data-words]');
-        label.textContent = lineStats(beat, speed(), speed());
-        label.classList.toggle('ads-over', words > room);
-        label.classList.toggle('ads-near-limit', !label.classList.contains('ads-over') && beat.line.length >= 360);
+        showMeter(card.querySelector('[data-words]'), current.beats.find(b => b.id === card.dataset.beat), speed());
       });
     });
     $('[data-visual-reference]').addEventListener('error', event => { event.target.hidden = true; });
@@ -1832,11 +1838,7 @@ export function mountAdStudio(button) {
       beat[field] = ['seconds'].includes(field) ? Number(event.target.value) : event.target.value;
       if (field === 'line' || field === 'seconds') {
         readingLine();
-        const words = spoken(beat.line), room = budget(beat.seconds, speed());
-        const label = card.querySelector('[data-words]');
-        label.textContent = lineStats(beat, speed(), speed());
-        label.classList.toggle('ads-over', beat.line.length > 400 || words > room && !keepsRecording(beat));
-        label.classList.toggle('ads-near-limit', !label.classList.contains('ads-over') && beat.line.length >= 360);
+        showMeter(card.querySelector('[data-words]'), beat, speed());
         card.querySelector('[data-voice-beat]').disabled = !beat.line.trim() || !inbox.capabilities?.voice;
         const splitButton = card.querySelector('[data-split-beat]');
         splitButton.hidden = sentences(beat.line).length < 2;

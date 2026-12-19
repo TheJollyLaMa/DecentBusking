@@ -71,6 +71,8 @@ export const CREDIT_STYLES = Object.freeze({
     art: text => `Let the words "${text}" grow wild through the scene as vines, fireflies and glowing letters; partly legible is fine.` },
   untamed: { label: 'Untamed',
     art: text => `The words "${text}" are alive in this world: carved, bloomed and flown by the scenery itself, legibility optional.` },
+  // Burned in only: smaller drifting letters that cycle through colour, readable when paused. Paintings stay text-free.
+  cosmic: { label: 'Cosmic drift', art: '' },
 });
 
 export const usedAdRobots = ({ beats = [], scenes = [], motion = null }) => [
