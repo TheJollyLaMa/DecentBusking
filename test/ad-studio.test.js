@@ -145,6 +145,11 @@ test('each line is voiced alone with pace, pauses and neighbours, and an own rec
   const premade = await studio(t, { voice: { voice_id: 'premadevoice1', name: 'Stock', category: 'premade' } });
   const other = await premade.s.command({ action: 'new', template: 'canopy' });
   await assert.rejects(premade.s.command({ action: 'voice', id: other.id, beatId: 'all', voiceId: 'premadevoice1' }), /own verified cloned voice/);
+  const designed = await studio(t, { voice: { voice_id: 'designedvoice1', name: 'Narrator Owl', category: 'generated' } });
+  assert.deepEqual((await designed.s.voices()).map(v => v.voiceId), ['designedvoice1'], 'Voice Design voices are listed; stock ones are not');
+  const fourth = await designed.s.command({ action: 'new', template: 'canopy' });
+  const voiced = await designed.s.command({ action: 'voice', id: fourth.id, beatId: 'all', voiceId: 'designedvoice1' });
+  assert.ok(voiced.beats.some(b => b.take?.voiceId === 'designedvoice1'), 'a designed voice voices beats like a clone');
   const broke = await studio(t, { quota: 30 });
   const third = await broke.s.command({ action: 'new', template: 'canopy' });
   await assert.rejects(broke.s.command({ action: 'voice', id: third.id, beatId: 'all', voiceId: 'clonedvoice01' }), /Not enough ElevenLabs/);

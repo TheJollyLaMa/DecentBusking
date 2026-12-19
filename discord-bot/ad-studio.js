@@ -763,10 +763,13 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     return dropped;
   }
 
+  // Voices made on the platform's ElevenLabs account: instant/professional clones and Voice Design ('generated') voices.
+  const OWN_VOICE_CATEGORIES = ['cloned', 'professional', 'generated'];
+
   async function voiceCheck(voiceId) {
     if (!/^[a-zA-Z0-9]{10,64}$/.test(voiceId || '')) throw new Error('Choose your cloned voice');
     const voice = await (await eleven(`voices/${voiceId}`)).json();
-    if (voice.voice_id !== voiceId || !['cloned', 'professional'].includes(voice.category) ||
+    if (voice.voice_id !== voiceId || !OWN_VOICE_CATEGORIES.includes(voice.category) ||
         ((voice.voice_verification?.requires_verification || state.voiceOwners[voiceId]?.verificationPending) && !voice.voice_verification?.is_verified)) {
       throw new Error('Use your own verified cloned voice. If verification is pending, complete it in ElevenLabs first.');
     }
@@ -999,7 +1002,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     await ready;
     who = asActor(who ?? ADMIN_ACTOR);
     const { voices: list = [] } = await (await eleven('voices')).json();
-    return list.filter(v => ['cloned', 'professional'].includes(v.category) && (who.admin || state.voiceOwners[v.voice_id]?.createdBy === who.wallet))
+    return list.filter(v => OWN_VOICE_CATEGORIES.includes(v.category) && (who.admin || state.voiceOwners[v.voice_id]?.createdBy === who.wallet))
       .map(v => ({ voiceId: v.voice_id, name: v.name, category: v.category, contributor: state.voiceOwners[v.voice_id] || null }));
   }
 
