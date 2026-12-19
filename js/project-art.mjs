@@ -1,6 +1,8 @@
 export const PROJECT_ART_RECORD = 'eth.decentagency.assets';
 export const PROJECT_ART_KEYS = ['avatar', 'header', 'banner', 'com.twitter.header', PROJECT_ART_RECORD, 'com.github'];
 export const MAX_PROJECT_ART = 64;
+// A brand folder can hold more than one library; only MAX_PROJECT_ART of them are pinned together.
+export const MAX_PROJECT_FOLDER = 500;
 export const MAX_PROJECT_ART_BYTES = 512 * 1024;
 const CID = /^(?:Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{20,120})$/;
 const check = (ok, message) => { if (!ok) throw new Error(message); };
@@ -142,7 +144,7 @@ export function projectArtFolder(files) {
     check(file.size > 0 && file.size <= 20 * 1024 * 1024, `${file.name}: images must be between 1 byte and 20 MB`);
     accepted.push(file);
   }
-  check(accepted.length <= MAX_PROJECT_ART, `Choose an art folder with at most ${MAX_PROJECT_ART} supported images`);
+  check(accepted.length <= MAX_PROJECT_FOLDER, `Choose an art folder with at most ${MAX_PROJECT_FOLDER} supported images`);
   check(accepted.length, 'No supported project images in this folder');
   return { files: accepted.sort((a, b) => (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name)), skipped };
 }

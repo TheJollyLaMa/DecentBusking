@@ -323,6 +323,24 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   assert.equal(saved.scenes[0].by, 'TheJollyLaMa');
   assert.equal(saved.collaborators[1].files[0].uri, `ipfs://${normalizeMediaCid(seed)}`);
   const folder = join(dir, 'brand-images');
+  const brandGuide = join(dir, 'brand-guide');
+  await fs.mkdir(join(brandGuide, 'DMTv'), { recursive: true });
+  for (let n = 0; n < 70; n++) await fs.writeFile(join(brandGuide, 'DMTv', `mark-${n}.png`), imageBytes);
+  await page.locator('[data-project-folder]').setInputFiles(brandGuide);
+  await page.waitForFunction(() => document.querySelectorAll('[data-project-selected]').length === 70);
+  assert.equal(await page.locator('[data-project-images] input:checked').count(), 0, 'a folder over 64 starts unticked');
+  assert.equal(await page.locator('[data-project-count]').innerText(), '0 of 64 selected · 70 in folder');
+  assert.equal(await page.locator('[data-project-selected="0"]').locator('..').innerText(), 'DMTv/mark-0.png');
+  await page.evaluate(() => {
+    for (const box of [...document.querySelectorAll('[data-project-selected]')].slice(0, 64)) {
+      box.checked = true;
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  });
+  assert.equal(await page.locator('[data-project-count]').innerText(), '64 of 64 selected · 70 in folder');
+  assert.equal(await page.locator('[data-project-selected="64"]').isDisabled(), true, 'the 65th image cannot be ticked');
+  await page.locator('[data-project-selected="0"]').uncheck();
+  assert.equal(await page.locator('[data-project-selected="64"]').isEnabled(), true, 'unticking one frees a slot');
   await fs.mkdir(folder);
   await fs.writeFile(join(folder, 'canopy-supporter-copy.png'), imageBytes);
   await fs.writeFile(join(folder, 'canopy-supporter-v0.1.0-front-with-a-long-descriptive-artwork-filename.png'), imageBytes);

@@ -43,4 +43,7 @@ test('folder preview selects supported images but excludes hidden, retired and n
   assert.deepEqual(result.files.map(file => file.name), ['banner.png', 'logo.svg']);
   assert.equal(result.skipped.length, 4);
   assert.throws(() => projectArtFolder([{ name: 'huge.png', size: 21 * 1024 * 1024 }]), /20 MB/);
+  const brand = n => Array.from({ length: n }, (_, i) => ({ name: `${i}.png`, webkitRelativePath: `brand/${i}.png`, size: 100 }));
+  assert.equal(projectArtFolder(brand(118)).files.length, 118, 'a brand folder over the 64-image library limit still opens');
+  assert.throws(() => projectArtFolder(brand(501)), /at most 500/);
 });

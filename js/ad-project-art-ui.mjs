@@ -1,6 +1,6 @@
 import { fetchEnsRecords } from './ens-client.mjs?v=20261213-project-art';
-import { loadEnsProjectArt, normalizeProjectArt, projectArtFolder, projectArtReviewLink, projectArtUri,
-  projectArtUrl, readProjectArt } from './project-art.mjs';
+import { loadEnsProjectArt, MAX_PROJECT_ART, normalizeProjectArt, projectArtFolder, projectArtReviewLink, projectArtUri,
+  projectArtUrl, readProjectArt } from './project-art.mjs?v=20261218-art-select';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
@@ -63,6 +63,7 @@ export function mountProjectArt(dialog, { people, draft, saveLibrary, place, app
         <label>Library release<input data-project-release maxlength="80" placeholder="v1"></label></div>
       <label>Style guidance<textarea data-project-style rows="3" maxlength="1500" placeholder="Palette, mood, camera movement, and how your logos must be treated"></textarea></label>
       <p class="ads-meta">Credits are declarations, not a license. Keep logos as original image layers for exact lettering; AI can distort them. Folder SVGs become PNGs for video.</p>
+      <p class="ads-meta"><strong data-project-count></strong> · A big brand folder stays whole; tick up to ${MAX_PROJECT_ART} images for this library.</p>
       <div class="ads-scenes" data-project-images></div>
       <div class="ads-row"><button type="button" class="ads-btn" data-project-publish title="Pins the ticked images and a manifest on IPFS so they can be used and credited">③ 📌 Pin selected library</button>
         <button type="button" class="ads-btn ads-ghost" data-project-style-use title="Copies the style guidance into Look &amp; feel, which every painted scene and backdrop move follows">④ 🎨 Use this style</button>
@@ -74,7 +75,13 @@ export function mountProjectArt(dialog, { people, draft, saveLibrary, place, app
   const status = message => { $('[data-project-status]').textContent = message; };
   const clearPreviews = () => { previews.forEach(url => URL.revokeObjectURL(url)); previews = []; };
   const credit = () => people().find(person => person.name === $('[data-project-credit]').value);
-  const chosen = () => [...root.querySelectorAll('[data-project-selected]:checked')].map(input => entries[Number(input.dataset.projectSelected)]);
+  const chosen = () => entries.filter(entry => entry.selected !== false);
+  const count = () => {
+    const picked = chosen().length;
+    const full = picked >= MAX_PROJECT_ART;
+    $('[data-project-count]').textContent = `${picked} of ${MAX_PROJECT_ART} selected${entries.length > MAX_PROJECT_ART ? ` · ${entries.length} in folder` : ''}`;
+    root.querySelectorAll('[data-project-selected]').forEach(input => { input.disabled = full && !input.checked; });
+  };
   const credited = asset => {
     const person = asset.name ? asset : credit();
     if (!person?.name) throw new Error('Choose who made the unnamed artwork in People, art & music first');
@@ -98,11 +105,12 @@ export function mountProjectArt(dialog, { people, draft, saveLibrary, place, app
       .map(person => `<option${person.name === selected ? ' selected' : ''}>${esc(person.name)}</option>`).join('');
     $('[data-project-images]').innerHTML = entries.map((asset, n) => `<figure class="ads-scene">
       <img src="${esc(asset.preview || projectArtUrl(asset.uri))}" alt="${esc(asset.label)}" loading="lazy" referrerpolicy="no-referrer">
-      <figcaption><label><input type="checkbox" data-project-selected="${n}" checked> ${esc(asset.label)}</label>
+      <figcaption><label><input type="checkbox" data-project-selected="${n}"${asset.selected !== false ? ' checked' : ''}> ${esc(asset.label)}</label>
         <small>${esc(asset.name || 'Choose artwork contributor above')}</small></figcaption>
       ${asset.uri ? `<a class="ads-btn ads-ghost" href="${esc(projectArtUrl(asset.uri))}" target="_blank" rel="noopener noreferrer">Original image / IPFS</a>
       <button type="button" class="ads-btn ads-ghost" data-project-palette="${n}">Use as palette</button>` : '<small>Local preview; not uploaded</small>'}
       </figure>`).join('');
+    count();
     const publication = $('[data-project-publication]');
     publication.textContent = library.uri ? `Pinned library: ${library.uri}. ` : 'Pin a library to make it reusable from ENS and future releases. Only checked images are included.';
     if (library.uri && m.project.ens) publication.innerHTML += `<a class="ads-btn ads-ghost" href="${esc(projectArtReviewLink(m.project.ens, library.uri, m.release))}" target="_blank" rel="noopener noreferrer">Review ENS art record in Canopy</a>`;
@@ -133,19 +141,23 @@ export function mountProjectArt(dialog, { people, draft, saveLibrary, place, app
     clearPreviews();
     library = { source: '', uri: '', manifest: normalizeProjectArt({ format: 'decent-project-art', version: 1,
       project: { name: result.files[0].webkitRelativePath?.split('/')[0] || 'Project art' }, assets: [] }) };
+    const many = result.files.length > MAX_PROJECT_ART;
     entries = result.files.map(file => {
       const preview = URL.createObjectURL(file);
       previews.push(preview);
-      return { file, preview, label: file.name, uri: '', role: 'source artwork', name: '' };
+      return { file, preview, label: (file.webkitRelativePath?.split('/').slice(1).join('/') || file.name).slice(-120), uri: '', role: 'source artwork', name: '', selected: !many };
     });
     draw();
-    status(`${entries.length} local images ready for review; ${result.skipped.length} excluded. Pin selected library before placing local files.`);
+    status(many
+      ? `${entries.length} images in this folder; ${result.skipped.length} excluded. Tick up to ${MAX_PROJECT_ART} for this ad, then pin them.`
+      : `${entries.length} local images ready for review; ${result.skipped.length} excluded. Pin selected library before placing local files.`);
   }));
   $('[data-project-publish]').addEventListener('click', () => void run(async () => {
     if (!library) throw new Error('Load project artwork first');
     const selectedEntries = chosen();
     const selected = selectedEntries.map(credited);
     if (!selected.length) throw new Error('Select at least one image');
+    if (selected.length > MAX_PROJECT_ART) throw new Error(`Tick at most ${MAX_PROJECT_ART} images to pin`);
     const m = normalizeProjectArt({ ...library.manifest, project: { ...library.manifest.project,
       name: $('[data-project-name]').value, ens: $('[data-project-ens]').value },
       release: $('[data-project-release]').value, style: $('[data-project-style]').value, assets: [] });
@@ -169,6 +181,7 @@ export function mountProjectArt(dialog, { people, draft, saveLibrary, place, app
         const entryIndex = entries.indexOf(selectedEntries[index]);
         const checkbox = root.querySelector(`[data-project-selected="${entryIndex}"]`);
         if (checkbox) checkbox.checked = false;
+        if (entries[entryIndex]) entries[entryIndex].selected = false;
         duplicateCount++;
         continue;
       }
@@ -183,6 +196,12 @@ export function mountProjectArt(dialog, { people, draft, saveLibrary, place, app
     sync();
     status(`Library pinned.${duplicateCount ? ` ${duplicateCount} exact duplicate image${duplicateCount === 1 ? '' : 's'} omitted.` : ''} Review its ENS pointer in Canopy; no ENS transaction was sent.`);
   }));
+  $('[data-project-images]').addEventListener('change', event => {
+    const box = event.target.closest('[data-project-selected]');
+    if (!box) return;
+    entries[Number(box.dataset.projectSelected)].selected = box.checked;
+    count();
+  });
   $('[data-project-images]').addEventListener('click', event => {
     const button = event.target.closest('[data-project-palette]');
     if (!button) return;

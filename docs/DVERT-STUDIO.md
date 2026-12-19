@@ -86,7 +86,9 @@ picker; use it only to replace the cover (a chosen file adds one upload signatur
 
 1. **Load**: type the project's ENS (for example `decentcanopy.decentagency.eth`), or
    choose the project's `assets/` folder. Both are only previews until you pin them.
-2. **Check**: untick anything you don't want. Choose who made unnamed images.
+2. **Check**: untick anything you don't want. Choose who made unnamed images. A library holds up to 64
+   images; a bigger brand folder (up to 500) still opens whole, starts unticked, and the counter
+   shows how many of the 64 you have ticked.
 3. **③ 📌 Pin selected library**: pins the ticked images and a manifest. Only pinned
    images can be motion seeds, credited and minted. Pin before steps 4 and 5.
 4. **④ 🎨 Use this style**: copies the style guidance into *Look & feel*. Every painted
