@@ -87,30 +87,32 @@ test('Runway resumes a silent first-to-last move after a polling interruption wi
   assert.deepEqual([result.taskId, result.creditsSpent, result.bytes.toString()], ['move-1', 72, 'motion']);
 });
 
-test('a move with art references asks Kling O3 for them and checks the reserve at its own rate', async () => {
+test('a move with art references films on Kling 4.0, rounds its reserve up and reports what Runway billed', async () => {
   const { generateRunwayVideo } = await import('../discord-bot/community-poster.js');
   const requests = [];
-  let balance = 253;
+  let balance = 275, outcome = { status: 'SUCCEEDED', progress: 1, output: ['https://runway.example/art.mp4'], cost: { credits: 126 } };
   const fetchImpl = async (url, init) => {
     if (url.endsWith('/organization')) return Response.json({ creditBalance: balance });
     if (url.endsWith('/image_to_video')) {
       requests.push(JSON.parse(init.body));
       return Response.json({ id: 'art-move' });
     }
-    if (url.endsWith('/tasks/art-move')) return Response.json({ status: 'SUCCEEDED', progress: 1, output: ['https://runway.example/art.mp4'] });
+    if (url.endsWith('/tasks/art-move')) return Response.json(outcome);
     if (url === 'https://runway.example/art.mp4') return new Response('motion');
     throw new Error(`Unexpected Runway URL: ${url}`);
   };
   const move = { apiKey: 'fixture', seconds: 8, fetchImpl, sleep: async () => {}, promptImage: 'first.jpg', lastImage: 'last.jpg',
     promptText: 'Snow becomes the emblem', references: ['art-a.jpg', 'art-b.jpg'] };
-  await assert.rejects(generateRunwayVideo(move), /would dip under the 150-credit reserve/, '8 s × 13 = 104 needs 254');
+  await assert.rejects(generateRunwayVideo(move), /would dip under the 150-credit reserve/, '8 s × 15.7 rounds up to 126, so it needs 276');
   assert.equal(requests.length, 0);
-  balance = 254;
+  balance = 276;
   const result = await generateRunwayVideo(move);
-  assert.deepEqual(requests, [{ model: 'klingO3_standard', promptImage: [{ uri: 'first.jpg', position: 'first' },
-    { uri: 'last.jpg', position: 'last' }], promptText: 'Snow becomes the emblem', ratio: '1280:720', duration: 8, audio: false,
-  references: [{ uri: 'art-a.jpg' }, { uri: 'art-b.jpg' }] }]);
-  assert.equal(result.creditsSpent, 104);
+  assert.deepEqual(requests, [{ model: 'kling_4', promptImage: [{ uri: 'first.jpg', position: 'first' },
+    { uri: 'last.jpg', position: 'last' }], references: [{ uri: 'art-a.jpg' }, { uri: 'art-b.jpg' }],
+  promptText: 'Snow becomes the emblem', ratio: 'auto_720p', duration: 8 }]);
+  assert.deepEqual([result.creditsSpent, result.creditsBilled], [126, 126]);
+  outcome = { status: 'FAILED', failure: 'Invalid input', cost: { credits: 0 } };
+  await assert.rejects(generateRunwayVideo(move), error => error.creditsBilled === 0 && /Runway task FAILED: Invalid input/.test(error.message));
 });
 
 async function inbox({ artLimit = 2, art = async () => ({ bytes: Buffer.from('art'), type: 'image/png', taskId: 't', creditsSpent: 8, balanceAfter: 744 }),

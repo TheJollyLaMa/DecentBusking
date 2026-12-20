@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { adCreditText, CREDIT_STYLES, creditArtPrompt, MAX_COLLABORATOR_FILES, normalizeAdCredits, normalizeVoiceGrant, usedAdRobots, usedVoiceGrants } from '../js/ad-credits.mjs';
 import { characterDescription, MAX_READING_BYTES, VOICE_DELIVERIES } from '../js/ad-voice-guide.mjs';
 import { CANOPY_DEMO, CANOPY_FOREST, CANOPY_MAP_AT, canopyDemoBeats, firstVoiceSampleBeat, keepsRecording, needsLockedTake } from '../js/ad-canopy-cut.mjs';
-import { ART_MORPH, morphArt, motionOrigin, plannedSeconds, remixPath } from '../js/ad-motion-plan.mjs';
+import { ART_MORPH, morphArt, motionOrigin, moveCredits, plannedSeconds, remixPath } from '../js/ad-motion-plan.mjs';
 import { detectSubmissionMedia, mediaFilename } from '../js/submission-media.mjs';
 import { MAX_AD_LINKS, normalizeAdLinks } from '../js/ad-links.mjs';
 import { normalizeAdSale } from '../js/ad-sale.mjs';
@@ -19,7 +19,7 @@ import { DEVERT_MAX_AD_SECONDS } from '../js/devert-scheduler.mjs';
 import { analyzeAudioWaveform, audioSeconds, cachedIpfs, canBurnCredits, frameToJpeg, lastFrameToJpeg, probeMedia, remixAudio,
   RENDER_STYLE, renderAdVideo, stillToJpeg, stitchMotion, VOICE_LEAD } from './ad-render.js';
 import { DMTV, DMTV_DIRECTION, DMTV_ENDING, savedEnding, separatedStems, sourceForm, transcriptSegments } from './ad-remix.js';
-import { generateRunwayArt, generateRunwayVideo, readRunwayBalance, RUNWAY_ART_MOTION_MODEL, RUNWAY_CREDITS_PER_ART,
+import { generateRunwayArt, generateRunwayVideo, readRunwayBalance, readRunwayTask, RUNWAY_ART_MOTION_MODEL, RUNWAY_CREDITS_PER_ART,
   RUNWAY_CREDITS_PER_ART_MOTION_SECOND, RUNWAY_CREDITS_PER_MOTION_SECOND, RUNWAY_CREDITS_PER_VIDEO_SECOND, RUNWAY_MAX_MOTION_REFERENCES,
   RUNWAY_MOTION_MODEL } from './community-poster.js';
 import { normalizeMediaCid } from './media.js';
@@ -208,7 +208,7 @@ export function scenePrompt(draft, beat, nudge = '', seed = draft.production?.vi
 const morphMatter = (draft, beat) => /snow/i.test(`${draft.production.visualDirection} ${beat?.visual || ''}`)
   ? { falling: 'Falling snowflakes', stuff: 'snow' } : { falling: 'Drifting motes of light', stuff: 'light' };
 
-/** Remix moves study the project art (Kling O3), so it can take shape inside the motion; other paths stay on Kling 3.0. */
+/** Remix moves study the project art (Kling 4.0), so it can take shape inside the motion; other paths stay on Kling 3.0. */
 const MOVE_ART = 4;
 const moveRate = draft => draft.remix && morphArt(draft).length ? RUNWAY_CREDITS_PER_ART_MOTION_SECOND : RUNWAY_CREDITS_PER_MOTION_SECOND;
 
@@ -474,7 +474,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
   getWeeklyFacts = null, getTracks = () => [], generateArt = generateRunwayArt, generateVideo = generateRunwayVideo, render = renderAdVideo,
   burnCredits = canBurnCredits, measure = audioSeconds, toJpeg = stillToJpeg, stitch = stitchMotion, latestPoster = null, pinFile = null,
   coverFrame = frameToJpeg, weeklyCapUsd = HOLDER_WEEKLY_USD, fetchIpfs = cachedIpfs, probe = probeMedia, extractAudio = remixAudio,
-  lastFrame = lastFrameToJpeg } = {}) {
+  lastFrame = lastFrameToJpeg, readTask = readRunwayTask } = {}) {
   const statePath = join(dir, 'state.json');
   let state = { schemaVersion: 2, drafts: {} };
   let busy = false;
@@ -978,19 +978,38 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     dropped.push(...files(old).filter(f => !kept.has(f)));
   }
 
+  /** Gives back what Runway refunded on a failed task, once: it reports `cost.credits`, 0 when fully refunded. */
+  function refund(draft, failure, cost) {
+    if (!Number.isFinite(cost) || failure.refunded != null) return false;
+    failure.refunded = Math.max(0, failure.credits - cost);
+    draft.spend.runwayCredits = Math.max(0, draft.spend.runwayCredits - failure.refunded);
+    return true;
+  }
+
+  /** A failure saved before refunds were read is checked against Runway before the next video starts. */
+  async function settleFailure(draft) {
+    const failure = draft.videoFailure;
+    if (!failure?.taskId || failure.refunded != null) return;
+    const task = await readTask({ apiKey: runwayApiKey, taskId: failure.taskId, fetchImpl }).catch(() => null);
+    failure.credits ??= moveCredits(failure.seconds,
+      failure.rate || (failure.kind === 'motion' ? RUNWAY_CREDITS_PER_MOTION_SECOND : RUNWAY_CREDITS_PER_VIDEO_SECOND));
+    if (refund(draft, failure, task?.cost?.credits)) await persist(draft);
+  }
+
   async function videoTask(draft, spec, params) {
     const previous = draft.videoJob;
     if (previous && (previous.kind !== spec.kind || previous.index !== spec.index || previous.file !== spec.file)) {
       throw new Error(`Resume Runway task ${previous.taskId} before starting another video.`);
     }
-    const credits = spec.seconds * (spec.rate || (spec.kind === 'motion' ? RUNWAY_CREDITS_PER_MOTION_SECOND : RUNWAY_CREDITS_PER_VIDEO_SECOND));
+    if (!previous) await settleFailure(draft);
+    const credits = moveCredits(spec.seconds, spec.rate || (spec.kind === 'motion' ? RUNWAY_CREDITS_PER_MOTION_SECOND : RUNWAY_CREDITS_PER_VIDEO_SECOND));
     if (!previous) checkBudget(draft, spendUsd({ runwayCredits: credits }));
     const charge = () => { draft.spend.runwayCredits += credits; balances.at = 0; };
     try {
       const out = await generateVideo({ ...params, seconds: spec.seconds, apiKey: runwayApiKey, fetchImpl, reserve: runwayReserve,
         resumeTaskId: previous?.taskId || '',
         onTask: async ({ taskId }) => {
-          draft.videoJob = { ...spec, taskId, status: 'PENDING', progress: 0 };
+          draft.videoJob = { ...spec, taskId, status: 'PENDING', progress: 0, credits };
           charge();
           await persist(draft);
         },
@@ -1005,14 +1024,20 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       const file = studioFile(draft, 'mp4');
       await writeFile(join(dir, file), out.bytes);
       if (!draft.videoJob) charge();
+      // Runway's own bill replaces the estimate charged when the task started.
+      const charged = draft.videoJob?.credits ?? credits;
+      const spent = Number.isFinite(out.creditsBilled) ? out.creditsBilled : charged;
+      draft.spend.runwayCredits += spent - charged;
       delete draft.videoJob;
       delete draft.videoFailure;
-      return { file, credits };
+      return { file, credits: spent };
     } catch (error) {
       if (draft.videoJob) {
-        if (['FAILED', 'CANCELLED'].includes(draft.videoJob.status)) {
-          draft.videoFailure = { ...draft.videoJob, error: clean(error.message, 200) };
+        if (['FAILED', 'CANCELLED'].includes(draft.videoJob.status) || Number.isFinite(error.creditsBilled)) {
+          draft.videoFailure = { ...draft.videoJob, status: draft.videoJob.status === 'CANCELLED' ? 'CANCELLED' : 'FAILED',
+            credits: draft.videoJob.credits ?? credits, error: clean(error.message, 200) };
           delete draft.videoJob;
+          refund(draft, draft.videoFailure, error.creditsBilled);
         } else draft.videoJob.error = clean(error.message, 200);
         await persist(draft);
       }
@@ -1069,7 +1094,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       dropped.push(motion.segments[index]?.file, motion.file);
       Object.assign(motion, { file: '', length: 0 });
       motion.segments[index] = { from: from.uri, to: to.uri, seconds: motion.seconds, file, credits,
-        ...(rate === RUNWAY_CREDITS_PER_ART_MOTION_SECOND ? { art: true } : {}) };
+        ...(rate !== RUNWAY_CREDITS_PER_MOTION_SECOND ? { art: true } : {}) };
       await persist(draft);
     }
     if (!motion.file && motion.segments.every(Boolean)) {
@@ -1435,7 +1460,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     if ([...missing, ...repaint].some(id => draft.sceneJobs[id]?.taskId)) throw new Error('Resume or retry the saved still on its beat before filming.');
     const rate = moveRate(draft);
     if (missing.length || repaint.length) {
-      await paintMissingScenes(draft, missing, toFilm * seconds * rate, repaint, dropped);
+      await paintMissingScenes(draft, missing, toFilm * moveCredits(seconds, rate), repaint, dropped);
       if (draft.sceneBatch.errors.length) throw new Error('Some stills did not finish. Saved the successful ones. Review the storyboard before filming.');
     }
     const path = remixPath(draft);
@@ -1446,7 +1471,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       Object.assign(draft.motion, { segments: draft.motion.segments.map(s => s?.art ? s : null), file: '', length: 0 });
     }
     draft.motion.automatic = true;
-    const cost = draft.motion.segments.filter(s => !s).length * seconds * rate;
+    const cost = draft.motion.segments.filter(s => !s).length * moveCredits(seconds, rate);
     checkBudget(draft, spendUsd({ runwayCredits: cost }));
     if (cost && await readRunwayBalance({ apiKey: runwayApiKey, fetchImpl }) < runwayReserve + cost) {
       throw new Error(`Filming needs ${cost} Runway credits above the ${runwayReserve}-credit reserve. No moves started.`);

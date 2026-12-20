@@ -153,11 +153,11 @@ show the shortened address and four breathing icons.
 **Your art grows out of the scene.** When the project art library has pieces, each new
 keyframe shows the falling particles (snow when the direction mentions snow, otherwise drifting
 light) crystallizing into two of them as small sculpted objects. Each remix move then films on
-Kling O3 and studies up to four pieces as reference images: the art its two keyframes were shaped
+Kling 4.0 and studies up to four pieces as reference images: the art its two keyframes were shaped
 around first, then the library in turn. Each piece is letterboxed onto a dark square, whole and
 with clean transparency, before it is sent. The art keeps taking shape and melting back into the
-motion instead of sitting on top as a picture. Remix moves cost 13 credits per second instead of
-9. Stills painted before this are repainted once by the same press (keeping their adjustment
+motion instead of sitting on top as a picture. Remix moves cost 15.7 credits per second instead of
+9, rounded up per move (126 for an 8 s move). Stills painted before this are repainted once by the same press (keeping their adjustment
 notes), and moves filmed before it are filmed again with the art; the estimate includes both.
 
 Voicing a new remix line fits its beat to the take: 1.4 s of bed before the next line,
@@ -250,11 +250,12 @@ Paid actions start when pressed. Review the estimates and budget before starting
 | Paint a still | Runway | ~8 credits |
 | Animate a still | Runway | 5 credits per second |
 | Moving backdrop | Runway (Kling 3.0, 720p) | 9 credits per second per move |
-| Remix move that grows your art | Runway (Kling O3 with reference images, 720p) | 13 credits per second per move |
+| Remix move that grows your art | Runway (Kling 4.0 with reference images, 720p) | 15.7 credits per second, rounded up per move (8 s = 126) |
 | Preview and render | Worker | free |
 
 100 Runway credits ≈ $1. Runway work stops before the balance would drop under a
-150-credit reserve. The 🧾 line at the bottom of the Studio shows what this ad has spent.
+150-credit reserve. The 🧾 line at the bottom of the Studio shows what this ad has spent,
+using what Runway actually billed. A failed video is refunded by Runway and taken off the line.
 When Runway stops at the reserve, nothing is charged and finished work is kept. The status line
 shows **➕ Top up Runway credits**, which opens the Runway developer portal (your organization →
 Billing). API credits are separate from Runway app credits. Then press the same button again.
@@ -314,7 +315,8 @@ when a beat already has a still; it keeps the current image until the replacemen
 | Status messages far from the buttons | The status line stays at the bottom of the view |
 | Canopy-only buttons | Quick cut, 🖥 and the backdrop work for any project |
 | A remix couldn't be submitted: "more than 12 source files" | Up to 64 source files per person and 96 per ad |
-| Uploaded project art was barely visible in the remix | Snow crystallizes into the art in each keyframe and every move studies it (Kling O3); ✨ optional floating cards on top |
+| Uploaded project art was barely visible in the remix | Snow crystallizes into the art in each keyframe and every move studies it (Kling 4.0); ✨ optional floating cards on top |
+| "Setting end image is not supported when there are more than 2 images" | Art moves use Kling 4.0, which takes the first and last frames plus the art; refunded failures leave the spend line |
 
 ## Asking DBusker for help
 

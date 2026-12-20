@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { mkdtemp, rm, writeFile } = require('node:fs/promises');
+const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { Wallet } = require('../discord-bot/node_modules/ethers');
@@ -997,6 +997,38 @@ test('Runway video recovery after restart uses the recorded task and charges onc
   assert.equal((await next.inbox(holder)).budget.spentUsd, 0.33);
   await assert.rejects(next.command(resume, holder), /no new generation/);
   assert.deepEqual(started, [5]);
+});
+
+test('a failed Runway video comes off the spend line once Runway refunds it, including one saved before refunds were read', async t => {
+  const { make, dir } = await studio(t);
+  const looked = [];
+  let tasks = 0;
+  const build = () => make({ runwayApiKey: 'fixture', runwayReserve: 0, fetchImpl: async () => json({ creditBalance: 1000 }),
+    generateArt: async () => ({ bytes: Buffer.from('still'), type: 'image/png' }),
+    toJpeg: async (_, path) => writeFile(path, 'fixture'),
+    readTask: async ({ taskId }) => { looked.push(taskId); return { status: 'FAILED', cost: { credits: 0 } }; },
+    generateVideo: async options => {
+      await options.onTask({ taskId: `rejected-${++tasks}` });
+      await options.onProgress({ status: 'FAILED', progress: 0 });
+      throw Object.assign(new Error('Runway task FAILED: Invalid input'), { creditsBilled: 0 });
+    } });
+  const s = build();
+  const { id } = await s.command({ action: 'new' });
+  const still = await s.command({ id, action: 'scene' });
+  const animate = { id, action: 'animate', file: still.scenes[0].file, seconds: 5 };
+  await assert.rejects(s.command(animate), /Invalid input/);
+  const failed = (await s.inbox()).drafts.find(d => d.id === id);
+  assert.deepEqual([failed.spend.runwayCredits, failed.videoFailure.taskId, failed.videoFailure.refunded], [8, 'rejected-1', 25]);
+  assert.deepEqual(looked, [], 'the refund came with the failure, so Runway is not asked again');
+
+  const state = JSON.parse(await readFile(join(dir, 'state.json'), 'utf8'));
+  state.drafts[id].videoFailure = { kind: 'motion', index: 0, seconds: 8, rate: 13, taskId: 'o3-end-frame', status: 'FAILED', progress: 0 };
+  state.drafts[id].spend.runwayCredits += 104;
+  await writeFile(join(dir, 'state.json'), JSON.stringify(state));
+  const reopened = build();
+  await assert.rejects(reopened.command(animate), /Invalid input/);
+  assert.deepEqual(looked, ['o3-end-frame']);
+  assert.equal((await reopened.inbox()).drafts.find(d => d.id === id).spend.runwayCredits, 8);
 });
 
 test('a pinned Runway keyframe keeps both its IPFS credit URI and worker render file', async t => {

@@ -15,6 +15,9 @@ export function motionOrigin(beats, whole) {
   return Number(beats.slice(0, last + 1).reduce((sum, beat) => sum + plannedSeconds(beat), 0).toFixed(3));
 }
 
+/** Runway rounds each generation up to a whole credit: an 8 s move at 15.7 credits per second costs 126. */
+export const moveCredits = (seconds, rate) => Math.ceil(Math.round(seconds * rate * 100) / 100);
+
 /** Bumped when remix keyframes are painted with new art wording, so older Runway stills are repainted once. */
 export const ART_MORPH = 1;
 
