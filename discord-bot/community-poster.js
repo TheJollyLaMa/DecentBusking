@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { utcToNewYorkInput, newYorkInputToUtc } from '../js/radio-calendar.mjs';
+import { moveCredits } from '../js/ad-motion-plan.mjs';
 
 const RUNWAY_API = 'https://api.dev.runwayml.com/v1';
 const RUNWAY_VERSION = '2024-11-06';
@@ -239,12 +240,21 @@ export const RUNWAY_CREDITS_PER_VIDEO_SECOND = 5;
 export const RUNWAY_MOTION_MODEL = 'kling3.0_standard';
 export const RUNWAY_CREDITS_PER_MOTION_SECOND = 9;
 /**
- * Kling O3 Standard makes the same keyframe move but also studies reference images (up to 7 including both keyframes),
- * so project art can take shape inside the motion: 13 credits per second, with or without audio.
+ * Kling 4.0 makes the same first-to-last keyframe move but also studies reference images, so project art can take shape
+ * inside the motion: 15.7 credits per second at 720p, each move rounded up to a whole credit. It always adds sound, which
+ * the backdrop stitch drops. (Kling O3 refuses an end frame once references are added.)
  */
-export const RUNWAY_ART_MOTION_MODEL = 'klingO3_standard';
-export const RUNWAY_CREDITS_PER_ART_MOTION_SECOND = 13;
+export const RUNWAY_ART_MOTION_MODEL = 'kling_4';
+export const RUNWAY_CREDITS_PER_ART_MOTION_SECOND = 15.7;
 export const RUNWAY_MAX_MOTION_REFERENCES = 5;
+
+/** A task as Runway reports it; finished tasks carry `cost.credits` (0 when a failed task was refunded). */
+export async function readRunwayTask({ apiKey, taskId, fetchImpl = fetch }) {
+  const response = await fetchImpl(`${RUNWAY_API}/tasks/${encodeURIComponent(taskId)}`, { signal: AbortSignal.timeout(20_000),
+    headers: { authorization: `Bearer ${apiKey}`, 'x-runway-version': RUNWAY_VERSION } });
+  if (!response.ok) throw new Error(`Runway task lookup failed (${response.status})`);
+  return response.json();
+}
 
 export async function generateRunwayVideo({ apiKey, promptImage, lastImage = '', promptText, seconds = 5, fetchImpl = fetch, tags = [],
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeoutMs = 480_000, reserve = 150,
@@ -258,13 +268,14 @@ export async function generateRunwayVideo({ apiKey, promptImage, lastImage = '',
   let id = resumeTaskId;
   if (!id) {
     const balance = await readRunwayBalance({ apiKey, fetchImpl });
-    if (balance < reserve + duration * rate) throw new Error(`Runway credits (${balance}) would dip under the ${reserve}-credit reserve`);
-    const request = lastImage
-      ? { model: art ? RUNWAY_ART_MOTION_MODEL : RUNWAY_MOTION_MODEL,
-        promptImage: [{ uri: promptImage, position: 'first' }, { uri: lastImage, position: 'last' }],
-        promptText: clean(promptText, art ? 2000 : 1000), ratio: '1280:720', duration, audio: false,
-        ...(art ? { references: references.map(uri => ({ uri })) } : {}) }
-      : { model: 'gen4_turbo', promptImage, promptText: clean(promptText, 1000), ratio: '1280:720', duration };
+    if (balance < reserve + moveCredits(duration, rate)) throw new Error(`Runway credits (${balance}) would dip under the ${reserve}-credit reserve`);
+    const frames = [{ uri: promptImage, position: 'first' }, { uri: lastImage, position: 'last' }];
+    const request = art
+      ? { model: RUNWAY_ART_MOTION_MODEL, promptImage: frames, references: references.map(uri => ({ uri })),
+        promptText: clean(promptText, 2000), ratio: 'auto_720p', duration }
+      : lastImage
+        ? { model: RUNWAY_MOTION_MODEL, promptImage: frames, promptText: clean(promptText, 1000), ratio: '1280:720', duration, audio: false }
+        : { model: 'gen4_turbo', promptImage, promptText: clean(promptText, 1000), ratio: '1280:720', duration };
     const start = await fetchImpl(`${RUNWAY_API}/image_to_video`, { method: 'POST', signal: AbortSignal.timeout(60_000),
       headers: tags.length ? { ...headers, 'x-runway-tags': tags.join(',') } : headers, body: JSON.stringify(request) });
     if (!start.ok) throw new Error(`Runway rejected the animation (${start.status}): ${clean(await start.text(), 200)}`);
@@ -283,9 +294,15 @@ export async function generateRunwayVideo({ apiKey, promptImage, lastImage = '',
       const video = await fetchImpl(task.output?.[0], { signal: AbortSignal.timeout(120_000) });
       if (!video.ok) throw new Error('Runway video download failed');
       const bytes = Buffer.from(await video.arrayBuffer());
-      return { taskId: id, bytes, seconds: duration, creditsSpent: duration * rate };
+      // `creditsBilled` is Runway's own figure; a resumed task does not know its references, so the estimate may not be.
+      const billed = Number.isFinite(task.cost?.credits) ? task.cost.credits : undefined;
+      return { taskId: id, bytes, seconds: duration, creditsSpent: billed ?? moveCredits(duration, rate), creditsBilled: billed };
     }
-    if (['FAILED', 'CANCELLED'].includes(task.status)) throw new Error(`Runway task ${task.status}: ${clean(task.failure, 160)}`);
+    if (['FAILED', 'CANCELLED'].includes(task.status)) {
+      const error = new Error(`Runway task ${task.status}: ${clean(task.failure, 160)}`);
+      if (Number.isFinite(task.cost?.credits)) error.creditsBilled = task.cost.credits;
+      throw error;
+    }
   }
   throw new Error(`Runway task ${id} timed out`);
 }

@@ -3,7 +3,7 @@ import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, usedVoic
 import { CHARACTER_TRAITS, VOICE_DELIVERIES, VOICE_READING } from './ad-voice-guide.mjs?v=20261220-polish';
 import { openReadingRecorder } from './ad-reading-recorder.mjs?v=20261219-sample';
 import { CANOPY_DEMO, CANOPY_FOREST, firstVoiceSampleBeat, needsLockedTake, keepsRecording } from './ad-canopy-cut.mjs?v=20261219-remix';
-import { morphArt, motionOrigin, plannedSeconds, remixPath } from './ad-motion-plan.mjs?v=20261223-snow-morph';
+import { morphArt, motionOrigin, moveCredits, plannedSeconds, remixPath } from './ad-motion-plan.mjs?v=20261224-kling4';
 import { loadAdArtLibrary, matchAdArt } from './ad-art-library.mjs';
 import { mountProjectArt, pinProjectImage } from './ad-project-art-ui.mjs?v=20261219-library-reuse';
 import { MAX_AD_LINKS, normalizeAdLinks } from './ad-links.mjs';
@@ -287,7 +287,7 @@ function studioDialog() {
         <h3>🎨 Scenes &amp; motion ${i('Pictures and recordings are placed on beats. A recording continues across consecutive beats unless a start offset is set. Posters fade into a faint background layer.')}</h3>
         <p class="ads-how">Put a picture or recording on each beat. Tick 🖥 on screen recordings so they melt into the backdrop. Optionally film a moving backdrop below.</p>
         <div class="ads-quick" data-remix-tools hidden>
-          <h4>❄ Continue the original ${i('Each new still shows the falling particles crystallizing into pieces of your project art. Every move then studies that art (Kling O3 reference images), so it keeps taking shape and melting back into the motion instead of sitting on top as a picture. Stills painted before this are repainted once, keeping their adjustment notes.')}</h4>
+          <h4>❄ Continue the original ${i('Each new still shows the falling particles crystallizing into pieces of your project art. Every move then studies that art (Kling 4.0 reference images), so it keeps taking shape and melting back into the motion instead of sitting on top as a picture. Stills painted before this are repainted once, keeping their adjustment notes.')}</h4>
           <div class="ads-row"><img data-first-frame class="ads-reference" alt="Original first frame">→<img data-last-frame class="ads-reference" alt="Original last frame">
             <label>Picture<select data-whole><option value="keep">Keep footage · move from the last frame</option><option value="whole">Morph the whole picture</option></select></label>
             <label class="ads-check"><input type="checkbox" data-extend>Extend background sound</label></div>
@@ -1008,7 +1008,8 @@ export function mountAdStudio(button) {
     const job = current.videoJob || current.videoFailure;
     $('[data-video-recovery]').hidden = !job;
     $('[data-resume-video]').hidden = !current.videoJob;
-    $('[data-video-progress]').textContent = job ? `Runway · ${job.taskId} · ${job.status} ${Math.round(job.progress * 100)}% · ${job.error || ''}` : '';
+    $('[data-video-progress]').textContent = job ? `Runway · ${job.taskId} · ${job.status} ${Math.round(job.progress * 100)}% · ${job.error || ''}` +
+      (job.refunded ? ` · ↩ Runway refunded ${job.refunded} credits` : '') : '';
     const preview = current.preview;
     const pv = $('[data-preview-video]');
     pv.hidden = !preview;
@@ -1079,14 +1080,14 @@ export function mountAdStudio(button) {
     }
     return list;
   };
-  // A remix move that studies the project art is filmed on Kling O3, billed at its own rate.
+  // A remix move that studies the project art is filmed on Kling 4.0, billed at its own rate and rounded up per move.
   const moveRate = () => current.remix && morphArt(current).length && inbox.costs?.creditsPerArtMotionSecond ||
     inbox.costs?.creditsPerMotionSecond || 9;
   const motionCost = plan => {
     const filmed = (from, to) => (current.motion?.segments || []).some(seg => seg && seg.from === from && seg.to === to && seg.seconds === plan.seconds);
     const moves = plan.seeds.slice(1).map((to, k) => filmed(plan.seeds[k].uri, to.uri));
     const toFilm = moves.filter(done => !done).length;
-    return { moves: moves.length, toFilm, credits: toFilm * plan.seconds * moveRate() };
+    return { moves: moves.length, toFilm, credits: toFilm * moveCredits(plan.seconds, moveRate()) };
   };
   const drawMotion = () => {
     const plan = motionPlan(), max = inbox.maxMotionSeeds || 9, rate = moveRate();
@@ -1115,7 +1116,7 @@ export function mountAdStudio(button) {
     $('[data-motion-segments]').innerHTML = pairs.map(({ from, to, seg }, k) => `<figure class="ads-scene" data-segment="${k}">
       ${seg ? `<video src="${service()}${seg.url}" preload="metadata" muted playsinline controls></video>` : '<div class="ads-pending">⏳ not filmed yet</div>'}
       <figcaption>${k + 1}. ${esc(from.label || 'image')} → ${esc(to.label || 'image')}</figcaption>
-      ${seg ? `<button type="button" class="ads-btn ads-ghost" data-motion-redo="${k}">🔁 Film again · ~${seg.seconds * rate} credits</button>` : ''}</figure>`).join('');
+      ${seg ? `<button type="button" class="ads-btn ads-ghost" data-motion-redo="${k}">🔁 Film again · ~${moveCredits(seg.seconds, rate)} credits</button>` : ''}</figure>`).join('');
     const backdrop = $('[data-motion-video]');
     backdrop.hidden = !m?.url;
     if (m?.url && backdrop.getAttribute('src') !== `${service()}${m.url}`) backdrop.src = `${service()}${m.url}`;
@@ -1230,7 +1231,7 @@ export function mountAdStudio(button) {
       const seconds = Number($('[data-motion-seconds]').value);
       const { moves, missing, repaint, toFilm } = remixPath({ ...current, remix: { ...current.remix, whole } }, seconds);
       const art = morphArt(current).length;
-      const credits = (missing.length + repaint.length) * inbox.costs.creditsPerStill + toFilm * seconds * moveRate();
+      const credits = (missing.length + repaint.length) * inbox.costs.creditsPerStill + toFilm * moveCredits(seconds, moveRate());
       const start = motionOrigin(current.beats, whole);
       const blocked = !caps.visuals ? 'Runway is unavailable.' : !has.takes ? 'Finish the new lines in Storyboard or Voice first.' :
         !Number.isInteger(seconds) || seconds < 3 || seconds > 15 ? 'Use 3–15 seconds per move.' :

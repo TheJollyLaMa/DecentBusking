@@ -266,7 +266,7 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
   assert.equal(voiced, 1);
   await page.locator('[data-road="scenes"] a').click();
   const render = page.locator('[data-remix-render]');
-  assert.match(await render.innerText(), /440 Runway credits/, '3 stills × 8 + 4 art moves × 8 s × 13');
+  assert.match(await render.innerText(), /528 Runway credits/, '3 stills × 8 + 4 art moves × 126 (8 s × 15.7, rounded up)');
   await fitsMobile();
   assert.deepEqual([painted, filmed, rendered], [0, 0, 0]);
   await render.click();
@@ -274,10 +274,10 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
   assert.deepEqual([painted, filmed, rendered, voiced, fitted], [3, 4, 1, 1, 4]);
   assert.deepEqual(arts[0], [], 'the overlay is opt-in: the art takes shape inside the moves instead');
   await page.locator('[data-motion-redo="3"]').waitFor({ state: 'attached' });
-  assert.match(await page.locator('[data-motion-redo="0"]').textContent(), /~104 credits/, 'filming one art move again costs 8 s × 13');
+  assert.match(await page.locator('[data-motion-redo="0"]').textContent(), /~126 credits/, 'filming one art move again costs 8 s × 15.7, rounded up');
   const remix = (await s.inbox()).drafts.find(d => d.remix);
   assert.equal(Object.hasOwn(remix.production, 'artDrift'), false, 'the default keeps earlier cuts’ render fingerprints');
-  assert.equal(remix.spend.runwayCredits, 440);
+  assert.equal(remix.spend.runwayCredits, 528);
   assert.ok(!remix.submission && !remix.pins);
   assert.deepEqual(remix.adLinks, saved.adLinks);
   assert.equal(remix.beats.at(-1).take.file, saved.beats.at(-1).take.file, 'the paid ending is not re-voiced');
@@ -294,11 +294,11 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
   await page.locator('[data-scene-prompt][value="More gold"]').waitFor();
   await assert.rejects(s.command({ action: 'render', id: remix.id }), /camera path has changed/);
   await page.locator('[data-road="scenes"] a').click();
-  assert.match(await render.innerText(), /up to 208 Runway credits/, 'only the two moves touching the new keyframe change');
+  assert.match(await render.innerText(), /up to 252 Runway credits/, 'only the two moves touching the new keyframe change: 2 × 126');
   await render.click();
   await page.locator('#ads-cut [data-cut]').waitFor();
   assert.deepEqual([painted, filmed, rendered, voiced], [4, 6, 2, 1]);
-  assert.equal((await s.inbox()).drafts.find(d => d.remix).spend.runwayCredits, 656);
+  assert.equal((await s.inbox()).drafts.find(d => d.remix).spend.runwayCredits, 788);
   assert.equal((await s.inbox()).drafts.find(d => d.id === saved.id).beats.at(-1).take.file, saved.beats.at(-1).take.file);
   await page.locator('[data-road="scenes"] a').click();
   await page.locator('[data-cue="artDrift"]').check();
