@@ -16,7 +16,7 @@ import { supporterAdLink } from '../js/ad-supporter-link.mjs';
 import { CANOPY_REFERRAL_GIFT } from '../js/canopy-referral-split.mjs';
 import { normalizeDraftArt, projectArtUrl } from '../js/project-art.mjs';
 import { DEVERT_MAX_AD_SECONDS } from '../js/devert-scheduler.mjs';
-import { audioSeconds, cachedIpfs, canBurnCredits, frameToJpeg, lastFrameToJpeg, probeMedia, remixAudio,
+import { analyzeAudioWaveform, audioSeconds, cachedIpfs, canBurnCredits, frameToJpeg, lastFrameToJpeg, probeMedia, remixAudio,
   RENDER_STYLE, renderAdVideo, stillToJpeg, stitchMotion, VOICE_LEAD } from './ad-render.js';
 import { DMTV, DMTV_DIRECTION, DMTV_ENDING, savedEnding, separatedStems, sourceForm, transcriptSegments } from './ad-remix.js';
 import { generateRunwayArt, generateRunwayVideo, readRunwayBalance, RUNWAY_CREDITS_PER_ART, RUNWAY_CREDITS_PER_MOTION_SECOND,
@@ -601,7 +601,8 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     motion: draft.motion ? { ...draft.motion, url: draft.motion.file ? mediaUrl(draft.motion.file) : null,
       segments: draft.motion.segments.map(s => s && { ...s, url: mediaUrl(s.file) }) } : null,
     cuts: (draft.cuts || []).map(c => ({ ...c, url: mediaUrl(c.file), stemUrl: c.stem ? mediaUrl(c.stem) : null })),
-    preview: draft.preview ? { ...draft.preview, url: mediaUrl(draft.preview.file) } : null,
+    preview: draft.preview ? { ...draft.preview, url: mediaUrl(draft.preview.file),
+      stale: draft.preview.inputs !== renderInputs(draft) } : null,
     render: draft.render ? { ...draft.render, url: mediaUrl(draft.render.file), stemUrl: draft.render.stem ? mediaUrl(draft.render.stem) : null,
       stale: draft.render.inputs !== renderInputs(draft) } : null });
   const sceneSource = s => ({ key: s.file || s.uri, kind: s.kind, role: s.role, beat: s.beat, from: s.from || 0,
@@ -1530,7 +1531,22 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     const at = new Date(now()).toISOString();
     if (preview) {
       await forget(draft.preview?.file, draft.id);
-      draft.preview = { file, beat: beatId, seconds: out.seconds, at };
+      let waveform = null, waveformError = null;
+      try {
+        waveform = await analyzeAudioWaveform(join(dir, file));
+      } catch (error) {
+        waveformError = clean(error.message, 180);
+      }
+      const timeline = !beatId && out.plan?.beats ? {
+        duration: out.plan.D,
+        beats: out.plan.beats.map((beat, index) => {
+          const draftBeat = draft.beats[index];
+          return { ...beat, index, label: draftBeat.label, music: draftBeat.music,
+            locked: !!(beat.own || draftBeat.original?.original || draftBeat.take?.original) };
+        }),
+      } : null;
+      draft.preview = { file, beat: beatId, seconds: out.seconds, at, inputs: renderInputs(draft), waveform,
+        ...(waveformError ? { waveformError } : {}), timeline };
     } else {
       // The cut before this one stays beside it, so a revision never loses the version the team liked.
       if (draft.render?.file) {

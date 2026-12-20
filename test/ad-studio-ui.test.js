@@ -360,7 +360,16 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
       assert.equal(opts.scenes.filter(s => s.protectedDemo).length, 6);
       assert.equal(opts.scenes.find(s => s.beat === opts.beats.at(-1).id).cid, opts.demoFrame.cid);
       await fs.writeFile(opts.out, 'fixture');
-      return { bytes: 7, seconds: 6, plan: { D: 102, beats: [] }, takeSeconds: {}, stem: false };
+      let start = 0;
+      const beats = opts.beats.map((beat, index) => {
+        const seconds = beat.take?.original ? beat.take.seconds : Math.max(beat.seconds,
+          beat.take?.seconds ? beat.take.seconds + (beat.music === 'finale' ? 11 : 1.2) : 0);
+        const planned = { id: beat.id, index, label: first.beats[index]?.label || `Beat ${index + 1}`,
+          music: beat.music, start, seconds, stretched: Math.max(0, seconds - beat.seconds), own: !!beat.take?.original };
+        start += seconds;
+        return planned;
+      });
+      return { bytes: 7, seconds: start, plan: { D: start, beats }, takeSeconds: {}, stem: false };
     }, fetchImpl: async url => {
       if (url.endsWith('/organization')) return Response.json({ creditBalance: 500 });
     if (url.endsWith('/user/subscription')) return Response.json({ character_limit: 10000, character_count: 0 });
@@ -614,6 +623,29 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   await restore.click();
   await page.waitForFunction(file => document.querySelector('[data-cut]').getAttribute('src').endsWith(file), finished.render.file);
   assert.equal(await page.locator('[data-submit-render]').isDisabled(), false, 'the restored earlier cut can be submitted');
+  const providerCalls = voiced;
+  await page.locator('[data-preview]').click();
+  await page.locator('[data-timeline-status]').filter({ hasText: 'waveform is unavailable' }).waitFor();
+  assert.equal(voiced, providerCalls, 'the free timeline preview does not call ElevenLabs');
+  assert.ok(await page.locator('[data-timeline-canvas]').evaluate(canvas => canvas.width > 0));
+  assert.ok(await page.locator('[data-timeline-nudge]:not([disabled])').count() > 0);
+  await page.locator('[data-timeline-zoom-in]').click();
+  assert.equal(await page.locator('[data-timeline-zoom]').innerText(), '150%');
+  const previewBefore = (await studio.inbox()).drafts.find(d => d.id === first.id).preview;
+  const canvas = page.locator('[data-timeline-canvas]');
+  await canvas.scrollIntoViewIfNeeded();
+  const bounds = await canvas.boundingBox();
+  const firstBoundary = previewBefore.timeline.beats[1];
+  const point = { x: bounds.x + firstBoundary.start / previewBefore.timeline.duration * bounds.width, y: bounds.y + 84 };
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.move(point.x + 5, point.y);
+  await page.mouse.up();
+  await page.locator('[data-timeline-status]').filter({ hasText: 'predates your latest edits' }).waitFor();
+  const adjusted = (await studio.inbox()).drafts.find(d => d.id === first.id);
+  assert.notEqual(adjusted.beats[0].seconds, previewBefore.timeline.beats[0].seconds);
+  assert.ok(Math.abs(adjusted.beats[0].seconds + adjusted.beats[1].seconds -
+    previewBefore.timeline.beats[0].seconds - previewBefore.timeline.beats[1].seconds) < 0.001);
   await step('direct');
   await page.locator('[data-help]').first().click();
   assert.equal(await page.locator('.ads-help-text').first().isVisible(), true);

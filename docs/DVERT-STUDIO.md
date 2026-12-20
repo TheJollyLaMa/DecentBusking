@@ -33,13 +33,26 @@ upload selected files. The optional weekly brief sits with the other shortcuts.
 | 3 | 🎙️ **Voice** | Choose, record or design a voice; listen to one line | A voice is chosen or locked | — |
 | 4 | 🗺️ **Storyboard** | Draft beats, edit the lines, keep or replace recordings | Every line has a take | Scenes and Preview open as soon as there is a line |
 | 5 | 🎨 **Scenes & motion** | Put a picture or recording on each beat. Tick 🖥 on screen recordings. Optionally film a moving backdrop. | A scene or backdrop exists | — |
-| 6 | 🎞️ **Preview & render** | ① Hear one beat in the locked voice → ② voice the rest and render. Watch it, write notes, render again. | There is a current cut | Mint queue |
+| 6 | 🎞️ **Preview & render** | Build the free audio/video timeline preview, listen for dropouts and adjust editable beat timing; then render and review the final cut. | There is a current cut | Mint queue |
 | 7 | 🪙 **Mint queue** | Set the editions and sale, then submit the cut you like | The cut is waiting in the owner mint queue | Promote, once minted |
 | 8 | 📣 **Promote** | Run the ad on DVert radio; send it to your contacts with Decent OutReach | — | — |
 
 Nothing is minted from the Studio. Submitting sends the cut, with every contributor's
 files and credits, to the owner mint queue for approval. Ads are minted on Base only.
 DBusker can explain any step, but DBusker does not spend credits, submit or mint.
+
+### Review timing before the final render
+
+In **Preview & render**, press **👀 Build the free audio/video timeline preview**. This makes a low-resolution
+whole-ad preview with no AI-provider calls or credits spend. The picture strip is sampled from that rendered video;
+the waveform is measured from its actual mixed audio. Play or scrub the video beside the zoomable timeline.
+Highlighted sustained quiet spots are cues to listen, not automatic diagnoses or edits.
+
+Drag a gold beat boundary, or use its half-second buttons, to adjust two neighboring editable beats while keeping
+their combined duration. Kept original recordings are locked; a voiced take keeps enough room for its recording.
+Timing changes save with the draft and make the preview visibly stale. Build a fresh free preview before reviewing
+the new timings. Only **🎞️ Render the final cut** creates the final-resolution version; the existing voice, Runway,
+mint and publish actions remain separate.
 
 On the radio, the ad's purchase, website and Supporter buttons appear only
 during local playback, not while the listener is waiting to tune in or paused.

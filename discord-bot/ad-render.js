@@ -610,6 +610,29 @@ export async function audioSeconds(path, options) {
   return Number((bytes / (48000 * 2)).toFixed(2));
 }
 
+/** RMS levels from the exact rendered mix, quantized to 50 ms so a timeline can flag audible dropouts. */
+export async function analyzeAudioWaveform(path, options) {
+  const rate = 8000, samplesPerSecond = 20, bucket = rate / samplesPerSecond;
+  const pcm = await run(['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', path, '-map', '0:a:0', '-vn',
+    '-ac', '1', '-ar', String(rate), '-f', 'f32le', 'pipe:1'], { timeoutMs: 120_000, ...options, keep: true });
+  if (!pcm.length) throw new Error('The rendered preview contains no audio to draw.');
+  if (pcm.length > rate * 120 * 4 + bucket * 4) throw new Error('The rendered preview exceeds the 120-second waveform limit.');
+  const frameCount = Math.floor(pcm.length / 4);
+  const levels = [];
+  for (let start = 0; start < frameCount; start += bucket) {
+    const end = Math.min(start + bucket, frameCount);
+    let power = 0;
+    for (let frame = start; frame < end; frame++) {
+      const sample = pcm.readFloatLE(frame * 4);
+      power += sample * sample;
+    }
+    const rms = Math.sqrt(power / Math.max(1, end - start));
+    const db = Math.max(-72, Math.min(0, 20 * Math.log10(rms || 1e-8)));
+    levels.push(Math.round(db * 10));
+  }
+  return { samplesPerSecond, floorDb: -72, unit: 'db10', duration: n(frameCount / rate), levels };
+}
+
 /**
  * What a media file holds, read from ffmpeg's own report (ffprobe is not installed on every worker). The picture
  * stream of an audio file's cover art is not counted as video.

@@ -148,6 +148,18 @@
 .ads-seg.ads-outro, .ads-beat.ads-outro { --mode: #9db4ff; }
 .ads-seg { background: var(--mode); }
 .ads-total { align-self: center; padding-left: 8px; color: #c7b98f; font-size: .78rem; white-space: nowrap; }
+.ads-timeline-editor { display: grid; gap: 8px; }
+.ads-timeline-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; border: 1px solid #5a4724; border-radius: 8px;
+  background: #0c0a08; scrollbar-color: #806532 #17130b; }
+.ads-timeline-scroll:focus-visible { outline: 2px solid #ffe995; outline-offset: 2px; }
+.ads-timeline-scroll canvas { display: block; max-width: none; touch-action: pan-y; cursor: crosshair; }
+.ads-timeline-boundaries { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 6px; }
+.ads-timeline-boundary { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding: 6px; color: #e8dcb8;
+  background: #17130b; border: 1px solid #5a4724; border-radius: 8px; font-size: .78rem; }
+.ads-timeline-boundary span { flex: 1 1 100%; }
+.ads-timeline-quiet { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; color: #ffcfb9;
+  background: #24120f; border-left: 3px solid #ff8278; border-radius: 6px; font-size: .82rem; }
+.ads-card [data-timeline-zoom] { min-width: 44px; color: #ffe995; text-align: center; }
 .ads-over { color: #ff9b8a !important; font-weight: 700; }
 .ads-beats { display: grid; gap: 10px; }
 .ads-beat { display: grid; gap: 8px; padding: 10px 12px; background: #1b160c; border: 1px solid #5a4724; border-left: 5px solid var(--mode);
@@ -163,7 +175,11 @@
 .ads-scenes { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
 .ads-scene select, .ads-scene input, .ads-scene textarea { width: 100%; box-sizing: border-box; min-width: 0; font-size: .78rem; }
 .ads-card [data-preview-video] { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; }
-@media (max-width: 600px) { .ads-person, .ads-file { grid-template-columns: 1fr; } }
+@media (max-width: 600px) {
+  .ads-person, .ads-file { grid-template-columns: 1fr; }
+  .ads-timeline-boundaries { grid-template-columns: 1fr; }
+  .ads-timeline-boundary { font-size: .74rem; }
+}
 
 /* Guided flow: a how-to line per step, locked steps that say what comes first, and a status line that stays in view. */
 .ads-how { margin: 0; padding: 8px 10px; color: #f6efdd; background: #0f0c06; border-left: 3px solid #f0d26a; border-radius: 6px;

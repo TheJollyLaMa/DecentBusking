@@ -645,7 +645,7 @@ test('ffmpeg renders a playable cut, a narration stem and a single-beat preview'
   const { spawnSync } = require('node:child_process');
   const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
   if (spawnSync(ffmpeg, ['-version']).status !== 0) { t.skip('ffmpeg is not installed'); return; }
-  const { renderAdVideo } = await import('../discord-bot/ad-render.js');
+  const { analyzeAudioWaveform, renderAdVideo } = await import('../discord-bot/ad-render.js');
   const dir = await mkdtemp(join(tmpdir(), 'ad-render-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const make = (...args) => assert.equal(spawnSync(ffmpeg, ['-loglevel', 'error', '-y', ...args]).status, 0);
@@ -667,6 +667,11 @@ test('ffmpeg renders a playable cut, a narration stem and a single-beat preview'
   assert.equal(result.takeSeconds.b, 6);
   assert.equal(result.plan.D, 19.2, 'the voiced beat grows to fit its 6 s take');
   assert.equal(result.stem, true);
+  const waveform = await analyzeAudioWaveform(out);
+  assert.equal(waveform.samplesPerSecond, 20);
+  assert.ok(Math.abs(waveform.duration - result.plan.D) < 0.1, 'AAC padding stays within the planned cut duration');
+  assert.ok(Math.abs(waveform.levels.length - Math.round(result.plan.D * waveform.samplesPerSecond)) <= 2);
+  assert.ok(waveform.levels.every(level => Number.isInteger(level) && level <= 0 && level >= -720));
   const probe = file => spawnSync(ffmpeg, ['-i', file, '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
   assert.match(probe(out), /Video: h264.*1280x720/);
   assert.match(probe(out), /Duration: 00:00:19\.2/);
@@ -795,7 +800,7 @@ test('FFmpeg keeps source audio at zero and the correct offset, holds its last p
 test('the studio paints, animates, imports the poster, previews and renders, and cleans up its files', async t => {
   const { STARTER_AD } = await import('../discord-bot/ad-studio.js');
   const painted = [], animated = [], rendered = [];
-  const { s } = await studio(t, { runwayApiKey: 'rw-test', burnCredits: async () => true,
+  const { s, calls } = await studio(t, { runwayApiKey: 'rw-test', burnCredits: async () => true,
     generateArt: async options => { painted.push(options); return { bytes: Buffer.from('png'), type: 'image/png', creditsSpent: 8 }; },
     generateVideo: async options => { animated.push(options); return { bytes: Buffer.from('mp4'), seconds: 5, creditsSpent: 25 }; },
     toJpeg: async (from, to) => writeFile(to, 'jpg'),
@@ -844,6 +849,15 @@ test('the studio paints, animates, imports the poster, previews and renders, and
   assert.equal(draft.render.stale, true);
   assert.equal(await s.media(moving.file), null, 'a removed animation is deleted');
   assert.equal(await s.media(still.file), null, 'with its still');
+  const providerCalls = calls.length;
+  draft = await s.command({ action: 'preview', id: draft.id });
+  assert.equal(calls.length, providerCalls, 'the free whole-ad timeline preview makes no provider calls');
+  assert.equal(draft.preview.beat, null);
+  assert.equal(draft.preview.timeline.duration, 81);
+  assert.equal(draft.preview.timeline.beats[0].id, 'x');
+  assert.ok(draft.preview.waveformError, 'analyzer errors are reported without losing the playable preview');
+  assert.equal(draft.preview.stale, false);
+  assert.equal(rendered.at(-1).creditsText, '');
   const files = [draft.render.file, draft.render.stem, draft.preview.file];
   await s.command({ action: 'delete', id: draft.id });
   for (const file of files) assert.equal(await s.media(file), null);
