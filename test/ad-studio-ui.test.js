@@ -164,6 +164,7 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
   const dir = await fs.mkdtemp(join(tmpdir(), 'ad-studio-remix-ui-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   let painted = 0, filmed = 0, voiced = 0, rendered = 0;
+  const arts = [];
   const fake = async (_, path) => fs.writeFile(path, 'fixture');
   const s = createAdStudio({ dir, elevenLabsApiKey: 'fixture', runwayApiKey: 'fixture',
     probe: async () => ({ hasAudio: true, hasVideo: true, seconds: 5 }), measure: async () => 5,
@@ -208,6 +209,7 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
       assert.ok(job.scenes.every(s => s.kind === 'backdrop'));
       assert.ok(job.beats.slice(0, 2).every(b => b.take.original));
       assert.ok(job.atmosphere && !job.musicCid);
+      arts.push(job.art);
       await fs.writeFile(job.out, 'fixture-video');
       rendered++;
       return { bytes: 10, seconds: 71, plan: { D: 71, beats: [] }, takeSeconds: {} };
@@ -264,7 +266,10 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
   await render.click();
   await page.locator('#ads-cut [data-cut]').waitFor();
   assert.deepEqual([painted, filmed, rendered, voiced], [3, 4, 1, 1]);
+  assert.equal(new Set(arts[0].map(piece => piece.beat)).size, 3, 'each painted beat floats the art Runway was asked to weave in');
+  assert.ok(arts[0].every(piece => narrator.files[1].uri.endsWith(piece.cid) && piece.label === 'Agency emblem'));
   const remix = (await s.inbox()).drafts.find(d => d.remix);
+  assert.equal(Object.hasOwn(remix.production, 'artDrift'), false, 'the default keeps earlier cuts’ render fingerprints');
   assert.equal(remix.spend.runwayCredits, 312);
   assert.ok(!remix.submission && !remix.pins);
   assert.deepEqual(remix.adLinks, saved.adLinks);
@@ -288,6 +293,15 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
   assert.deepEqual([painted, filmed, rendered, voiced], [4, 6, 2, 1]);
   assert.equal((await s.inbox()).drafts.find(d => d.remix).spend.runwayCredits, 464);
   assert.equal((await s.inbox()).drafts.find(d => d.id === saved.id).beats.at(-1).take.file, saved.beats.at(-1).take.file);
+  await page.locator('[data-road="scenes"] a').click();
+  await page.locator('[data-cue="artDrift"]').uncheck();
+  await page.waitForFunction(() => /^Saved ✓/.test(document.querySelector('[data-save-status]').textContent));
+  for (let tries = 0; (await s.inbox()).drafts.find(d => d.remix).production.artDrift !== false; tries++) {
+    assert.ok(tries < 50, 'turning the art drift off is saved');
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  await s.command({ action: 'preview', id: remix.id });
+  assert.deepEqual(arts.at(-1), [], 'with the drift off no art floats');
 });
 
 test('a partial paint batch counts saved images and distinguishes resuming from buying a replacement', async t => {

@@ -680,6 +680,8 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         voice: { voiceId, speed: Number(v.speed.toFixed(2)), stability: Number(v.stability.toFixed(2)),
           style: v.style ?? VOICE_DELIVERIES[p.narrationStyle].style },
         deliveryNote: clean(p.deliveryNote, 400), robotLogos: p.robotLogos !== false,
+        // Stored only when turned off, so drafts rendered before this setting keep their render fingerprint.
+        ...(p.artDrift === false ? { artDrift: false } : {}),
         posterSeconds: p.posterSeconds, visualDirection: clean(p.visualDirection, 1500),
         visualSeedUri: p.visualSeedUri ? `ipfs://${normalizeMediaCid(p.visualSeedUri)}` : '',
         creditStyle: p.creditStyle || 'readable', creditText: clean(p.creditText, 600),
@@ -1521,11 +1523,17 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         }
       }
     }
+    // The project art a painted beat asked Runway to weave in also drifts through that beat as itself, so the uploads
+    // stay recognisable after the stills melt into the moving backdrop. It is already credited with the scene.
+    const art = draft.production.artDrift === false ? [] : draft.scenes.filter(s => s.role !== 'poster' && s.icons?.length)
+      .flatMap(s => s.icons.flatMap(icon => {
+        try { return [{ beat: s.beat, cid: normalizeMediaCid(icon.uri), label: clean(icon.label || icon.name || '', 60) }]; } catch { return []; }
+      }));
     const out = await render({ production: draft.production, musicCid: draft.music?.cid ? normalizeMediaCid(draft.music.cid) : null, beats, scenes,
       ...(remix?.extend && !draft.music ? { atmosphere: { path: join(dir, remix.bed), seconds: remix.bedSeconds } } : {}),
       demoFrame: frame ? { cid: normalizeMediaCid(frame) } : null, backdrop,
       fallbackScene: seed ? { key: seed, kind: 'image', cid: normalizeMediaCid(seed) } : null,
-      creditsText, creditLogos: !preview && creditsText && draft.production.robotLogos !== false ? usedAdRobots(draft) : [],
+      creditsText, creditLogos: !preview && creditsText && draft.production.robotLogos !== false ? usedAdRobots(draft) : [], art,
       out: join(dir, file), stemOut: stem && join(dir, stem), preview, window, fetchImpl });
     for (const b of draft.beats) if (b.take && !b.take.seconds && out.takeSeconds?.[b.id]) b.take.seconds = out.takeSeconds[b.id];
     const at = new Date(now()).toISOString();
@@ -1546,7 +1554,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         }),
       } : null;
       draft.preview = { file, beat: beatId, seconds: out.seconds, at, inputs: renderInputs(draft), waveform,
-        ...(waveformError ? { waveformError } : {}), timeline };
+        ...(waveformError ? { waveformError } : {}), timeline, ...(out.art ? { art: out.art } : {}) };
     } else {
       // The cut before this one stays beside it, so a revision never loses the version the team liked.
       if (draft.render?.file) {
@@ -1566,7 +1574,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         ...(ownVoice ? { speaker: { name: speaker.name, wallet: actor.wallet } } : {}),
         ...(voiceGrants.length ? { voiceGrants } : {}),
         stretched: out.plan.beats.filter(b => b.stretched > 0).map(b => ({ id: b.id, by: b.stretched })), at, inputs: renderInputs(draft),
-        ...(draft.revision ? { note: draft.revision } : {}) };
+        ...(out.art ? { art: out.art } : {}), ...(draft.revision ? { note: draft.revision } : {}) };
       if (!out.stem) await forget(stem, draft.id);
     }
   }

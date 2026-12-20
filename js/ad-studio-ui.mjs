@@ -1,5 +1,5 @@
 import { mountStudioPass } from './ad-studio-pass.mjs?v=20261219-remix';
-import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, usedVoiceGrants, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261220-polish';
+import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, usedVoiceGrants, MAX_AD_COLLABORATORS, MAX_AD_SOURCE_FILES, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261222-art-drift';
 import { CHARACTER_TRAITS, VOICE_DELIVERIES, VOICE_READING } from './ad-voice-guide.mjs?v=20261220-polish';
 import { openReadingRecorder } from './ad-reading-recorder.mjs?v=20261219-sample';
 import { CANOPY_DEMO, CANOPY_FOREST, firstVoiceSampleBeat, needsLockedTake, keepsRecording } from './ad-canopy-cut.mjs?v=20261219-remix';
@@ -311,6 +311,7 @@ function studioDialog() {
         <p class="ads-meta" data-scene-meta></p>
         <div class="ads-row"><button type="button" class="ads-btn" data-paint-missing>🎨 Paint missing scenes</button>
           <small class="ads-meta" data-scene-batch-status role="status"></small></div>
+        <label class="ads-check"><input type="checkbox" data-cue="artDrift" checked> ✨ Float our art through painted beats ${i('Each painted beat asks Runway to weave in two pieces of your project art. With this on, those same pieces also drift through that beat as themselves, falling and turning gently in the outer thirds, so your uploads stay recognisable. Free: no AI credits. Kept original beats stay as they were.')}</label>
         <div class="ads-motion" data-motion>
           <h4>🌿 Moving backdrop ${i('Runway (Kling) films one slow camera move from each image to the next, using both images as its first and last frames. The moves are stitched into one backdrop that plays across the whole ad: behind 🖥 screen recordings (their edges and dark backgrounds blend in) and on the opening, finale and closing beats that have no picture. A still whose image is on the camera path comes alive: the backdrop plays on its beat instead. Images must be pinned single files with a credited artist.')}</h4>
           <p class="ads-how">① Click images in the order the camera should travel. Start with your opening picture and end with your finale picture to bring them to life. ② Choose seconds per move. ③ 🎬 Film the moves. Paid moves are kept; changing the order only films new pairs.</p>
@@ -602,7 +603,7 @@ export function mountAdStudio(button) {
     return { birdStart: Number(cue('birdStart')) || 0, birdEnd: time('birdEnd'), finaleStart: time('finaleStart'),
       narrationStyle: cue('narrationStyle'), narratorBy: cue('narratorBy'), posterSeconds: current.production.posterSeconds || 5.5,
       voice: { voiceId: $('[data-voice]').value, speed: speed(), stability: Number(cue('stability')), style: Number(cue('style')) },
-      deliveryNote: cue('deliveryNote'), robotLogos: $('[data-cue="robotLogos"]').checked,
+      deliveryNote: cue('deliveryNote'), robotLogos: $('[data-cue="robotLogos"]').checked, artDrift: $('[data-cue="artDrift"]').checked,
       visualDirection: cue('visualDirection'), visualSeedUri: asUri(cue('visualSeedUri')),
       creditStyle: cue('creditStyle') || 'readable', creditText: cue('creditText').trim(),
       targetSeconds: target === '' ? null : Math.min(120, Math.max(15, Math.round(Number(target)) || 15)) };
@@ -944,6 +945,7 @@ export function mountAdStudio(button) {
       $(`[data-cue="${field}"]`).value = p[field] ?? '';
     }
     $('[data-cue="robotLogos"]').checked = p.robotLogos !== false;
+    $('[data-cue="artDrift"]').checked = p.artDrift !== false;
     updateCredits();
     $('[data-cue="speed"]').value = p.voice.speed;
     $('[data-cue="stability"]').value = p.voice.stability;
@@ -1012,8 +1014,10 @@ export function mountAdStudio(button) {
     pv.hidden = !preview;
     if (preview && pv.getAttribute('src') !== `${service()}${preview.url}`) pv.src = `${service()}${preview.url}`;
     const beatName = id => { const k = current.beats.findIndex(b => b.id === id); return k < 0 ? 'a beat' : `beat ${k + 1}`; };
+    const artNote = (record, safe = text => text) => !record?.art ? '' : ` · ✨ ${record.art.shown} art drift${record.art.shown === 1 ? '' : 's'}` +
+      (record.art.skipped?.length ? ` · ⚠️ left out ${record.art.skipped.map(piece => safe(piece.label)).join(', ')} (could not read the image)` : '');
     $('[data-preview-meta]').textContent = preview ? `Preview of ${preview.beat ? beatName(preview.beat) : 'the whole ad'} · ${preview.seconds}s · low resolution, no credits strip` +
-      (preview.stale ? ' · ⚠️ older than the current edits' : '') : '';
+      artNote(preview) + (preview.stale ? ' · ⚠️ older than the current edits' : '') : '';
     drawCutTimeline();
     const cut = current.render;
     const video = $('[data-cut]');
@@ -1021,7 +1025,7 @@ export function mountAdStudio(button) {
     if (cut && video.getAttribute('src') !== `${service()}${cut.url}`) video.src = `${service()}${cut.url}`;
     $('[data-cut-meta]').innerHTML = !cut ? 'The final cut renders on the worker in a few minutes; no AI credits.'
       : `${cut.seconds}s · credits ${cut.credits ? 'rolling' : 'off'} · ${(cut.bytes / 1048576).toFixed(1)} MB` +
-        (cut.stretched?.length ? ` · stretched ${cut.stretched.map(s => `${beatName(s.id)} +${s.by}s`).join(', ')}` : '') +
+        (cut.stretched?.length ? ` · stretched ${cut.stretched.map(s => `${beatName(s.id)} +${s.by}s`).join(', ')}` : '') + artNote(cut, esc) +
         (cut.stemUrl ? ` · <a href="${service()}${cut.stemUrl}" download>narration stem</a>` : '') +
         (cut.note ? ` · 📝 ${esc(cut.note)}` : '') +
         (cut.stale ? cut.restoredAt ? ' · ↩ an earlier cut you chose; edits made after it are not in it'
@@ -2313,7 +2317,12 @@ export function mountAdStudio(button) {
         if (!person) throw new Error(`Credit “${name || 'the source owner'}” in People, art & music before submitting`);
         person.files ||= [];
         if (!person.files.some(f => f.uri === uri)) {
-          if (person.files.length >= MAX_COLLABORATOR_FILES) throw new Error(`${person.name} has more than ${MAX_COLLABORATOR_FILES} source files. Remove unused sources before submitting.`);
+          if (person.files.length >= MAX_COLLABORATOR_FILES) {
+            throw new Error(`${person.name} would be credited for more than ${MAX_COLLABORATOR_FILES} source files. Remove unused scenes or takes, then submit again.`);
+          }
+          if (people.collaborators.reduce((sum, p) => sum + (p.files?.length || 0), 0) >= MAX_AD_SOURCE_FILES) {
+            throw new Error(`This ad would credit more than ${MAX_AD_SOURCE_FILES} source files. Remove unused scenes or takes, then submit again.`);
+          }
           person.files.push({ uri, role: role.slice(0, 60) });
         }
       };

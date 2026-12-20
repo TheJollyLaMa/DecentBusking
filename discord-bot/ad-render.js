@@ -77,6 +77,13 @@ const gatewayUrl = (gateway, cid) => {
 const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
 const CACHE_DIR = join(tmpdir(), 'dvert-cache');
 const CACHE_FILES = 16;
+// Floating project art is cached apart from the sources, so many small images never evict a render's own footage.
+const ART_CACHE_DIR = join(tmpdir(), 'dvert-art');
+const ART_CACHE_FILES = 64;
+const MAX_ART_BYTES = 30 * 1024 * 1024;
+const ART_BOX = { width: 0.22, height: 0.3 };
+const ART_PER_BEAT = 2;
+const ART_OPACITY = 0.92;
 
 const n = value => Number(Number(value).toFixed(3));
 const filterPath = path => `'${String(path).replace(/\\/g, '/').replace(/'/g, "\\'").replace(/:/g, '\\:')}'`;
@@ -243,6 +250,25 @@ export function planTimeline({ beats, scenes, takeSeconds = {}, originals = {}, 
 }
 
 /**
+ * Project art drifts through each new beat like slow snowflakes: up to two pieces per beat, one in each outer third so
+ * the centre stays clear, the second a little later, each lingering just past its beat to hand over to the next.
+ * `art` is `{ beat, key }` per piece; kept original beats stay as they were made.
+ */
+export function planFloatingArt({ beats, art, D }) {
+  const drifts = [];
+  beats.forEach((beat, b) => {
+    if (beat.own) return;
+    const keys = [...new Set(art.filter(piece => piece.beat === beat.id).map(piece => piece.key))].slice(0, ART_PER_BEAT);
+    keys.forEach((key, k) => {
+      const start = n(beat.start + (k ? Math.min(2.5, beat.seconds * 0.3) : 0.3));
+      const seconds = n(Math.min(beat.start + beat.seconds + 0.6, D) - start);
+      if (seconds >= 1.5) drifts.push({ key, start, seconds, side: (b + k) % 2 ? 1 : -1 });
+    });
+  });
+  return drifts;
+}
+
+/**
  * A tutorial recording set into the rainforest frame. Playwright's caption band is cropped, the edges feather into
  * the forest and later steps (depth 0 → 1) sink further in, a little greener and more see-through, while the
  * local-demo label stays fully opaque. A vision (the finale's last look at the map) also loses the label band,
@@ -281,7 +307,7 @@ function screenInForest({ i, W, H, depth, vision, length, plain = false, pace = 
 
 /** ffmpeg arguments for a planned timeline; paths come from `files` keyed by scene key / beat id. */
 export function buildAdRenderArgs({ plan, production, musicPath, atmosphere = null, voicePaths = {}, scenePaths, framePath = null, credits = [],
-  creditLogos = [], out, stemOut = null, size = FINAL_SIZE, window = null, backdrop = null }) {
+  creditLogos = [], out, stemOut = null, size = FINAL_SIZE, window = null, backdrop = null, art = [] }) {
   const { D, beats, clips, posters, voices } = plan;
   const { width: W, height: H } = size;
   const preview = size.width < FINAL_SIZE.width;
@@ -340,6 +366,9 @@ export function buildAdRenderArgs({ plan, production, musicPath, atmosphere = nu
     args.push(...(backdrop ? backdropInput(starts[i], length) : ['-loop', '1', '-framerate', String(FPS), '-t', String(length), '-i', framePath]));
     frameInputs.set(i, nextFrame++);
   });
+  // One still per second is enough input; the graph moves it at the full frame rate.
+  const firstArt = nextFrame;
+  for (const drift of art) args.push('-loop', '1', '-framerate', '1', '-t', String(Math.ceil(drift.seconds) + 1), '-i', drift.path);
   const demos = clips.filter(c => c.scene.protectedDemo);
   const clearIntervals = [];
   let clipStart = 0;
@@ -386,6 +415,21 @@ export function buildAdRenderArgs({ plan, production, musicPath, atmosphere = nu
     graph.push(`[${video}][ghost${i}]overlay=x='(W-w)/2+${side}*W*0.24':y='(H-h)/2':format=auto${offDemo}[g${i}]`);
     graph.push(`[g${i}][show${i}]overlay=x='(W-w)/2':y='(H-h)/2':format=auto${offDemo}[p${i}]`);
     video = `p${i}`;
+  });
+  art.forEach((drift, i) => {
+    // Each piece falls gently through the upper part of an outer third, swaying and turning a little, above the credits.
+    const { start, seconds, side } = drift;
+    const fade = n(Math.min(1.2, seconds / 3));
+    const phase = n(i * 1.3);
+    graph.push(`[${firstArt + i}:v]scale=${Math.round(W * ART_BOX.width)}:${Math.round(H * ART_BOX.height)}:force_original_aspect_ratio=decrease,` +
+      `format=rgba,fps=${FPS},trim=duration=${seconds},rotate=a='0.1*sin(2*PI*t/9+${phase})':c=none:ow=rotw(0.1):oh=roth(0.1),` +
+      `fade=t=in:st=0:d=${fade}:alpha=1,fade=t=out:st=${n(seconds - fade)}:d=${fade}:alpha=1,` +
+      `colorchannelmixer=aa=${ART_OPACITY},setpts=PTS-STARTPTS+${start}/TB[art${i}]`);
+    const x = `W/2+${side}*W*0.3-w/2+W*0.02*sin(2*PI*(t-${start})/7+${phase})`;
+    const y = `H*0.04+H*0.18*(t-${start})/${seconds}+H*0.01*sin(2*PI*(t-${start})/5)`;
+    graph.push(`[${video}][art${i}]overlay=x='${x}':y='${y}':format=auto:eof_action=pass` +
+      `${when(`between(t,${start},${n(start + seconds)})`, notDemo)}[drift${i}]`);
+    video = `drift${i}`;
   });
   const finish = [];
   // Credits and tool logos wait for the finale so the opening artwork and its title stay clear. A remix with no song
@@ -707,13 +751,11 @@ export async function canBurnCredits({ spawnImpl = spawn } = {}) {
   });
 }
 
-/** Fetches an IPFS source once per worker run; spot-check previews reuse it. */
-export async function cachedIpfs(cid, fetchImpl = fetch, { retryMs = GATEWAY_RETRY_MS } = {}) {
-  await mkdir(CACHE_DIR, { recursive: true });
-  const path = join(CACHE_DIR, cid);
-  try { await stat(path); const now = new Date(); await utimes(path, now, now); return path; } catch {}
+/** Downloads `cid` to `path` through the gateways, giving rate-limited gateways one more round after a pause. */
+async function fetchIpfs(cid, path, fetchImpl, { retryMs = GATEWAY_RETRY_MS, maxBytes = MAX_SOURCE_BYTES } = {}) {
   let lastError, limited = false;
   const gateways = [...new Set([...ownGateways, ...GATEWAYS])];
+  const tooBig = `source over ${Math.round(maxBytes / 1024 / 1024)} MB`;
   // A rate limit (429) usually clears within seconds, so the gateways get one more round after a pause.
   for (let round = 0; round < 2; round++) {
     if (round) {
@@ -725,20 +767,17 @@ export async function cachedIpfs(cid, fetchImpl = fetch, { retryMs = GATEWAY_RET
       try {
         const response = await fetchImpl(gatewayUrl(gateway, cid), { redirect: 'follow', signal: AbortSignal.timeout(180_000) });
         if (!response.ok || !response.body) throw new Error(`gateway ${response.status}`);
-        if (Number(response.headers.get('content-length')) > MAX_SOURCE_BYTES) throw new Error('source over 250 MB');
+        if (Number(response.headers.get('content-length')) > maxBytes) throw new Error(tooBig);
         let size = 0;
         const limit = async function* (source) {
           for await (const chunk of source) {
             size += chunk.length;
-            if (size > MAX_SOURCE_BYTES) throw new Error('source over 250 MB');
+            if (size > maxBytes) throw new Error(tooBig);
             yield chunk;
           }
         };
         await pipeline(Readable.fromWeb(response.body), limit, createWriteStream(temp));
         await rename(temp, path);
-        const files = await Promise.all((await readdir(CACHE_DIR)).filter(f => !f.endsWith('.part'))
-          .map(async f => ({ f, at: (await stat(join(CACHE_DIR, f))).mtimeMs })));
-        for (const { f } of files.sort((a, b) => b.at - a.at).slice(CACHE_FILES)) await rm(join(CACHE_DIR, f), { force: true });
         return path;
       } catch (error) { lastError = error; limited ||= /gateway 429/.test(error.message); await rm(temp, { force: true }); }
     }
@@ -747,12 +786,60 @@ export async function cachedIpfs(cid, fetchImpl = fetch, { retryMs = GATEWAY_RET
     (limited ? '. The IPFS gateways are busy; wait a minute and try again. Nothing was charged.' : ''));
 }
 
+/** Keeps the `keep` most recently used finished files in `dir`. */
+async function pruneCache(dir, keep) {
+  const files = await Promise.all((await readdir(dir)).filter(f => !/\.(part|src|tmp\.png)$/.test(f))
+    .map(async f => ({ f, at: (await stat(join(dir, f))).mtimeMs })));
+  for (const { f } of files.sort((a, b) => b.at - a.at).slice(keep)) await rm(join(dir, f), { force: true });
+}
+
+const touch = async path => { await stat(path); const now = new Date(); await utimes(path, now, now); return path; };
+
+/** Fetches an IPFS source once per worker run; spot-check previews reuse it. */
+export async function cachedIpfs(cid, fetchImpl = fetch, { retryMs = GATEWAY_RETRY_MS } = {}) {
+  await mkdir(CACHE_DIR, { recursive: true });
+  const path = join(CACHE_DIR, cid);
+  try { return await touch(path); } catch {}
+  await fetchIpfs(cid, path, fetchImpl, { retryMs });
+  await pruneCache(CACHE_DIR, CACHE_FILES);
+  return path;
+}
+
+/**
+ * One piece of project art as a small PNG for the floating layer: fitted to the final cut's art box, with its edges
+ * feathered so it reads as part of the scene. IPFS art is cached by CID; a studio file is prepared in `work`.
+ */
+export async function floatingArtImage(source, { work, fetchImpl = fetch, spawnImpl = spawn, retryMs } = {}) {
+  const box = `${Math.round(FINAL_SIZE.width * ART_BOX.width)}:${Math.round(FINAL_SIZE.height * ART_BOX.height)}`;
+  const dir = source.cid ? ART_CACHE_DIR : work;
+  await mkdir(dir, { recursive: true });
+  const name = source.cid || source.path.replace(/\W+/g, '_').slice(-80);
+  const path = join(dir, `${name}-art.png`);
+  if (source.cid) try { return await touch(path); } catch {}
+  // Two renders may prepare the same piece at once; each works on its own temporary files.
+  const unique = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
+  const input = source.cid ? await fetchIpfs(source.cid, `${path}.${unique}.src`, fetchImpl, { maxBytes: MAX_ART_BYTES, retryMs }) : source.path;
+  const temp = `${path}.${unique}.tmp.png`;
+  try {
+    const feather = "a='alpha(X,Y)*clip(min(min(X,W-1-X),min(Y,H-1-Y))/(0.12*min(W,H)),0,1)'";
+    await run(['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', input, '-frames:v', '1',
+      '-vf', `scale=${box}:force_original_aspect_ratio=decrease,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':${feather}`,
+      '-update', '1', temp], { timeoutMs: 60_000, spawnImpl });
+    await rename(temp, path);
+  } finally {
+    await rm(temp, { force: true });
+    if (source.cid) await rm(input, { force: true });
+  }
+  if (source.cid) await pruneCache(ART_CACHE_DIR, ART_CACHE_FILES);
+  return path;
+}
+
 /**
  * Renders a studio timeline. Scenes and takes are `{ path }` (studio files) or `{ cid }` (IPFS).
  * `window` renders only part of the ad, low-res, for spot checks.
  */
 export async function renderAdVideo({ production, musicCid, atmosphere = null, beats, scenes, fallbackScene = null, demoFrame = null, backdrop = null, creditsText = '',
-  creditLogos = [], out, stemOut = null, preview = false, window = null, fetchImpl = fetch, spawnImpl = spawn, measure = audioSeconds }) {
+  creditLogos = [], art = [], out, stemOut = null, preview = false, window = null, fetchImpl = fetch, spawnImpl = spawn, measure = audioSeconds }) {
   const local = async source => source.path || cachedIpfs(source.cid, fetchImpl);
   const takeSeconds = {};
   const originals = {};
@@ -794,11 +881,23 @@ export async function renderAdVideo({ production, musicCid, atmosphere = null, b
     const span = beat ? { start: beat.start - 1, seconds: beat.seconds + 2 } : window;
     const clamp = span && { start: n(Math.max(0, span.start)), seconds: n(Math.min(span.seconds, plan.D - Math.max(0, span.start))) };
     const framePath = !moving && plan.clips.some(c => c.scene.protectedDemo) && demoFrame ? await local(demoFrame) : null;
+    // Art that cannot be fetched or decoded (an SVG, say) is left out; the cut still renders and reports it.
+    const keyOf = piece => piece.cid || piece.path;
+    const drifts = planFloatingArt({ beats: plan.beats, art: art.map(piece => ({ beat: piece.beat, key: keyOf(piece) })), D: plan.D });
+    const artPaths = new Map(), skipped = new Map();
+    for (const drift of drifts) {
+      if (artPaths.has(drift.key) || skipped.has(drift.key)) continue;
+      const piece = art.find(p => keyOf(p) === drift.key);
+      try { artPaths.set(drift.key, await floatingArtImage(piece, { work, fetchImpl, spawnImpl })); }
+      catch (error) { skipped.set(drift.key, { label: piece.label || drift.key.slice(0, 16), error: error.message.slice(0, 160) }); }
+    }
+    const floating = drifts.filter(d => artPaths.has(d.key)).map(d => ({ ...d, path: artPaths.get(d.key) }));
     await run(buildAdRenderArgs({ plan, production, musicPath, atmosphere: bed, voicePaths, scenePaths, framePath, credits, backdrop: moving,
       creditLogos: preview ? [] : creditLogos, out, stemOut: preview ? null : stemOut, size: preview ? PREVIEW_SIZE : FINAL_SIZE,
-      window: clamp }), { spawnImpl });
+      window: clamp, art: floating }), { spawnImpl });
     const { size } = await stat(out);
-    return { plan, takeSeconds, bytes: size, seconds: clamp ? clamp.seconds : plan.D, stem: !preview && !!stemOut && plan.voices.some(v => !v.own) };
+    return { plan, takeSeconds, bytes: size, seconds: clamp ? clamp.seconds : plan.D, stem: !preview && !!stemOut && plan.voices.some(v => !v.own),
+      art: { shown: floating.length, skipped: [...skipped.values()] } };
   } finally {
     await rm(work, { recursive: true, force: true });
   }

@@ -152,6 +152,13 @@ show the shortened address and four breathing icons.
 
 Voicing a new remix line fits its beat to the take: 1.4 s of bed before the next line,
 and 4 s after the last one. Raise a beat's seconds afterwards for a longer pause.
+**✨ Float our art through painted beats** (Scenes & motion, on by default) floats the pinned
+project art Runway was given for each painted beat (up to two pieces per beat) in the outer
+thirds above the credits. Each piece fades in, sways gently and fades out. Runway only treats
+that art as a loose reference, so this makes sure it is really seen. It is free, kept originals
+stay clean, and the cut notes say how many pieces floated. An image the worker can't read is
+skipped and named there, not a failed render. Turn it off and render again for a clean picture.
+
 Kept originals show **🔒 Original recording** instead of a word budget. Their words are
 what was said, not a script to fit. In a remix with no song finale, credits start on the
 first new beat. DMTv remixes start with **Warm & unhurried** delivery and **Cosmic drift**
@@ -266,7 +273,8 @@ when a beat already has a still; it keeps the current image until the replacemen
 - [ ] Scenes: images/recordings by CID, upload, earlier DVerts, paint, animate, 🖥 screen recording
 - [ ] Moving backdrop: ordered seeds, cost preview, film, re-film one move, stitched video
 - [ ] Preview & render: quick cut, preview, notes, final render, earlier cuts and restore
-- [ ] Credits: editable title-card credits, style, AI tools actually used
+- [ ] Credits: editable title-card credits, style, AI tools actually used; up to 64 source files
+      per person and 96 per ad, so a remix can credit every take, still and art reference
 - [ ] Mint queue: per-ad editions, pool, price and shares; submit the current or a restored cut; upload a finished MP4
 
 ## Hangups from the first ad and how the Studio handles them now
@@ -295,6 +303,8 @@ when a beat already has a still; it keeps the current image until the replacemen
 | No way to revise without losing the last cut | Notes per version, 3 earlier cuts, restore |
 | Status messages far from the buttons | The status line stays at the bottom of the view |
 | Canopy-only buttons | Quick cut, 🖥 and the backdrop work for any project |
+| A remix couldn't be submitted: "more than 12 source files" | Up to 64 source files per person and 96 per ad |
+| Uploaded project art was barely visible in the remix | ✨ Its art floats through each painted beat, free, on by default |
 
 ## Asking DBusker for help
 
