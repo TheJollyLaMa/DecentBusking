@@ -163,15 +163,16 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
   const { createAdStudio, STARTER_AD } = await import('../discord-bot/ad-studio.js');
   const dir = await fs.mkdtemp(join(tmpdir(), 'ad-studio-remix-ui-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
-  let painted = 0, filmed = 0, voiced = 0, rendered = 0;
-  const arts = [];
+  let painted = 0, filmed = 0, voiced = 0, rendered = 0, fitted = 0;
+  const arts = [], paints = [];
   const fake = async (_, path) => fs.writeFile(path, 'fixture');
-  const s = createAdStudio({ dir, elevenLabsApiKey: 'fixture', runwayApiKey: 'fixture',
+  const options = { dir, elevenLabsApiKey: 'fixture', runwayApiKey: 'fixture',
     probe: async () => ({ hasAudio: true, hasVideo: true, seconds: 5 }), measure: async () => 5,
-    fetchIpfs: async () => 'fixture-source', extractAudio: fake, coverFrame: fake, lastFrame: fake, toJpeg: fake,
+    fetchIpfs: async () => 'fixture-source', extractAudio: fake, coverFrame: fake, lastFrame: fake,
+    toJpeg: async (from, to, how) => { if (how?.fit) fitted++; await fake(from, to); },
     burnCredits: async () => true, stitch: fake,
     fetchImpl: async url => {
-      if (url.endsWith('/organization')) return Response.json({ creditBalance: 500 });
+      if (url.endsWith('/organization')) return Response.json({ creditBalance: 1000 });
       if (url.endsWith('/user/subscription')) return Response.json({ character_limit: 10000, character_count: 0 });
       if (url.endsWith('/voices')) return Response.json({ voices: [] });
       if (url.endsWith('/speech-to-text')) return Response.json({ words: [
@@ -194,13 +195,17 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
     generateArt: async options => {
       assert.equal(options.referenceImages[0].tag, 'seed');
       assert.equal(options.referenceImages[1].tag, 'icon0');
-      assert.match(options.promptText, /@icon0/);
+      assert.match(options.promptText, /^Falling snowflakes crystallize into @icon0: small sculpted objects formed from snow/);
       assert.match(options.promptText, /DMTv flag/);
+      paints.push(options.promptText);
       await options.onTask({ taskId: `fixture-still-${++painted}` });
       return { bytes: Buffer.from('fixture-still'), type: 'image/png' };
     },
     generateVideo: async options => {
       assert.ok(options.promptImage && options.lastImage);
+      assert.equal(options.references.length, 1, 'the library piece is studied once, even when both keyframes used it');
+      assert.match(options.references[0], /^data:image\/jpeg;base64,/);
+      assert.match(options.promptText, /crystallize into the objects shown in the reference images, then melt back into snow/);
       await options.onTask({ taskId: `fixture-move-${++filmed}` });
       return { bytes: Buffer.from('fixture-move') };
     },
@@ -213,7 +218,8 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
       await fs.writeFile(job.out, 'fixture-video');
       rendered++;
       return { bytes: 10, seconds: 71, plan: { D: 71, beats: [] }, takeSeconds: {} };
-    } });
+    } };
+  const s = createAdStudio(options);
   const blank = await s.command({ action: 'new' });
   const narrator = STARTER_AD.collaborators[0];
   await s.command({ action: 'save', id: blank.id, draft: { title: 'DMTv ending', collaborators: [narrator],
@@ -260,17 +266,18 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
   assert.equal(voiced, 1);
   await page.locator('[data-road="scenes"] a').click();
   const render = page.locator('[data-remix-render]');
-  assert.match(await render.innerText(), /312 Runway credits/);
+  assert.match(await render.innerText(), /440 Runway credits/, '3 stills × 8 + 4 art moves × 8 s × 13');
   await fitsMobile();
   assert.deepEqual([painted, filmed, rendered], [0, 0, 0]);
   await render.click();
   await page.locator('#ads-cut [data-cut]').waitFor();
-  assert.deepEqual([painted, filmed, rendered, voiced], [3, 4, 1, 1]);
-  assert.equal(new Set(arts[0].map(piece => piece.beat)).size, 3, 'each painted beat floats the art Runway was asked to weave in');
-  assert.ok(arts[0].every(piece => narrator.files[1].uri.endsWith(piece.cid) && piece.label === 'Agency emblem'));
+  assert.deepEqual([painted, filmed, rendered, voiced, fitted], [3, 4, 1, 1, 4]);
+  assert.deepEqual(arts[0], [], 'the overlay is opt-in: the art takes shape inside the moves instead');
+  await page.locator('[data-motion-redo="3"]').waitFor({ state: 'attached' });
+  assert.match(await page.locator('[data-motion-redo="0"]').textContent(), /~104 credits/, 'filming one art move again costs 8 s × 13');
   const remix = (await s.inbox()).drafts.find(d => d.remix);
   assert.equal(Object.hasOwn(remix.production, 'artDrift'), false, 'the default keeps earlier cuts’ render fingerprints');
-  assert.equal(remix.spend.runwayCredits, 312);
+  assert.equal(remix.spend.runwayCredits, 440);
   assert.ok(!remix.submission && !remix.pins);
   assert.deepEqual(remix.adLinks, saved.adLinks);
   assert.equal(remix.beats.at(-1).take.file, saved.beats.at(-1).take.file, 'the paid ending is not re-voiced');
@@ -287,21 +294,40 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
   await page.locator('[data-scene-prompt][value="More gold"]').waitFor();
   await assert.rejects(s.command({ action: 'render', id: remix.id }), /camera path has changed/);
   await page.locator('[data-road="scenes"] a').click();
-  assert.match(await render.innerText(), /up to 144 Runway credits/, 'only the two moves touching the new keyframe change');
+  assert.match(await render.innerText(), /up to 208 Runway credits/, 'only the two moves touching the new keyframe change');
   await render.click();
   await page.locator('#ads-cut [data-cut]').waitFor();
   assert.deepEqual([painted, filmed, rendered, voiced], [4, 6, 2, 1]);
-  assert.equal((await s.inbox()).drafts.find(d => d.remix).spend.runwayCredits, 464);
+  assert.equal((await s.inbox()).drafts.find(d => d.remix).spend.runwayCredits, 656);
   assert.equal((await s.inbox()).drafts.find(d => d.id === saved.id).beats.at(-1).take.file, saved.beats.at(-1).take.file);
   await page.locator('[data-road="scenes"] a').click();
-  await page.locator('[data-cue="artDrift"]').uncheck();
+  await page.locator('[data-cue="artDrift"]').check();
   await page.waitForFunction(() => /^Saved ✓/.test(document.querySelector('[data-save-status]').textContent));
-  for (let tries = 0; (await s.inbox()).drafts.find(d => d.remix).production.artDrift !== false; tries++) {
-    assert.ok(tries < 50, 'turning the art drift off is saved');
+  for (let tries = 0; (await s.inbox()).drafts.find(d => d.remix).production.artDrift !== true; tries++) {
+    assert.ok(tries < 50, 'turning the overlay on is saved');
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   await s.command({ action: 'preview', id: remix.id });
-  assert.deepEqual(arts.at(-1), [], 'with the drift off no art floats');
+  assert.equal(new Set(arts.at(-1).map(piece => piece.beat)).size, 3, 'turned on, each painted beat also floats the art it was shaped around');
+  assert.ok(arts.at(-1).every(piece => narrator.files[1].uri.endsWith(piece.cid) && piece.label === 'Agency emblem'));
+
+  // A draft from before the art morph: its stills are reshaped once by the same press, keeping their
+  // adjustments, and every move is filmed again with the art, including the one between untouched frames.
+  await page.close();
+  const stored = JSON.parse(await fs.readFile(join(dir, 'state.json'), 'utf8'));
+  assert.ok(stored.drafts[remix.id].motion.segments.every(segment => segment.art === true));
+  for (const scene of stored.drafts[remix.id].scenes) delete scene.morph;
+  for (const segment of stored.drafts[remix.id].motion.segments) delete segment.art;
+  await fs.writeFile(join(dir, 'state.json'), JSON.stringify(stored));
+  const reopened = createAdStudio(options);
+  const before = (await reopened.inbox()).drafts.find(d => d.remix).spend.runwayCredits;
+  await reopened.command({ action: 'remix-path', id: remix.id, seconds: 8, sceneNote: '' });
+  const reshaped = (await reopened.inbox()).drafts.find(d => d.remix);
+  assert.equal(painted, 7);
+  assert.equal(paints.slice(-3).filter(text => /Adjustment: More gold/.test(text)).length, 1);
+  assert.ok(reshaped.scenes.filter(s => s.provider === 'runway').every(s => s.morph === 1));
+  assert.deepEqual(reshaped.motion.segments, [null, null, null, null], 'every move is waiting to be filmed with the art');
+  assert.equal(reshaped.spend.runwayCredits - before, 24);
 });
 
 test('a partial paint batch counts saved images and distinguishes resuming from buying a replacement', async t => {

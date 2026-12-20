@@ -150,14 +150,23 @@ show the shortened address and four breathing icons.
    keyframes, films the moves, joins them and opens the cut. Review the audio transition,
    motion and credits before submitting anything. Rendering does **not** mint or publish.
 
+**Your art grows out of the scene.** When the project art library has pieces, each new
+keyframe shows the falling particles (snow when the direction mentions snow, otherwise drifting
+light) crystallizing into two of them as small sculpted objects. Each remix move then films on
+Kling O3 and studies up to four pieces as reference images: the art its two keyframes were shaped
+around first, then the library in turn. Each piece is letterboxed onto a dark square, whole and
+with clean transparency, before it is sent. The art keeps taking shape and melting back into the
+motion instead of sitting on top as a picture. Remix moves cost 13 credits per second instead of
+9. Stills painted before this are repainted once by the same press (keeping their adjustment
+notes), and moves filmed before it are filmed again with the art; the estimate includes both.
+
 Voicing a new remix line fits its beat to the take: 1.4 s of bed before the next line,
 and 4 s after the last one. Raise a beat's seconds afterwards for a longer pause.
-**✨ Float our art through painted beats** (Scenes & motion, on by default) floats the pinned
-project art Runway was given for each painted beat (up to two pieces per beat) in the outer
-thirds above the credits. Each piece fades in, sways gently and fades out. Runway only treats
-that art as a loose reference, so this makes sure it is really seen. It is free, kept originals
+**✨ Also float our art on top** (Scenes & motion, off by default) additionally floats the pinned
+project art each painted beat was shaped around (up to two pieces per beat) in the outer
+thirds above the credits; each fades in, sways gently and fades out. It is free, kept originals
 stay clean, and the cut notes say how many pieces floated. An image the worker can't read is
-skipped and named there, not a failed render. Turn it off and render again for a clean picture.
+skipped and named there, not a failed render.
 
 Kept originals show **🔒 Original recording** instead of a word budget. Their words are
 what was said, not a script to fit. In a remix with no song finale, credits start on the
@@ -206,8 +215,8 @@ whose image is on the path is replaced by the moving backdrop.
 2. Click them in **📍 the order the camera should travel**. ↑ moves one earlier, ✕ removes it.
    Use 2–9 images.
 3. Set seconds per move (3–15) and an optional camera direction.
-4. The cost line shows what is new, at 9 credits per second per move. Changing the order only
-   films new pairs; paid moves are kept.
+4. The cost line shows what is new, at 9 credits per second per move (13 for remix moves that
+   study the project art). Changing the order only films new pairs; paid moves are kept.
 5. Press **🎬 Film the moves**. Each move is saved as soon as it is
    filmed. If it stops part-way, pressing it again carries on.
 6. Watch each move. **🔁 Film again** re-films just one move. The stitched backdrop appears below.
@@ -241,6 +250,7 @@ Paid actions start when pressed. Review the estimates and budget before starting
 | Paint a still | Runway | ~8 credits |
 | Animate a still | Runway | 5 credits per second |
 | Moving backdrop | Runway (Kling 3.0, 720p) | 9 credits per second per move |
+| Remix move that grows your art | Runway (Kling O3 with reference images, 720p) | 13 credits per second per move |
 | Preview and render | Worker | free |
 
 100 Runway credits ≈ $1. Runway work stops before the balance would drop under a
@@ -304,7 +314,7 @@ when a beat already has a still; it keeps the current image until the replacemen
 | Status messages far from the buttons | The status line stays at the bottom of the view |
 | Canopy-only buttons | Quick cut, 🖥 and the backdrop work for any project |
 | A remix couldn't be submitted: "more than 12 source files" | Up to 64 source files per person and 96 per ad |
-| Uploaded project art was barely visible in the remix | ✨ Its art floats through each painted beat, free, on by default |
+| Uploaded project art was barely visible in the remix | Snow crystallizes into the art in each keyframe and every move studies it (Kling O3); ✨ optional floating cards on top |
 
 ## Asking DBusker for help
 

@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { adCreditText, CREDIT_STYLES, creditArtPrompt, MAX_COLLABORATOR_FILES, normalizeAdCredits, normalizeVoiceGrant, usedAdRobots, usedVoiceGrants } from '../js/ad-credits.mjs';
 import { characterDescription, MAX_READING_BYTES, VOICE_DELIVERIES } from '../js/ad-voice-guide.mjs';
 import { CANOPY_DEMO, CANOPY_FOREST, CANOPY_MAP_AT, canopyDemoBeats, firstVoiceSampleBeat, keepsRecording, needsLockedTake } from '../js/ad-canopy-cut.mjs';
-import { motionOrigin, plannedSeconds, remixPath } from '../js/ad-motion-plan.mjs';
+import { ART_MORPH, morphArt, motionOrigin, plannedSeconds, remixPath } from '../js/ad-motion-plan.mjs';
 import { detectSubmissionMedia, mediaFilename } from '../js/submission-media.mjs';
 import { MAX_AD_LINKS, normalizeAdLinks } from '../js/ad-links.mjs';
 import { normalizeAdSale } from '../js/ad-sale.mjs';
@@ -19,8 +19,9 @@ import { DEVERT_MAX_AD_SECONDS } from '../js/devert-scheduler.mjs';
 import { analyzeAudioWaveform, audioSeconds, cachedIpfs, canBurnCredits, frameToJpeg, lastFrameToJpeg, probeMedia, remixAudio,
   RENDER_STYLE, renderAdVideo, stillToJpeg, stitchMotion, VOICE_LEAD } from './ad-render.js';
 import { DMTV, DMTV_DIRECTION, DMTV_ENDING, savedEnding, separatedStems, sourceForm, transcriptSegments } from './ad-remix.js';
-import { generateRunwayArt, generateRunwayVideo, readRunwayBalance, RUNWAY_CREDITS_PER_ART, RUNWAY_CREDITS_PER_MOTION_SECOND,
-  RUNWAY_CREDITS_PER_VIDEO_SECOND, RUNWAY_MOTION_MODEL } from './community-poster.js';
+import { generateRunwayArt, generateRunwayVideo, readRunwayBalance, RUNWAY_ART_MOTION_MODEL, RUNWAY_CREDITS_PER_ART,
+  RUNWAY_CREDITS_PER_ART_MOTION_SECOND, RUNWAY_CREDITS_PER_MOTION_SECOND, RUNWAY_CREDITS_PER_VIDEO_SECOND, RUNWAY_MAX_MOTION_REFERENCES,
+  RUNWAY_MOTION_MODEL } from './community-poster.js';
 import { normalizeMediaCid } from './media.js';
 
 export function buildAdStudioAdminMessage({ address, origin, issuedAt }) {
@@ -195,13 +196,21 @@ export function defaultAdStudioDir(env = process.env) {
 export function scenePrompt(draft, beat, nudge = '', seed = draft.production?.visualSeedUri) {
   const shot = clean(nudge, 300) || clean(beat?.visual, 300) || 'A cinematic scene matching the director brief';
   if (draft.remix) return [clean(draft.production.visualDirection, 340), clean(beat.visual, 240),
-    nudge && `Adjustment: ${clean(nudge, 200)}`, 'Cinematic 16:9, continue the subject and setting of @seed. Preserve existing insignia. No added lettering.']
+    nudge && `Adjustment: ${clean(nudge, 200)}`, 'Cinematic 16:9, continue the subject and setting of @seed. Preserve existing insignia. No added captions or lettering beyond the reference art.']
     .filter(Boolean).join(' ');
   const credits = creditArtPrompt(draft);
   const tail = ` Scene: ${shot}. Cinematic 16:9 still${seed ? ' in the colours and motifs of @seed' : ''}. ` +
     (credits ? `${credits} No other text, no logos, user interface or screens.` : 'No text, letters, logos, user interface or screens.');
   return `${clean(draft.production?.visualDirection, 1000 - tail.length)}${tail}`.slice(0, 1000);
 }
+
+/** What the art takes shape from: the direction's own snow when it has some, otherwise drifting light. */
+const morphMatter = (draft, beat) => /snow/i.test(`${draft.production.visualDirection} ${beat?.visual || ''}`)
+  ? { falling: 'Falling snowflakes', stuff: 'snow' } : { falling: 'Drifting motes of light', stuff: 'light' };
+
+/** Remix moves study the project art (Kling O3), so it can take shape inside the motion; other paths stay on Kling 3.0. */
+const MOVE_ART = 4;
+const moveRate = draft => draft.remix && morphArt(draft).length ? RUNWAY_CREDITS_PER_ART_MOTION_SECOND : RUNWAY_CREDITS_PER_MOTION_SECOND;
 
 /** A beat's narration plan for the writer: what is on screen, how long, and how many words fit. */
 const screenPlan = draft => draft.beats.map(beat => ({ label: beat.label, seconds: beat.seconds, music: beat.music,
@@ -680,8 +689,8 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         voice: { voiceId, speed: Number(v.speed.toFixed(2)), stability: Number(v.stability.toFixed(2)),
           style: v.style ?? VOICE_DELIVERIES[p.narrationStyle].style },
         deliveryNote: clean(p.deliveryNote, 400), robotLogos: p.robotLogos !== false,
-        // Stored only when turned off, so drafts rendered before this setting keep their render fingerprint.
-        ...(p.artDrift === false ? { artDrift: false } : {}),
+        // Stored only when turned on, so drafts rendered without the overlay keep their render fingerprint.
+        ...(p.artDrift === true ? { artDrift: true } : {}),
         posterSeconds: p.posterSeconds, visualDirection: clean(p.visualDirection, 1500),
         visualSeedUri: p.visualSeedUri ? `ipfs://${normalizeMediaCid(p.visualSeedUri)}` : '',
         creditStyle: p.creditStyle || 'readable', creditText: clean(p.creditText, 600),
@@ -974,7 +983,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     if (previous && (previous.kind !== spec.kind || previous.index !== spec.index || previous.file !== spec.file)) {
       throw new Error(`Resume Runway task ${previous.taskId} before starting another video.`);
     }
-    const credits = spec.seconds * (spec.kind === 'motion' ? RUNWAY_CREDITS_PER_MOTION_SECOND : RUNWAY_CREDITS_PER_VIDEO_SECOND);
+    const credits = spec.seconds * (spec.rate || (spec.kind === 'motion' ? RUNWAY_CREDITS_PER_MOTION_SECOND : RUNWAY_CREDITS_PER_VIDEO_SECOND));
     if (!previous) checkBudget(draft, spendUsd({ runwayCredits: credits }));
     const charge = () => { draft.spend.runwayCredits += credits; balances.at = 0; };
     try {
@@ -1019,7 +1028,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     const index = draft.videoJob?.index ?? (Number.isInteger(redo) && motion.segments[redo] ? redo : motion.segments.findIndex(s => !s));
     if (index >= 0) {
       const [from, to] = [motion.seeds[index], motion.seeds[index + 1]];
-      const frames = [];
+      const frames = [], references = [];
       if (!draft.videoJob) for (const seed of [from, to]) {
         seedCredit(draft, seed.uri);
         const work = join(tmpdir(), `dvert-seed-${newId(4)}.jpg`);
@@ -1029,15 +1038,38 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
           frames.push(`data:image/jpeg;base64,${(await readFile(work)).toString('base64')}`);
         } finally { await rm(work, { force: true }); }
       }
+      const library = moveRate(draft) === RUNWAY_CREDITS_PER_ART_MOTION_SECOND ? morphArt(draft) : [];
+      if (!draft.videoJob && library.length) {
+        // The art each keyframe was painted around comes first, then the library in turn, so every move grows some of it.
+        const ends = [from, to].flatMap(seed => draft.scenes.find(s => s.file && seed.uri === `studio:${s.file}`)?.icons || []);
+        const turn = library.map((_, i) => library[(index * 2 + i) % library.length]);
+        const pieces = [...new Map([...ends, ...turn].map(asset => [asset.uri, asset])).values()]
+          .slice(0, Math.min(MOVE_ART, RUNWAY_MAX_MOTION_REFERENCES));
+        for (const asset of pieces) {
+          const work = join(tmpdir(), `dvert-art-${newId(4)}.jpg`);
+          try {
+            await toJpeg(await fetchIpfs(normalizeMediaCid(asset.uri), fetchImpl), work, { fit: true });
+            references.push(`data:image/jpeg;base64,${(await readFile(work)).toString('base64')}`);
+          } catch {} finally { await rm(work, { force: true }); }
+        }
+        if (!references.length) throw new Error('The project art for this move could not be loaded from IPFS. Nothing was charged; try again.');
+      }
+      const rate = draft.videoJob?.rate || (references.length ? RUNWAY_CREDITS_PER_ART_MOTION_SECOND : RUNWAY_CREDITS_PER_MOTION_SECOND);
+      const beat = draft.beats.find(b => b.label === to.label);
+      const { falling, stuff } = morphMatter(draft, beat);
       const promptText = [clean(motion.note, 300), clean(draft.production.visualDirection, 300),
-        draft.remix ? `${clean(draft.beats.find(b => b.label === to.label)?.visual, 240)} Continuous morph between frames, no cuts. Keep the subject and insignia visible.`
-          : 'One slow, continuous camera move that transforms the first image into the last. Leaves sway, mist and light drift. No cuts, text, logos, user interface or screens.']
+        draft.remix ? `${clean(beat?.visual, 240)} Continuous morph between frames, no cuts. Keep the subject and insignia visible.`
+          : 'One slow, continuous camera move that transforms the first image into the last. Leaves sway, mist and light drift. No cuts, text, logos, user interface or screens.',
+        references.length && `${falling} keep coming; along the way they swirl and crystallize into the objects shown in the reference ` +
+          `images, then melt back into ${stuff}. Keep those objects small and woven into the scene, never a flat full-screen picture.`]
         .filter(Boolean).join(' ');
-      const { file, credits } = await videoTask(draft, { kind: 'motion', index, seconds: motion.seconds },
-        { promptImage: frames[0], lastImage: frames[1], resumeMotion: true, promptText, tags: ['app:decentbusking', `dvert:${draft.id}`, 'motion'] });
+      const { file, credits } = await videoTask(draft, { kind: 'motion', index, seconds: motion.seconds, rate },
+        { promptImage: frames[0], lastImage: frames[1], resumeMotion: true, promptText, references,
+          tags: ['app:decentbusking', `dvert:${draft.id}`, 'motion'] });
       dropped.push(motion.segments[index]?.file, motion.file);
       Object.assign(motion, { file: '', length: 0 });
-      motion.segments[index] = { from: from.uri, to: to.uri, seconds: motion.seconds, file, credits };
+      motion.segments[index] = { from: from.uri, to: to.uri, seconds: motion.seconds, file, credits,
+        ...(rate === RUNWAY_CREDITS_PER_ART_MOTION_SECOND ? { art: true } : {}) };
       await persist(draft);
     }
     if (!motion.file && motion.segments.every(Boolean)) {
@@ -1276,14 +1308,19 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
           const image = await readFile(join(dir, frame));
           referenceImages.push({ uri: `data:image/jpeg;base64,${image.toString('base64')}`, tag: 'seed' });
         }
-        const assets = (draft.projectArt?.manifest.assets || []).filter(a => a.name && /^ipfs:\/\/[^/]+$/.test(a.uri) &&
-          !/artizen|banyan/i.test([a.label, ...a.tags].join(' ')) && a.uri !== seed);
+        const assets = morphArt(draft).filter(a => a.uri !== seed);
         const start = draft.beats.indexOf(beat) * 2;
         job.icons = Array.from({ length: Math.min(2, assets.length) }, (_, i) => assets[(start + i) % assets.length]);
         for (const [index, asset] of job.icons.entries()) {
           referenceImages.push({ uri: projectArtUrl(asset.uri), tag: `icon${index}` });
         }
-        if (job.icons.length) job.promptText += ` Weave ${job.icons.map((_, i) => `@icon${i}`).join(' and ')} into the scene.`;
+        if (job.icons.length) {
+          const { falling, stuff } = morphMatter(draft, beat);
+          // First, so a long adjustment can never truncate the art out of Runway's 1000-character prompt.
+          job.promptText = `${falling} crystallize into ${job.icons.map((_, i) => `@icon${i}`).join(' and ')}: small sculpted objects ` +
+            `formed from ${stuff} inside the scene, never pasted flat or full-frame. ${job.promptText}`;
+        }
+        job.morph = ART_MORPH;
       }
       const art = await generateArt({ apiKey: runwayApiKey, promptText: job.promptText.slice(0, 1000), ratio: '1920:1080',
         fetchImpl, reserve: runwayReserve, tags: ['app:decentbusking', `dvert:${draft.id}`],
@@ -1315,7 +1352,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       const credits = RUNWAY_CREDITS_PER_ART;
       const painted = { uri: '', file, kind: 'image', label: job.label, notes: job.adjustment,
         beat: beat.id, role: 'scene', by: job.referenceBy || draft.production.narratorBy || draft.remix?.sourceBy || '',
-        ...(job.icons?.length ? { icons: job.icons } : {}),
+        ...(job.icons?.length ? { icons: job.icons } : {}), ...(job.morph ? { morph: job.morph } : {}),
         provider: 'runway', sourceUri: job.seed, sourceBy: job.sourceBy, from: 0, credits };
       if (replaceScene) draft.scenes.splice(draft.scenes.indexOf(replaceScene), 1, painted);
       else draft.scenes.push(painted);
@@ -1341,20 +1378,22 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     }
   }
 
-  async function paintMissingScenes(draft, selected = null, extraCredits = 0) {
+  /** Paints beats without a still, plus `repaint` beats whose old Runway still is replaced (keeping its adjustment note). */
+  async function paintMissingScenes(draft, selected = null, extraCredits = 0, repaint = [], dropped = []) {
     if (!runwayApiKey) throw new Error('Runway is not connected on the worker');
     draft.sceneJobs ||= {};
-    const eligible = draft.beats.filter(beat => (selected ? selected.includes(beat.id) : !draft.scenes.some(scene => scene.beat === beat.id && scene.role !== 'poster')) &&
-      !draft.sceneJobs[beat.id]);
+    const eligible = draft.beats.filter(beat => (repaint.includes(beat.id) || (selected ? selected.includes(beat.id)
+      : !draft.scenes.some(scene => scene.beat === beat.id && scene.role !== 'poster'))) && !draft.sceneJobs[beat.id]);
     if (!eligible.length) throw new Error('Every beat already has a scene or a recoverable Runway task.');
+    const added = eligible.filter(beat => !repaint.includes(beat.id)).length;
     const availableSlots = MAX_SCENES - draft.scenes.length;
-    if (eligible.length > availableSlots) throw new Error(`Painting these beats needs ${eligible.length} scene slots; remove ${eligible.length - availableSlots} scene(s) first`);
+    if (added > availableSlots) throw new Error(`Painting these beats needs ${added} scene slots; remove ${added - availableSlots} scene(s) first`);
     const estimate = eligible.length * RUNWAY_CREDITS_PER_ART + extraCredits;
     checkBudget(draft, spendUsd({ runwayCredits: estimate }));
     const balance = await readRunwayBalance({ apiKey: runwayApiKey, fetchImpl });
     balances.at = 0;
     if (balance < runwayReserve + estimate) {
-      throw new Error(`Painting ${eligible.length} missing scenes needs about ${estimate} Runway credits; current balance ${balance} would dip under the ${runwayReserve}-credit reserve. Nothing was started.`);
+      throw new Error(`Painting ${eligible.length} stills${extraCredits ? ' and filming the moves' : ''} needs about ${estimate} Runway credits; current balance ${balance} would dip under the ${runwayReserve}-credit reserve. Nothing was started.`);
     }
     const batch = draft.sceneBatch = { status: 'running', total: eligible.length, completed: 0, errors: [], estimatedCredits: estimate,
       startedAt: new Date(now()).toISOString() };
@@ -1365,7 +1404,10 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       while (next < eligible.length) {
         const beat = eligible[next++];
         try {
-          await paintScene(draft, beat.id, '');
+          const redo = repaint.includes(beat.id);
+          const old = redo && draft.scenes.find(s => s.beat === beat.id && s.kind === 'image' && s.role !== 'poster');
+          const replaced = await paintScene(draft, beat.id, old?.notes || '', false, redo);
+          if (replaced) dropped.push(replaced);
         } catch (error) {
           batch.errors.push({ beatId: beat.id, beat: beat.label, message: clean(error.message, 180) });
         }
@@ -1386,20 +1428,25 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     if (draft.remix.extend && !draft.music && !draft.remix.bed) throw new Error('Retry background separation or turn it off before filming.');
     const duration = draft.beats.reduce((sum, b) => sum + plannedSeconds(b), 0);
     if (duration > DEVERT_MAX_AD_SECONDS) throw new Error('Shorten the narration to fit the 120-second limit before filming.');
-    const { moves, missing, toFilm } = remixPath(draft, seconds);
+    const { moves, missing, repaint, toFilm } = remixPath(draft, seconds);
     if (!Number.isInteger(seconds) || seconds < 3 || seconds > 15 || moves < 1 || moves >= MAX_MOTION_SEEDS) {
       throw new Error('Use 1–8 moves of 3–15 seconds each.');
     }
-    if (missing.some(id => draft.sceneJobs[id]?.taskId)) throw new Error('Resume or retry the saved still on its beat before filming.');
-    if (missing.length) {
-      await paintMissingScenes(draft, missing, toFilm * seconds * RUNWAY_CREDITS_PER_MOTION_SECOND);
+    if ([...missing, ...repaint].some(id => draft.sceneJobs[id]?.taskId)) throw new Error('Resume or retry the saved still on its beat before filming.');
+    const rate = moveRate(draft);
+    if (missing.length || repaint.length) {
+      await paintMissingScenes(draft, missing, toFilm * seconds * rate, repaint, dropped);
       if (draft.sceneBatch.errors.length) throw new Error('Some stills did not finish. Saved the successful ones. Review the storyboard before filming.');
     }
     const path = remixPath(draft);
     if (path.missing.length) throw new Error('The continuation needs a still on each new beat.');
     applyMotion(draft, { seeds: path.seeds, seconds, note }, dropped);
+    if (rate === RUNWAY_CREDITS_PER_ART_MOTION_SECOND && draft.motion.segments.some(s => s && !s.art)) {
+      dropped.push(...draft.motion.segments.filter(s => s && !s.art).map(s => s.file), draft.motion.file);
+      Object.assign(draft.motion, { segments: draft.motion.segments.map(s => s?.art ? s : null), file: '', length: 0 });
+    }
     draft.motion.automatic = true;
-    const cost = draft.motion.segments.filter(s => !s).length * seconds * RUNWAY_CREDITS_PER_MOTION_SECOND;
+    const cost = draft.motion.segments.filter(s => !s).length * seconds * rate;
     checkBudget(draft, spendUsd({ runwayCredits: cost }));
     if (cost && await readRunwayBalance({ apiKey: runwayApiKey, fetchImpl }) < runwayReserve + cost) {
       throw new Error(`Filming needs ${cost} Runway credits above the ${runwayReserve}-credit reserve. No moves started.`);
@@ -1523,9 +1570,9 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         }
       }
     }
-    // The project art a painted beat asked Runway to weave in also drifts through that beat as itself, so the uploads
-    // stay recognisable after the stills melt into the moving backdrop. It is already credited with the scene.
-    const art = draft.production.artDrift === false ? [] : draft.scenes.filter(s => s.role !== 'poster' && s.icons?.length)
+    // Optional overlay: the project art a painted beat asked Runway to shape also floats through that beat as itself.
+    // Off by default, since remix moves already grow that art out of the scene. It is credited with the scene.
+    const art = draft.production.artDrift !== true ? [] : draft.scenes.filter(s => s.role !== 'poster' && s.icons?.length)
       .flatMap(s => s.icons.flatMap(icon => {
         try { return [{ beat: s.beat, cid: normalizeMediaCid(icon.uri), label: clean(icon.label || icon.name || '', 60) }]; } catch { return []; }
       }));
@@ -1612,7 +1659,8 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
       capabilities: { script: !!openaiApiKey, weeklyBrief: !!openaiApiKey && !!getWeeklyFacts,
         voice: !!elevenLabsApiKey, remix: !!elevenLabsApiKey, reviewGrants: who.admin, visuals: !!runwayApiKey, poster: !!latestPoster, assemble: true },
       costs: { creditsPerStill: RUNWAY_CREDITS_PER_ART, creditsPerVideoSecond: RUNWAY_CREDITS_PER_VIDEO_SECOND,
-        creditsPerMotionSecond: RUNWAY_CREDITS_PER_MOTION_SECOND, motionModel: RUNWAY_MOTION_MODEL, reserve: runwayReserve },
+        creditsPerMotionSecond: RUNWAY_CREDITS_PER_MOTION_SECOND, motionModel: RUNWAY_MOTION_MODEL,
+        creditsPerArtMotionSecond: RUNWAY_CREDITS_PER_ART_MOTION_SECOND, artMotionModel: RUNWAY_ART_MOTION_MODEL, reserve: runwayReserve },
       maxMotionSeeds: MAX_MOTION_SEEDS, maxCuts: MAX_CUTS,
       balances: who.admin ? await readBalances() : null,
       budget: week && { capUsd: weeklyCapUsd, spentUsd: Math.round(week.usd * 10000) / 10000, resetsAt: week.resetsAt },
