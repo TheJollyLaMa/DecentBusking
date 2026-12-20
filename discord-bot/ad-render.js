@@ -715,10 +715,16 @@ export async function remixAudio(path, out, from, seconds, options) {
     '-threads', '2', '-i', path, '-map', '0:a:0', '-vn', '-ar', '44100', '-ac', '2', '-b:a', '160k', out], options);
 }
 
-/** A Runway-sized JPEG of a still, for image-to-video prompts. */
-export async function stillToJpeg(path, out, options) {
-  await run(['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', path, '-vf',
-    'scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720', '-q:v', '3', '-frames:v', '1', out], options);
+/**
+ * A Runway-sized 1280×720 JPEG of a still, for image-to-video prompts. With `fit`, the whole picture is letterboxed
+ * onto a dark 1024² square instead: a motion reference keeps every edge of the art, transparent logos get a clean
+ * background and any shape stays inside Runway's 0.4–2.5 reference aspect range.
+ */
+export async function stillToJpeg(path, out, { fit = false, ...options } = {}) {
+  const picture = fit ? ['-filter_complex', 'color=c=0x0b0b16:s=1024x1024[bg];' +
+    '[0:v]scale=1024:1024:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2:shortest=1']
+    : ['-vf', 'scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720'];
+  await run(['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', path, ...picture, '-q:v', '3', '-frames:v', '1', out], options);
 }
 
 /** One frame of a video at `at` seconds as a JPEG, for a token's cover image. */

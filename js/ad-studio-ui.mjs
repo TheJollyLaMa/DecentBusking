@@ -3,7 +3,7 @@ import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, usedVoic
 import { CHARACTER_TRAITS, VOICE_DELIVERIES, VOICE_READING } from './ad-voice-guide.mjs?v=20261220-polish';
 import { openReadingRecorder } from './ad-reading-recorder.mjs?v=20261219-sample';
 import { CANOPY_DEMO, CANOPY_FOREST, firstVoiceSampleBeat, needsLockedTake, keepsRecording } from './ad-canopy-cut.mjs?v=20261219-remix';
-import { motionOrigin, plannedSeconds, remixPath } from './ad-motion-plan.mjs?v=20261219-remix';
+import { morphArt, motionOrigin, plannedSeconds, remixPath } from './ad-motion-plan.mjs?v=20261223-snow-morph';
 import { loadAdArtLibrary, matchAdArt } from './ad-art-library.mjs';
 import { mountProjectArt, pinProjectImage } from './ad-project-art-ui.mjs?v=20261219-library-reuse';
 import { MAX_AD_LINKS, normalizeAdLinks } from './ad-links.mjs';
@@ -287,7 +287,7 @@ function studioDialog() {
         <h3>🎨 Scenes &amp; motion ${i('Pictures and recordings are placed on beats. A recording continues across consecutive beats unless a start offset is set. Posters fade into a faint background layer.')}</h3>
         <p class="ads-how">Put a picture or recording on each beat. Tick 🖥 on screen recordings so they melt into the backdrop. Optionally film a moving backdrop below.</p>
         <div class="ads-quick" data-remix-tools hidden>
-          <h4>❄ Continue the original</h4>
+          <h4>❄ Continue the original ${i('Each new still shows the falling particles crystallizing into pieces of your project art. Every move then studies that art (Kling O3 reference images), so it keeps taking shape and melting back into the motion instead of sitting on top as a picture. Stills painted before this are repainted once, keeping their adjustment notes.')}</h4>
           <div class="ads-row"><img data-first-frame class="ads-reference" alt="Original first frame">→<img data-last-frame class="ads-reference" alt="Original last frame">
             <label>Picture<select data-whole><option value="keep">Keep footage · move from the last frame</option><option value="whole">Morph the whole picture</option></select></label>
             <label class="ads-check"><input type="checkbox" data-extend>Extend background sound</label></div>
@@ -311,7 +311,7 @@ function studioDialog() {
         <p class="ads-meta" data-scene-meta></p>
         <div class="ads-row"><button type="button" class="ads-btn" data-paint-missing>🎨 Paint missing scenes</button>
           <small class="ads-meta" data-scene-batch-status role="status"></small></div>
-        <label class="ads-check"><input type="checkbox" data-cue="artDrift" checked> ✨ Float our art through painted beats ${i('Each painted beat asks Runway to weave in two pieces of your project art. With this on, those same pieces also drift through that beat as themselves, falling and turning gently in the outer thirds, so your uploads stay recognisable. Free: no AI credits. Kept original beats stay as they were.')}</label>
+        <label class="ads-check"><input type="checkbox" data-cue="artDrift"> ✨ Also float our art on top ${i('Optional overlay, free (no AI credits). The pieces of project art each painted beat was shaped around also drift through that beat as themselves, as gently turning cards in the outer thirds. Off by default: remix moves already grow the art out of the scene. Kept original beats stay as they were.')}</label>
         <div class="ads-motion" data-motion>
           <h4>🌿 Moving backdrop ${i('Runway (Kling) films one slow camera move from each image to the next, using both images as its first and last frames. The moves are stitched into one backdrop that plays across the whole ad: behind 🖥 screen recordings (their edges and dark backgrounds blend in) and on the opening, finale and closing beats that have no picture. A still whose image is on the camera path comes alive: the backdrop plays on its beat instead. Images must be pinned single files with a credited artist.')}</h4>
           <p class="ads-how">① Click images in the order the camera should travel. Start with your opening picture and end with your finale picture to bring them to life. ② Choose seconds per move. ③ 🎬 Film the moves. Paid moves are kept; changing the order only films new pairs.</p>
@@ -945,7 +945,7 @@ export function mountAdStudio(button) {
       $(`[data-cue="${field}"]`).value = p[field] ?? '';
     }
     $('[data-cue="robotLogos"]').checked = p.robotLogos !== false;
-    $('[data-cue="artDrift"]').checked = p.artDrift !== false;
+    $('[data-cue="artDrift"]').checked = p.artDrift === true;
     updateCredits();
     $('[data-cue="speed"]').value = p.voice.speed;
     $('[data-cue="stability"]').value = p.voice.stability;
@@ -999,7 +999,7 @@ export function mountAdStudio(button) {
       ? 'Batch interrupted. Check saved tasks in Storyboard before painting missing scenes.'
       : paintedCount(batch) + (batch.errors.length ? ` · Check Storyboard: ${batch.errors.map(error => `${error.beat}: ${error.message}`).join('; ')}` : '');
     $('[data-scene-meta]').textContent = caps.visuals
-      ? `Runway: ~${costs.creditsPerStill} credits per painted still, ${costs.creditsPerVideoSecond} credits per animated second (a 5 s motion ≈ ${5 * costs.creditsPerVideoSecond}), ${costs.creditsPerMotionSecond} credits per second of moving backdrop. It stops at the ${costs.reserve}-credit reserve. Paint and check a still before animating it.`
+      ? `Runway: ~${costs.creditsPerStill} credits per painted still, ${costs.creditsPerVideoSecond} credits per animated second (a 5 s motion ≈ ${5 * costs.creditsPerVideoSecond}), ${costs.creditsPerMotionSecond} credits per second of moving backdrop${costs.creditsPerArtMotionSecond ? ` (${costs.creditsPerArtMotionSecond} when a remix move studies your project art)` : ''}. It stops at the ${costs.reserve}-credit reserve. Paint and check a still before animating it.`
       : 'Runway is not connected on the worker; add art and recordings by CID or upload.';
     $('[data-poster]').hidden = !caps.poster;
     $('[data-motion-seconds]').value = current.motion?.seconds || 8;
@@ -1079,14 +1079,17 @@ export function mountAdStudio(button) {
     }
     return list;
   };
+  // A remix move that studies the project art is filmed on Kling O3, billed at its own rate.
+  const moveRate = () => current.remix && morphArt(current).length && inbox.costs?.creditsPerArtMotionSecond ||
+    inbox.costs?.creditsPerMotionSecond || 9;
   const motionCost = plan => {
     const filmed = (from, to) => (current.motion?.segments || []).some(seg => seg && seg.from === from && seg.to === to && seg.seconds === plan.seconds);
     const moves = plan.seeds.slice(1).map((to, k) => filmed(plan.seeds[k].uri, to.uri));
     const toFilm = moves.filter(done => !done).length;
-    return { moves: moves.length, toFilm, credits: toFilm * plan.seconds * (inbox.costs?.creditsPerMotionSecond || 9) };
+    return { moves: moves.length, toFilm, credits: toFilm * plan.seconds * moveRate() };
   };
   const drawMotion = () => {
-    const plan = motionPlan(), max = inbox.maxMotionSeeds || 9, rate = inbox.costs?.creditsPerMotionSecond || 9;
+    const plan = motionPlan(), max = inbox.maxMotionSeeds || 9, rate = moveRate();
     motionChoices = motionCandidates();
     const m = current.motion;
     const key = JSON.stringify([plan, m, motionChoices]);
@@ -1225,15 +1228,17 @@ export function mountAdStudio(button) {
     if (current.remix) {
       const whole = $('[data-whole]').value === 'whole';
       const seconds = Number($('[data-motion-seconds]').value);
-      const { moves, missing, toFilm } = remixPath({ ...current, remix: { ...current.remix, whole } }, seconds);
-      const credits = missing.length * inbox.costs.creditsPerStill + toFilm * seconds * inbox.costs.creditsPerMotionSecond;
+      const { moves, missing, repaint, toFilm } = remixPath({ ...current, remix: { ...current.remix, whole } }, seconds);
+      const art = morphArt(current).length;
+      const credits = (missing.length + repaint.length) * inbox.costs.creditsPerStill + toFilm * seconds * moveRate();
       const start = motionOrigin(current.beats, whole);
       const blocked = !caps.visuals ? 'Runway is unavailable.' : !has.takes ? 'Finish the new lines in Storyboard or Voice first.' :
         !Number.isInteger(seconds) || seconds < 3 || seconds > 15 ? 'Use 3–15 seconds per move.' :
         current.videoJob ? 'Resume the saved video first.' : moves < 1 || moves >= inbox.maxMotionSeeds ? 'Use 1–8 moves.' :
           $('[data-extend]').checked && !current.music && !current.remix.bed ? 'Separate the background or turn it off.' :
-            missing.some(id => current.sceneJobs?.[id]) ? 'Resolve the saved still on its beat first.' : '';
-      $('[data-remix-plan]').textContent = `${start ? `Motion starts at ${start}s` : 'Full-length motion'} · ${missing.length} stills + ${toFilm} new moves × ${seconds}s · ${current.projectArt?.manifest.assets.length || 0} library images. ${blocked}`;
+            [...missing, ...repaint].some(id => current.sceneJobs?.[id]) ? 'Resolve the saved still on its beat first.' : '';
+      $('[data-remix-plan]').textContent = `${start ? `Motion starts at ${start}s` : 'Full-length motion'} · ${missing.length} stills` +
+        `${repaint.length ? ` + ${repaint.length} reshaped around your art` : ''} + ${toFilm} new moves × ${seconds}s · ${art} library images. ${blocked}`;
       $('[data-remix-render]').disabled = !!blocked;
       $('[data-remix-render]').textContent = `🎬 Paint, film & render · up to ${credits} Runway credits`;
     }

@@ -238,21 +238,32 @@ export const RUNWAY_CREDITS_PER_VIDEO_SECOND = 5;
 /** Kling 3.0 Standard without audio moves from a first to a last keyframe: 9 credits per second, 3–15 s, 1280×720. */
 export const RUNWAY_MOTION_MODEL = 'kling3.0_standard';
 export const RUNWAY_CREDITS_PER_MOTION_SECOND = 9;
+/**
+ * Kling O3 Standard makes the same keyframe move but also studies reference images (up to 7 including both keyframes),
+ * so project art can take shape inside the motion: 13 credits per second, with or without audio.
+ */
+export const RUNWAY_ART_MOTION_MODEL = 'klingO3_standard';
+export const RUNWAY_CREDITS_PER_ART_MOTION_SECOND = 13;
+export const RUNWAY_MAX_MOTION_REFERENCES = 5;
 
 export async function generateRunwayVideo({ apiKey, promptImage, lastImage = '', promptText, seconds = 5, fetchImpl = fetch, tags = [],
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeoutMs = 480_000, reserve = 150,
-  onTask = () => {}, onProgress = () => {}, resumeTaskId = '', resumeMotion = false }) {
+  onTask = () => {}, onProgress = () => {}, resumeTaskId = '', resumeMotion = false, references = [] }) {
   const motion = !!lastImage || (resumeTaskId && resumeMotion);
+  const art = motion && references.length > 0;
+  if (references.length > RUNWAY_MAX_MOTION_REFERENCES) throw new Error(`Up to ${RUNWAY_MAX_MOTION_REFERENCES} reference images per move`);
   const duration = motion ? Math.min(15, Math.max(3, Math.round(seconds))) : Math.min(10, Math.max(2, Math.round(seconds)));
-  const rate = motion ? RUNWAY_CREDITS_PER_MOTION_SECOND : RUNWAY_CREDITS_PER_VIDEO_SECOND;
+  const rate = art ? RUNWAY_CREDITS_PER_ART_MOTION_SECOND : motion ? RUNWAY_CREDITS_PER_MOTION_SECOND : RUNWAY_CREDITS_PER_VIDEO_SECOND;
   const headers = { authorization: `Bearer ${apiKey}`, 'x-runway-version': RUNWAY_VERSION, 'content-type': 'application/json' };
   let id = resumeTaskId;
   if (!id) {
     const balance = await readRunwayBalance({ apiKey, fetchImpl });
     if (balance < reserve + duration * rate) throw new Error(`Runway credits (${balance}) would dip under the ${reserve}-credit reserve`);
     const request = lastImage
-      ? { model: RUNWAY_MOTION_MODEL, promptImage: [{ uri: promptImage, position: 'first' }, { uri: lastImage, position: 'last' }],
-        promptText: clean(promptText, 1000), ratio: '1280:720', duration, audio: false }
+      ? { model: art ? RUNWAY_ART_MOTION_MODEL : RUNWAY_MOTION_MODEL,
+        promptImage: [{ uri: promptImage, position: 'first' }, { uri: lastImage, position: 'last' }],
+        promptText: clean(promptText, art ? 2000 : 1000), ratio: '1280:720', duration, audio: false,
+        ...(art ? { references: references.map(uri => ({ uri })) } : {}) }
       : { model: 'gen4_turbo', promptImage, promptText: clean(promptText, 1000), ratio: '1280:720', duration };
     const start = await fetchImpl(`${RUNWAY_API}/image_to_video`, { method: 'POST', signal: AbortSignal.timeout(60_000),
       headers: tags.length ? { ...headers, 'x-runway-tags': tags.join(',') } : headers, body: JSON.stringify(request) });

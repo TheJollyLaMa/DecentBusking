@@ -766,6 +766,28 @@ test('ffmpeg floats readable project art through its beat and leaves out an unre
   assert.ok(!yellow(at(5, 320, 70)), 'the centre of the picture stays clear');
 });
 
+test('ffmpeg letterboxes a wide transparent logo into a whole, square motion reference', async t => {
+  const { spawnSync } = require('node:child_process');
+  const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+  if (spawnSync(ffmpeg, ['-version']).status !== 0) { t.skip('ffmpeg is not installed'); return; }
+  const { stillToJpeg } = await import('../discord-bot/ad-render.js');
+  const dir = await mkdtemp(join(tmpdir(), 'ad-ref-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  // 3:1 is outside Runway's 0.4–2.5 reference range; the transparent left half hides white pixels.
+  assert.equal(spawnSync(ffmpeg, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=white@0.0:s=300x100,format=rgba',
+    '-f', 'lavfi', '-i', 'color=c=yellow:s=150x100', '-filter_complex', '[0][1]overlay=150:0', '-frames:v', '1',
+    join(dir, 'banner.png')]).status, 0);
+  await stillToJpeg(join(dir, 'banner.png'), join(dir, 'ref.jpg'), { fit: true });
+  const pixels = spawnSync(ffmpeg, ['-loglevel', 'error', '-i', join(dir, 'ref.jpg'), '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'],
+    { maxBuffer: 8 * 1024 * 1024 }).stdout;
+  assert.equal(pixels.length, 1024 * 1024 * 3, 'a square reference');
+  const at = (x, y) => [...pixels.subarray(3 * (y * 1024 + x), 3 * (y * 1024 + x) + 3)];
+  const dark = ([r, g, b]) => r < 40 && g < 40 && b < 50;
+  assert.ok(dark(at(512, 100)), `the letterbox is dark (${at(512, 100)})`);
+  assert.ok(dark(at(200, 512)), `transparent art shows the dark background, not white (${at(200, 512)})`);
+  assert.ok(at(900, 512)[0] > 180 && at(900, 512)[2] < 90, `the whole width is kept (${at(900, 512)})`);
+});
+
 test('a remix bed loops only its steady span, rises under the original, and cosmic credits wait for the new part', async () => {
   const { planTimeline, buildAdRenderArgs, steadySpan } = await import('../discord-bot/ad-render.js');
   assert.deepEqual(steadySpan([-90, -90, -90, ...Array(40).fill(-38), -60, -90]), { start: 1.5, end: 21.5 },
