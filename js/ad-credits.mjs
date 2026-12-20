@@ -1,5 +1,8 @@
 export const MAX_AD_COLLABORATORS = 20;
-export const MAX_COLLABORATOR_FILES = 12;
+// A remix credits every take, painted scene and art reference, so one person can own dozens of sources.
+// The whole-ad total keeps the signed submission well inside the worker's 32 KB request limit.
+export const MAX_COLLABORATOR_FILES = 64;
+export const MAX_AD_SOURCE_FILES = 96;
 const IPFS_URI = /^ipfs:\/\/(?:b[a-z2-7]{20,120}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/;
 
 export function normalizeVoiceGrant(value) {
@@ -49,6 +52,9 @@ export function normalizeAdCredits(value) {
   });
   if (new Set(collaborators.map(p => p.name.toLowerCase())).size !== collaborators.length) {
     throw new Error('Use a distinct name for each collaborator so files and voices stay correctly attributed');
+  }
+  if (collaborators.reduce((sum, p) => sum + (p.files?.length || 0), 0) > MAX_AD_SOURCE_FILES) {
+    throw new Error(`Up to ${MAX_AD_SOURCE_FILES} source files per ad`);
   }
   if (value.voiceGrants !== undefined && (!Array.isArray(value.voiceGrants) || value.voiceGrants.length > 12)) {
     throw new Error('Invalid voice permission records');

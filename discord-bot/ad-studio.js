@@ -16,7 +16,7 @@ import { supporterAdLink } from '../js/ad-supporter-link.mjs';
 import { CANOPY_REFERRAL_GIFT } from '../js/canopy-referral-split.mjs';
 import { normalizeDraftArt, projectArtUrl } from '../js/project-art.mjs';
 import { DEVERT_MAX_AD_SECONDS } from '../js/devert-scheduler.mjs';
-import { audioSeconds, cachedIpfs, canBurnCredits, frameToJpeg, lastFrameToJpeg, probeMedia, remixAudio,
+import { analyzeAudioWaveform, audioSeconds, cachedIpfs, canBurnCredits, frameToJpeg, lastFrameToJpeg, probeMedia, remixAudio,
   RENDER_STYLE, renderAdVideo, stillToJpeg, stitchMotion, VOICE_LEAD } from './ad-render.js';
 import { DMTV, DMTV_DIRECTION, DMTV_ENDING, savedEnding, separatedStems, sourceForm, transcriptSegments } from './ad-remix.js';
 import { generateRunwayArt, generateRunwayVideo, readRunwayBalance, RUNWAY_CREDITS_PER_ART, RUNWAY_CREDITS_PER_MOTION_SECOND,
@@ -601,7 +601,8 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
     motion: draft.motion ? { ...draft.motion, url: draft.motion.file ? mediaUrl(draft.motion.file) : null,
       segments: draft.motion.segments.map(s => s && { ...s, url: mediaUrl(s.file) }) } : null,
     cuts: (draft.cuts || []).map(c => ({ ...c, url: mediaUrl(c.file), stemUrl: c.stem ? mediaUrl(c.stem) : null })),
-    preview: draft.preview ? { ...draft.preview, url: mediaUrl(draft.preview.file) } : null,
+    preview: draft.preview ? { ...draft.preview, url: mediaUrl(draft.preview.file),
+      stale: draft.preview.inputs !== renderInputs(draft) } : null,
     render: draft.render ? { ...draft.render, url: mediaUrl(draft.render.file), stemUrl: draft.render.stem ? mediaUrl(draft.render.stem) : null,
       stale: draft.render.inputs !== renderInputs(draft) } : null });
   const sceneSource = s => ({ key: s.file || s.uri, kind: s.kind, role: s.role, beat: s.beat, from: s.from || 0,
@@ -679,6 +680,8 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         voice: { voiceId, speed: Number(v.speed.toFixed(2)), stability: Number(v.stability.toFixed(2)),
           style: v.style ?? VOICE_DELIVERIES[p.narrationStyle].style },
         deliveryNote: clean(p.deliveryNote, 400), robotLogos: p.robotLogos !== false,
+        // Stored only when turned off, so drafts rendered before this setting keep their render fingerprint.
+        ...(p.artDrift === false ? { artDrift: false } : {}),
         posterSeconds: p.posterSeconds, visualDirection: clean(p.visualDirection, 1500),
         visualSeedUri: p.visualSeedUri ? `ipfs://${normalizeMediaCid(p.visualSeedUri)}` : '',
         creditStyle: p.creditStyle || 'readable', creditText: clean(p.creditText, 600),
@@ -1520,17 +1523,38 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         }
       }
     }
+    // The project art a painted beat asked Runway to weave in also drifts through that beat as itself, so the uploads
+    // stay recognisable after the stills melt into the moving backdrop. It is already credited with the scene.
+    const art = draft.production.artDrift === false ? [] : draft.scenes.filter(s => s.role !== 'poster' && s.icons?.length)
+      .flatMap(s => s.icons.flatMap(icon => {
+        try { return [{ beat: s.beat, cid: normalizeMediaCid(icon.uri), label: clean(icon.label || icon.name || '', 60) }]; } catch { return []; }
+      }));
     const out = await render({ production: draft.production, musicCid: draft.music?.cid ? normalizeMediaCid(draft.music.cid) : null, beats, scenes,
       ...(remix?.extend && !draft.music ? { atmosphere: { path: join(dir, remix.bed), seconds: remix.bedSeconds } } : {}),
       demoFrame: frame ? { cid: normalizeMediaCid(frame) } : null, backdrop,
       fallbackScene: seed ? { key: seed, kind: 'image', cid: normalizeMediaCid(seed) } : null,
-      creditsText, creditLogos: !preview && creditsText && draft.production.robotLogos !== false ? usedAdRobots(draft) : [],
+      creditsText, creditLogos: !preview && creditsText && draft.production.robotLogos !== false ? usedAdRobots(draft) : [], art,
       out: join(dir, file), stemOut: stem && join(dir, stem), preview, window, fetchImpl });
     for (const b of draft.beats) if (b.take && !b.take.seconds && out.takeSeconds?.[b.id]) b.take.seconds = out.takeSeconds[b.id];
     const at = new Date(now()).toISOString();
     if (preview) {
       await forget(draft.preview?.file, draft.id);
-      draft.preview = { file, beat: beatId, seconds: out.seconds, at };
+      let waveform = null, waveformError = null;
+      try {
+        waveform = await analyzeAudioWaveform(join(dir, file));
+      } catch (error) {
+        waveformError = clean(error.message, 180);
+      }
+      const timeline = !beatId && out.plan?.beats ? {
+        duration: out.plan.D,
+        beats: out.plan.beats.map((beat, index) => {
+          const draftBeat = draft.beats[index];
+          return { ...beat, index, label: draftBeat.label, music: draftBeat.music,
+            locked: !!(beat.own || draftBeat.original?.original || draftBeat.take?.original) };
+        }),
+      } : null;
+      draft.preview = { file, beat: beatId, seconds: out.seconds, at, inputs: renderInputs(draft), waveform,
+        ...(waveformError ? { waveformError } : {}), timeline, ...(out.art ? { art: out.art } : {}) };
     } else {
       // The cut before this one stays beside it, so a revision never loses the version the team liked.
       if (draft.render?.file) {
@@ -1550,7 +1574,7 @@ export function createAdStudio({ dir = defaultAdStudioDir(), openaiApiKey = '', 
         ...(ownVoice ? { speaker: { name: speaker.name, wallet: actor.wallet } } : {}),
         ...(voiceGrants.length ? { voiceGrants } : {}),
         stretched: out.plan.beats.filter(b => b.stretched > 0).map(b => ({ id: b.id, by: b.stretched })), at, inputs: renderInputs(draft),
-        ...(draft.revision ? { note: draft.revision } : {}) };
+        ...(out.art ? { art: out.art } : {}), ...(draft.revision ? { note: draft.revision } : {}) };
       if (!out.stem) await forget(stem, draft.id);
     }
   }

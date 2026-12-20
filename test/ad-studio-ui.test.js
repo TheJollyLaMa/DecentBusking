@@ -164,6 +164,7 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
   const dir = await fs.mkdtemp(join(tmpdir(), 'ad-studio-remix-ui-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   let painted = 0, filmed = 0, voiced = 0, rendered = 0;
+  const arts = [];
   const fake = async (_, path) => fs.writeFile(path, 'fixture');
   const s = createAdStudio({ dir, elevenLabsApiKey: 'fixture', runwayApiKey: 'fixture',
     probe: async () => ({ hasAudio: true, hasVideo: true, seconds: 5 }), measure: async () => 5,
@@ -208,6 +209,7 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
       assert.ok(job.scenes.every(s => s.kind === 'backdrop'));
       assert.ok(job.beats.slice(0, 2).every(b => b.take.original));
       assert.ok(job.atmosphere && !job.musicCid);
+      arts.push(job.art);
       await fs.writeFile(job.out, 'fixture-video');
       rendered++;
       return { bytes: 10, seconds: 71, plan: { D: 71, beats: [] }, takeSeconds: {} };
@@ -264,7 +266,10 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
   await render.click();
   await page.locator('#ads-cut [data-cut]').waitFor();
   assert.deepEqual([painted, filmed, rendered, voiced], [3, 4, 1, 1]);
+  assert.equal(new Set(arts[0].map(piece => piece.beat)).size, 3, 'each painted beat floats the art Runway was asked to weave in');
+  assert.ok(arts[0].every(piece => narrator.files[1].uri.endsWith(piece.cid) && piece.label === 'Agency emblem'));
   const remix = (await s.inbox()).drafts.find(d => d.remix);
+  assert.equal(Object.hasOwn(remix.production, 'artDrift'), false, 'the default keeps earlier cuts’ render fingerprints');
   assert.equal(remix.spend.runwayCredits, 312);
   assert.ok(!remix.submission && !remix.pins);
   assert.deepEqual(remix.adLinks, saved.adLinks);
@@ -288,6 +293,15 @@ test('DMTv preset imports finished takes, designs and auditions a voice, then fi
   assert.deepEqual([painted, filmed, rendered, voiced], [4, 6, 2, 1]);
   assert.equal((await s.inbox()).drafts.find(d => d.remix).spend.runwayCredits, 464);
   assert.equal((await s.inbox()).drafts.find(d => d.id === saved.id).beats.at(-1).take.file, saved.beats.at(-1).take.file);
+  await page.locator('[data-road="scenes"] a').click();
+  await page.locator('[data-cue="artDrift"]').uncheck();
+  await page.waitForFunction(() => /^Saved ✓/.test(document.querySelector('[data-save-status]').textContent));
+  for (let tries = 0; (await s.inbox()).drafts.find(d => d.remix).production.artDrift !== false; tries++) {
+    assert.ok(tries < 50, 'turning the art drift off is saved');
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  await s.command({ action: 'preview', id: remix.id });
+  assert.deepEqual(arts.at(-1), [], 'with the drift off no art floats');
 });
 
 test('a partial paint batch counts saved images and distinguishes resuming from buying a replacement', async t => {
@@ -360,7 +374,16 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
       assert.equal(opts.scenes.filter(s => s.protectedDemo).length, 6);
       assert.equal(opts.scenes.find(s => s.beat === opts.beats.at(-1).id).cid, opts.demoFrame.cid);
       await fs.writeFile(opts.out, 'fixture');
-      return { bytes: 7, seconds: 6, plan: { D: 102, beats: [] }, takeSeconds: {}, stem: false };
+      let start = 0;
+      const beats = opts.beats.map((beat, index) => {
+        const seconds = beat.take?.original ? beat.take.seconds : Math.max(beat.seconds,
+          beat.take?.seconds ? beat.take.seconds + (beat.music === 'finale' ? 11 : 1.2) : 0);
+        const planned = { id: beat.id, index, label: first.beats[index]?.label || `Beat ${index + 1}`,
+          music: beat.music, start, seconds, stretched: Math.max(0, seconds - beat.seconds), own: !!beat.take?.original };
+        start += seconds;
+        return planned;
+      });
+      return { bytes: 7, seconds: start, plan: { D: start, beats }, takeSeconds: {}, stem: false };
     }, fetchImpl: async url => {
       if (url.endsWith('/organization')) return Response.json({ creditBalance: 500 });
     if (url.endsWith('/user/subscription')) return Response.json({ character_limit: 10000, character_count: 0 });
@@ -614,6 +637,29 @@ test('Studio preserves work while switching, creates neutral ads, credits librar
   await restore.click();
   await page.waitForFunction(file => document.querySelector('[data-cut]').getAttribute('src').endsWith(file), finished.render.file);
   assert.equal(await page.locator('[data-submit-render]').isDisabled(), false, 'the restored earlier cut can be submitted');
+  const providerCalls = voiced;
+  await page.locator('[data-preview]').click();
+  await page.locator('[data-timeline-status]').filter({ hasText: 'waveform is unavailable' }).waitFor();
+  assert.equal(voiced, providerCalls, 'the free timeline preview does not call ElevenLabs');
+  assert.ok(await page.locator('[data-timeline-canvas]').evaluate(canvas => canvas.width > 0));
+  assert.ok(await page.locator('[data-timeline-nudge]:not([disabled])').count() > 0);
+  await page.locator('[data-timeline-zoom-in]').click();
+  assert.equal(await page.locator('[data-timeline-zoom]').innerText(), '150%');
+  const previewBefore = (await studio.inbox()).drafts.find(d => d.id === first.id).preview;
+  const canvas = page.locator('[data-timeline-canvas]');
+  await canvas.scrollIntoViewIfNeeded();
+  const bounds = await canvas.boundingBox();
+  const firstBoundary = previewBefore.timeline.beats[1];
+  const point = { x: bounds.x + firstBoundary.start / previewBefore.timeline.duration * bounds.width, y: bounds.y + 84 };
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.move(point.x + 5, point.y);
+  await page.mouse.up();
+  await page.locator('[data-timeline-status]').filter({ hasText: 'predates your latest edits' }).waitFor();
+  const adjusted = (await studio.inbox()).drafts.find(d => d.id === first.id);
+  assert.notEqual(adjusted.beats[0].seconds, previewBefore.timeline.beats[0].seconds);
+  assert.ok(Math.abs(adjusted.beats[0].seconds + adjusted.beats[1].seconds -
+    previewBefore.timeline.beats[0].seconds - previewBefore.timeline.beats[1].seconds) < 0.001);
   await step('direct');
   await page.locator('[data-help]').first().click();
   assert.equal(await page.locator('.ads-help-text').first().isVisible(), true);

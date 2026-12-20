@@ -168,6 +168,12 @@ test('people carry several files, music changes reset cues and old one-script dr
     files: [{ uri, role: 'loop' }, { uri, role: 'still' }] }] }).collaborators[0].files.map(f => f.role), ['loop', 'still']);
   assert.equal(normalizeAdCredits({ rolling: true, collaborators: [{ name: 'A', role: 'x', files: [] }] }).collaborators[0].files, undefined);
   assert.throws(() => normalizeAdCredits({ rolling: true, collaborators: [{ name: 'A', role: 'x', files: [{ uri: 'https://x', role: '' }] }] }), /ipfs:\/\/CID/);
+  const many = count => Array.from({ length: count }, (_, i) => ({ uri, role: `source ${i}` }));
+  assert.equal(normalizeAdCredits({ rolling: true, collaborators: [{ name: 'A', role: 'x', files: many(40) }] }).collaborators[0].files.length, 40,
+    'a remix credits dozens of takes, painted stills and art references to one person');
+  assert.throws(() => normalizeAdCredits({ rolling: true, collaborators: [{ name: 'A', role: 'x', files: many(65) }] }), /Up to 64 files per collaborator/);
+  assert.throws(() => normalizeAdCredits({ rolling: true, collaborators: ['A', 'B'].map(name => ({ name, role: 'x', files: many(50) })) }),
+    /Up to 96 source files per ad/, 'the whole ad stays inside the signed submission limit');
 
   const { s, dir, make } = await studio(t);
   let draft = await s.command({ action: 'new', template: 'canopy' });
@@ -620,6 +626,24 @@ test('IPFS sources come from the dedicated gateway first and a rate limit is ret
     'a missing file is not retried');
 });
 
+test('project art drifts through new beats only, two at most, staggered into the outer thirds above the credits', async () => {
+  const { planTimeline, planFloatingArt, buildAdRenderArgs } = await import('../discord-bot/ad-render.js');
+  const beats = [{ id: 'a', seconds: 5, music: 'birds', take: { original: true } }, { id: 'b', seconds: 8, music: 'bed' }, { id: 'c', seconds: 4, music: 'outro' }];
+  const plan = planTimeline({ beats, scenes: [{ key: 'bg', kind: 'image', beat: 'a' }], originals: { a: 5 } });
+  const art = [{ beat: 'a', key: 'kept' }, { beat: 'b', key: 'sun' }, { beat: 'b', key: 'rose' }, { beat: 'b', key: 'sun' },
+    { beat: 'b', key: 'third' }, { beat: 'c', key: 'moon' }];
+  const drifts = planFloatingArt({ beats: plan.beats, art, D: plan.D });
+  assert.deepEqual(drifts, [{ key: 'sun', start: 5.3, seconds: 8.3, side: 1 }, { key: 'rose', start: 7.4, seconds: 6.2, side: -1 },
+    { key: 'moon', start: 13.3, seconds: 3.7, side: -1 }], 'the kept original stays clean and the last piece ends with the ad');
+  const args = buildAdRenderArgs({ plan, production: {}, musicPath: '/m', voicePaths: { a: '/a.mp4' }, scenePaths: { bg: '/bg.png' },
+    out: '/o.mp4', art: drifts.map(d => ({ ...d, path: `/${d.key}.png` })) });
+  assert.deepEqual(args.slice(args.indexOf('/sun.png') - 7, args.indexOf('/sun.png') + 1), ['-loop', '1', '-framerate', '1', '-t', '10', '-i', '/sun.png']);
+  const graph = args[args.indexOf('-filter_complex') + 1];
+  assert.match(graph, /rotate=a='0\.1\*sin\(2\*PI\*t\/9\+0\)':c=none.*setpts=PTS-STARTPTS\+5\.3\/TB\[art0\]/);
+  assert.match(graph, /overlay=x='W\/2\+1\*W\*0\.3-w\/2[^']*':y='H\*0\.04\+H\*0\.18\*\(t-5\.3\)\/8\.3[^']*':format=auto:eof_action=pass:enable='between\(t,5\.3,13\.6\)'\[drift0\]/);
+  assert.match(graph, /\[drift2\]fade=t=out/, 'the closing fade and credits draw over the art');
+});
+
 test('a motion backdrop spans the whole ad: each use reads its own stretch and plain recordings keep their full picture', async () => {
   const { planTimeline, buildAdRenderArgs } = await import('../discord-bot/ad-render.js');
   const beats = [{ id: 'a', seconds: 6, music: 'birds' }, { id: 'b', seconds: 10, music: 'bed' }, { id: 'c', seconds: 8, music: 'finale' }];
@@ -645,7 +669,7 @@ test('ffmpeg renders a playable cut, a narration stem and a single-beat preview'
   const { spawnSync } = require('node:child_process');
   const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
   if (spawnSync(ffmpeg, ['-version']).status !== 0) { t.skip('ffmpeg is not installed'); return; }
-  const { renderAdVideo } = await import('../discord-bot/ad-render.js');
+  const { analyzeAudioWaveform, renderAdVideo } = await import('../discord-bot/ad-render.js');
   const dir = await mkdtemp(join(tmpdir(), 'ad-render-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const make = (...args) => assert.equal(spawnSync(ffmpeg, ['-loglevel', 'error', '-y', ...args]).status, 0);
@@ -667,6 +691,11 @@ test('ffmpeg renders a playable cut, a narration stem and a single-beat preview'
   assert.equal(result.takeSeconds.b, 6);
   assert.equal(result.plan.D, 19.2, 'the voiced beat grows to fit its 6 s take');
   assert.equal(result.stem, true);
+  const waveform = await analyzeAudioWaveform(out);
+  assert.equal(waveform.samplesPerSecond, 20);
+  assert.ok(Math.abs(waveform.duration - result.plan.D) < 0.1, 'AAC padding stays within the planned cut duration');
+  assert.ok(Math.abs(waveform.levels.length - Math.round(result.plan.D * waveform.samplesPerSecond)) <= 2);
+  assert.ok(waveform.levels.every(level => Number.isInteger(level) && level <= 0 && level >= -720));
   const probe = file => spawnSync(ffmpeg, ['-i', file, '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
   assert.match(probe(out), /Video: h264.*1280x720/);
   assert.match(probe(out), /Duration: 00:00:19\.2/);
@@ -709,6 +738,32 @@ test('ffmpeg renders a playable cut, a narration stem and a single-beat preview'
   assert.ok(blue(inside, 8, 180), 'the backdrop surrounds the recording');
   const bar = [...inside.subarray(3 * (40 * 640 + 200), 3 * (40 * 640 + 200) + 3)];
   assert.ok(!blue(inside, 200, 40) && bar[0] + bar[1] + bar[2] > 300, `the recording’s top rows stay visible (${bar})`);
+});
+
+test('ffmpeg floats readable project art through its beat and leaves out an unreadable piece', async t => {
+  const { spawnSync } = require('node:child_process');
+  const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+  if (spawnSync(ffmpeg, ['-version']).status !== 0) { t.skip('ffmpeg is not installed'); return; }
+  const { renderAdVideo } = await import('../discord-bot/ad-render.js');
+  const dir = await mkdtemp(join(tmpdir(), 'ad-art-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const make = (...args) => assert.equal(spawnSync(ffmpeg, ['-loglevel', 'error', '-y', ...args]).status, 0);
+  make('-f', 'lavfi', '-i', 'color=c=0x101060:s=320x180', '-frames:v', '1', join(dir, 'bg.png'));
+  make('-f', 'lavfi', '-i', 'color=c=yellow:s=400x400', '-frames:v', '1', join(dir, 'sun.png'));
+  const out = join(dir, 'art.mp4');
+  const result = await renderAdVideo({ production: { birdStart: 0, birdEnd: null, finaleStart: null }, musicCid: null,
+    beats: [{ id: 'a', seconds: 3, music: 'birds' }, { id: 'b', seconds: 5, music: 'outro' }],
+    scenes: [{ key: 'bg', kind: 'image', beat: 'a', path: join(dir, 'bg.png') }],
+    art: [{ beat: 'b', path: join(dir, 'sun.png') }, { beat: 'b', path: join(dir, 'missing.svg'), label: 'Broken badge' }],
+    out, preview: true });
+  assert.equal(result.art.shown, 1);
+  assert.deepEqual(result.art.skipped.map(piece => piece.label), ['Broken badge']);
+  const at = (seconds, x, y) => [...spawnSync(ffmpeg, ['-loglevel', 'error', '-ss', String(seconds), '-i', out, '-frames:v', '1',
+    '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']).stdout.subarray(3 * (y * 640 + x), 3 * (y * 640 + x) + 3)];
+  const yellow = ([r, g, b]) => r > 150 && g > 150 && b < 90;
+  assert.ok(!yellow(at(1.5, 512, 70)), 'nothing floats before its beat');
+  assert.ok(yellow(at(5, 512, 70)), `the art floats in the right third during its beat (${at(5, 512, 70)})`);
+  assert.ok(!yellow(at(5, 320, 70)), 'the centre of the picture stays clear');
 });
 
 test('a remix bed loops only its steady span, rises under the original, and cosmic credits wait for the new part', async () => {
@@ -795,7 +850,7 @@ test('FFmpeg keeps source audio at zero and the correct offset, holds its last p
 test('the studio paints, animates, imports the poster, previews and renders, and cleans up its files', async t => {
   const { STARTER_AD } = await import('../discord-bot/ad-studio.js');
   const painted = [], animated = [], rendered = [];
-  const { s } = await studio(t, { runwayApiKey: 'rw-test', burnCredits: async () => true,
+  const { s, calls } = await studio(t, { runwayApiKey: 'rw-test', burnCredits: async () => true,
     generateArt: async options => { painted.push(options); return { bytes: Buffer.from('png'), type: 'image/png', creditsSpent: 8 }; },
     generateVideo: async options => { animated.push(options); return { bytes: Buffer.from('mp4'), seconds: 5, creditsSpent: 25 }; },
     toJpeg: async (from, to) => writeFile(to, 'jpg'),
@@ -844,6 +899,15 @@ test('the studio paints, animates, imports the poster, previews and renders, and
   assert.equal(draft.render.stale, true);
   assert.equal(await s.media(moving.file), null, 'a removed animation is deleted');
   assert.equal(await s.media(still.file), null, 'with its still');
+  const providerCalls = calls.length;
+  draft = await s.command({ action: 'preview', id: draft.id });
+  assert.equal(calls.length, providerCalls, 'the free whole-ad timeline preview makes no provider calls');
+  assert.equal(draft.preview.beat, null);
+  assert.equal(draft.preview.timeline.duration, 81);
+  assert.equal(draft.preview.timeline.beats[0].id, 'x');
+  assert.ok(draft.preview.waveformError, 'analyzer errors are reported without losing the playable preview');
+  assert.equal(draft.preview.stale, false);
+  assert.equal(rendered.at(-1).creditsText, '');
   const files = [draft.render.file, draft.render.stem, draft.preview.file];
   await s.command({ action: 'delete', id: draft.id });
   for (const file of files) assert.equal(await s.media(file), null);

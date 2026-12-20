@@ -1,5 +1,5 @@
 import { mountStudioPass } from './ad-studio-pass.mjs?v=20261219-remix';
-import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, usedVoiceGrants, MAX_AD_COLLABORATORS, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261220-polish';
+import { adCreditText, CREDIT_STYLES, normalizeAdCredits, usedAdRobots, usedVoiceGrants, MAX_AD_COLLABORATORS, MAX_AD_SOURCE_FILES, MAX_COLLABORATOR_FILES } from './ad-credits.mjs?v=20261222-art-drift';
 import { CHARACTER_TRAITS, VOICE_DELIVERIES, VOICE_READING } from './ad-voice-guide.mjs?v=20261220-polish';
 import { openReadingRecorder } from './ad-reading-recorder.mjs?v=20261219-sample';
 import { CANOPY_DEMO, CANOPY_FOREST, firstVoiceSampleBeat, needsLockedTake, keepsRecording } from './ad-canopy-cut.mjs?v=20261219-remix';
@@ -13,6 +13,7 @@ import { submitMediaForApproval } from './mint-submission.js?v=20261217-agency';
 import { describeAdSale, evenShares, normalizeAdSale } from './ad-sale.mjs?v=20261217-agency';
 import { adKitText, adSaleUrl, dreachAdvert, DREACH_BANNER_URL, DREACH_WIDGET_URL, mountDReachHost, reloadDReach } from './ad-promote.mjs?v=20261221-outreach-reload';
 import { DEVERT_BROWSER_ABI, DEVERT_USDC_ABI, DEVERT_USDC_ADDRESS, purchaseDevertCampaign } from './devert-tab.mjs?v=20261107-review';
+import { adjustBoundary, captureFilmstrip, drawTimeline, quietSpans, timelineSecondAt } from './ad-studio-timeline.mjs?v=20261222-av-timeline';
 
 const GATEWAY = 'https://gateway.pinata.cloud/ipfs/';
 const SESSION_KEY = 'decent-ad-studio-session';
@@ -310,6 +311,7 @@ function studioDialog() {
         <p class="ads-meta" data-scene-meta></p>
         <div class="ads-row"><button type="button" class="ads-btn" data-paint-missing>🎨 Paint missing scenes</button>
           <small class="ads-meta" data-scene-batch-status role="status"></small></div>
+        <label class="ads-check"><input type="checkbox" data-cue="artDrift" checked> ✨ Float our art through painted beats ${i('Each painted beat asks Runway to weave in two pieces of your project art. With this on, those same pieces also drift through that beat as themselves, falling and turning gently in the outer thirds, so your uploads stay recognisable. Free: no AI credits. Kept original beats stay as they were.')}</label>
         <div class="ads-motion" data-motion>
           <h4>🌿 Moving backdrop ${i('Runway (Kling) films one slow camera move from each image to the next, using both images as its first and last frames. The moves are stitched into one backdrop that plays across the whole ad: behind 🖥 screen recordings (their edges and dark backgrounds blend in) and on the opening, finale and closing beats that have no picture. A still whose image is on the camera path comes alive: the backdrop plays on its beat instead. Images must be pinned single files with a credited artist.')}</h4>
           <p class="ads-how">① Click images in the order the camera should travel. Start with your opening picture and end with your finale picture to bring them to life. ② Choose seconds per move. ③ 🎬 Film the moves. Paid moves are kept; changing the order only films new pairs.</p>
@@ -337,9 +339,20 @@ function studioDialog() {
           <div class="ads-cues" data-audition hidden></div>
           <small class="ads-meta">Only selected lines are voiced. ElevenLabs charges for new lines; no Runway spend. Nothing is minted or published.</small>
         </div>
-        <div class="ads-row"><button type="button" class="ads-btn ads-ghost" data-preview>👀 Quick preview of the whole ad</button></div>
+        <div class="ads-row"><button type="button" class="ads-btn ads-ghost" data-preview>👀 Build the free audio/video timeline preview</button>
+          <button type="button" class="ads-btn ads-ghost" data-timeline-zoom-out aria-label="Zoom out timeline">−</button>
+          <button type="button" class="ads-btn ads-ghost" data-timeline-zoom-in aria-label="Zoom in timeline">＋</button>
+          <output data-timeline-zoom>100%</output></div>
         <video data-preview-video controls playsinline preload="metadata" hidden></video>
         <p class="ads-meta" data-preview-meta></p>
+        <div class="ads-timeline-editor">
+          <div class="ads-timeline-scroll" data-timeline-scroll tabindex="0" aria-label="Scrollable video and audio timeline">
+            <canvas data-timeline-canvas role="img" aria-label="Storyboard picture track and mixed-audio waveform; drag an editable beat boundary to adjust timing."></canvas>
+          </div>
+          <p class="ads-meta" data-timeline-status aria-live="polite">A free preview shows the actual picture and mixed audio. Drag a gold boundary or use the half-second controls below.</p>
+          <div class="ads-timeline-boundaries" data-timeline-boundaries></div>
+          <div class="ads-timeline-quiet" data-timeline-quiet hidden></div>
+        </div>
         <label><span>📝 Notes for this version ${i('What you changed or want to check. The note is saved with the next final cut, so the history below says what each version tried.')}</span>
           <textarea data-field="revision" rows="2" maxlength="600" placeholder="e.g. quieter song under the voice, longer jungle finale"></textarea></label>
         <div class="ads-row"><button type="button" class="ads-btn" data-render>🎞️ Render the final cut</button></div>
@@ -428,6 +441,7 @@ export function mountAdStudio(button) {
   let projectArtPanel = null;
   let motionEdit = null;
   let busyNow = false;
+  let timelineZoom = 1, timelineDrag = null, timelinePointer = null, timelineOverride = null, filmstrip = [], filmstripOwner = '';
   const $ = selector => dialog.querySelector(selector);
   const showStep = (id, focus = true) => {
     const index = STEPS.findIndex(([key]) => key === id);
@@ -448,7 +462,10 @@ export function mountAdStudio(button) {
     $('[data-next]').hidden = index === STEPS.length - 1;
     $('[data-next]').textContent = `${STEPS[index + 1]?.[2] || ''} →`;
     $('[data-step-number]').textContent = `${index + 1} / ${STEPS.length}`;
-    if (!focus) return;
+    if (!focus) {
+      if (id === 'cut') drawCutTimeline();
+      return;
+    }
     for (const menu of dialog.querySelectorAll('.ads-weekly-menu')) menu.open = false;
     $('[data-body]').scrollTop = 0;
     const target = $(`[data-lock="${id}"]:not([hidden]) button`) || $(`#ads-${id} h3`);
@@ -456,6 +473,7 @@ export function mountAdStudio(button) {
     target.focus({ preventScroll: true });
     $(`[data-road="${id}"]`).scrollIntoView({ inline: 'nearest', block: 'nearest' });
     if (id === 'voice' && !$('#ads-voice').inert && !busyNow) void loadVoices(true);
+    if (id === 'cut') drawCutTimeline();
   };
   const say = text => {
     const status = $('[data-status]');
@@ -585,7 +603,7 @@ export function mountAdStudio(button) {
     return { birdStart: Number(cue('birdStart')) || 0, birdEnd: time('birdEnd'), finaleStart: time('finaleStart'),
       narrationStyle: cue('narrationStyle'), narratorBy: cue('narratorBy'), posterSeconds: current.production.posterSeconds || 5.5,
       voice: { voiceId: $('[data-voice]').value, speed: speed(), stability: Number(cue('stability')), style: Number(cue('style')) },
-      deliveryNote: cue('deliveryNote'), robotLogos: $('[data-cue="robotLogos"]').checked,
+      deliveryNote: cue('deliveryNote'), robotLogos: $('[data-cue="robotLogos"]').checked, artDrift: $('[data-cue="artDrift"]').checked,
       visualDirection: cue('visualDirection'), visualSeedUri: asUri(cue('visualSeedUri')),
       creditStyle: cue('creditStyle') || 'readable', creditText: cue('creditText').trim(),
       targetSeconds: target === '' ? null : Math.min(120, Math.max(15, Math.round(Number(target)) || 15)) };
@@ -692,6 +710,69 @@ export function mountAdStudio(button) {
       title="${esc(`${n + 1}. ${b.label} · ${b.seconds}s · ${SOUND[b.music]}`)}"><b>${n + 1}</b><small>${esc(b.label)}</small></a>`).join('') +
       `<span class="ads-total${total > inbox.maxSeconds ? ' ads-over' : ''}" title="Beats grow when a voiced line runs long">${Math.round(total)} s${target ? ` · aim ${target} s` : ''} · max ${inbox.maxSeconds} s</span>`;
   };
+  const drawCutTimeline = () => {
+    if (!current || !dialog) return;
+    const canvas = $('[data-timeline-canvas]');
+    const preview = current.preview;
+    const source = preview?.timeline;
+    let start = 0;
+    const beats = source?.beats || current.beats.map((beat, index) => {
+      const seconds = plannedSeconds(beat);
+      const item = { ...beat, index, start, seconds, locked: !!(beat.original?.original || beat.take?.original) };
+      start += seconds;
+      return item;
+    });
+    const duration = source?.duration || start;
+    const display = timelineOverride?.beats ? timelineOverride : { duration, beats };
+    const spans = preview?.waveform ? quietSpans(preview.waveform) : [];
+    drawTimeline(canvas, { duration: display.duration, beats: display.beats, waveform: preview?.waveform,
+      quiet: spans, thumbnails: filmstrip, playhead: $('[data-preview-video]').currentTime || 0, zoom: timelineZoom });
+    $('[data-timeline-zoom]').textContent = `${Math.round(timelineZoom * 100)}%`;
+
+    const wholePreview = !!(preview && !preview.beat && source);
+    const editable = wholePreview && !preview.stale;
+    $('[data-timeline-boundaries]').innerHTML = beats.slice(1).map((beat, index) => {
+      const rightIndex = index + 1, left = beats[index], locked = left.locked || beat.locked;
+      return `<div class="ads-timeline-boundary"><span>After beat ${rightIndex} · ${left.start + left.seconds}s${locked ? ' · 🔒 locked' : ''}</span>
+        <button type="button" class="ads-btn ads-ghost" data-timeline-nudge="${rightIndex}" data-delta="-0.5"
+          aria-label="Move boundary after beat ${rightIndex} earlier by half a second"${!editable || locked ? ' disabled' : ''}>← 0.5 s</button>
+        <button type="button" class="ads-btn ads-ghost" data-timeline-nudge="${rightIndex}" data-delta="0.5"
+          aria-label="Move boundary after beat ${rightIndex} later by half a second"${!editable || locked ? ' disabled' : ''}>0.5 s →</button></div>`;
+    }).join('');
+    $('[data-timeline-boundaries]').hidden = beats.length < 2;
+    $('[data-timeline-quiet]').innerHTML = spans.length
+      ? `<strong>🔎 ${spans.length} sustained quiet spot${spans.length === 1 ? '' : 's'} · listen before changing anything</strong>` +
+        spans.map(span => `<button type="button" class="ads-btn ads-ghost" data-timeline-listen="${span.start}">▶ ${span.start}s–${span.end}s · ${span.lowestDb} dB · listen</button>`).join('')
+      : '';
+    $('[data-timeline-quiet]').hidden = !spans.length;
+
+    const status = $('[data-timeline-status]');
+    status.textContent = !preview ? 'Build the free preview to see its actual picture and mixed-audio waveform.' :
+      preview.beat ? 'This is a one-beat spot-check. Build a free whole-ad preview to see its full picture and waveform.' :
+      !source ? preview.waveformError ? `The preview waveform could not be analyzed: ${preview.waveformError} The video remains playable.`
+        : 'This preview has no full-ad timeline. Build a fresh whole-ad preview.' :
+      preview.stale ? '⚠ This preview predates your latest edits. Rebuild the free preview; timing adjustments are paused until then.' :
+      preview.waveform ? spans.length
+        ? '⚠ Sustained quiet spots are highlighted for listening; they are cues, not automatic errors or edits.'
+        : 'Actual mixed-audio waveform · no sustained quiet spots detected. Listen through before making a final cut.'
+        : `The preview plays, but its waveform is unavailable: ${preview.waveformError || 'no audio levels were returned.'}`;
+
+    const owner = wholePreview ? `${current.id}|${preview.url}|${source.duration}` : '';
+    if (owner !== filmstripOwner) {
+      filmstripOwner = owner;
+      filmstrip = [];
+      if (owner) void captureFilmstrip(`${service()}${preview.url}`, source.duration, {
+        shouldContinue: () => filmstripOwner === owner,
+      }).then(frames => {
+        if (filmstripOwner !== owner) return;
+        filmstrip = frames;
+        drawCutTimeline();
+      }).catch(error => {
+        if (filmstripOwner !== owner) return;
+        status.textContent += ` Filmstrip unavailable: ${error.message}`;
+      });
+    }
+  };
   const beatCard = (beat, n) => {
     const meter = lineMeter(beat, speed());
     const take = beat.pending === null ? null : beat.pending || beat.take;
@@ -758,6 +839,7 @@ export function mountAdStudio(button) {
 
   const fill = () => {
     dirty = false;
+    timelineOverride = null;
     clearTimeout(saveTimer);
     const drafts = inbox?.drafts || [];
     const changed = displayedDraft !== current?.id;
@@ -863,6 +945,7 @@ export function mountAdStudio(button) {
       $(`[data-cue="${field}"]`).value = p[field] ?? '';
     }
     $('[data-cue="robotLogos"]').checked = p.robotLogos !== false;
+    $('[data-cue="artDrift"]').checked = p.artDrift !== false;
     updateCredits();
     $('[data-cue="speed"]').value = p.voice.speed;
     $('[data-cue="stability"]').value = p.voice.stability;
@@ -931,14 +1014,18 @@ export function mountAdStudio(button) {
     pv.hidden = !preview;
     if (preview && pv.getAttribute('src') !== `${service()}${preview.url}`) pv.src = `${service()}${preview.url}`;
     const beatName = id => { const k = current.beats.findIndex(b => b.id === id); return k < 0 ? 'a beat' : `beat ${k + 1}`; };
-    $('[data-preview-meta]').textContent = preview ? `Preview of ${preview.beat ? beatName(preview.beat) : 'the whole ad'} · ${preview.seconds}s · low resolution, no credits strip` : '';
+    const artNote = (record, safe = text => text) => !record?.art ? '' : ` · ✨ ${record.art.shown} art drift${record.art.shown === 1 ? '' : 's'}` +
+      (record.art.skipped?.length ? ` · ⚠️ left out ${record.art.skipped.map(piece => safe(piece.label)).join(', ')} (could not read the image)` : '');
+    $('[data-preview-meta]').textContent = preview ? `Preview of ${preview.beat ? beatName(preview.beat) : 'the whole ad'} · ${preview.seconds}s · low resolution, no credits strip` +
+      artNote(preview) + (preview.stale ? ' · ⚠️ older than the current edits' : '') : '';
+    drawCutTimeline();
     const cut = current.render;
     const video = $('[data-cut]');
     video.hidden = !cut;
     if (cut && video.getAttribute('src') !== `${service()}${cut.url}`) video.src = `${service()}${cut.url}`;
     $('[data-cut-meta]').innerHTML = !cut ? 'The final cut renders on the worker in a few minutes; no AI credits.'
       : `${cut.seconds}s · credits ${cut.credits ? 'rolling' : 'off'} · ${(cut.bytes / 1048576).toFixed(1)} MB` +
-        (cut.stretched?.length ? ` · stretched ${cut.stretched.map(s => `${beatName(s.id)} +${s.by}s`).join(', ')}` : '') +
+        (cut.stretched?.length ? ` · stretched ${cut.stretched.map(s => `${beatName(s.id)} +${s.by}s`).join(', ')}` : '') + artNote(cut, esc) +
         (cut.stemUrl ? ` · <a href="${service()}${cut.stemUrl}" download>narration stem</a>` : '') +
         (cut.note ? ` · 📝 ${esc(cut.note)}` : '') +
         (cut.stale ? cut.restoredAt ? ' · ↩ an earlier cut you chose; edits made after it are not in it'
@@ -1437,6 +1524,37 @@ export function mountAdStudio(button) {
       }
       return await run({ action: 'save', id: current.id, draft }, message);
     } catch (error) { say(error.message); }
+  };
+  const saveTimelineBoundary = async (rightIndex, delta) => {
+    const source = current.preview?.timeline;
+    if (!source || current.preview.stale || current.preview.beat) {
+      say('Build a fresh whole-ad preview before adjusting its timing.');
+      return;
+    }
+    try {
+      const base = source.beats.map((beat, index) => ({ ...beat, ...current.beats[index],
+        start: beat.start, seconds: beat.seconds, index, locked: beat.locked }));
+      const adjusted = adjustBoundary(base, rightIndex, delta);
+      let start = 0;
+      timelineOverride = { duration: source.duration, beats: adjusted.map((beat, index) => {
+        const row = { ...source.beats[index], seconds: beat.seconds, start };
+        start += beat.seconds;
+        return row;
+      }) };
+      drawCutTimeline();
+      const changed = new Map([
+        [base[rightIndex - 1].id, adjusted[rightIndex - 1].seconds],
+        [base[rightIndex].id, adjusted[rightIndex].seconds],
+      ]);
+      const saved = await saveBeats(beats => beats.forEach(beat => {
+        if (changed.has(beat.id)) beat.seconds = changed.get(beat.id);
+      }), 'Saving the two beat timings…');
+      if (!saved) { timelineOverride = null; drawCutTimeline(); }
+    } catch (error) {
+      timelineOverride = null;
+      drawCutTimeline();
+      say(error.message);
+    }
   };
   const insertBeat = async at => {
     const result = await saveBeats(beats => beats.splice(at, 0,
@@ -2084,7 +2202,104 @@ export function mountAdStudio(button) {
       const result = await act(action, message);
       if (result) $(player).scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
-    $('[data-preview]').addEventListener('click', () => void act('preview', 'Rendering a quick low-res preview…'));
+    $('[data-preview]').addEventListener('click', async () => {
+      filmstripOwner = '';
+      filmstrip = [];
+      timelineOverride = null;
+      const result = await act('preview', 'Rendering the free low-res picture and mixed-audio preview…');
+      if (result) drawCutTimeline();
+    });
+    $('[data-timeline-zoom-out]').addEventListener('click', () => {
+      timelineZoom = Math.max(1, timelineZoom - 0.5);
+      drawCutTimeline();
+    });
+    $('[data-timeline-zoom-in]').addEventListener('click', () => {
+      timelineZoom = Math.min(8, timelineZoom + 0.5);
+      drawCutTimeline();
+    });
+    const timelineCanvas = $('[data-timeline-canvas]');
+    const timelineVideo = $('[data-preview-video]');
+    const timelinePosition = event => {
+      const preview = current.preview?.timeline;
+      const plan = timelineOverride || preview;
+      if (!plan) return 0;
+      const bounds = timelineCanvas.getBoundingClientRect();
+      const scroll = $('[data-timeline-scroll]');
+      return timelineSecondAt({ clientX: event.clientX, left: bounds.left, scrollLeft: scroll.scrollLeft,
+        width: timelineCanvas.clientWidth, duration: plan.duration });
+    };
+    timelineCanvas.addEventListener('pointerdown', event => {
+      if (event.button !== 0) return;
+      const source = current.preview?.timeline;
+      timelinePointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      timelineDrag = null;
+      if (source && !current.preview.stale && !current.preview.beat) {
+        const second = timelinePosition(event);
+        const edge = (source.beats || []).slice(1).find((beat, index) =>
+          Math.abs(beat.start - second) <= 12 * source.duration / timelineCanvas.clientWidth &&
+          !source.beats[index].locked && !beat.locked);
+        if (edge) timelineDrag = { rightIndex: edge.index, startX: event.clientX, source };
+      }
+      timelineCanvas.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    });
+    timelineCanvas.addEventListener('pointermove', event => {
+      if (!timelineDrag || timelinePointer?.id !== event.pointerId) return;
+      const delta = (event.clientX - timelineDrag.startX) / timelineCanvas.clientWidth * timelineDrag.source.duration;
+      try {
+        const base = timelineDrag.source.beats.map((beat, index) => ({ ...beat, ...current.beats[index],
+          start: beat.start, seconds: beat.seconds, index, locked: beat.locked }));
+        const adjusted = adjustBoundary(base, timelineDrag.rightIndex, delta);
+        let start = 0;
+        timelineOverride = { duration: timelineDrag.source.duration, beats: adjusted.map((beat, index) => {
+          const row = { ...timelineDrag.source.beats[index], seconds: beat.seconds, start };
+          start += beat.seconds;
+          return row;
+        }) };
+        drawCutTimeline();
+      } catch (error) {
+        $('[data-timeline-status]').textContent = error.message;
+      }
+    });
+    const finishTimelinePointer = event => {
+      if (timelinePointer?.id !== event.pointerId) return;
+      const drag = timelineDrag;
+      const moved = Math.abs(event.clientX - timelinePointer.x) > 3;
+      timelineDrag = null;
+      timelinePointer = null;
+      if (drag && moved) {
+        const delta = (event.clientX - drag.startX) / timelineCanvas.clientWidth * drag.source.duration;
+        if (Math.abs(delta) >= 0.05) void saveTimelineBoundary(drag.rightIndex, delta);
+        else { timelineOverride = null; drawCutTimeline(); }
+        return;
+      }
+      if (!drag && current.preview?.timeline) {
+        timelineVideo.currentTime = timelinePosition(event);
+      }
+    };
+    timelineCanvas.addEventListener('pointerup', finishTimelinePointer);
+    timelineCanvas.addEventListener('pointercancel', event => {
+      if (timelinePointer?.id !== event.pointerId) return;
+      timelineDrag = null;
+      timelinePointer = null;
+      timelineOverride = null;
+      drawCutTimeline();
+    });
+    timelineVideo.addEventListener('timeupdate', () => drawCutTimeline());
+    $('[data-timeline-boundaries]').addEventListener('click', event => {
+      const button = event.target.closest('[data-timeline-nudge]');
+      if (button) void saveTimelineBoundary(Number(button.dataset.timelineNudge), Number(button.dataset.delta));
+    });
+    $('[data-timeline-quiet]').addEventListener('click', async event => {
+      const button = event.target.closest('[data-timeline-listen]');
+      if (!button) return;
+      try {
+        timelineVideo.currentTime = Number(button.dataset.timelineListen);
+        await timelineVideo.play();
+      } catch (error) {
+        say(`Could not play this preview: ${error.message}`);
+      }
+    });
     $('[data-render]').addEventListener('click', async () => {
       const result = await act('render', 'Rendering the final cut (a few minutes)…');
       if (result) $('[data-cut]').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2102,7 +2317,12 @@ export function mountAdStudio(button) {
         if (!person) throw new Error(`Credit “${name || 'the source owner'}” in People, art & music before submitting`);
         person.files ||= [];
         if (!person.files.some(f => f.uri === uri)) {
-          if (person.files.length >= MAX_COLLABORATOR_FILES) throw new Error(`${person.name} has more than ${MAX_COLLABORATOR_FILES} source files. Remove unused sources before submitting.`);
+          if (person.files.length >= MAX_COLLABORATOR_FILES) {
+            throw new Error(`${person.name} would be credited for more than ${MAX_COLLABORATOR_FILES} source files. Remove unused scenes or takes, then submit again.`);
+          }
+          if (people.collaborators.reduce((sum, p) => sum + (p.files?.length || 0), 0) >= MAX_AD_SOURCE_FILES) {
+            throw new Error(`This ad would credit more than ${MAX_AD_SOURCE_FILES} source files. Remove unused scenes or takes, then submit again.`);
+          }
           person.files.push({ uri, role: role.slice(0, 60) });
         }
       };
