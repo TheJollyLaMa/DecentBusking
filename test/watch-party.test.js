@@ -37,6 +37,7 @@ function harness() {
   const card = context.document.body.children[0];
   const heading = card.children[0];
   return { context, clock, party, card, holds, store, heading, emit: state => docListeners['dbusk-radio-state']({ detail: state }),
+    closeup: view => docListeners['dbusk:star-closeup']({ detail: { view } }),
     frame: () => card.children[1].children[0].children[0] };
 }
 
@@ -59,6 +60,18 @@ test('watch party follows the radio: coming up, lead-in, shared video with the r
   h.emit({ serverTime: h.clock.now, activeShow: { type: 'live_audio_ads', watchParty: { ...video, phase: 'outro' } } });
   assert.equal(h.card.hidden, true);
   assert.deepEqual(h.holds, [true, false]);
+});
+
+test('shopping the town square poster folds the party to its title bar without stopping it', () => {
+  const h = harness();
+  h.emit({ serverTime: h.clock.now, activeShow: { type: 'watch_party', watchParty: { ...video, phase: 'video', videoStartedAt: h.clock.now } } });
+  const playing = h.frame();
+  h.closeup('psyche');
+  assert.equal(h.card.classList.set.has('is-collapsed'), false);
+  h.closeup('supporters');
+  assert.equal(h.card.classList.set.has('is-collapsed'), true);
+  assert.equal(h.frame(), playing);
+  assert.deepEqual(h.holds, [true]);
 });
 
 test('watch party window collapses to its title bar and leaving returns that listener to the radio', () => {

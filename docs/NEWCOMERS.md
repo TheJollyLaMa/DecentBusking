@@ -73,6 +73,24 @@ The poster title opens a large-print edition with the exact terms and both links
 The pinning rabbit visits DCal and **My node**; its final button leaves My node
 open for you. Neither guide connects a wallet, claims an invitation or enrolls a node.
 
+### Shop the holiday Supporter poster
+
+Next door to the concert poster, [’Tis the Season to Be Decent](https://thejollylama.github.io/DecentBusking/?ispy=2026-11-28&poster=supporters)
+hangs all fifteen Agency Supporter tokens (#70–84) on Bob the elephant. Tap an
+ornament to drop it in the basket, tap it again to take it out, and press **Pay**.
+Prices and stock are read from Base when the poster opens and again before paying.
+
+MetaMask asks for **one confirmation**: the exact USDC amount and every purchase
+together, all or nothing (it takes nine different tokens at a time, so buying all
+fifteen is two). It may offer to turn the account into a smart account first; if
+that is declined, or the wallet cannot batch, the basket asks for the USDC
+allowance and then for each token. A payment that is slow to land is looked up on
+Base before the basket allows another.
+
+The DMTv on the curb loops the Agency’s two newest DVerts. It starts silent; tap
+the screen for sound and the radio waits until you mute it or leave. Links can
+fill the basket too: add `&basket=72,77`.
+
 [Open the referral tutorial](https://thejollylama.github.io/DecentBusking/?tutorial=referrals).
 Invitation links also show **🐇 Referral steps / confirm inviter**, before you connect a wallet,
 and **Who brought you here?** offers the same guide. Campaign panels have a

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HIDDEN_STARS, hiddenStarFrame, hiddenStarFromSearch, hiddenStarPose, projectToStarPage } from '../js/hidden-star.mjs';
+import { HIDDEN_STARS, hiddenStarFrame, hiddenStarFromSearch, hiddenStarPose, hiddenStarPoster, projectToStarPage } from '../js/hidden-star.mjs';
 
 const star = HIDDEN_STARS[0];
 
@@ -38,4 +38,11 @@ test('only a known hidden star id opens the deep link', () => {
   assert.equal(hiddenStarFromSearch('?ispy=2026-11-28'), star);
   assert.equal(hiddenStarFromSearch('?ispy=nope'), null);
   assert.equal(hiddenStarFromSearch('?ref=0xabc'), null);
+});
+
+test('a link can land on either poster; older links keep opening the first one', () => {
+  assert.equal(hiddenStarPoster('?ispy=2026-11-28&poster=supporters'), 'supporters');
+  assert.equal(hiddenStarPoster('?ispy=2026-11-28'), 'psyche');
+  assert.equal(hiddenStarPoster('?ispy=2026-11-28&poster=nope'), 'psyche');
+  assert.equal(hiddenStarPoster('?poster=supporters'), null);
 });

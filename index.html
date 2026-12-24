@@ -24,7 +24,7 @@
   <title>Decent🦚Busking</title>
   <link rel="icon" type="image/svg+xml" href="./img/hat.svg" />
   <link href="https://fonts.googleapis.com/css2?family=Bungee&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=20261218-ad-links-corner" />
+  <link rel="stylesheet" href="css/styles.css?v=20261224-supporter-poster" />
   <link rel="stylesheet" href="css/dmtv.css?v=20261217-wp-week" />
   <link rel="stylesheet" href="css/ad-studio.css?v=20261222-art-drift" />
   <link rel="stylesheet" href="css/live-audio.css?v=20261116-booth" />
@@ -40,11 +40,12 @@
       "./js/wallet.js":"./js/wallet.js?v=20261215-wallet-picker",
       "./js/dbusker.mjs?v=20261116-studio-polish":"./js/dbusker.mjs?v=20261217-chat-keys",
       "./js/ad-playback-links.mjs":"./js/ad-playback-links.mjs?v=20261218-ad-links-corner",
-      "./js/radio-sync.js":"./js/radio-sync.js?v=20261212-watch-party-preset",
-      "./js/radio-sync.js?v=20261211-watch-party":"./js/radio-sync.js?v=20261212-watch-party-preset",
-      "./js/radio-sync.js?v=20261030-ad-cutoff":"./js/radio-sync.js?v=20261212-watch-party-preset",
-      "./js/radio-sync.js?v=20261203-quiet-votes":"./js/radio-sync.js?v=20261212-watch-party-preset",
-      "./js/radio-sync.js?v=20261207-personal-payment":"./js/radio-sync.js?v=20261212-watch-party-preset",
+      "./js/radio-sync.js":"./js/radio-sync.js?v=20261224-supporter-poster",
+      "./js/radio-sync.js?v=20261212-watch-party-preset":"./js/radio-sync.js?v=20261224-supporter-poster",
+      "./js/radio-sync.js?v=20261211-watch-party":"./js/radio-sync.js?v=20261224-supporter-poster",
+      "./js/radio-sync.js?v=20261030-ad-cutoff":"./js/radio-sync.js?v=20261224-supporter-poster",
+      "./js/radio-sync.js?v=20261203-quiet-votes":"./js/radio-sync.js?v=20261224-supporter-poster",
+      "./js/radio-sync.js?v=20261207-personal-payment":"./js/radio-sync.js?v=20261224-supporter-poster",
       "./js/djuke.mjs":"./js/djuke.mjs?v=20261207-longform-escrow",
       "./js/djuke.mjs?v=20261112-playlist-continuity":"./js/djuke.mjs?v=20261207-longform-escrow",
       "./js/djuke-payment.mjs":"./js/djuke-payment.mjs?v=20261207-longform",
@@ -72,7 +73,7 @@
       "./js/top-ten-prizes.mjs":"./js/top-ten-prizes.mjs?v=20261216-library-controls",
       "./js/playback-week.mjs?v=20261127-history-repair":"./js/playback-week.mjs?v=20261216-library-controls",
       "./js/top-ten-prizes.mjs?v=20261123-song-splits":"./js/top-ten-prizes.mjs?v=20261216-library-controls",
-      "./js/hidden-star.mjs?v=20261130-dmtv-token":"./js/hidden-star.mjs?v=20261206-fund-return",
+      "./js/hidden-star.mjs?v=20261130-dmtv-token":"./js/hidden-star.mjs?v=20261224-supporter-poster",
       "./js/nft-card.js?v=20261118-artist-artwork":"./js/nft-card.js?v=20261216-library-controls",
       "./js/nft-card.js?v=20261126-release-batches":"./js/nft-card.js?v=20261216-library-controls",
       "./js/stage.js?v=20261030-ad-cutoff":"./js/stage.js?v=20261216-verified-payees",
@@ -223,7 +224,7 @@
   <script src="https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 
   <!-- App config — must load before modules -->
-  <script src="decent.config.js?v=20261219-wp-rates"></script>
+  <script src="decent.config.js?v=20261224-supporter-poster"></script>
 </head>
 <body>
 
@@ -1544,7 +1545,8 @@
 
   <!-- Override about-modal BEFORE CDN header so DecentBusking listings are shown -->
   <script type="module" src="js/components/about-override.js?v=20261219-studio-pass"></script>
-  <script type="module" src="js/supporter-card.mjs?v=20261130-dmtv-token"></script>
+  <script type="module" src="js/supporter-card.mjs?v=20261224-supporter-poster"></script>
+  <script type="module" src="js/supporter-basket.mjs?v=20261224-supporter-poster"></script>
 
   <!-- Override right-ankh BEFORE CDN header so the OMMM token code never runs -->
   <script type="module" src="js/components/header-right-ankh-override.js?v=20261127-dcal"></script>
@@ -1601,7 +1603,7 @@
   <script type="module" src="js/worker-gas.mjs?v=20261215-wallet-picker"></script>
   <script type="module" src="js/panel-equalizers.mjs?v=20261025-seamless-handoff"></script>
   <script type="module" src="js/top-ten-live-meter.mjs?v=20261025-seamless-handoff"></script>
-  <script type="module" src="js/watch-party.mjs?v=20261218-wp-next"></script>
+  <script type="module" src="js/watch-party.mjs?v=20261224-supporter-poster"></script>
   <script type="module">
     import { initPayroll } from './js/payroll.js?v=20261215-wallet-picker';
     document.addEventListener('DOMContentLoaded', initPayroll);

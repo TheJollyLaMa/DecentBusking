@@ -18,7 +18,7 @@ test('cached radio importers resolve to one cache-busted live-audio controller',
     assert.ok(references.length, file);
     for (const [, reference] of references) {
       const url = new URL(reference, `https://radio.example/js/${file}`).href;
-      assert.equal(imports.get(url) || url, 'https://radio.example/js/radio-sync.js?v=20261212-watch-party-preset');
+      assert.equal(imports.get(url) || url, 'https://radio.example/js/radio-sync.js?v=20261224-supporter-poster');
     }
   }
 });
@@ -1783,6 +1783,12 @@ test('watch party hold silences the website radio and restores the listener mute
   assert.deepEqual({ ...read() }, { muted: true, ad: 0 });
   context.setWatchPartyHold(false);
   assert.deepEqual({ ...read() }, { muted: false, ad: 0.8 });
+  context.setRadioHold('curb-tv', true);
+  context.setWatchPartyHold(true);
+  context.setRadioHold('curb-tv', false);
+  assert.equal(read().muted, true, 'the watch party still has the sound');
+  context.setWatchPartyHold(false);
+  assert.equal(read().muted, false);
   vm.runInContext('_radioMuted = true;', context);
   context.setWatchPartyHold(true);
   context.setWatchPartyHold(false);

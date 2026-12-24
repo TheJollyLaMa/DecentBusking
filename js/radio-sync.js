@@ -67,10 +67,14 @@ export function setArchiveMuted(muted) {
   _notifyArchiveMute();
 }
 
-/** Silences the website radio while a shared watch party plays; the stream stays connected at the live edge. */
-export function setWatchPartyHold(on) {
-  _watchPartyHold = Boolean(on);
+/** Silences the website radio while something else on the page has the sound; the stream stays connected at the
+ *  live edge. Each source holds on its own, so one letting go never talks over another. */
+export function setRadioHold(source, on) {
+  if (on) _radioHolds.add(source); else _radioHolds.delete(source);
   _applyRadioVolume();
+}
+export function setWatchPartyHold(on) {
+  setRadioHold('watch-party', on);
 }
 
 export function archiveMuted() {
@@ -218,10 +222,10 @@ let _endedRadioAdPlayId = null;
 let _adTransition = null;
 let _adExitTransition = null;
 
-let _watchPartyHold = false;
+const _radioHolds = new Set();
 
 function _applyRadioVolume() {
-  const radioSilent = _radioMuted || _watchPartyHold;
+  const radioSilent = _radioMuted || _radioHolds.size > 0;
   if (radioSilent) _liveFaultSlate?.stop();
   _adTransition?.setVolume(_mode === 'radio' && !radioSilent ? _radioVolume : 0);
   if (!_audio) return;
@@ -682,6 +686,7 @@ export function initRadioSync() {
   _audio.addEventListener('timeupdate', _checkRadioAdLimit);
   _videoPlayer?.addEventListener('timeupdate', _checkRadioAdLimit);
   document.addEventListener('visibilitychange', _checkRadioAdLimit);
+  document.addEventListener('dbusk:radio-hold', event => setRadioHold(String(event.detail.source), event.detail.on === true));
   _videoToggle?.addEventListener('click', () => { _videoHidden = !_videoHidden; _renderVideo(); });
   _playBtn?.addEventListener('click', _unlock);
   _radioBtn?.addEventListener('click', returnToRadio);
@@ -983,7 +988,7 @@ function _applyLiveAudioState(state) {
       _liveFaultSlate ||= createLiveAudioFaultSlate();
       _liveFaultSlate.play({ message: state.reason || 'Live performance cancelled',
         remainingMs: _liveAudioPolicy.slateEndsAt - state.serverTime,
-        volume: _radioMuted || _watchPartyHold ? 0 : _radioVolume });
+        volume: _radioMuted || _radioHolds.size ? 0 : _radioVolume });
     }
   } else {
     _setTrack(_liveAudioPolicy.title, 'Live audio');
@@ -1240,7 +1245,7 @@ function _clearRadioAd() {
 
 function _playAdTransition() {
   _adTransition ||= createRadioAdTransition();
-  _adTransition.setVolume(_mode === 'radio' && !_radioMuted && !_watchPartyHold ? _radioVolume : 0);
+  _adTransition.setVolume(_mode === 'radio' && !_radioMuted && !_radioHolds.size ? _radioVolume : 0);
   return _adTransition.play();
 }
 
