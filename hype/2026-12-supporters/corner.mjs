@@ -80,7 +80,7 @@ body[data-view=supporters] .basket.is-placed{opacity:1;visibility:visible}
 
 const ABOUT = [
   ['🎟️', 'A Supporter token is an NFT on Base that says you stand behind a project.'],
-  ['💚', 'Agency tokens fund our tools. W8W backs withinthevacuum’s Mandala Algorithm. TheJollyLaMa and withinthevacuum split the Into Decent Canopy sale equally.'],
+  ['💚', 'Agency tokens fund our tools.'],
   ['🎁', 'Keep it or gift it to someone you love.'],
   ['🔑', 'Some open doors. DVert and DecentBusking open the Ad Studio; the OutReach pair opens the OutReach studio.'],
   ['🌱', 'It’s a collectible, not an investment.'],
