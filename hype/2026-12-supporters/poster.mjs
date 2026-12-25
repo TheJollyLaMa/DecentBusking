@@ -1,7 +1,7 @@
 // "'Tis the season to be decent": the holiday Supporter poster. The painted scene is one picture; the
-// fifteen ornaments are drawn on top from each project's own art, so they stay crisp, sway on their
+// ornaments are drawn on top from each project's own art, so they stay crisp, sway on their
 // threads and can be tapped. A small shader makes the painted swirls breathe and the bulbs twinkle.
-import { SUPPORTER_TOKENS, supporterArtUrl } from '../../js/supporter-tokens.mjs';
+import { SUPPORTER_TOKENS, supporterArtUrl, editionLabel } from '../../js/supporter-tokens.mjs';
 
 export const POSTER = Object.freeze({ width: 1536, height: 1024 });
 const here = path => new URL(path, import.meta.url).href;
@@ -13,17 +13,19 @@ const HANG = Object.freeze({
   71: { x: 252, from: 478, y: 632, r: 56 },
   72: { x: 420, from: 214, y: 294, r: 54 },
   73: { x: 142, from: 262, y: 412, r: 50 },
-  74: { x: 1036, from: 218, y: 306, r: 55 },
-  75: { x: 878, from: 468, y: 560, r: 74 },
+  74: { x: 1014, from: 192, y: 266, r: 51 },
+  75: { x: 876, from: 474, y: 592, r: 74 },
   76: { x: 1424, from: 292, y: 426, r: 50 },
   77: { x: 1172, from: 246, y: 324, r: 55 },
-  78: { x: 772, from: 194, y: 272, r: 52 },
-  79: { x: 1034, from: 446, y: 550, r: 56 },
+  78: { x: 755, from: 185, y: 260, r: 52 },
+  79: { x: 1038, from: 478, y: 576, r: 56 },
   80: { x: 1302, from: 270, y: 404, r: 56 },
   81: { x: 136, from: 488, y: 588, r: 48 },
   82: { x: 373, from: 534, y: 652, r: 55 },
   83: { x: 1350, from: 545, y: 640, r: 56 },
   84: { x: 236, from: 716, y: 798, r: 48 },
+  85: { x: 842, from: 322, y: 409, r: 51 },
+  250: { x: 1008, from: 355, y: 426, r: 49 },
 });
 
 const burstPath = (outer, inner, points) => Array.from({ length: points * 2 }, (_, i) => {
@@ -40,7 +42,7 @@ function ornament(entry, index, href) {
   const tag = Math.round(entry.name.length * 9.6 + 22);
   const big = entry.id === 75 ? 1.18 : 1;
   return `<a class="orn" data-supporter="${entry.id}" href="${escape(href(entry))}" target="_top" tabindex="0"
-    aria-label="${escape(entry.name)} Supporter: add to your basket">
+    aria-label="${escape(entry.name)} ${editionLabel(entry)}: add to your basket">
   <g transform="translate(${x} ${from})"><g class="orn-swing" style="--lag:${(-index * 0.37).toFixed(2)}">
     <path class="orn-thread" d="M0 0V${drop - r - 10}"/>
     <g transform="translate(0 ${drop})"><g class="orn-body">
@@ -178,7 +180,7 @@ export async function mountPoster(host, { href = () => '#', onPick = () => {}, l
   }
   host.classList.add('tis-poster');
   host.style.setProperty('--loop', `${loopSeconds}s`);
-  host.innerHTML = `<img src="${here('./base.webp')}" alt="A trippy hand-inked holiday cartoon: Bob the elephant, in round glasses and a red knitted cap, fills a melting living room and is dressed as the holiday tree by mantises and chipmunk monks. Fifteen Supporter tokens hang on him as ornaments." draggable="false">
+  host.innerHTML = `<img src="${here('./base.webp')}" alt="Bob the elephant is dressed as a holiday tree by mantises and chipmunk monks. Sixteen Supporter tokens and a DVert collaboration hang as ornaments." draggable="false">
     <canvas width="${POSTER.width}" height="${POSTER.height}" aria-hidden="true" hidden></canvas>
     <svg viewBox="0 0 ${POSTER.width} ${POSTER.height}" role="group" aria-label="Supporter tokens for sale">
       <image class="tis-star" href="${here('../2026-11-28/art/ens-sm.png')}" x="191" y="246" width="70" height="78"/>
@@ -249,9 +251,11 @@ export async function mountPoster(host, { href = () => '#', onPick = () => {}, l
       price.toggleAttribute('data-wide', (status?.price || '').length > 3);
       price.querySelector('text').textContent = status?.price || '—';
       node.classList.toggle('is-out', !status?.price);
+      const entry = SUPPORTER_TOKENS.find(entry => entry.id === id);
+      const label = `${entry.name} ${editionLabel(entry)}`;
       node.setAttribute('aria-label', status?.price
-        ? `${SUPPORTER_TOKENS.find(entry => entry.id === id).name} Supporter, ${status.price}: add to your basket`
-        : `${SUPPORTER_TOKENS.find(entry => entry.id === id).name} Supporter is not on sale right now`);
+        ? `${label}, ${status.price}: add to your basket`
+        : `${label} is not on sale right now`);
     },
     setPicked(id, quantity) {
       const node = byId.get(id);

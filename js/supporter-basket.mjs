@@ -1,11 +1,13 @@
-// A basket of Supporter tokens, paid for in one go from the Agency's Base escrow.
+// A basket of Base editions from the Agency escrow, creator listings and the DVert pool.
 //
-// The escrow sells one listing per call, so a basket is one exact USDC approval plus one purchase per
+// Each sale takes one exact USDC approval per contract plus one purchase per
 // token. Wallets that can batch (EIP-5792, MetaMask on Base) confirm all of it once, all or nothing;
 // other wallets are walked through it one confirmation at a time. Prices and stock are always read live.
 import { SUPPORTER_TOKENS } from './supporter-tokens.mjs';
 import { BASE_CHAIN_HEX, BASE_CHAIN_ID, ensureBaseNetwork, getBaseReadProvider } from './base-chain.mjs';
 import { announcePaymentCelebration } from './payment-celebration.mjs';
+import { POOLED_SALE } from './ad-sale.mjs';
+import { POOLED_SALE_ABI } from './ad-sale-mint.mjs';
 
 const STORE_KEY = 'dbusk:supporter-basket:v1';
 const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
@@ -20,19 +22,63 @@ const ESCROW_ABI = [
 const TOKEN_ABI = [
   'function balanceOf(address,uint256) view returns(uint256)',
 ];
+const CREATOR_ABI = [
+  'function getListing(uint256) view returns(tuple(address seller,address creator,address collection,uint256 tokenId,address payToken,uint256 unitPrice,uint256 quantity,uint16 feeBps,uint16 royaltyBps,bool active))',
+  'function allowedCollection(address) view returns(bool)',
+  'function allowedPayToken(address) view returns(bool)',
+  'function paused() view returns(bool)',
+  'function purchaseWithToken(uint256,uint256,uint256)',
+  'event Purchased(uint256 indexed listingId,address indexed buyer,address indexed seller,uint256 amount,address paymentToken,uint256 totalPaid)',
+];
+const POOL_ABI = [...POOLED_SALE_ABI, 'function paused() view returns(bool)',
+  'event Purchased(uint256 indexed listingId,address indexed buyer,uint256 amount,uint256 totalPaid)'];
+// Pin the artist's primary listing (not someone's resale) and the original collaboration split.
+const ARTIST = '0x405Bb3Cdf23833bb27BAD6629b7cd4f01688235f';
+const FEATURED = new Map([
+  [85, { address: '0x77a4D39E1926dB9870De6172aB8079c2CfA68946', abi: CREATOR_ABI, listingId: 0, read: 'getListing', buy: 'purchaseWithToken' }],
+  [250, { address: POOLED_SALE.sale, abi: POOL_ABI, listingId: 0, read: 'getSale', buy: 'buy',
+    collection: '0x64D5aDc50E5513975EfF7e9ba366B7eE58586fa3', split: '0x56dc806791bD8b2970b6942115fBEdC444e81FC2' }],
+]);
 const USDC_ABI = [
   'function balanceOf(address) view returns(uint256)',
   'function allowance(address,address) view returns(uint256)',
   'function approve(address,uint256) returns(bool)',
 ];
-// MetaMask takes at most ten calls per batch, and one of them is the approval.
-export const MAX_TOKENS_PER_BATCH = 9;
+const MAX_CALLS = 10;
 const SETTLE_TIMEOUT_MS = 3 * 60_000;
 // A payment with no purchase on Base after this long never happened.
 const GIVE_UP_MS = 10 * 60_000;
 // About an hour of Base blocks, inside every public node's log range.
 const SETTLE_BLOCKS = 1800;
 const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+const market = (line, terms) => FEATURED.get(line.id) || { address: terms.escrowAddress, abi: ESCROW_ABI, buy: 'purchaseWithToken' };
+const cost = line => line.unitPrice * BigInt(line.quantity);
+
+function paymentBatches(order, terms) {
+  const batches = [];
+  for (const line of order) {
+    const { address } = market(line, terms);
+    let batch = batches.at(-1);
+    // Each new spender takes one of MetaMask's ten calls for its own approval.
+    if (!batch || batch.lines.length + batch.totals.size + (batch.totals.has(address) ? 1 : 2) > MAX_CALLS) {
+      batch = { lines: [], totals: new Map() };
+      batches.push(batch);
+    }
+    batch.lines.push(line);
+    batch.totals.set(address, (batch.totals.get(address) || 0n) + cost(line));
+  }
+  return batches;
+}
+
+function purchaseMatch(log, line, from, terms, abi) {
+  if (!same(log.address, market(line, terms).address)) return false;
+  const event = abi.parseLog(log);
+  if (event?.name !== 'Purchased') return false;
+  const { listingId, buyer, seller, amount, paymentToken, totalPaid } = event.args;
+  return Number(listingId) === line.listingId && same(buyer, from) && amount === BigInt(line.quantity) &&
+    (!seller || same(seller, ARTIST)) && (!paymentToken || same(paymentToken, terms.paymentToken)) &&
+    totalPaid === BigInt(line.unitPrice) * amount;
+}
 
 export function dollars(units) {
   const cents = (BigInt(units) + 5000n) / 10000n;
@@ -43,19 +89,47 @@ export function dollars(units) {
 export async function readSupporterShelf({ ethers, provider, terms, tokens = SUPPORTER_TOKENS }) {
   const escrow = new ethers.Interface(ESCROW_ABI);
   const nft = new ethers.Interface(TOKEN_ABI);
+  const agency = tokens.filter(entry => !FEATURED.has(entry.id));
   const count = Number(await new ethers.Contract(terms.escrowAddress, ESCROW_ABI, provider).nextListingId());
   const calls = [
     ...Array.from({ length: count }, (_, id) => ({ target: terms.escrowAddress, allowFailure: true, callData: escrow.encodeFunctionData('getListing', [id]) })),
-    ...tokens.map(entry => ({ target: terms.contract, allowFailure: true, callData: nft.encodeFunctionData('balanceOf', [terms.escrowAddress, entry.id]) })),
+    ...agency.map(entry => ({ target: terms.contract, allowFailure: true, callData: nft.encodeFunctionData('balanceOf', [terms.escrowAddress, entry.id]) })),
     { target: terms.escrowAddress, allowFailure: true, callData: escrow.encodeFunctionData('paused') },
   ];
+  const pausedIndex = calls.length - 1;
+  const featured = tokens.filter(entry => FEATURED.has(entry.id)).map(({ id }) => {
+    const sale = FEATURED.get(id);
+    const abi = new ethers.Interface(sale.abi);
+    const collection = sale.collection || terms.contract;
+    const read = (method, args = [], target = sale.address, source = abi) => {
+      const index = calls.length;
+      calls.push({ target, allowFailure: true, callData: source.encodeFunctionData(method, args) });
+      return results => results[index]?.success ? source.decodeFunctionResult(method, results[index].returnData)[0] : null;
+    };
+    const listing = read(sale.read, [sale.listingId]);
+    const stock = read('balanceOf', [sale.address, id], collection, nft);
+    const paused = read('paused');
+    const allowed = sale.split ? [] : [read('allowedCollection', [collection]), read('allowedPayToken', [terms.paymentToken])];
+    return (results, shelf) => {
+      const row = listing(results);
+      if (!row || paused(results) !== false || allowed.some(check => !check(results)) ||
+          !same(row.collection, collection) || row.tokenId !== BigInt(id) || !same(row.payToken, terms.paymentToken) || row.unitPrice <= 0n) return;
+      if (sale.split ? !row.open || !same(row.proceeds, sale.split)
+        : !row.active || !same(row.seller, ARTIST) || !same(row.creator, ARTIST)) return;
+      const available = row.remaining ?? row.quantity;
+      if (available > 0n && stock(results) >= available) {
+        shelf.set(id, { listingId: sale.listingId, unitPrice: row.unitPrice, price: dollars(row.unitPrice), available: Number(available) });
+      }
+    };
+  });
   const results = await new ethers.Contract(MULTICALL3, MULTICALL_ABI, provider).aggregate3(calls);
-  const stock = new Map(tokens.map((entry, i) => {
+  const stock = new Map(agency.map((entry, i) => {
     const row = results[count + i];
     return [entry.id, row?.success ? nft.decodeFunctionResult('balanceOf', row.returnData)[0] : 0n];
   }));
   const shelf = new Map();
-  if (results.at(-1)?.success && BigInt(results.at(-1).returnData) === 1n) return shelf;
+  for (const add of featured) add(results, shelf);
+  if (!results[pausedIndex]?.success || BigInt(results[pausedIndex].returnData) !== 0n) return shelf;
   for (let id = 0; id < count; id++) {
     if (!results[id]?.success) continue;
     const listing = escrow.decodeFunctionResult('getListing', results[id].returnData)[0];
@@ -193,25 +267,28 @@ export function createSupporterBasket({ tokens = SUPPORTER_TOKENS, storage = glo
   };
 
   async function pay(order, { raw, from }) {
-    const { escrowAddress, paymentToken } = terms();
+    const config = terms();
+    const { paymentToken } = config;
     const lib = ethers();
-    const escrow = new lib.Interface(ESCROW_ABI);
     const usdc = new lib.Interface(USDC_ABI);
-    const cost = batch => batch.reduce((sum, line) => sum + line.unitPrice * BigInt(line.quantity), 0n);
-    const approve = units => ({ to: paymentToken, value: '0x0', data: usdc.encodeFunctionData('approve', [escrowAddress, units]) });
-    const purchase = line => ({ to: escrowAddress, value: '0x0', data: escrow.encodeFunctionData('purchaseWithToken', [line.listingId, line.quantity]) });
+    const approve = ([spender, units]) => ({ to: paymentToken, value: '0x0', data: usdc.encodeFunctionData('approve', [spender, units]) });
+    const purchase = line => {
+      const { address, abi, buy } = market(line, config);
+      const args = [line.listingId, line.quantity];
+      if (FEATURED.has(line.id)) args.push(cost(line));
+      return { to: address, value: '0x0', data: new lib.Interface(abi).encodeFunctionData(buy, args) };
+    };
 
     let rest = order;
     if (await canBatch(raw, from)) {
-      const rounds = Math.ceil(order.length / MAX_TOKENS_PER_BATCH);
-      for (let round = 1; rest.length; round++) {
-        const batch = rest.slice(0, MAX_TOKENS_PER_BATCH);
+      const batches = paymentBatches(order, config);
+      for (const [index, { lines: batch, totals }] of batches.entries()) {
         const block = await guard(raw, from);
-        say(`🦊 Confirm in your wallet${rounds > 1 ? ` · ${round} of ${rounds}` : ''}`);
+        say(`🦊 Confirm in your wallet${batches.length > 1 ? ` · ${index + 1} of ${batches.length}` : ''}`);
         let sent;
         try {
           sent = await raw.request({ method: 'wallet_sendCalls', params: [{ version: '2.0.0', from, chainId: BASE_CHAIN_HEX,
-            atomicRequired: true, calls: [approve(cost(batch)), ...batch.map(purchase)] }] });
+            atomicRequired: true, calls: [...Array.from(totals, approve), ...batch.map(purchase)] }] });
         } catch (error) {
           if (declined(error)) throw error;
           // The wallet will not batch for this account (for example, it kept its plain account): go one by one.
@@ -236,26 +313,26 @@ export function createSupporterBasket({ tokens = SUPPORTER_TOKENS, storage = glo
       return raw.request({ method: 'eth_sendTransaction', params: [{ from, ...call }] });
     };
     const read = data => raw.request({ method: 'eth_call', params: [{ to: paymentToken, data }, 'latest'] });
-    const total = cost(rest);
-    if (BigInt(await read(usdc.encodeFunctionData('allowance', [from, escrowAddress]))) < total) {
-      const hash = await send(approve(total), `🦊 Allow exactly ${dollars(total)} USDC, then confirm each token`);
-      say('⏳ Setting the allowance…');
-      if ((await settledTransaction(raw, hash)).failed) throw failure('The USDC allowance did not go through. Nothing was bought.');
-    }
+    const approved = new Set();
     const steps = rest.length;
     for (const [index, line] of rest.entries()) {
+      const { address, abi } = market(line, config);
+      if (!approved.has(address)) {
+        const total = rest.reduce((sum, item) => market(item, config).address === address ? sum + cost(item) : sum, 0n);
+        if (BigInt(await read(usdc.encodeFunctionData('allowance', [from, address]))) < total) {
+          const hash = await send(approve([address, total]), `🦊 Allow exactly ${dollars(total)} USDC, then confirm each token`);
+          say('⏳ Setting the allowance…');
+          if ((await settledTransaction(raw, hash)).failed) throw failure('The USDC allowance did not go through.');
+        }
+        approved.add(address);
+      }
       const hash = await send(purchase(line), `🦊 Confirm ${line.name}${steps > 1 ? ` · ${index + 1} of ${steps}` : ''}`);
       remember({ kind: 'tx', id: hash, block }, [line], from);
       say(`⏳ ${line.name} is landing on Base…`);
       const result = await settledTransaction(raw, hash);
       if (result.failed) { pending = null; throw failure(`Base turned ${line.name} down. It was not charged.`); }
-      const matched = result.logs.some(log => {
-        try {
-          const event = same(log.address, escrowAddress) && escrow.parseLog(log);
-          return event?.name === 'Purchased' && Number(event.args.listingId) === line.listingId && same(event.args.buyer, from) &&
-            event.args.amount === BigInt(line.quantity) && event.args.totalPaid === line.unitPrice * BigInt(line.quantity);
-        } catch { return false; }
-      });
+      const sale = new lib.Interface(abi);
+      const matched = result.logs.some(log => purchaseMatch(log, line, from, config, sale));
       if (!matched) throw failure('The transaction landed without the expected purchase record.', { unsure: true });
       bought([line], hash);
     }
@@ -264,7 +341,7 @@ export function createSupporterBasket({ tokens = SUPPORTER_TOKENS, storage = glo
   function finish() {
     const { names: got, units, hash } = receipt;
     if (hash) celebrate({ chainId: BASE_CHAIN_ID, txHash: hash, amountText: dollars(units).slice(1), assetText: 'USDC',
-      summary: got.length > 1 ? `${got.length} Supporter tokens are yours` : `${got[0]} Supporter is yours`, txLabel: 'Supporter tokens delivered' });
+      summary: got.length > 1 ? `${got.length} editions are yours` : `${got[0]} is yours`, txLabel: 'Editions delivered' });
     say('', 'done');
     void load().catch(() => {});
   }
@@ -313,14 +390,19 @@ export function createSupporterBasket({ tokens = SUPPORTER_TOKENS, storage = glo
     }
     // The chain has the last word, even when the wallet has forgotten: this buyer's purchases since then.
     const lib = ethers();
-    const escrow = new lib.Interface(ESCROW_ABI);
+    const config = terms();
     const reader = provider();
-    const logs = await reader.getLogs({ address: terms().escrowAddress, fromBlock: Math.max(0, block - 5),
-      toBlock: Math.min(await reader.getBlockNumber(), block + SETTLE_BLOCKS),
-      topics: [escrow.getEvent('Purchased').topicHash, null, lib.zeroPadValue(from, 32)] });
-    const events = logs.map(log => ({ hash: log.transactionHash, args: escrow.parseLog(log).args }));
-    const matches = sent.map(line => events.find(({ args }) => Number(args.listingId) === line.listingId && args.amount === BigInt(line.quantity)));
-    if (matches.every(Boolean)) return { hash: matches.at(-1).hash };
+    const toBlock = Math.min(await reader.getBlockNumber(), block + SETTLE_BLOCKS);
+    const sales = new Map(sent.map(line => {
+      const { address, abi } = market(line, config);
+      return [address, new lib.Interface(abi)];
+    }));
+    const logs = await reader.getLogs({ address: [...sales.keys()], fromBlock: Math.max(0, block), toBlock,
+      topics: [[...sales.values()].map(abi => abi.getEvent('Purchased').topicHash), null, lib.zeroPadValue(from, 32)] });
+    const matches = sent.map(line => logs.filter(log => (kind !== 'tx' || same(log.transactionHash, id)) &&
+      purchaseMatch(log, line, from, config, sales.get(market(line, config).address))));
+    const purchase = matches[0].find(log => matches.every(group => group.some(other => other.transactionHash === log.transactionHash)));
+    if (purchase) return { hash: purchase.transactionHash };
     return now() - at > GIVE_UP_MS ? { failed: true } : null;
   }
 

@@ -26,7 +26,8 @@ test('the holiday poster fills the basket, and the curbside TV borrows the sound
       <script>
         window.holds = []; document.addEventListener('dbusk:radio-hold', event => holds.push(event.detail.on));
         const shelf = new Map([[72, { price: '$10', unitPrice: 10000000n, available: 99 }], [75, { price: '$100', unitPrice: 100000000n, available: 77 }]]);
-        const names = { 72: 'DJuke', 75: 'DecentBusking' }, picked = new Map(); let listener; window.paid = 0;
+        for (const id of [85, 250]) shelf.set(id, { price: '$10', unitPrice: 10000000n, available: 8 });
+        const names = { 72: 'DJuke', 75: 'DecentBusking', 85: 'W8W Mandala', 250: 'Into Decent Canopy' }, picked = new Map(); let listener; window.paid = 0;
         const state = () => { const lines = [...picked].map(([id, quantity]) => ({ id, name: names[id], quantity, ...shelf.get(id) }));
           const total = lines.reduce((sum, line) => sum + line.unitPrice * BigInt(line.quantity), 0n);
           return { loaded: true, phase: 'idle', message: '', receipt: null, shelf, lines, count: lines.length, total, totalLabel: '$' + total / 1000000n }; };
@@ -38,7 +39,7 @@ test('the holiday poster fills the basket, and the curbside TV borrows the sound
   });
   await page.goto('http://localhost:8043/');
   const square = page.frame({ url: /scene\.html/ });
-  await square.waitForFunction(() => document.querySelectorAll('.orn').length === 15);
+  await square.waitForSelector('.orn[data-supporter="250"]');
   const arrive = poster => square.evaluate(name => document.dispatchEvent(new CustomEvent('dbusk:square-view', { detail: { poster: name } })), poster);
 
   await arrive('supporters');
@@ -49,6 +50,10 @@ test('the holiday poster fills the basket, and the curbside TV borrows the sound
   await square.locator('[data-more="72"]').click();
   await square.locator('.orn[data-supporter="75"] image').click();
   assert.equal(await square.locator('.pay').innerText(), 'Pay $20');
+  await square.locator('.orn[data-supporter="85"] image').click();
+  await square.locator('.orn[data-supporter="250"] image').click();
+  assert.equal(await square.locator('.pay').innerText(), 'Pay $40');
+  assert.match(await square.locator('.body').innerText(), /withinthevacuum/);
   await square.locator('.pay').click();
   assert.equal(await page.evaluate(() => paid), 1);
   assert.equal(await square.locator('.orn[data-supporter="80"].is-out').count(), 1, 'an edition that is not on sale is dimmed');

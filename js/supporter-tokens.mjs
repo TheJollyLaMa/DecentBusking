@@ -1,5 +1,4 @@
-// The Agency's own Supporter editions on Base (tokens #70–84, one contract, one escrow), with each
-// project's ENS or brand art. Prices, listing numbers and stock are read live, never stored here.
+// Holiday editions on Base, with project art rather than NFT thumbnails.
 const token = (id, name, art, blurb, opens = '') => Object.freeze({ id, name, art, blurb, opens });
 
 export const SUPPORTER_TOKENS = Object.freeze([
@@ -18,6 +17,9 @@ export const SUPPORTER_TOKENS = Object.freeze([
   token(82, 'DMTv', 'dmtv', 'Music videos from DBusk radio, on any page'),
   token(83, 'OutReach #83', 'outreach-83', 'A small bridge from creators to people', 'A key to the OutReach studio'),
   token(84, 'OutReach #84', 'outreach-84', 'Bring good ideas into reach', 'A key to OutReach campaigns'),
+  token(85, 'W8W Mandala', 'w8w', 'withinthevacuum’s W8W Mandala Algorithm turns words, drawings and photos into patterns.'),
+  token(250, 'Into Decent Canopy', 'into-canopy', 'TheJollyLaMa × withinthevacuum · “Wonderful” · The collaborators split each sale equally.'),
 ]);
 
+export const editionLabel = entry => entry.id === 250 ? 'DVert collaboration' : 'Supporter token';
 export const supporterArtUrl = entry => new URL(`../img/supporters/art/${entry.art}.webp`, import.meta.url).href;

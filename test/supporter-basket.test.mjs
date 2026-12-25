@@ -7,6 +7,16 @@ const { ethers } = createRequire(import.meta.url)('../discord-bot/node_modules/e
 const terms = { contract: '0xe63EC9f8228720bAAC2fD528C0A6d06B3Dc5439B', escrowAddress: '0x31b07b83e99A9bdF379bf40225b8A80d3804C89d',
   paymentToken: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' };
 const buyer = '0x00000000000000000000000000000000dece2700';
+const artist = '0x405Bb3Cdf23833bb27BAD6629b7cd4f01688235f';
+const creator = '0x77a4D39E1926dB9870De6172aB8079c2CfA68946';
+const pool = '0x01718253239f2C94913da8Ace63CbA0B64668791';
+const ad = '0x64D5aDc50E5513975EfF7e9ba366B7eE58586fa3';
+const split = '0x56dc806791bD8b2970b6942115fBEdC444e81FC2';
+const featured = new ethers.Interface([
+  'function purchaseWithToken(uint256,uint256,uint256)', 'function buy(uint256,uint256,uint256)',
+  'event Purchased(uint256 indexed listingId,address indexed buyer,address indexed seller,uint256 quantity,address payToken,uint256 totalPaid)',
+  'event Purchased(uint256 indexed saleId,address indexed buyer,uint256 quantity,uint256 total)',
+]);
 const coder = ethers.AbiCoder.defaultAbiCoder();
 const escrow = new ethers.Interface(['function nextListingId() view returns(uint256)', 'function paused() view returns(bool)',
   'function getListing(uint256) view returns(tuple(address nftContract,uint256 tokenId,uint256 priceETH,address priceToken,uint256 priceAmount,uint256 available,bool active,string note))',
@@ -20,9 +30,21 @@ const listing = (tokenId, price, available = 9, extra = {}) => ({ nftContract: t
   priceAmount: usd(price), available, active: true, note: '', ...extra });
 
 // A pretend Base: the Agency escrow's listings behind Multicall3, a USDC balance and Purchased logs.
-function fakeBase(listings, { usdc = 1000, stock = {}, paused = false } = {}) {
+function fakeBase(listings, { usdc = 1000, stock = {}, paused = false, guest = null } = {}) {
   const base = { listings, logs: [], paused };
   const one = (to, data) => {
+    if ([creator, pool].includes(ethers.getAddress(to))) {
+      if (data.startsWith(escrow.getFunction('paused').selector)) return coder.encode(['bool'], [!guest]);
+      if (data.startsWith(escrow.getFunction('getListing').selector)) {
+        return coder.encode(['address','address','address','uint256','address','uint256','uint256','uint16','uint16','bool'],
+          [guest?.seller || artist, artist, terms.contract, 85, terms.paymentToken, usd(10), 12, 1000, 500, true]);
+      }
+      if (ethers.getAddress(to) === pool) {
+        return coder.encode(['address','uint256','address','uint256','uint256','address','bool'],
+          [ad, 250, terms.paymentToken, usd(10), 20, guest?.split || split, true]);
+      }
+      return coder.encode(['bool'], [true]);
+    }
     if (ethers.getAddress(to) === terms.escrowAddress) {
       const call = escrow.parseTransaction({ data });
       if (call.name === 'nextListingId') return coder.encode(['uint256'], [base.listings.length]);
@@ -31,7 +53,7 @@ function fakeBase(listings, { usdc = 1000, stock = {}, paused = false } = {}) {
       return escrow.encodeFunctionResult('getListing', [[l.nftContract, l.tokenId, l.priceETH, l.priceToken, l.priceAmount, l.available, l.active, l.note]]);
     }
     const call = erc.parseTransaction({ data });
-    return coder.encode(['uint256'], [ethers.getAddress(to) === terms.contract ? stock[Number(call.args[1])] ?? 1000 : usd(usdc)]);
+    return coder.encode(['uint256'], [[terms.contract, ad].includes(ethers.getAddress(to)) ? stock[Number(call.args[1])] ?? 1000 : usd(usdc)]);
   };
   base.provider = { async call({ to, data }) {
     if (!/ca11bde0/i.test(to)) return one(to, data);
@@ -61,7 +83,8 @@ function fakeWallet({ batch = true, onSend = () => ({ id: '0x1' }), status = () 
 const memory = () => { const map = new Map(); return { getItem: key => map.get(key) ?? null, setItem: (key, value) => map.set(key, value) }; };
 const open = (base, wallet, extra = {}) => createSupporterBasket({ storage: memory(), terms: () => terms, ethers: () => ethers, provider: () => base.provider,
   wallet: () => wallet, ensureBase: async () => {}, celebrate: () => {}, sleep: async () => {}, ...extra });
-const decode = call => (ethers.getAddress(call.to) === terms.escrowAddress ? escrow : erc).parseTransaction({ data: call.data }).args.map(String);
+const decode = call => (ethers.getAddress(call.to) === terms.escrowAddress ? escrow :
+  ethers.getAddress(call.to) === terms.paymentToken ? erc : featured).parseTransaction({ data: call.data }).args.map(String);
 
 test('the shelf shows only live USDC listings of our own tokens, at the cheapest price and true stock', async () => {
   const base = fakeBase([
@@ -89,6 +112,54 @@ test('a basket is one confirmation: the exact USDC approval and every purchase, 
   assert.equal(basket.snapshot().phase, 'done');
   assert.deepEqual(basket.snapshot().receipt.names, ['DJuke ×2', 'DecentBusking']);
   assert.equal(basket.snapshot().count, 0);
+});
+
+test('the spotlight excludes resellers, a different split, missing stock and lookalikes in the Agency escrow', async () => {
+  const base = fakeBase([listing(85, 1), listing(250, 1)], { guest: { seller: buyer, split: buyer } });
+  assert.equal((await readSupporterShelf({ ethers, provider: base.provider, terms })).size, 0);
+  const low = fakeBase([], { guest: {}, stock: { 85: 11, 250: 0 } });
+  assert.equal((await readSupporterShelf({ ethers, provider: low.provider, terms })).size, 0);
+});
+
+test('a mixed batch caps each sale separately and counts all three approvals toward MetaMask’s limit', async () => {
+  const wallet = fakeWallet();
+  const basket = open(fakeBase([70,71,72,73,74,75].map(id => listing(id, 10)), { guest: {} }), wallet);
+  await basket.load();
+  basket.setQuantity(85, 2);
+  basket.prefill([250,70,71,72,73,74,75]);
+  await basket.checkout();
+  const [first, second] = wallet.batches;
+  assert.deepEqual(first.calls.slice(0, 5).map(decode), [
+    [creator, '20000000'], [pool, '10000000'], [terms.escrowAddress, '50000000'],
+    ['0','2','20000000'], ['0','1','10000000'],
+  ]);
+  assert.deepEqual(first.calls.slice(3, 5).map(call => call.to), [creator, pool]);
+  assert.equal(first.calls.length, 10);
+  assert.deepEqual(second.calls.map(decode), [[terms.escrowAddress, '10000000'], ['5','1']]);
+  assert.equal(basket.snapshot().phase, 'done');
+});
+
+test('listing zero on one contract cannot settle another sale, or a different atomic transaction', async () => {
+  let clock = 0;
+  const base = fakeBase([listing(72, 10)], { guest: {} });
+  const wallet = fakeWallet({ status: () => null });
+  const basket = open(base, wallet, { now: () => clock, sleep: async ms => { clock += ms; } });
+  await basket.load();
+  basket.prefill([72,85,250]);
+  await basket.checkout();
+  const agency = purchased(0, 1, 10);
+  base.logs = [agency, { address: creator, transactionHash: agency.transactionHash,
+    ...featured.encodeEventLog('Purchased(uint256,address,address,uint256,address,uint256)', [0, buyer, artist, 1, terms.paymentToken, usd(10)]) }];
+  await basket.checkout();
+  assert.equal(basket.snapshot().phase, 'unsure');
+  base.logs.push({ address: pool, transactionHash: `0x${'ef'.repeat(32)}`,
+    ...featured.encodeEventLog('Purchased(uint256,address,uint256,uint256)', [0, buyer, 1, usd(10)]) });
+  await basket.checkout();
+  assert.equal(basket.snapshot().phase, 'unsure');
+  base.logs.at(-1).transactionHash = agency.transactionHash;
+  await basket.checkout();
+  assert.equal(basket.snapshot().phase, 'done');
+  assert.equal(wallet.batches.length, 1);
 });
 
 test('more tokens than MetaMask takes at once become two confirmations, each approving only its own share', async () => {

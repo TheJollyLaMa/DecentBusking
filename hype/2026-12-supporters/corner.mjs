@@ -2,7 +2,7 @@
 // playing the Agency's two newest DVerts, and the basket. The square owns the camera; this file only
 // places its three pieces and talks to the app's basket (js/supporter-basket.mjs) when embedded.
 import { mountPoster, POSTER } from './poster.mjs';
-import { SUPPORTER_TOKENS, supporterArtUrl } from '../../js/supporter-tokens.mjs';
+import { SUPPORTER_TOKENS, supporterArtUrl, editionLabel } from '../../js/supporter-tokens.mjs';
 
 const BOARD = Object.freeze({ x: 1916, y: 152, w: 660 });
 const CURB = Object.freeze({ x: 2606, bottom: 618, w: 216 });
@@ -55,6 +55,7 @@ body[data-view=supporters] .basket.is-placed{opacity:1;visibility:visible}
 .basket .tray{display:grid;grid-auto-flow:column;grid-template-rows:repeat(var(--tray-rows,1),var(--tray-size,62px));grid-auto-columns:var(--tray-size,62px);gap:4px;overflow-x:auto;scrollbar-width:none}
 .basket:not(.is-compact) .tray{display:none}
 .basket .tray button{padding:0;border:0;background:none;font-size:12px;line-height:14px;font-weight:700}
+.basket .tray :is([data-pick="85"],[data-pick="250"]){order:-1}
 .basket .tray img{display:block;width:calc(var(--tray-size,62px) - 19px);aspect-ratio:1;margin:2px auto;border-radius:50%;box-shadow:0 0 0 2px #141038}
 .basket .tray button[aria-pressed=true] img{box-shadow:0 0 0 2px #141038,0 0 0 6px #1fae6b}
 .basket .tray button:disabled{opacity:.35}
@@ -79,8 +80,8 @@ body[data-view=supporters] .basket.is-placed{opacity:1;visibility:visible}
 
 const ABOUT = [
   ['🎟️', 'A Supporter token is an NFT on Base that says you stand behind a project.'],
-  ['💚', 'Your USDC goes to the Agency treasury on Base, which funds the work.'],
-  ['🎁', 'It’s yours: keep it, send it to someone you love, or resell it wherever Base NFTs trade.'],
+  ['💚', 'Agency tokens fund our tools. W8W backs withinthevacuum’s Mandala Algorithm. TheJollyLaMa and withinthevacuum split the Into Decent Canopy sale equally.'],
+  ['🎁', 'Keep it or send it to someone you love. Only W8W can currently be relisted on DecentMarket. Other markets set their own rules.'],
   ['🔑', 'Some open doors. DVert and DecentBusking open the Ad Studio; the OutReach pair opens the OutReach studio.'],
   ['🌱', 'It’s a collectible, not an investment.'],
 ];
@@ -259,12 +260,12 @@ export async function mountCorner(square = window.townSquare) {
   const why = card.querySelector('.why');
   let state = null;
   const row = line => `<div class="row"><img src="${supporterArtUrl(SUPPORTER_TOKENS.find(entry => entry.id === line.id))}" alt="">
-    <div><strong>${line.name}</strong><small>${line.price || ''}</small></div>
+    <div><strong>${line.name}</strong><small>${line.price || ''}${line.id === 85 ? ' · withinthevacuum' : line.id === 250 ? ' · 50/50 collab' : ''}</small></div>
     <div class="step"><button type="button" data-less="${line.id}" aria-label="One less ${line.name}">−</button><b>${line.quantity}</b><button type="button" data-more="${line.id}" aria-label="One more ${line.name}"${line.quantity >= (line.available || 1) ? ' disabled' : ''}>+</button></div></div>`;
   const tray = () => `<div class="tray">${SUPPORTER_TOKENS.map(entry => {
     const item = state?.shelf.get(entry.id);
     const picked = state?.lines.some(line => line.id === entry.id);
-    return `<button type="button" data-pick="${entry.id}" aria-pressed="${Boolean(picked)}" aria-label="${entry.name} Supporter ${item?.price || ''}"${item ? '' : ' disabled'}><img src="${supporterArtUrl(entry)}" alt="">${item?.price || '—'}</button>`;
+    return `<button type="button" data-pick="${entry.id}" aria-pressed="${Boolean(picked)}" aria-label="${entry.name} ${editionLabel(entry)} ${item?.price || ''}"${item ? '' : ' disabled'}><img src="${supporterArtUrl(entry)}" alt="">${item?.price || '—'}</button>`;
   }).join('')}</div>`;
   function render() {
     const about = why.getAttribute('aria-expanded') === 'true';
@@ -274,11 +275,15 @@ export async function mountCorner(square = window.townSquare) {
       poster?.setPicked(entry.id, lines.find(line => line.id === entry.id)?.quantity || 0);
     }
     const scroll = body.scrollTop;
+    const trayScroll = body.querySelector('.tray')?.scrollLeft;
     if (about) body.innerHTML = `<ul class="about">${ABOUT.map(([icon, text]) => `<li><span aria-hidden="true">${icon}</span><span>${text}</span></li>`).join('')}</ul>`;
     else if (state?.phase === 'done' && state.receipt) {
       body.innerHTML = `<div class="cheer"><b>🎉 They’re yours!</b><span></span>${state.receipt.url ? `<a href="${state.receipt.url}" target="_blank" rel="noopener">See it on BaseScan ↗</a>` : ''}</div>`;
       body.querySelector('span').textContent = state.receipt.names.join(' · ');
-    } else body.innerHTML = tray() + (lines.length ? lines.map(row).join('') : card.classList.contains('is-compact') ? '' : '<p class="hint"><b aria-hidden="true">🎄</b>Tap an ornament<br>to drop it in</p>');
+    } else {
+      body.innerHTML = tray() + (lines.length ? lines.map(row).join('') : card.classList.contains('is-compact') ? '' : '<p class="hint"><b aria-hidden="true">🎄</b>Tap an ornament<br>to drop it in</p>');
+      if (trayScroll) body.querySelector('.tray').scrollLeft = trayScroll;
+    }
     body.scrollTop = scroll;
     const busy = state?.phase === 'busy';
     const unsure = state?.phase === 'unsure';
@@ -301,7 +306,7 @@ export async function mountCorner(square = window.townSquare) {
   const tip = document.getElementById('tip');
   const note = (entry, event) => {
     const item = state?.shelf.get(entry.id);
-    tip.innerHTML = '<div class="k">Supporter token</div><b></b><span></span><div class="m"></div>';
+    tip.innerHTML = `<div class="k">${editionLabel(entry)}</div><b></b><span></span><div class="m"></div>`;
     tip.querySelector('b').textContent = entry.name;
     tip.querySelector('span').textContent = entry.blurb;
     tip.querySelector('.m').textContent = [`#${entry.id}`, item ? `${item.available} on sale` : 'not on sale right now', entry.opens && `🔑 ${entry.opens}`].filter(Boolean).join(' · ');

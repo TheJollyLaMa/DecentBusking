@@ -76,16 +76,21 @@ open for you. Neither guide connects a wallet, claims an invitation or enrolls a
 ### Shop the holiday Supporter poster
 
 Next door to the concert poster, [’Tis the Season to Be Decent](https://thejollylama.github.io/DecentBusking/?ispy=2026-11-28&poster=supporters)
-hangs all fifteen Agency Supporter tokens (#70–84) on Bob the elephant. Tap an
+hangs all fifteen Agency Supporter tokens (#70–84) on Bob the elephant alongside
+[withinthevacuum’s W8W Mandala Algorithm](https://thejollylama.github.io/DecentCanopy/?canopy=creators&view=1&entity=decent-project%3A0x405bb3cdf23833bb27bad6629b7cd4f01688235f%3Ac3ca1e7b-28e0-4a72-be70-10e04a5354ec&focus=1&details=1)
+(#85) and **Into Decent Canopy** (#250), a DVert featuring “Wonderful”. Tap an
 ornament to drop it in the basket, tap it again to take it out, and press **Pay**.
 Prices and stock are read from Base when the poster opens and again before paying.
 
-MetaMask asks for **one confirmation**: the exact USDC amount and every purchase
-together, all or nothing (it takes nine different tokens at a time, so buying all
-fifteen is two). It may offer to turn the account into a smart account first; if
-that is declined, or the wallet cannot batch, the basket asks for the USDC
-allowance and then for each token. A payment that is slow to land is looked up on
-Base before the basket allows another.
+W8W uses the artist’s own listing, not a resale. The DVert’s proceeds go to
+TheJollyLaMa and withinthevacuum equally. You can gift any of the editions.
+Of these 17, only W8W is currently eligible for resale on DecentMarket.
+
+MetaMask can confirm a mixed basket together. Each batch takes up to ten calls:
+one exact USDC approval per sale contract plus one purchase per different token.
+Large baskets need multiple batches, each all or nothing. If the wallet cannot
+batch, it asks for allowances and purchases separately. A payment that is slow
+to land is looked up on Base before the basket allows another.
 
 The DMTv on the curb loops the Agency’s two newest DVerts. It starts silent; tap
 the screen for sound and the radio waits until you mute it or leave. Links can
