@@ -18,6 +18,12 @@ svg a.found .hit{filter:drop-shadow(0 0 6px #ffe9a8)}
 svg a:focus{outline:none}
 #b-psyche .zone{fill:transparent;stroke:transparent;stroke-width:3}
 #b-psyche a:is(:hover,:focus-visible) .zone{fill:#fff2;stroke:#fff4bb}
+#tilt{position:relative}
+#tilt>svg{touch-action:none}
+.walk{position:fixed;top:50%;z-index:5;width:46px;height:64px;margin-top:-32px;border:1px solid #ffffff2b;border-radius:14px;background:#0d0f1ad9;color:#ffe4a6;font:30px/1 Georgia,serif;cursor:pointer}
+.walk:is(:hover,:focus-visible){border-color:var(--gold);background:#1b1f38}
+#walk-left{left:10px}#walk-right{right:10px}
+.walk[hidden]{display:none}
 #hud #poster-toggle{min-height:36px;color:#ffe4a6}
 @media(pointer:coarse){#hud #poster-toggle{min-height:44px}}
 .tw{animation:tw 3s ease-in-out infinite}@keyframes tw{50%{opacity:.25}}
@@ -52,10 +58,10 @@ body.poster-closeup #hud{top:auto;bottom:calc(var(--safe-bottom,0px) + 4px);righ
 body.poster-closeup #hunt{display:none}
 body.poster-closeup #poster-toggle{margin:0}
 html.embed body::before{content:"";position:fixed;left:0;right:0;bottom:0;top:calc(var(--safe-top,0px) + (var(--band) - var(--art-h)) / 2 + var(--art-h) * .6);background:linear-gradient(#2a2433,#14111b)}
-body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;width:1880px}body.static svg{border-radius:0}
+body.static #hud,body.static #tip,body.static .walk{display:none}body.static #tilt{filter:none;width:1880px}body.static svg{border-radius:0}
 </style></head><body>
 <div id="stage"><div id="tilt"><svg id="scene" viewBox="0 0 1880 1000" role="group" aria-labelledby="t d" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<title id="t">Decent Town Square, somewhere north of South America</title><desc id="d">An illustrated night town square where each issue and pull request from DecentBusking’s week of Nov 21–28, 2026 is a hidden object linked to GitHub. At the far right, Psyche’s concert poster opens two White Rabbit guides: bring a musician or pin the music.</desc>
+<title id="t">Decent Town Square, somewhere north of South America</title><desc id="d">An illustrated night town square where each issue and pull request from DecentBusking’s week of Nov 21–28, 2026 is a hidden object linked to GitHub. Psyche’s concert poster opens two White Rabbit guides: bring a musician or pin the music. Next door, a holiday poster sells the Agency’s Supporter tokens beside a television playing its newest adverts.</desc>
 <defs>
 <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#090b1f"/><stop offset=".55" stop-color="#1c1840"/><stop offset="1" stop-color="#3d2348"/></linearGradient>
 <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2433"/><stop offset="1" stop-color="#14111b"/></linearGradient>
@@ -73,14 +79,14 @@ body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;wid
 </defs>
 
 <g id="L-sky" data-depth="6">
-<rect width="1880" height="1000" fill="url(#sky)"/>
+<rect width="3900" height="1000" fill="url(#sky)"/>
 <g id="stars" fill="#fff"></g>
 <circle cx="1440" cy="110" r="100" fill="url(#moonglow)"/>
 </g>
 
 <g id="L-far" data-depth="12">
-<path d="M0 600 L0 470 L60 470 L60 430 L120 430 L120 480 L210 480 L210 440 L260 400 L310 440 L310 470 L420 470 L420 420 L470 420 L470 470 L1880 470 L1880 600Z" fill="#14122a" opacity=".85"/>
-<path d="M600 470 L600 410 L700 410 L700 380 L760 380 L760 430 L880 430 L880 400 L1000 400 L1000 450 L1180 450 L1180 420 L1260 420 L1260 460 L1880 460 L1880 600 L600 600Z" fill="#191634" opacity=".9"/>
+<path d="M0 600 L0 470 L60 470 L60 430 L120 430 L120 480 L210 480 L210 440 L260 400 L310 440 L310 470 L420 470 L420 420 L470 420 L470 470 L1960 470 L1960 440 L2030 440 L2030 480 L2140 480 L2140 430 L2190 390 L2240 430 L2240 470 L2420 470 L2420 410 L2500 410 L2500 460 L2640 460 L2640 430 L2760 430 L2760 480 L2930 480 L2930 446 L3010 446 L3010 470 L3180 470 L3180 436 L3230 400 L3280 436 L3280 474 L3460 474 L3460 440 L3560 440 L3560 480 L3900 480 L3900 600Z" fill="#14122a" opacity=".85"/>
+<path d="M600 470 L600 410 L700 410 L700 380 L760 380 L760 430 L880 430 L880 400 L1000 400 L1000 450 L1180 450 L1180 420 L1260 420 L1260 460 L2060 460 L2060 420 L2120 420 L2120 470 L2560 470 L2560 440 L2680 440 L2680 470 L3080 470 L3080 424 L3150 424 L3150 468 L3380 468 L3380 446 L3430 446 L3430 470 L3900 470 L3900 600 L600 600Z" fill="#191634" opacity=".9"/>
 <g id="crit-sky" class="critters" aria-hidden="true"></g>
 </g>
 
@@ -154,11 +160,23 @@ body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;wid
   <rect x="3" y="234" width="248" height="94" rx="8" class="zone"/>
 </a>
 </g>
+<!-- Holiday billboard: ../2026-12-supporters/corner.mjs hangs the living poster in this frame -->
+<g id="b-supporters" transform="translate(1916 152)">
+<rect x="40" y="440" width="16" height="30" fill="#46334b"/><rect x="604" y="440" width="16" height="30" fill="#46334b"/>
+<rect x="-11" y="-11" width="682" height="462" rx="12" fill="#392340" stroke="#ffca78" stroke-width="4"/>
+<g id="marquee"></g>
+</g>
 </g>
 
 <g id="L-plaza" data-depth="34">
-<path d="M0 600 H1880 V1000 H0Z" fill="url(#ground)"/><path d="M0 600 H1880 V1000 H0Z" fill="url(#cobble)"/>
+<path d="M0 600 H3900 V1000 H0Z" fill="url(#ground)"/><path d="M0 600 H3900 V1000 H0Z" fill="url(#cobble)"/>
 <g stroke="#ffffff0a" stroke-width="2"><line x1="800" y1="600" x2="-200" y2="1000"/><line x1="800" y1="600" x2="300" y2="1000"/><line x1="800" y1="600" x2="800" y2="1000"/><line x1="800" y1="600" x2="1300" y2="1000"/><line x1="800" y1="600" x2="1800" y2="1000"/></g>
+<!-- sidewalk at the new end of the street; the DMTv stands on its curb. The scenery runs on past where you can walk, for wide screens. -->
+<g id="b-curb"><path d="M1886 604 H3900 V622 H1898 q-12 0 -12 -10z" fill="#4d4559"/><path d="M1888 612 q0 10 10 10 H3900 V636 H1900 q-12 0 -12 -12z" fill="#2c2637"/><path d="M1898 622.5 H3900" stroke="#ffffff2e" stroke-width="1.5"/>
+<path d="M1980 604v18M2080 604v18M2180 604v18M2280 604v18M2380 604v18M2480 604v18M2580 604v18M2680 604v18M2780 604v18M2880 604v18M2980 604v18M3080 604v18M3180 604v18M3280 604v18M3380 604v18M3480 604v18" stroke="#0003" stroke-width="2"/>
+<circle cx="2868" cy="392" r="96" fill="url(#lamp)"/><rect x="2864" y="392" width="8" height="226" fill="#1b1622"/><path d="M2852 378 h32 l-6 22 h-20z" fill="#ffd98a" filter="url(#glow)"/>
+<ellipse cx="2716" cy="619" rx="112" ry="9" fill="#0007"/>
+<g class="critters" aria-hidden="true"><text x="2612" y="690" font-size="44" text-anchor="middle">🐘</text><text x="2672" y="680" font-size="26" text-anchor="middle" class="bob">🐿️</text><text x="2768" y="684" font-size="26" text-anchor="middle" class="bob" style="animation-delay:1.2s">🐿️</text></g></g>
 <g id="crit-back" class="critters" aria-hidden="true"></g>
 <!-- lamps -->
 <g><circle cx="262" cy="640" r="90" fill="url(#lamp)"/><rect x="258" y="640" width="8" height="200" fill="#1b1622"/><path d="M246 626 h32 l-6 22 h-20z" fill="#ffd98a" filter="url(#glow)"/></g>
@@ -205,7 +223,8 @@ body.static #hud,body.static #tip{display:none}body.static #tilt{filter:none;wid
 <g id="checklist"></g>
 </g>
 </svg></div></div>
-<div id="hud"><span id="hunt">Found <b id="fc">0</b> / <span id="ft">0</span><button id="reset" type="button">reset</button></span><button id="poster-toggle" type="button" aria-controls="scene">Zoom to poster</button></div>
+<div id="hud"><span id="hunt">Found <b id="fc">0</b> / <span id="ft">0</span><button id="reset" type="button">reset</button></span><button id="poster-toggle" type="button" aria-controls="scene">🎄 Supporter poster</button></div>
+<button class="walk" id="walk-left" type="button" aria-label="Walk left along the street" hidden>‹</button><button class="walk" id="walk-right" type="button" aria-label="Walk right along the street">›</button>
 <div id="tip" role="status"></div>
 <script>
 const NS='http://www.w3.org/2000/svg',R='https://github.com/TheJollyLaMa/DecentBusking/';
@@ -229,7 +248,7 @@ el('title',{},a).textContent=`#${n} ${title}`;const g=el('g',{class:'hit'},a);dr
 const jit=i=>((i*7919)%13-6)/2;
 
 // stars
-const st=document.getElementById('stars');for(let i=0;i<140;i++){el('circle',{cx:(i*137.5)%1880,cy:(i*61.7)%430,r:(i%5?0.9:1.7),class:i%3?'':'tw',style:`animation-delay:${(i%9)/3}s`},st)}
+const st=document.getElementById('stars');for(let i=0;i<290;i++){el('circle',{cx:(i*137.5)%3900,cy:(i*61.7)%430,r:(i%5?0.9:1.7),class:i%3?'':'tw',style:`animation-delay:${(i%9)/3}s`},st)}
 
 // calendar pages in tower windows
 G.cal.items.forEach((it,i)=>{const x=62+(i%2)*88,y=330+Math.floor(i/2)*52+(i==6?0:0);const X=i==6?106:x;link(document.getElementById('b-cal'),it,G.cal,g=>{el('rect',{x:X,y,width:68,height:44,rx:3,fill:'#fbf6ea',transform:`rotate(${jit(i)} ${X+34} ${y+22})`},g);el('rect',{x:X,y,width:68,height:12,rx:3,fill:'#c792ff',transform:`rotate(${jit(i)} ${X+34} ${y+22})`},g);tx(g,X+34,y+36,it[3],{'font-size':17,'font-weight':800,fill:'#2b1f3d',transform:`rotate(${jit(i)} ${X+34} ${y+22})`})})});
@@ -262,6 +281,9 @@ G.tip.items.forEach((it,i)=>{const x=846+i*30+(i%2?0:0),y=868+((i%3)-1)*8;link(d
 // bugs in the jar
 G.bug.items.forEach((it,i)=>{const x=1252+(i%3)*28,y=722+Math.floor(i/3)*40+(i%2)*8;link(document.getElementById('b-bug'),it,G.bug,g=>{tx(g,x,y,'🐞',{'font-size':24,transform:`rotate(${jit(i)*25} ${x} ${y-8})`});})});
 
+// marquee bulbs around the holiday billboard
+const mq=document.getElementById('marquee');for(let i=0;i<58;i++){const d=i*39.3,[x,y]=d<682?[d-11,-11]:d<1144?[671,d-693]:d<1826?[1815-d,451]:[-11,2277-d];el('circle',{cx:x,cy:y,r:4,fill:['#ffd34d','#ff5f8f','#7ef0e6','#a6d93b'][i%4],class:'tw',style:`animation-delay:${(i%4)*.75}s`},mq)}
+
 // newspaper on the bench
 const gz=document.getElementById('gazette');const ga=el('a',{href:`${R}pulls?q=is%3Apr+is%3Amerged+merged%3A2026-11-21..2026-11-28`,target:'_blank',rel:'noopener','data-id':'gazette',tabindex:0},gz);ga.dataset.k='The Decent Gazette';ga.dataset.t='All 63 merges this week';ga.dataset.m='Opens the full merged-PR list on GitHub';el('title',{},ga).textContent='The Decent Gazette: all 63 merges';
 const gg=el('g',{transform:'rotate(-6 1400 760)'},el('g',{class:'hit'},ga));el('rect',{x:1350,y:706,width:130,height:96,fill:'#efe6cf',filter:'url(#paper)'},gg);tx(gg,1415,724,'THE DECENT GAZETTE',{'font-size':9,'font-weight':800,'font-family':'Georgia',fill:'#1d1810','letter-spacing':.5});el('line',{x1:1358,y1:729,x2:1472,y2:729,stroke:'#1d1810'},gg);tx(gg,1415,752,'63 MERGES!',{'font-size':19,'font-weight':900,'font-family':'Georgia',fill:'#1d1810'});tx(gg,1415,766,'Busker builds all week',{'font-size':8,'font-style':'italic','font-family':'Georgia',fill:'#3b3426'});for(let r=0;r<4;r++){el('line',{x1:1360,y1:776+r*6,x2:1410,y2:776+r*6,stroke:'#8a826e','stroke-width':2},gg);el('line',{x1:1420,y1:776+r*6,x2:1470,y2:776+r*6,stroke:'#8a826e','stroke-width':2},gg)}
@@ -271,14 +293,14 @@ const sp=document.getElementById('supporters');
 // Outside the app each coin opens DecentHead's shared, verified Supporter checkout.
 const BUY='https://thejollylama.github.io/DecentHead/supporter/buy.html?chainId=8453&escrow=0x31b07b83e99A9bdF379bf40225b8A80d3804C89d&listingId=';
 const TOK={
- DecentBusking:{id:75,listing:22,price:'100000000',img:'art/supporter-sm.png',t:SUP.t},
- DJuke:{id:72,listing:2,img:'../../img/supporters/djuke.jpg',t:'DecentJukebox v0.2.0 Supporter DNFT'},
- BigNuten:{id:76,listing:14,img:'../../img/supporters/bignuten.jpg',t:'BigNuten_Vanilla v3.3.0 Supporter DNFT'},
- DMTv:{id:82,listing:24,img:'../../img/supporters/dmtv.jpg',t:'DMTv v0.1.0 Supporter DNFT'},
- DVert:{id:73,listing:3,img:'../../img/supporters/dvert.jpg',t:'DVert v0.2.1 Supporter DNFT'},
- DCal:{id:77,listing:23,img:'../../img/supporters/dcal.jpg',t:'DecentCalendar v0.1.0 Supporter DNFT'},
- DecentCanopy:{id:79,listing:17,img:'../../img/supporters/canopy.jpg',t:'DecentCanopy v0.1.0 Supporter DNFT'},
- DHearse:{id:81,listing:21,img:'../../img/supporters/dhearse.jpg',t:'DHearse v0.1.1 Supporter DNFT'},
+ DecentBusking:{id:75,listing:22,price:'100000000',img:'../../img/supporters/art/busking.webp',t:SUP.t},
+ DJuke:{id:72,listing:2,img:'../../img/supporters/art/djuke.webp',t:'DecentJukebox v0.2.0 Supporter DNFT'},
+ BigNuten:{id:76,listing:14,img:'../../img/supporters/art/bignuten.webp',t:'BigNuten_Vanilla v3.3.0 Supporter DNFT'},
+ DMTv:{id:82,listing:24,img:'../../img/supporters/art/dmtv.webp',t:'DMTv v0.1.0 Supporter DNFT'},
+ DVert:{id:73,listing:3,img:'../../img/supporters/art/dvert.webp',t:'DVert v0.2.1 Supporter DNFT'},
+ DCal:{id:77,listing:23,img:'../../img/supporters/art/calendar.webp',t:'DecentCalendar v0.1.0 Supporter DNFT'},
+ DecentCanopy:{id:79,listing:25,img:'../../img/supporters/art/canopy.webp',t:'DecentCanopy v0.1.0 Supporter DNFT'},
+ DHearse:{id:81,listing:21,img:'../../img/supporters/art/dhearse.webp',t:'DHearse v0.1.1 Supporter DNFT'},
 };
 function supporter(cx,cy,r,label,project='DecentBusking'){const T=TOK[project];const a=el('a',{href:BUY+T.listing+(T.price?'&priceUSDC='+T.price:''),target:'_blank',rel:'noopener','data-id':'supporter-'+cx,tabindex:0},sp);a.dataset.k=project+' Supporter';a.dataset.t=T.t;a.dataset.m=label+' · tap to buy one';el('title',{},a).textContent=T.t+' · tap to buy';const g=el('g',{class:'hit'},a);const id='sc'+cx;const cp=el('clipPath',{id},g);el('circle',{cx,cy,r},cp);const d=(-(supporter.n=(supporter.n||0)+1)*.53).toFixed(2)+'s';
 el('circle',{class:'aura',cx,cy,r:r+6,fill:'#ffd34d',opacity:.85,filter:'url(#glow)',style:`animation-delay:${d}`},g);
@@ -298,7 +320,8 @@ el('circle',{cx:1440,cy:196,r:0},sp);tx(sp,1440,200,'SUPPORTER MOON',{'font-size
 const ens=el('image',{href:'art/ens-sm.png',x:1356,y:58,width:30,height:30,opacity:.85},sp);
 
 // checklist ribbon
-const cl=document.getElementById('checklist');el('rect',{x:0,y:948,width:1880,height:52,fill:'#0b0a12e6'},cl);
+const cl=document.getElementById('checklist');el('rect',{x:0,y:948,width:3900,height:52,fill:'#0b0a12e6'},cl);
+tx(cl,2246,981,'🎄 Tap an ornament to fill your basket   ·   📺 DMTv plays on the curb',{'font-size':15,fill:'#f3ecd8'});
 tx(cl,140,980,'CAN YOU SPY…',{'font-size':15,'font-weight':800,'font-family':'Georgia',fill:'#e8b74a','letter-spacing':2});
 const spy=[['🐞',6,'squashed bugs'],['💡',9,'stage lights'],['🪙',8,'tip coins'],['🗄️',16,'vault drawers'],['📅',7,'calendar pages'],['💿',7,'records'],['📌',11,'pinned notes'],['📮',5,'P.O. boxes'],['🧱',14,'new bricks'],['🌕',8,'Supporter tokens'],['📰',1,'Gazette']];
 spy.forEach(([e,n,l],i)=>{const x=282+i*119;tx(cl,x,981,`${e} ${n} ${l}`,{'font-size':12,fill:'#f3ecd8'})});
@@ -310,14 +333,14 @@ const depth=y=>Math.max(.14,Math.min(1.2,(y-586)/290));
 const ease=t=>t*t*(3-2*t);
 // path keys: [x, y, t] across one loop; facing follows the direction of travel
 const cast=[
- {e:'🐇',size:40,gait:'hop',dur:72,lag:0,path:[[-70,938,0],[230,932,.2],[236,930,.26],[520,765,.4],[740,628,.52],[772,610,.56],[772,610,.64],[840,614,.68],[1160,890,.84],[1980,944,1]]},
- {e:'🦙',size:62,gait:'walk',dur:104,lag:.35,path:[[2000,690,0],[1180,694,.24],[980,700,.36],[960,702,.5],[1020,940,.68],[1080,944,.72],[2000,946,1]]},
+ {e:'🐇',size:40,gait:'hop',dur:72,lag:0,path:[[-70,938,0],[230,932,.2],[236,930,.26],[520,765,.4],[740,628,.52],[772,610,.56],[772,610,.64],[840,614,.68],[1160,890,.84],[3000,944,1]]},
+ {e:'🦙',size:62,gait:'walk',dur:104,lag:.35,path:[[3000,742,0],[1180,694,.24],[980,700,.36],[960,702,.5],[1020,940,.68],[1080,944,.72],[3000,946,1]]},
  {e:'🐈‍⬛',size:72,gait:'walk',dur:84,lag:.1,path:[[-50,646,0],[200,648,.34],[204,648,.56],[-50,646,.9],[-50,646,1]]},
- {e:'🚶',size:48,gait:'walk',dur:118,lag:.6,path:[[1980,760,0],[-90,786,1]]},
+ {e:'🚶',size:48,gait:'walk',dur:118,lag:.6,path:[[3000,772,0],[-90,786,1]]},
  {e:'🕺',size:44,gait:'walk',dur:126,lag:.2,path:[[-80,944,0],[420,940,.18],[440,940,.62],[-80,944,.84],[-80,944,1]],dance:[.18,.62]},
  {e:'🐦',size:20,gait:'peck',dur:46,lag:0,path:[[1290,920,0],[1322,914,.3],[1306,924,.55],[1350,918,.8],[1290,920,1]]},
  {e:'🐦',size:18,gait:'peck',dur:52,lag:.5,path:[[1392,926,0],[1366,918,.35],[1414,916,.7],[1392,926,1]]},
- {e:'🕊️',size:26,gait:'fly',dur:80,lag:.3,sky:true,path:[[-80,190,0],[1960,120,.6],[1960,120,1]]},
+ {e:'🕊️',size:26,gait:'fly',dur:80,lag:.3,sky:true,path:[[-80,190,0],[3000,96,.8],[3000,96,1]]},
 ];
 const NS='http://www.w3.org/2000/svg';
 cast.forEach(c=>{c.g=document.createElementNS(NS,'g');c.shadow=document.createElementNS(NS,'ellipse');c.body=document.createElementNS(NS,'g');c.t=document.createElementNS(NS,'text');
@@ -354,27 +377,62 @@ a.addEventListener('pointermove',show);a.addEventListener('focus',show);a.addEve
 a.addEventListener('click',()=>{found.add(key(a));localStorage.setItem(store,JSON.stringify([...found]));paint()})});
 const tilt=document.getElementById('tilt'),layers=[...document.querySelectorAll('[data-depth]')];
 const scene=document.getElementById('scene'),toggle=document.getElementById('poster-toggle');
-const squareBox=scene.getAttribute('viewBox').split(' ').map(Number);
-let closeup=false,zoomFrame=0;
-function showPoster(on){
-  if(on===closeup)return;
-  closeup=on;document.body.classList.toggle('poster-closeup',on);
-  toggle.textContent=on?'Explore Town Square':'Zoom to poster';
-  tilt.style.transform='';layers.forEach(l=>l.removeAttribute('transform'));
-  links.forEach(a=>{if(on)a.setAttribute('tabindex','-1');else a.removeAttribute('tabindex')});
-  const to=on?[1575,130,316,518]:squareBox;
-  const from=scene.getAttribute('viewBox').split(' ').map(Number);
-  cancelAnimationFrame(zoomFrame);
-  if(matchMedia('(prefers-reduced-motion: reduce)').matches){scene.setAttribute('viewBox',to.join(' '));return}
-  const start=performance.now();
-  function move(now){const t=Math.min(1,(now-start)/650),k=t*t*(3-2*t);
-    scene.setAttribute('viewBox',from.map((v,i)=>v+(to[i]-v)*k).join(' '));
-    if(t<1)zoomFrame=requestAnimationFrame(move)}
-  zoomFrame=requestAnimationFrame(move);
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const STREET=2900,[,,WIDTH,HEIGHT]=scene.getAttribute('viewBox').split(' ').map(Number);
+const walkLeft=document.getElementById('walk-left'),walkRight=document.getElementById('walk-right');
+// The street is wider than the screen: `walk` is how far along it you stand. `views` are the close-ups.
+let view='square',walk=0,glide=0,lean=[0,0],box=[0,0,WIDTH,HEIGHT];
+const views={psyche:()=>[1575,130,316,518]},watchers=new Set();
+const scale=()=>Math.min(tilt.clientWidth/box[2],tilt.clientHeight/box[3]);
+const place=(x,y,depth)=>{const k=scale();return{scale:k,left:(tilt.clientWidth-box[2]*k)/2+(x-box[0]-lean[0]*depth)*k,top:(tilt.clientHeight-box[3]*k)/2+(y-box[1]-lean[1]*depth*.5)*k}};
+function draw(next){box=next;scene.setAttribute('viewBox',box.map(v=>v.toFixed(2)).join(' '));watchers.forEach(w=>w())}
+function glideTo(to){
+  cancelAnimationFrame(glide);
+  if(calm){draw(to);return}
+  const from=box,start=performance.now();
+  glide=requestAnimationFrame(function move(now){const t=Math.max(0,Math.min(1,(now-start)/650)),k=t*t*(3-2*t);
+    draw(from.map((v,i)=>v+(to[i]-v)*k));if(t<1)glide=requestAnimationFrame(move)});
 }
-document.addEventListener('dbusk:square-view',e=>showPoster(e.detail.poster));
-toggle.addEventListener('click',()=>showPoster(!closeup));
-document.getElementById('poster-zoom').addEventListener('click',e=>{e.preventDefault();showPoster(true);document.querySelector('[data-campaign-tour="referrals"]').focus({preventScroll:true})});
-if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&!location.search.includes('static'))addEventListener('pointermove',e=>{if(closeup)return;const dx=e.clientX/innerWidth-.5,dy=e.clientY/innerHeight-.5;tilt.style.transform=`rotateY(${dx*7}deg) rotateX(${-dy*5}deg)`;layers.forEach(l=>l.setAttribute('transform',`translate(${-dx*l.dataset.depth} ${-dy*l.dataset.depth*.5})`))});
+function stroll(to,smooth){
+  walk=Math.max(0,Math.min(STREET-WIDTH,to));
+  walkLeft.hidden=view!=='square'||walk<4;walkRight.hidden=view!=='square'||walk>STREET-WIDTH-4;
+  if(view==='square')smooth?glideTo([walk,0,WIDTH,HEIGHT]):(cancelAnimationFrame(glide),draw([walk,0,WIDTH,HEIGHT]));
+}
+function showPoster(name){
+  const next=views[name]?name:'square';
+  if(next===view)return;
+  view=next;const on=view!=='square';
+  document.body.classList.toggle('poster-closeup',on);document.body.dataset.view=view;
+  toggle.textContent=on?'Explore Town Square':'🎄 Supporter poster';
+  lean=[0,0];tilt.style.transform='';layers.forEach(l=>l.removeAttribute('transform'));
+  links.forEach(a=>{if(on)a.setAttribute('tabindex','-1');else a.removeAttribute('tabindex')});
+  // Stepping back from a poster leaves you standing in front of it.
+  if(on)walk=view==='supporters'?STREET-WIDTH:0;
+  stroll(walk,true);
+  if(on)glideTo(views[view]());
+  document.dispatchEvent(new CustomEvent('dbusk:square-closeup',{detail:{view}}));
+}
+window.townSquare={tilt,views,watchers,place,show:showPoster,width:WIDTH,get view(){return view},get box(){return box}};
+document.body.dataset.view=view;
+document.addEventListener('dbusk:square-view',e=>showPoster(e.detail.poster===true?'psyche':e.detail.poster));
+toggle.addEventListener('click',()=>showPoster(view==='square'?'supporters':'square'));
+walkLeft.addEventListener('click',()=>stroll(walk-(STREET-WIDTH),true));
+walkRight.addEventListener('click',()=>stroll(walk+(STREET-WIDTH),true));
+document.getElementById('poster-zoom').addEventListener('click',e=>{e.preventDefault();showPoster('psyche');document.querySelector('[data-campaign-tour="referrals"]').focus({preventScroll:true})});
+// The app's header and player can change height without the window resizing.
+new ResizeObserver(()=>view==='square'?stroll(walk):(cancelAnimationFrame(glide),draw(views[view]()))).observe(tilt);
+// Walk by dragging the street, scrolling, or the arrow keys.
+let grab=null,dropped=0;
+tilt.addEventListener('pointerdown',e=>{if(view==='square'&&e.button===0)grab={x:e.clientX,walk,moved:false}});
+addEventListener('pointermove',e=>{if(!grab||view!=='square')return;if(e.pointerType==='mouse'&&!e.buttons){grab=null;return}const dx=e.clientX-grab.x;if(!grab.moved&&Math.abs(dx)<8)return;grab.moved=true;stroll(grab.walk-dx/scale())});
+addEventListener('pointerup',()=>{if(grab?.moved)dropped=performance.now();grab=null});
+addEventListener('click',e=>{if(performance.now()-dropped<80){e.preventDefault();e.stopPropagation()}},true);
+addEventListener('pointercancel',()=>{grab=null});
+tilt.addEventListener('dragstart',e=>e.preventDefault());
+addEventListener('wheel',e=>{if(view!=='square')return;e.preventDefault();stroll(walk+(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY)/scale())},{passive:false});
+addEventListener('keydown',e=>{const step={ArrowLeft:-340,ArrowRight:340}[e.key];if(step&&view==='square'){e.preventDefault();stroll(walk+step,true)}});
+stroll(0);
+if(!calm&&!location.search.includes('static'))addEventListener('pointermove',e=>{if(view!=='square'||grab?.moved)return;const dx=e.clientX/innerWidth-.5,dy=e.clientY/innerHeight-.5;lean=[dx,dy];tilt.style.transform=`rotateY(${dx*7}deg) rotateX(${-dy*5}deg)`;layers.forEach(l=>l.setAttribute('transform',`translate(${-dx*l.dataset.depth} ${-dy*l.dataset.depth*.5})`));watchers.forEach(w=>w())});
 if(location.search.includes('static'))document.body.classList.add('static');
-</script></body></html>
+</script>
+<script type="module">import{mountCorner}from'../2026-12-supporters/corner.mjs?v=20261224';mountCorner().catch(error=>console.warn('[town-square] holiday corner unavailable:',error))</script></body></html>

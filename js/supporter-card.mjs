@@ -38,7 +38,7 @@ let current = null;
 function supporterEntry(project) {
   const base = window.DecentConfig?.supporterDnft || {};
   const own = { project: 'DecentBusking', name: 'DecentBusking v1.0.0 Supporter DNFT', tokenId: base.tokenId || '75',
-    listingId: base.listingId || null, image: 'img/supporters/decentbusking.jpg', edition: 'edition of 100',
+    listingId: base.listingId || null, image: 'img/supporters/art/busking.webp', edition: 'edition of 100',
     repo: 'https://github.com/TheJollyLaMa/DecentBusking', site: 'https://thejollylama.github.io/DecentBusking/' };
   if (!project || project === 'DecentBusking') return own;
   return (window.DecentConfig?.supporterListings || []).find(l => l.project === project) || own;

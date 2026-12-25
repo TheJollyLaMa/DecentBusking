@@ -7,7 +7,9 @@ export const HIDDEN_STARS = Object.freeze([
   Object.freeze({
     id: '2026-11-28',
     title: 'I Spy · Decent Town Square · week of Nov 21–28, 2026',
-    src: './hype/2026-11-28/scene.html?embed=1&v=20261204-poster-zoom',
+    src: './hype/2026-11-28/scene.html?embed=1&v=20261224-supporter-poster',
+    // Close-ups a link can arrive at; the first is what a plain ?ispy= link has always opened.
+    posters: Object.freeze(['psyche', 'supporters']),
     position: Object.freeze([-70, 46, 105]),
     look: Object.freeze([0, 0, -20]),
     // Where the cluster should appear in the artwork, in artwork coordinates
@@ -25,6 +27,13 @@ export const HIDDEN_STAR_PARAM = 'ispy';
 export function hiddenStarFromSearch(search = '', stars = HIDDEN_STARS) {
   const id = new URLSearchParams(search).get(HIDDEN_STAR_PARAM);
   return id ? stars.find(star => star.id === id) || null : null;
+}
+
+/** The poster a deep link lands on: ?ispy=<star>&poster=supporters. Null when the visitor just flew in. */
+export function hiddenStarPoster(search = '', star = HIDDEN_STARS[0]) {
+  if (hiddenStarFromSearch(search)?.id !== star.id) return null;
+  const poster = new URLSearchParams(search).get('poster');
+  return star.posters.includes(poster) ? poster : star.posters[0];
 }
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -168,7 +177,7 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
   let iframe = null;
   let loading = null;
   let state = 'free';
-  let posterOnArrival = false;
+  let posterOnArrival = null;
   let flight = null;
   let parkedPose = null;
   let homeView = null;
@@ -185,7 +194,7 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
   function headerHeight() {
     const h = window.innerHeight || 1;
     let bottom = 0;
-    for (const el of document.querySelectorAll('decent-header, #artist-filter-bar')) {
+    for (const el of document.querySelectorAll('decent-header, #artist-filter-bar, .watch-party.is-collapsed')) {
       const r = el.getBoundingClientRect();
       if (r.height > 0 && r.bottom < h * 0.5) bottom = Math.max(bottom, r.bottom);
     }
@@ -215,7 +224,8 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
     if (!iframe || !frame) return;
     iframe.width = frame.pageWidth;
     iframe.height = frame.pageHeight;
-    button.style.top = `${Math.round(frame.safeTop) + 12}px`;
+    button.style.setProperty('--star-top', `${Math.round(frame.safeTop)}px`);
+    button.style.setProperty('--star-bottom', `${Math.round(frame.safeBottom)}px`);
     try {
       iframe.contentDocument?.documentElement.style.setProperty('--safe-top', `${frame.safeTop}px`);
       iframe.contentDocument?.documentElement.style.setProperty('--safe-bottom', `${frame.safeBottom}px`);
@@ -253,8 +263,12 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
       iframe.setAttribute('allowtransparency', 'true');
       iframe.addEventListener('load', () => {
         sizePage();
-        if (state === 'parked') showArrivalView();
         iframe.contentWindow?.addEventListener('keydown', event => { if (event.key === 'Escape') flyOut(); });
+        // The shopping close-up fills the top of the screen, so the way back moves to its curb.
+        iframe.contentDocument?.addEventListener('dbusk:square-closeup', event => {
+          button.classList.toggle('is-low', event.detail.view === 'supporters');
+          document.dispatchEvent(new CustomEvent('dbusk:star-closeup', { detail: event.detail }));
+        });
         // Stay in the listening session on an ordinary click. The anchors also
         // work as normal deep links in the standalone square or a new tab.
         iframe.contentDocument?.addEventListener('click', event => {
@@ -264,6 +278,7 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
           event.preventDefault();
           flyOut(() => document.dispatchEvent(new CustomEvent('dbusk:tutorial:start', { detail: { card } })));
         });
+        if (state === 'parked') showArrivalView();
       });
       cssObject = new THREE.CSS3DObject(iframe);
       cssScene.add(cssObject);
@@ -278,7 +293,7 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
   function setUrl(on) {
     const url = new URL(window.location.href);
     if (on) url.searchParams.set(HIDDEN_STAR_PARAM, star.id);
-    else url.searchParams.delete(HIDDEN_STAR_PARAM);
+    else for (const name of [HIDDEN_STAR_PARAM, 'poster', 'basket']) url.searchParams.delete(name);
     window.history.replaceState(window.history.state, '', url);
   }
 
@@ -292,10 +307,15 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
     iframe?.contentDocument?.dispatchEvent(new CustomEvent('dbusk:square-view', { detail: { poster: posterOnArrival } }));
   }
 
+  // Nothing in the square keeps playing (or holding the radio quiet) once the visitor has left.
+  function leaveSquare() {
+    iframe?.contentDocument?.dispatchEvent(new CustomEvent('dbusk:square-leave'));
+  }
+
   function flyIn() {
     if (state === 'flying-in' || state === 'parked') return;
     homeView ||= { position: camera.position.clone(), target: controls?.target.clone() };
-    posterOnArrival = hiddenStarFromSearch(window.location.search)?.id === star.id;
+    posterOnArrival = hiddenStarPoster(window.location.search, star);
     setUrl(true);
     void ensurePage();
     state = 'flying-in';
@@ -315,6 +335,7 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
 
   function flyOut(afterExit, destination) {
     if (!destination && state !== 'parked' && state !== 'flying-in') return;
+    leaveSquare();
     setUrl(false);
     button.hidden = true;
     const target = destination?.target || homeView?.target || new THREE.Vector3();
@@ -335,6 +356,7 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
   }
 
   function release() {
+    leaveSquare();
     state = 'free';
     button.hidden = true;
     setUrl(false);
