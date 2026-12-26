@@ -1670,6 +1670,10 @@ the existing server-only `DJUKE_FULFILLER_PRIVATE_KEY`, pinned
 `DCAL_REWARDS_ADDRESS` and `DCAL_REWARDS_RUNTIME_HASH`, Pinata and
 `CHECKPOINT_MIRROR_SECRET`. Defaults off. Restore the mirrored signed-transaction
 journal before any DJuke/DVert sends; uncertain receipts stop nonce reuse.
+A DJuke/DVert broadcast with no receipt pauses the shared signer and resumes
+by itself once the chain shows it mined, its nonce taken, or (after 3 minutes)
+the nonce still unused and the transaction absent. Failures before signing
+never pause it; nothing is rebroadcast.
 The caller cannot redirect the contract's guest recipient. Retain at least
 0.001 ETH for DJuke; the separate relay cap is 0.0007 ETH, with 0.0003 ETH
 reserved for approved setup. No extra top-up or activation is implied.
