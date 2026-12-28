@@ -2686,6 +2686,28 @@ test('a paid, attributed Busking musician can be new to split Canopy, not v1; cu
   assert.equal((await f.submit(other, dave, dave, id('a different mint'))).claims.at(-1).status, 'submitted');
 });
 
+test('a newcomer saved under a migrated inviter joins a split Canopy offer through only that profile’s current wallet', async () => {
+  const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
+  const m = migrationFixture(), old = Wallet.createRandom(), current = Wallet.createRandom(), newcomer = Wallet.createRandom();
+  const b = await fixture({ profileIdentity: m.profileIdentity });
+  await b.exec({ action: 'set-inviter', referrer: old.address, source: 'profile' }, newcomer);
+  m.link(old, current);
+  const f = await splitFixture(b.stored(), { profileIdentity: m.profileIdentity });
+  const c = await f.create(splitInput({ curatedReferrers: [current, dave].map(w => w.address.toLowerCase()) }));
+  await f.publish(c); await f.join(c, current);
+  await assert.rejects(f.join(c, newcomer, dave.address), /recorded inviter/);
+  await f.join(c, newcomer, current.address);
+  const saved = f.stored(), me = newcomer.address.toLowerCase();
+  const joined = saved.members.find(x => x.wallet === me);
+  assert.deepEqual([joined.referrer, joined.newcomer.recordedInviter], [current, old].map(w => w.address.toLowerCase()));
+  assert.equal(saved.inviters.find(i => i.wallet === me).referrer, old.address.toLowerCase());
+  assert.doesNotThrow(() => validatePromotionCheckpoint(saved));
+  const tampered = structuredClone(saved); delete tampered.members.find(x => x.wallet === me).newcomer.recordedInviter;
+  assert.throws(() => validatePromotionCheckpoint(tampered));
+  f.setTime(epoch + 3000);
+  assert.equal((await f.submit(c, current, newcomer)).claims.at(-1).wallet, current.address.toLowerCase());
+});
+
 async function earnedSplit(patch, options) {
   const f = await splitFixture(undefined, options), c = await f.create(splitInput(patch));
   await f.publish(c); await f.join(c, alice); await f.join(c, bob, alice.address); f.setTime(epoch + 3000);
