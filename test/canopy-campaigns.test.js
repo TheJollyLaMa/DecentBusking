@@ -130,7 +130,9 @@ test('split verifier proves absence at join, signed CID ancestry and the first s
   count = 1n; await assert.rejects(verify.verifyNewcomer({ wallet }), /previous approved/); count = 0n;
   publications = [{ wallet, status: 'published' }];
   await assert.rejects(verify.verifyNewcomer({ wallet }), /already published/); publications = [];
-  unavailable = true; await assert.rejects(verify.verifyNewcomer({ wallet }), /unavailable/); unavailable = false;
+  unavailable = true; await assert.rejects(verify.verifyNewcomer({ wallet }), /unavailable/);
+  await assert.rejects(verify.verifyCreator({ wallet }), /unavailable/); unavailable = false;
+  await assert.rejects(verify.verifyCreator({ wallet }), /not on the Canopy yet/);
   const newcomer = await verify.verifyNewcomer({ wallet });
   const evidence = () => verify({ wallet, mintTxHash, campaign, joinedAt, newcomer });
   await assert.rejects(evidence(), /published creator profile/);
@@ -147,6 +149,7 @@ test('split verifier proves absence at join, signed CID ancestry and the first s
   revisions.set('b'.repeat(40), first); revisions.set('c'.repeat(40), second);
   sha = 'd'.repeat(40); current = await entry(3, ['first', 'next'], second.cid);
   await assert.rejects(verify.verifyNewcomer({ wallet }), /already published/);
+  assert.deepEqual(await verify.verifyCreator({ wallet }), { sourceRevision: sha, profileCid: current.cid });
   const q = await evidence();
   assert.deepEqual([q.version, q.projectKey, q.firstProfileCid, q.firstProjectCid, q.firstProjectRevision, q.profileRevision],
     [campaign.qualificationVersion, 'first', first.cid, second.cid, 2, 3]);

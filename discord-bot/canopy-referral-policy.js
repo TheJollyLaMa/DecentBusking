@@ -61,17 +61,36 @@ export function validSplitJournal(target, nft = false) {
       new Set(target.revertedHashes).size === target.revertedHashes.length);
 }
 
-export function sizeCanopyReferral(campaign, maxAwards, endsAt, claimDeadline) {
+export function sizeCanopyReferral(campaign, maxAwards, endsAt, claimDeadline, canopyReferrers) {
   const scale = rate => String(BigInt(rate) * BigInt(maxAwards));
-  return { ...campaign, maxAwards, endsAt, claimDeadline, budgetUnits: scale(campaign.rewardUnits),
+  const sized = { ...campaign, maxAwards, endsAt, claimDeadline, budgetUnits: scale(campaign.rewardUnits),
     ...(isSplitReferral(campaign) ? { creatorBudgetUnits: scale(campaign.creatorRewardUnits) } : {}),
     ...(campaign.extraRewards && { extraRewards: campaign.extraRewards.map(x => ({ ...x, budgetUnits: scale(x.rewardUnits) })) }) };
+  if (canopyReferrers) sized.canopyReferrers = true;
+  else delete sized.canopyReferrers;
+  return sized;
 }
-export const expansionSize = c => ({ maxAwards: c.maxAwards, endsAt: c.endsAt, claimDeadline: c.claimDeadline });
+export const expansionSize = c => ({ maxAwards: c.maxAwards, endsAt: c.endsAt, claimDeadline: c.claimDeadline,
+  ...(c.canopyReferrers ? { canopyReferrers: true } : {}) });
+const referrerFlag = size => size.canopyReferrers === undefined || size.canopyReferrers === true;
+// Opening an offer to everyone on the Canopy only widens it, so it is an expansion and can never be undone.
 export function validExpansion(before, after) {
   return Number.isSafeInteger(before?.maxAwards) && before.maxAwards >= 1 && Number.isSafeInteger(after?.maxAwards) &&
     after.maxAwards >= before.maxAwards && after.maxAwards <= 10000 &&
     time(before.endsAt) <= time(before.claimDeadline) && time(after.endsAt) <= time(after.claimDeadline) &&
     time(before.endsAt) <= time(after.endsAt) && time(before.claimDeadline) <= time(after.claimDeadline) &&
-    (before.maxAwards !== after.maxAwards || time(before.endsAt) !== time(after.endsAt) || time(before.claimDeadline) !== time(after.claimDeadline));
+    referrerFlag(before) && referrerFlag(after) && (!before.canopyReferrers || after.canopyReferrers) &&
+    (before.maxAwards !== after.maxAwards || time(before.endsAt) !== time(after.endsAt) || time(before.claimDeadline) !== time(after.claimDeadline) ||
+      !before.canopyReferrers && after.canopyReferrers);
+}
+
+// A canopyReferrers offer enrols each referrer without their signature when a new creator joins through their link,
+// or when the owner opens an older curated offer. Such a row is never a referee and is either a published curated
+// referrer or carries public evidence of the referrer's signed Canopy creator profile at that join.
+export function validCanopyReferrer(member, campaign) {
+  if (member.enrollment !== 'canopy-referrer') return member.canopyCreator === undefined;
+  const proof = member.canopyCreator;
+  return isSplitReferral(campaign) && campaign.canopyReferrers === true && member.referrer === '' && member.newcomer === undefined &&
+    (proof === undefined ? campaign.curatedReferrers.includes(member.wallet) : !!proof && typeof proof === 'object' &&
+      Object.keys(proof).length === 2 && /^[0-9a-f]{40}$/.test(proof.sourceRevision || '') && cid(proof.profileCid));
 }

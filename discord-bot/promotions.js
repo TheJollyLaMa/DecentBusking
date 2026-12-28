@@ -22,7 +22,7 @@ import { FIRST_PROJECT_VERSION, FIRST_PROJECT_FUND, validateFirstProjectCampaign
 import { CANOPY_REFERRAL_SPLIT, supporterReferralSplitConfig, splitGiftCopies } from '../js/canopy-referral-split.mjs';
 import { validNewcomerWitness } from './canopy-campaigns.js';
 import { isSplitReferral, awardWallet, giftWallets, validSplitQualification, validSplitJournal, inviterAtJoin,
-  referralTerms, sizeCanopyReferral, expansionSize, validExpansion } from './canopy-referral-policy.js';
+  referralTerms, sizeCanopyReferral, expansionSize, validExpansion, validCanopyReferrer } from './canopy-referral-policy.js';
 import { NFT_ESCROW, NFT_ESCROW_ABI, nftEscrowLabel, supporterWorkLabel } from '../js/nft-escrow.mjs';
 import { ENS_GIFT_DURATION_SECONDS, ENS_GIFT_STATUSES } from '../js/ens-name-gift.mjs';
 
@@ -448,7 +448,8 @@ export function validatePromotionCheckpoint(value) {
         if (!validId(e?.id) || !validWallet(e.reviewer) || !validDate(e.at) ||
             !validExpansion(e.before, e.after) || Date.parse(e.before.endsAt) <= Date.parse(c.startsAt) ||
             previous && JSON.stringify(previous) !== JSON.stringify(e.before) ||
-            e.originalTerms !== referralTerms(sizeCanopyReferral(c, e.before.maxAwards, e.before.endsAt, e.before.claimDeadline))) fail();
+            e.originalTerms !== referralTerms(sizeCanopyReferral(c, e.before.maxAwards, e.before.endsAt, e.before.claimDeadline,
+              e.before.canopyReferrers))) fail();
         previous = e.after;
       }
       if (JSON.stringify(previous) !== JSON.stringify(expansionSize(c))) fail();
@@ -527,6 +528,7 @@ export function validatePromotionCheckpoint(value) {
   const referredIn = new Map();
   for (const m of value.members) {
     const c = campaigns.get(m.campaignId);
+    if (!validCanopyReferrer(m, c)) fail();
     if (isSplitReferral(c)) {
       const global = inviterAtJoin(inviters.get(m.wallet), m.joinedAt);
       if (m.attributionHistory.length || m.acceptedAt !== m.joinedAt ||
@@ -534,7 +536,7 @@ export function validatePromotionCheckpoint(value) {
           (m.referrer ? !validNewcomerWitness(m.newcomer, m.wallet) || m.newcomer.referrer !== m.referrer ||
             global && global !== m.referrer && m.newcomer.recordedInviter !== global ||
             m.newcomer.recordedInviter !== undefined && (m.newcomer.recordedInviter !== global || global === m.referrer) ||
-            c.curatedReferrers.length && !c.curatedReferrers.includes(m.referrer) ||
+            !c.canopyReferrers && c.curatedReferrers.length && !c.curatedReferrers.includes(m.referrer) ||
             !c.curatedReferrers.includes(m.referrer) && Date.parse(members.get(`${c.id}:${m.referrer}`)?.joinedAt) > Date.parse(m.joinedAt)
             : m.newcomer !== undefined)) fail();
     }
@@ -837,6 +839,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     canopyPinnerCampaign: canopyPinners && readPinnerProgress ? PINNER_CAMPAIGN_VERSION : null,
     supporterReferral: readSupporterMint ? CANOPY_REFERRAL_VERSION : null, canopyFunds: [...CANOPY_CAMPAIGN_FUNDS],
     supporterReferralSplit: readSupporterMint?.verifyNewcomer ? CANOPY_REFERRAL_SPLIT : null,
+    canopyReferrers: readSupporterMint?.verifyNewcomer && readSupporterMint.verifyCreator ? 'canopy-referrers-v1' : null,
     canopyReferralExpansion: 'canopy-referral-expansion-v1',
     ...(escrowAddress ? { nftEscrow: nftEscrow.version, nftEscrowAddress: escrowAddress } : {}) });
   // Supporter copies already locked for this campaign in the shared RewardNftEscrow sidecar.
@@ -1154,6 +1157,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     if (campaign.template === 'supporter-referral' && (!readSupporterMint || isSplitReferral(campaign) && !readSupporterMint.verifyNewcomer)) {
       throw new Error('Supporter referrals are unavailable until the Base creator minter is configured');
     }
+    if (campaign.canopyReferrers && !readSupporterMint?.verifyCreator) throw new Error('Canopy-wide referrers are unavailable until creator verification is configured');
     validateReferralSettlement(campaign);
     if ((campaign.gifts?.some(gift => gift.ensName) || campaign.ensNameGift) && !features().ensNameGift) {
       throw new Error('Ethereum mainnet ENS gift verification is not configured');
@@ -2321,7 +2325,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             for (const key of ['draftQuote', 'rewardUsdCents', 'pinnerPilot', 'extraRewards']) delete campaign[key];
           }
           // Optional split terms are omitted when off, so a re-saved draft must drop them explicitly.
-          if (campaign && isSplitReferral(saved)) for (const key of ['referrerGift', 'ensNameGift']) delete campaign[key];
+          if (campaign && isSplitReferral(saved)) for (const key of ['referrerGift', 'ensNameGift', 'canopyReferrers']) delete campaign[key];
           if (campaign) Object.assign(campaign, saved);
           else next.campaigns.push(saved);
           if (running) {
@@ -2358,24 +2362,38 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
         } else if (command.action === 'expand-canopy-referral') {
           if (campaign?.template !== 'supporter-referral' || !['published', 'paused'].includes(campaign.status) ||
               !command.campaignId) throw new Error('Expand a published or paused Canopy referral offer');
-          if (Object.keys(command).some(k => !['action', 'revision', 'campaignId', 'addSlots', 'endsAt', 'claimDeadline'].includes(k))) {
+          if (Object.keys(command).some(k => !['action', 'revision', 'campaignId', 'addSlots', 'endsAt', 'claimDeadline', 'canopyReferrers'].includes(k))) {
             throw new Error('Expansion cannot change rates, gifts, attribution or any other terms');
           }
+          if (command.canopyReferrers !== undefined && (command.canopyReferrers !== true || !isSplitReferral(campaign))) {
+            throw new Error('Only a split Canopy offer can be opened to everyone on the Canopy, and that cannot be undone');
+          }
+          if (command.canopyReferrers && !readSupporterMint?.verifyCreator) throw new Error('Canopy-wide referrers are unavailable until creator verification is configured');
           if (!Number.isSafeInteger(command.addSlots) || command.addSlots < 0) throw new Error('addSlots must be a nonnegative integer');
           const before = expansionSize(campaign), after = {
             maxAwards: campaign.maxAwards + command.addSlots,
             endsAt: command.endsAt === undefined ? campaign.endsAt : timestamp(command.endsAt, 'Expanded end'),
             claimDeadline: command.claimDeadline === undefined ? campaign.claimDeadline : timestamp(command.claimDeadline, 'Expanded claim deadline'),
+            ...((campaign.canopyReferrers || command.canopyReferrers) && { canopyReferrers: true }),
           };
-          if (!validExpansion(before, after)) throw new Error('Add capacity (up to 10000) or extend dates without shortening either deadline');
+          if (!validExpansion(before, after)) throw new Error('Add capacity (up to 10000), extend dates without shortening either deadline, or open referrals to everyone on the Canopy');
           if ((campaign.referralExpansions?.length || 0) >= 200) throw new Error('Expansion history limit reached; use a successor offer');
           const originalTerms = campaign.terms;
-          Object.assign(campaign, sizeCanopyReferral(campaign, after.maxAwards, after.endsAt, after.claimDeadline));
+          Object.assign(campaign, sizeCanopyReferral(campaign, after.maxAwards, after.endsAt, after.claimDeadline, after.canopyReferrers));
           await assertFundCoverage(next, campaign);
           await assertSupporterCoverage(next, campaign, true);
           (campaign.referralExpansions ||= []).push({ id: randomUUID(), at, reviewer: owner, before, after, originalTerms });
           campaign.terms = referralTerms(campaign);
           campaign.updatedAt = at;
+          if (after.canopyReferrers && !before.canopyReferrers) {
+            // Earlier joins could only name published curated referrers, who may never have signed; enrol them now.
+            const unsigned = [...new Set(next.members.filter(m => m.campaignId === campaign.id && m.referrer).map(m => m.referrer))]
+              .filter(referrer => !next.members.some(m => m.campaignId === campaign.id && m.wallet === referrer));
+            if (unsigned.length && Date.parse(at) >= Date.parse(campaign.endsAt)) throw new Error('Extend the offer end before opening it to everyone on the Canopy');
+            if (next.members.length + unsigned.length > 10000) throw new Error('Promotion participant capacity reached');
+            for (const referrer of unsigned) next.members.push({ wallet: referrer, campaignId: campaign.id, referrer: '', joinedAt: at,
+              termsVersion: campaign.version, acceptedAt: at, attributionHistory: [], uploadTrackIds: [], enrollment: 'canopy-referrer' });
+          }
         } else if (command.action === 'amend') {
           if (!campaign || !isMusicianReferralCampaign(campaign) || campaign.status === 'archived') throw new Error('Pilot amendment is unavailable');
           const mixed = isMixedAssetReferral(campaign);
@@ -2479,9 +2497,14 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             throw new Error(split ? 'A Canopy referral is already recorded for this creator' : 'Only new promotion participants can be referrals');
           }
           const curated = (isMusicianReferralCampaign(campaign) || split) && campaign.curatedReferrers?.includes(referrer);
-          if (referrer && split && campaign.curatedReferrers.length && !curated) throw new Error('Only the published curated referrers may refer');
-          if (referrer && (referrer === wallet || (!curated &&
-              !next.members.some(m => m.wallet === referrer && m.campaignId === campaign.id)))) throw new Error('Referrer must be a different registered or curated participant in this promotion');
+          // On a canopyReferrers offer anyone with a published Canopy profile refers; the newcomer's join enrols them unsigned.
+          const canopyWide = split && campaign.canopyReferrers === true;
+          const referrerRow = referrer ? next.members.find(m => m.wallet === referrer && m.campaignId === campaign.id) : null;
+          const enrolled = !!referrerRow;
+          // Membership alone is not a profile: a self-joined wallet or an unpublished referee is checked like anyone else.
+          const vouched = curated || referrerRow?.enrollment === 'canopy-referrer';
+          if (referrer && split && !canopyWide && campaign.curatedReferrers.length && !curated) throw new Error('Only the published curated referrers may refer');
+          if (referrer && (referrer === wallet || (!curated && !canopyWide && !enrolled))) throw new Error('Referrer must be a different registered or curated participant in this promotion');
           const uploadTrackIds = command.trackId ? [text(command.trackId, 'Submitted track ID', 200)]
             : isMusicianReferralCampaign(campaign) ? ownMintedTrack(wallet) : [];
           if (uploadTrackIds.length) {
@@ -2489,14 +2512,24 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
               (external ? lower(item.mintRecipient) === wallet : identities.get(wallet).wallets.includes(lower(item.mintRecipient))));
             if (!track) throw new Error('Submitted track is not owned by this connected musician wallet');
           }
-          let newcomer;
+          let newcomer, canopyCreator;
           if (split && referrer) {
             if (!readSupporterMint?.verifyNewcomer) throw new Error('Pre-onboarding creator verification unavailable');
+            if (canopyWide && !vouched) {
+              if (!readSupporterMint.verifyCreator) throw new Error('Canopy referrer verification unavailable');
+              const proof = await readSupporterMint.verifyCreator({ wallet: referrer });
+              canopyCreator = { sourceRevision: proof.sourceRevision, profileCid: proof.profileCid };
+            }
             // Restores cannot see profile links, so keep the honoured historical inviter as evidence.
             newcomer = { ...await readSupporterMint.verifyNewcomer({ wallet }), referrer,
               ...(recordedInviter && recordedInviter.referrer !== referrer && { recordedInviter: recordedInviter.referrer }) };
           }
           const joinedAt = newcomer ? new Date(now()).toISOString() : at;
+          if (canopyWide && referrer && !enrolled) {
+            if (next.members.length >= 9999) throw new Error('Promotion participant capacity reached');
+            next.members.push({ wallet: referrer, campaignId: campaign.id, referrer: '', joinedAt, termsVersion: campaign.version,
+              acceptedAt: joinedAt, attributionHistory: [], uploadTrackIds: [], enrollment: 'canopy-referrer', ...(canopyCreator && { canopyCreator }) });
+          }
           next.members.push({ wallet, campaignId: campaign.id, referrer, joinedAt, ...(newcomer && { newcomer }),
             termsVersion: campaign.version, acceptedAt: joinedAt, attributionHistory: [], uploadTrackIds });
           if (referrer && !next.inviters?.some(i => i.wallet === wallet) &&
