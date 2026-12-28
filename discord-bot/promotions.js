@@ -2499,7 +2499,10 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           const curated = (isMusicianReferralCampaign(campaign) || split) && campaign.curatedReferrers?.includes(referrer);
           // On a canopyReferrers offer anyone with a published Canopy profile refers; the newcomer's join enrols them unsigned.
           const canopyWide = split && campaign.canopyReferrers === true;
-          const enrolled = !!referrer && next.members.some(m => m.wallet === referrer && m.campaignId === campaign.id);
+          const referrerRow = referrer ? next.members.find(m => m.wallet === referrer && m.campaignId === campaign.id) : null;
+          const enrolled = !!referrerRow;
+          // Membership alone is not a profile: a self-joined wallet or an unpublished referee is checked like anyone else.
+          const vouched = curated || referrerRow?.enrollment === 'canopy-referrer';
           if (referrer && split && !canopyWide && campaign.curatedReferrers.length && !curated) throw new Error('Only the published curated referrers may refer');
           if (referrer && (referrer === wallet || (!curated && !canopyWide && !enrolled))) throw new Error('Referrer must be a different registered or curated participant in this promotion');
           const uploadTrackIds = command.trackId ? [text(command.trackId, 'Submitted track ID', 200)]
@@ -2512,7 +2515,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           let newcomer, canopyCreator;
           if (split && referrer) {
             if (!readSupporterMint?.verifyNewcomer) throw new Error('Pre-onboarding creator verification unavailable');
-            if (canopyWide && !curated && !enrolled) {
+            if (canopyWide && !vouched) {
               if (!readSupporterMint.verifyCreator) throw new Error('Canopy referrer verification unavailable');
               const proof = await readSupporterMint.verifyCreator({ wallet: referrer });
               canopyCreator = { sourceRevision: proof.sourceRevision, profileCid: proof.profileCid };

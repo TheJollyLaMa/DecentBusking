@@ -2768,6 +2768,13 @@ test('anyone on the Canopy refers a canopyReferrers offer without signing; openi
     [[lower(alice), '', 'canopy-referrer'], [lower(bob), lower(alice), undefined], [lower(carol), lower(alice), undefined]]);
   assert.equal(rows[0].joinedAt, rows[1].joinedAt);
   assert.deepEqual(rows[0].canopyCreator, { sourceRevision: 'c'.repeat(40), profileCid: 'baf' + 'c'.repeat(40) });
+  const gus = Wallet.createRandom(), hal = Wallet.createRandom();
+  await assert.rejects(f.join(c, gus, bob.address), /not on the Canopy yet/, 'a referee refers once published');
+  f.hooks.creators.add(lower(bob));
+  await f.join(c, gus, bob.address);
+  assert.equal(f.stored().members.filter(m => m.campaignId === c.id && m.wallet === lower(bob)).length, 1);
+  await f.join(c, dave);
+  await assert.rejects(f.join(c, hal, dave.address), /not on the Canopy yet/, 'a self-joined wallet is not a profile');
   f.setTime(epoch + 3000);
   const claim = (await f.submit(c, alice, bob)).claims.at(-1);
   assert.deepEqual([claim.wallet, claim.subjectWallet, claim.status], [lower(alice), lower(bob), 'submitted']);
