@@ -150,7 +150,13 @@ test('split verifier proves absence at join, signed CID ancestry and the first s
   const q = await evidence();
   assert.deepEqual([q.version, q.projectKey, q.firstProfileCid, q.firstProjectCid, q.firstProjectRevision, q.profileRevision],
     [campaign.qualificationVersion, 'first', first.cid, second.cid, 2, 3]);
+  // An Ambire smart account paying gas in tokens is submitted by a bundler; the minter's msg.sender log still binds the creator.
+  const bundler = Wallet.createRandom().address, linked = receipt.logs[0];
+  receipt.from = bundler;
+  assert.equal((await evidence()).projectKey, 'first');
   for (const [set, reset, message] of [
+    [() => { receipt.logs[0] = { address: minter, ...minterAbi.encodeEventLog('CreatorProjectLinked', [7n, bundler, projectHash]) }; },
+      () => { receipt.logs[0] = linked; }, /does not register and mint/],
     [() => { approved = false; }, () => { approved = true; }, /approval is missing/],
     [() => { earlier = true; }, () => { earlier = false; }, /earlier registered/],
     [() => { complete = false; }, () => { complete = true; }, /Incomplete first-mint/],
