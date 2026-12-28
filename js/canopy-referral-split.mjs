@@ -32,6 +32,7 @@ export function supporterReferralSplitConfig(c) {
     throw new Error('The creator gift must be exactly one Base Canopy Supporter #79; no other rewards');
   }
   if (c.referrerGift !== undefined && typeof c.referrerGift !== 'boolean') throw new Error('Referrer gift must be true or false');
+  if (c.canopyReferrers !== undefined && typeof c.canopyReferrers !== 'boolean') throw new Error('Canopy-wide referrers must be true or false');
   const wallets = c.curatedReferrers === undefined ? [] : c.curatedReferrers;
   if (!Array.isArray(wallets) || wallets.length > 50 || wallets.some(w =>
     typeof w !== 'string' || !/^0x[0-9a-f]{40}$/.test(w) || /^0x0{40}$/.test(w)) ||
@@ -40,6 +41,7 @@ export function supporterReferralSplitConfig(c) {
     fund: 'dcanopy-referral', asset: 'eth', maxAwards: c.maxAwards, rewardUnits: c.rewardUnits, budgetUnits: c.budgetUnits,
     creatorRewardUnits: c.creatorRewardUnits, creatorBudgetUnits: c.creatorBudgetUnits, curatedReferrers: [...wallets],
     extraRewards: [], supporterRewards: [{ ...CANOPY_REFERRAL_GIFT }], ...(c.referrerGift ? { referrerGift: true } : {}),
+    ...(c.canopyReferrers ? { canopyReferrers: true } : {}),
     ...(c.ensNameGift !== undefined ? { ensNameGift: canopyEnsGiftConfig(c.ensNameGift) } : {}) };
 }
 
@@ -58,7 +60,13 @@ function ensGiftTerms(config) {
   return ` ENS name gift: each wallet that receives #79 from this offer may accept one year of its own .eth name (ENSIP-15 normalised, ${gift.minLength}+ characters, up to ${eth(gift.capUnits)} per name) or decline it; at most ${copies} ${copies === 1 ? 'name' : 'names'}, worst case ${eth(String(BigInt(gift.capUnits) * BigInt(copies)))} plus mainnet gas from the steward's separate wallet. After steward approval the steward wallet registers it on Ethereum mainnet through the official ENS ETHRegistrarController with the recipient's wallet as owner and address record; DecentCanopy never holds it. Premium or over-cap names are not covered, a name taken before registration must be chosen again, and renewal after one year is the owner's responsibility. Mainnet is used only for this gift; payouts stay on Base.`;
 }
 
+// canopyReferrers offers enrol each referrer when a new creator joins through their link; older offers keep their exact text.
+function referrerTerms(config) {
+  if (!config.canopyReferrers) return `${config.curatedReferrers.length ? 'Only the published curated referrers may refer.' : 'A registered participant may refer.'} Both parties must accept the published terms before claiming.`;
+  return `Any creator with a published Canopy profile${config.curatedReferrers.length ? ', and each published curated referrer,' : ''} may refer. Referrers need no sign-up: a referrer is enrolled automatically when a new creator joins through their link, and the new creator accepts these terms when joining.`;
+}
+
 export function supporterReferralSplitTerms(c) {
   const config = supporterReferralSplitConfig(c);
-  return `${config.maxAwards} approved referrals maximum. Join through your recorded referrer before Canopy onboarding. Publish a wallet-signed creator profile and first project, then register and mint your first approved project-bound Supporter series on Base within the offer window. Prior Busking participation or payment is not disqualifying. No self-referrals, repeated Canopy referrals or reused mints. ${config.curatedReferrers.length ? 'Only the published curated referrers may refer.' : 'A registered participant may refer.'} Both parties must accept the published terms before claiming. Per approval, dcanopy-referral pays ${eth(config.rewardUnits)} to the referrer and ${eth(config.creatorRewardUnits)} separately to the new creator. ${config.referrerGift ? `Each new creator receives one Base DecentCanopy Supporter #79 (${CANOPY_REFERRAL_GIFT.contract}), and each referrer receives one #79 per offer however many referrals they bring.` : `Only the new creator receives one Base DecentCanopy Supporter #79 (${CANOPY_REFERRAL_GIFT.contract}).`} ETH amounts are fixed; no other rewards or USD value are promised. Funds and inventory are earmarked, not escrowed. Steward review of identity, public evidence and disputes, then separate owner-authorized deliveries, are required. Wallets, attribution and receipts are public on IPFS and Base; do not submit private data.${ensGiftTerms(config)}`;
+  return `${config.maxAwards} approved referrals maximum. Join through your recorded referrer before Canopy onboarding. Publish a wallet-signed creator profile and first project, then register and mint your first approved project-bound Supporter series on Base within the offer window. Prior Busking participation or payment is not disqualifying. No self-referrals, repeated Canopy referrals or reused mints. ${referrerTerms(config)} Per approval, dcanopy-referral pays ${eth(config.rewardUnits)} to the referrer and ${eth(config.creatorRewardUnits)} separately to the new creator. ${config.referrerGift ? `Each new creator receives one Base DecentCanopy Supporter #79 (${CANOPY_REFERRAL_GIFT.contract}), and each referrer receives one #79 per offer however many referrals they bring.` : `Only the new creator receives one Base DecentCanopy Supporter #79 (${CANOPY_REFERRAL_GIFT.contract}).`} ETH amounts are fixed; no other rewards or USD value are promised. Funds and inventory are earmarked, not escrowed. Steward review of identity, public evidence and disputes, then separate owner-authorized deliveries, are required. Wallets, attribution and receipts are public on IPFS and Base; do not submit private data.${ensGiftTerms(config)}`;
 }

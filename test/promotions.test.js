@@ -2563,7 +2563,7 @@ const canopyGift = { chainId: 8453, contract: '0xe63ec9f8228720baac2fd528c0a6d06
 const splitInput = (patch = {}) => supporterReferralInput({ qualificationVersion: splitVersion, fund: 'dcanopy-referral', maxAwards: 1,
   rewardUnits: '3', budgetUnits: '3', creatorRewardUnits: '5', creatorBudgetUnits: '5', extraRewards: [], supporterRewards: [canopyGift], ...patch });
 async function splitFixture(initial, options = {}) {
-  const hooks = { newCreator: true, verified: true, stock: 10n, head: 100, eth: 500n, usdc: 500n };
+  const hooks = { newCreator: true, verified: true, stock: 10n, head: 100, eth: 500n, usdc: 500n, creators: new Set() };
   const readSupporterMint = Object.assign(async ({ wallet, mintTxHash, campaign, joinedAt }) => {
     if (!hooks.verified) throw new Error('Project approval unavailable');
     const projectId = `decent-project:${wallet}:first`, profileCid = 'baf' + 'a'.repeat(40);
@@ -2576,6 +2576,9 @@ async function splitFixture(initial, options = {}) {
   }, { verifyNewcomer: async ({ wallet }) => {
     if (!hooks.newCreator) throw new Error('Already a published Canopy creator');
     return { wallet, sourceRevision: 'a'.repeat(40), blockNumber: 80, blockHash: id('join block'), nextTokenId: '8', creatorProjectCount: '0' };
+  }, verifyCreator: async ({ wallet }) => {
+    if (!hooks.creators.has(wallet)) throw new Error('Your inviter is not on the Canopy yet');
+    return { sourceRevision: 'c'.repeat(40), profileCid: 'baf' + 'c'.repeat(40) };
   } });
   const f = await fixture({ application, readSupporterMint, readFunding: async (_, asset) => hooks[asset] ?? 0n,
     nftEscrow: null, readSupporterInventory: async () => ({ erc1155: true, balanceUnits: hooks.stock }), ...options }, initial);
@@ -2742,6 +2745,56 @@ test('a referrer gift adds one #79 for the referrer, reserved before publication
   const next = await g.create(splitInput({ referrerGift: true }));
   g.hooks.stock = 3n; await assert.rejects(g.publish(next), /cannot cover 4/);
   g.hooks.stock = 4n; await g.publish(next);
+});
+
+test('anyone on the Canopy refers a canopyReferrers offer without signing; opening a curated offer enrols its unsigned referrer', async () => {
+  const { supporterReferralSplitTerms } = await import('../js/canopy-referral-split.mjs');
+  const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
+  const f = await splitFixture(), lower = w => w.address.toLowerCase(), erin = Wallet.createRandom(), fay = Wallet.createRandom();
+  assert.equal((await f.view()).features.canopyReferrers, 'canopy-referrers-v1');
+  await assert.rejects(f.create(splitInput({ canopyReferrers: 'yes' })), /true or false/);
+  const curated = await f.create(splitInput({ curatedReferrers: [lower(dave)] }));
+  assert.match(curated.terms, / Only the published curated referrers may refer\. Both parties must accept the published terms before claiming\. /);
+  const c = await f.create(splitInput({ canopyReferrers: true }));
+  assert.equal(c.terms, supporterReferralSplitTerms(c));
+  assert.match(c.terms, / Any creator with a published Canopy profile may refer\. Referrers need no sign-up: /);
+  assert.doesNotMatch(c.terms, /Both parties must accept/);
+  await f.publish(c);
+  await assert.rejects(f.join(c, bob, alice.address), /not on the Canopy yet/);
+  f.hooks.creators.add(lower(alice));
+  await f.join(c, bob, alice.address); await f.join(c, carol, alice.address);
+  const rows = f.stored().members.filter(m => m.campaignId === c.id);
+  assert.deepEqual(rows.map(m => [m.wallet, m.referrer, m.enrollment]),
+    [[lower(alice), '', 'canopy-referrer'], [lower(bob), lower(alice), undefined], [lower(carol), lower(alice), undefined]]);
+  assert.equal(rows[0].joinedAt, rows[1].joinedAt);
+  assert.deepEqual(rows[0].canopyCreator, { sourceRevision: 'c'.repeat(40), profileCid: 'baf' + 'c'.repeat(40) });
+  f.setTime(epoch + 3000);
+  const claim = (await f.submit(c, alice, bob)).claims.at(-1);
+  assert.deepEqual([claim.wallet, claim.subjectWallet, claim.status], [lower(alice), lower(bob), 'submitted']);
+  assert.doesNotThrow(() => validatePromotionCheckpoint(f.stored()));
+  const forged = structuredClone(f.stored());
+  delete forged.members.find(m => m.enrollment === 'canopy-referrer').canopyCreator;
+  assert.throws(() => validatePromotionCheckpoint(forged), /Invalid promotions checkpoint/);
+
+  await f.publish(curated); await f.join(curated, erin, dave.address);
+  await assert.rejects(f.join(curated, fay, alice.address), /Only the published curated/);
+  const open = (patch, who) => f.exec({ action: 'expand-canopy-referral', campaignId: curated.id, addSlots: 0, ...patch }, who);
+  await assert.rejects(open({ canopyReferrers: false }), /cannot be undone/);
+  await assert.rejects(open({ canopyReferrers: true }, bob), /Only the configured admin/);
+  const endsAt = '2027-10-30T18:00:00.000Z', claimDeadline = '2027-11-13T18:00:00.000Z';
+  const opened = (await open({ canopyReferrers: true, endsAt, claimDeadline })).campaigns.find(p => p.id === curated.id);
+  assert.deepEqual([opened.canopyReferrers, opened.maxAwards, opened.version, opened.endsAt], [true, 1, 1, endsAt]);
+  assert.equal(opened.referralExpansions[0].originalTerms, curated.terms);
+  assert.equal(opened.terms, supporterReferralSplitTerms(opened));
+  assert.match(opened.terms, /published Canopy profile, and each published curated referrer, may refer/);
+  const backfilled = f.stored().members.find(m => m.campaignId === curated.id && m.wallet === lower(dave));
+  assert.deepEqual([backfilled.enrollment, backfilled.referrer, backfilled.canopyCreator], ['canopy-referrer', '', undefined]);
+  await assert.rejects(open({ canopyReferrers: true }), /Add capacity/);
+  await f.join(curated, fay, alice.address);
+  assert.doesNotThrow(() => validatePromotionCheckpoint(f.stored()));
+  const narrowed = structuredClone(f.stored());
+  delete narrowed.campaigns.find(p => p.id === curated.id).referralExpansions[0].after.canopyReferrers;
+  assert.throws(() => validatePromotionCheckpoint(narrowed), /Invalid promotions checkpoint/);
 });
 
 test('split checkpoints cannot detach, erase or redirect a creator entitlement or invent a first mint', async () => {

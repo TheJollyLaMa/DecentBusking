@@ -29,6 +29,7 @@ Keep the existing title, criteria, terms and explicitly zoned dates. The split f
 | `extraRewards`, `supporterRewards` | `[]` and exactly `[{chainId:8453,contract:"0xe63ec9f8228720baac2fd528c0a6d06b3dc5439b",tokenId:"79",quantity:1}]`. The invited creator earns the edition. |
 | `referrerGift` | Optional `true`: each referrer also earns one #79 **once per offer**, however many referrals they bring. Inventory is reserved at 2 × `maxAwards`. The terms text states it. |
 | `curatedReferrers` | Optional list of up to 50 distinct lowercase wallets. Empty: use registered referrers. Populated: only these candidates may refer; they can share the published invite **before** joining, but must accept the terms before either party submits the claim. |
+| `canopyReferrers` | Optional `true` (requires `features.canopyReferrers === "canopy-referrers-v1"`): anyone with one signed, published Canopy creator profile may refer, in addition to any curated referrers, and nobody accepts an offer to refer. The newcomer's signed join verifies the referrer against the public creator index (the pinner rule) and records them as a member with `enrollment:"canopy-referrer"` and `canopyCreator:{sourceRevision,profileCid}` (curated referrers need no proof). The terms text states it. |
 | `ensNameGift` | Optional `{capAsset:"eth",capUnits:"<wei>",minLength:5}` (cap ≤ 1 ETH per name, `minLength` 5–63). Each #79 recipient may choose or decline one year of its own `.eth` name; requires `features.canopyEnsGift`. See [DecentCanopy campaigns](#decentcanopy-campaigns) under ENS name gifts. |
 
 **Eligibility and evidence.** The invitee signs an attributed `join` before Canopy onboarding.
@@ -75,12 +76,15 @@ Archive requires every non-rejected claim, both payments and every owed edition 
 
 **Optional management:** independently require `features.canopyReferralExpansion ===
 "canopy-referral-expansion-v1"`. On a **published or paused** v1 or v2 referral, sign
-`{action:"expand-canopy-referral", revision, campaignId, addSlots, endsAt?, claimDeadline?}`.
+`{action:"expand-canopy-referral", revision, campaignId, addSlots, endsAt?, claimDeadline?, canopyReferrers?}`.
 `addSlots` is a nonnegative integer delta; dates may only extend, and a no-op is rejected.
 Budgets (including any v1 extra assets) grow at the existing rates. Status, enrollment,
 version, recipients, rates, gifts, curation, and earned or pending awards do not change.
 `referralExpansions[]` retains the prior terms text, before/after capacity and deadlines, reviewer
 and time. Use a successor for changed terms, not this action. A v1 expansion never adds creator ETH.
+`canopyReferrers:true` (v2 only, one-way) opens the offer to everyone on the Canopy as above:
+it regenerates the terms, records the flag in `before`/`after`, and enrols each earlier
+referee's unsigned curated referrer as a `canopy-referrer` member so they can claim.
 
 Reuse: adapted Busking `7aa7780` (`createPromotions`, its bonus/Supporter journals,
 `promotionWorkReference`, and `first-project.js` signed-index and canonical receipt verifiers).

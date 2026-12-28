@@ -123,7 +123,18 @@ export function createSupporterReferralVerifier({ provider, collectionAddress, m
       mintedAt: new Date(mintBlock.timestamp * 1000).toISOString(), collection: collectionAddress.toLowerCase(),
       minter: minterAddress.toLowerCase(), checkedBlock: block };
   }
-  if (splitReady) verifySupporterMint.verifyNewcomer = verifyNewcomer;
+  // A canopyReferrers offer enrols a referrer who has one signed, published Canopy creator profile (the pinner rule).
+  async function verifyCreator({ wallet }) {
+    const { sha, index } = await publicCanopyCreators(fetchImpl);
+    try {
+      const { entry } = signedPublicCreator(index, wallet);
+      return { sourceRevision: sha, profileCid: entry.cid };
+    } catch (error) {
+      if (/unavailable/.test(error.message)) throw error;
+      throw new Error('Your inviter is not on the Canopy yet: referring needs their published Canopy creator profile');
+    }
+  }
+  if (splitReady) Object.assign(verifySupporterMint, { verifyNewcomer, verifyCreator });
   verifySupporterMint.deployment = { chainId: 8453, collectionAddress: collectionAddress.toLowerCase(),
     minterAddress: minterAddress.toLowerCase() };
   return verifySupporterMint;
