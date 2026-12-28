@@ -532,7 +532,9 @@ export function validatePromotionCheckpoint(value) {
       if (m.attributionHistory.length || m.acceptedAt !== m.joinedAt ||
           Date.parse(m.joinedAt) < Date.parse(c.startsAt) || Date.parse(m.joinedAt) >= Date.parse(c.endsAt) ||
           (m.referrer ? !validNewcomerWitness(m.newcomer, m.wallet) || m.newcomer.referrer !== m.referrer ||
-            global && global !== m.referrer || c.curatedReferrers.length && !c.curatedReferrers.includes(m.referrer) ||
+            global && global !== m.referrer && m.newcomer.recordedInviter !== global ||
+            m.newcomer.recordedInviter !== undefined && (m.newcomer.recordedInviter !== global || global === m.referrer) ||
+            c.curatedReferrers.length && !c.curatedReferrers.includes(m.referrer) ||
             !c.curatedReferrers.includes(m.referrer) && Date.parse(members.get(`${c.id}:${m.referrer}`)?.joinedAt) > Date.parse(m.joinedAt)
             : m.newcomer !== undefined)) fail();
     }
@@ -2454,17 +2456,21 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           }
           const referrer = command.referrer ? recordKey(command.referrer) : '';
           const recordedInviter = next.inviters?.find(item => item.wallet === wallet);
-          if (referrer && recordedInviter && recordedInviter.referrer !== referrer) {
+          const split = isSplitReferral(campaign);
+          // The shared journal keeps a migrated inviter under their historical record wallet, while a
+          // split Canopy offer names wallets literally. Accept only that same profile's current wallet.
+          const sameInviter = recorded => recorded === referrer || split && external && !!referrer &&
+            identities.get(recorded).recordWallet === recorded && identities.get(recorded).currentWallet === referrer;
+          if (referrer && recordedInviter && !sameInviter(recordedInviter.referrer)) {
             throw new Error('Campaign referrer must match your recorded inviter; ask the steward to review a correction');
           }
           if (next.members.length >= 10000) throw new Error('Promotion participant capacity reached');
-          const split = isSplitReferral(campaign);
           if (referrer && split) {
             // Known aliases are negative evidence only; never translate Canopy
             // signing authority, membership, attribution or an earned payee.
             const aliases = identities.get(wallet).wallets;
             if (aliases.includes(referrer)) throw new Error('Referrer must be a different creator, not your own wallet or linked wallet');
-            if (next.inviters?.some(i => aliases.includes(i.wallet) && i.referrer !== referrer)) {
+            if (next.inviters?.some(i => aliases.includes(i.wallet) && !sameInviter(i.referrer))) {
               throw new Error('Campaign referrer must match your recorded inviter');
             }
           }
@@ -2486,7 +2492,9 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           let newcomer;
           if (split && referrer) {
             if (!readSupporterMint?.verifyNewcomer) throw new Error('Pre-onboarding creator verification unavailable');
-            newcomer = { ...await readSupporterMint.verifyNewcomer({ wallet }), referrer };
+            // Restores cannot see profile links, so keep the honoured historical inviter as evidence.
+            newcomer = { ...await readSupporterMint.verifyNewcomer({ wallet }), referrer,
+              ...(recordedInviter && recordedInviter.referrer !== referrer && { recordedInviter: recordedInviter.referrer }) };
           }
           const joinedAt = newcomer ? new Date(now()).toISOString() : at;
           next.members.push({ wallet, campaignId: campaign.id, referrer, joinedAt, ...(newcomer && { newcomer }),
