@@ -1102,6 +1102,26 @@ Keep the image in the deployed artifact when changing the build. After updating
 it, check the raw HTML and image response as a crawler; Discord and other services
 may cache earlier previews. ENS/IPFS snapshots need a separate site publication;
 metadata alone does not update an existing immutable snapshot.
+
+### Share a Town Square poster
+
+Crawlers never run the app and GitHub Pages ignores the query string, so a
+`?ispy=2026-11-28&poster=…` link always shows the site-wide card. To share a
+poster, use its share page instead. Each page carries a 1200 x 630 picture of
+the close-up you land on, then sends visitors on to it, extra parameters
+such as `?basket=86,87` included:
+
+| Poster | Share link |
+| --- | --- |
+| Keep the Signal Alive | `https://thejollylama.github.io/DecentBusking/hype/2026-11-28/psyche/` |
+| ’Tis the Season to Be Decent | `https://thejollylama.github.io/DecentBusking/hype/2026-11-28/supporters/` |
+| Squash Hall | `https://thejollylama.github.io/DecentBusking/hype/2026-11-28/issues/` |
+| A Decent New Year | `https://thejollylama.github.io/DecentBusking/hype/2026-11-28/new-year/` |
+
+When a poster changes, run `node scripts/link-previews.mjs render` (Chrome plus
+`discord-bot` dev dependencies) to re-render the pictures and rewrite the pages,
+and bump `PREVIEW_VERSION` so Discord fetches the new picture. After deploying,
+`node scripts/link-previews.mjs verify` checks the live pages as Discord’s crawler.
 # Watch-party billing and fund attribution
 
 The former Base escrow `0x0B8D553157cCe9cCc596f9433d72Eb09C23F092A` is immutable **legacy v1**:
