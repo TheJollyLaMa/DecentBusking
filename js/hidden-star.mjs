@@ -224,8 +224,9 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
     if (!iframe || !frame) return;
     iframe.width = frame.pageWidth;
     iframe.height = frame.pageHeight;
-    button.style.setProperty('--star-top', `${Math.round(frame.safeTop)}px`);
-    button.style.setProperty('--star-bottom', `${Math.round(frame.safeBottom)}px`);
+    // On the root so the exit button and the radio's sky screen behind the square share one band.
+    document.documentElement.style.setProperty('--star-top', `${Math.round(frame.safeTop)}px`);
+    document.documentElement.style.setProperty('--star-bottom', `${Math.round(frame.safeBottom)}px`);
     try {
       iframe.contentDocument?.documentElement.style.setProperty('--safe-top', `${frame.safeTop}px`);
       iframe.contentDocument?.documentElement.style.setProperty('--safe-bottom', `${frame.safeBottom}px`);

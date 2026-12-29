@@ -159,8 +159,21 @@ body.hidden-star-visiting #camera-tools,
 body.hidden-star-visiting #timeline-nav,
 body.hidden-star-visiting #nav-drawer,
 body.hidden-star-visiting #rabbit-tour-launch,
-body.hidden-star-visiting #dbusker-companion {
+body.hidden-star-visiting #dbusker-companion,
+body.hidden-star-visiting #radio-ad-links {
   visibility: hidden;
+}
+/* In a star the radio picture (songs, DMTv, DVert ads) is a distant sky screen:
+   above the space canvas (earlier in the body, same z-index) and behind the square. */
+body.hidden-star-visiting #radio-video-stage,
+body.hidden-star-visiting #radio-ad-transition {
+  z-index: 0;
+  inset: var(--star-top, 0px) 0 var(--star-bottom, 0px);
+}
+body.hidden-star-visiting #radio-video-player,
+body.hidden-star-visiting #radio-ad-transition video {
+  max-width: none;
+  object-position: 50% 0;
 }
 
 .hidden-star-exit {

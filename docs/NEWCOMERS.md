@@ -116,6 +116,10 @@ The DMTv on the curb loops the Agency’s two newest DVerts. It starts silent; t
 the screen for sound and the radio waits until you mute it or leave. Links can
 fill the basket too: add `&basket=72,77`.
 
+While you’re in the star, radio videos (songs, DMTv bookings and DVert ads)
+play on a big sky screen far behind the street. The buildings and posters always
+stay in front. Leave the star to bring the video and its ad links forward again.
+
 [Open the referral tutorial](https://thejollylama.github.io/DecentBusking/?tutorial=referrals).
 Invitation links also show **🐇 Referral steps / confirm inviter**, before you connect a wallet,
 and **Who brought you here?** offers the same guide. Campaign panels have a
