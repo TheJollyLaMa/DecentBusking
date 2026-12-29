@@ -828,6 +828,7 @@ test('pinning campaigns can add fixed USDC and Ommm extras with per-asset fundin
   await f.exec({ action: 'prepare-gift', campaignId: c.id, giftId: `ommm-${claim.id}`, wallet: alice.address });
   await assert.rejects(f.exec({ action: 'review', claimId: claim.id, decision: 'rejected', reason: 'Too late' }), /extra bonus payment/);
 });
+const escrowInfo = async () => ({ depositor: owner.address, tokenKind: 1, claimDeadline: Date.parse('2027-01-01T00:00:00Z') / 1000 });
 test('First Project reserves ETH/Ommm extras and queues its configured Supporter basket only after review', async () => {
   const { OMMM_V1_BASE } = await import('../js/promotions.mjs');
   let stock = 12n;
@@ -835,7 +836,8 @@ test('First Project reserves ETH/Ommm extras and queues its configured Supporter
   const balances = { usdc: 60000000n, eth: 12000000000000000n, ommm: 60000000000000000000n };
   const f = await fixture({ application: 'decentcanopy', ommmAddress: OMMM_V1_BASE,
     readFirstProject: async args => verifiedProject(args),
-    readSupporterInventory: async () => ({ erc1155: true, balanceUnits: stock }),
+    readEscrowHeld: async () => stock, readEscrowInfo: escrowInfo,
+    readSupporterInventory: async () => ({ erc1155: true, balanceUnits: 0n }),
     readFunding: async (_, asset) => { fundedAssets.push(asset); return balances[asset]; } });
   const c = await f.create({ ...firstProjectInput(),
     extraRewards: [{ asset: 'eth', rewardUnits: '1000000000000000' },
@@ -853,7 +855,7 @@ test('First Project reserves ETH/Ommm extras and queues its configured Supporter
   assert.ok(fundedAssets.includes('ommm'), JSON.stringify(fundedAssets));
   balances.ommm++;
   stock = 11n;
-  await assert.rejects(f.publish(c), /inventory cannot cover 12/);
+  await assert.rejects(f.publish(c), /Escrow 12 copies/);
   stock = 12n;
   await f.publish(c); await f.join(c);
   const claim = await f.claim(c);
@@ -2464,6 +2466,35 @@ test('ENS name gifts require recipient choice, admin price approval, and verifie
   assert.ok(history.receipts.some(receipt => receipt.kind === 'ens'));
 });
 
+test('Canopy activation and resume require every lot even with abundant wallet stock', async () => {
+  const info = await escrowInfo(), lots = new Map();
+  const f = await fixture({ application: 'decentcanopy', canopyPinners: true, readPinnerProgress: () => ({}),
+    readSupporterInventory: async () => ({ erc1155: true, balanceUnits: 100n }),
+    readEscrowHeld: async ({ campaignId, reward }) => lots.get(`${campaignId}:${reward.tokenId}`) || 0n,
+    readEscrowInfo: async () => info });
+  const data = input({ template: 'pinner', qualificationVersion: f.shared.PINNER_CAMPAIGN_VERSION,
+    asset: 'eth', maxAwards: 2, qualifyingDays: 1, supporterRewards: ['73','79'].map(tokenId => ({ ...canopyGift, tokenId })),
+    ...f.shared.pinnerEthAmounts('30000000000000', 2) });
+  f.setBalance(10n ** 15n);
+  const c = await f.create(data);
+  assert.match(c.terms, /locked in Base escrow/);
+  lots.set(`${c.id}:73`, 10n);
+  await assert.rejects(f.publish(c), /Escrow 2 copies.*#79/);
+  await assert.rejects(f.exec({ action: 'save', campaignId: c.id, campaign: { ...data, supporterRewards: [] } }), /locked gifts/);
+  lots.set(`${c.id}:79`, 2n);
+  for (const change of [{ depositor: alice.address }, { tokenKind: 2 }, { claimDeadline: 1 }]) {
+    Object.assign(info, await escrowInfo(), change);
+    await assert.rejects(f.publish(c), /Escrow 2 copies/);
+  }
+  assert.equal(f.stored().campaigns[0].status, 'draft');
+  Object.assign(info, await escrowInfo());
+  await f.publish(c);
+  await f.exec({ action: 'status', status: 'paused', campaignId: c.id });
+  lots.set(`${c.id}:73`, 1n);
+  await assert.rejects(f.publish(c), /Escrow 2 copies.*#73/);
+  assert.equal(f.stored().campaigns[0].status, 'paused');
+});
+
 test('Canopy pinning campaigns draw from dcanopy-pinners, read Canopy node progress and carry Canopy work references', async () => {
   const { newYorkDayPeriod } = await import('../js/payroll-week.mjs');
   const day = { ...newYorkDayPeriod('2026-10-31'), successfulChecks: 20, failedChecks: 0, qualified: true };
@@ -2563,7 +2594,7 @@ const canopyGift = { chainId: 8453, contract: '0xe63ec9f8228720baac2fd528c0a6d06
 const splitInput = (patch = {}) => supporterReferralInput({ qualificationVersion: splitVersion, fund: 'dcanopy-referral', maxAwards: 1,
   rewardUnits: '3', budgetUnits: '3', creatorRewardUnits: '5', creatorBudgetUnits: '5', extraRewards: [], supporterRewards: [canopyGift], ...patch });
 async function splitFixture(initial, options = {}) {
-  const hooks = { newCreator: true, verified: true, stock: 10n, head: 100, eth: 500n, usdc: 500n, creators: new Set() };
+  const hooks = { newCreator: true, verified: true, stock: 10n, lots: new Map(), head: 100, eth: 500n, usdc: 500n, creators: new Set() };
   const readSupporterMint = Object.assign(async ({ wallet, mintTxHash, campaign, joinedAt }) => {
     if (!hooks.verified) throw new Error('Project approval unavailable');
     const projectId = `decent-project:${wallet}:first`, profileCid = 'baf' + 'a'.repeat(40);
@@ -2581,7 +2612,8 @@ async function splitFixture(initial, options = {}) {
     return { sourceRevision: 'c'.repeat(40), profileCid: 'baf' + 'c'.repeat(40) };
   } });
   const f = await fixture({ application, readSupporterMint, readFunding: async (_, asset) => hooks[asset] ?? 0n,
-    nftEscrow: null, readSupporterInventory: async () => ({ erc1155: true, balanceUnits: hooks.stock }), ...options }, initial);
+    readEscrowHeld: async ({ campaignId }) => hooks.lots.get(campaignId) ?? 10n, readEscrowInfo: escrowInfo,
+    readSupporterInventory: async () => ({ erc1155: true, balanceUnits: hooks.stock }), ...options }, initial);
   f.cfg.provider.getBlockNumber = async () => hooks.head;
   return Object.assign(f, { hooks,
     submit: (c, who = bob, subject = bob, hash = txHash) =>
@@ -2614,22 +2646,24 @@ test('split referral publication and expansions cover both ETH budgets and unenc
   const c = await f.create(splitInput({ maxAwards: 2, budgetUnits: '6', creatorBudgetUnits: '10' }));
   assert.equal(c.terms, supporterReferralSplitTerms(c)); assert.deepEqual(c.extraRewards, []);
   hooks.eth = 22n; await assert.rejects(f.publish(c), /other campaign commitments/);
-  hooks.eth = 23n; hooks.stock = 2n; await assert.rejects(f.publish(c), /3 promised.*#79/);
-  hooks.stock = 3n; await f.publish(c); await f.join(c, alice);
+  hooks.eth = 23n; hooks.lots.set(c.id, 1n); await assert.rejects(f.publish(c), /Escrow 2 copies.*#79/);
+  hooks.lots.set(c.id, 2n); hooks.lots.set(old.id, 0n); hooks.stock = 0n;
+  await assert.rejects(f.publish(c), /1 promised.*#79/);
+  hooks.stock = 1n; await f.publish(c); await f.join(c, alice);
   const expand = (campaign, patch, who) => f.exec({ action: 'expand-canopy-referral', campaignId: campaign.id, addSlots: 1, ...patch }, who);
   for (const patch of [{ addSlots: -1 }, { addSlots: 0 }, { addSlots: 1.5 }, { addSlots: 10000 },
     { creatorRewardUnits: '6' }, { curatedReferrers: [] }, { endsAt: old.startsAt }]) await assert.rejects(expand(c, patch));
   await assert.rejects(expand(c, {}, bob), /Only the configured admin/);
   await assert.rejects(expand(c, {}), /other campaign commitments/);
-  hooks.eth = 31n; await assert.rejects(expand(c, {}), /4 promised.*#79/);
-  hooks.stock = 4n;
+  hooks.eth = 31n; await assert.rejects(expand(c, {}), /Escrow 3 copies.*#79/);
+  hooks.lots.set(c.id, 3n);
   const expanded = (await expand(c, {})).campaigns.find(p => p.id === c.id);
   assert.deepEqual([expanded.version, expanded.maxAwards, expanded.budgetUnits, expanded.creatorBudgetUnits], [1, 3, '9', '15']);
   assert.equal(expanded.referralExpansions[0].originalTerms, c.terms);
   assert.equal(expanded.terms, supporterReferralSplitTerms(expanded));
   hooks.eth = 38n; hooks.stock = 5n; hooks.usdc = 7n;
   await assert.rejects(expand(old, {}), /extra USDC/);
-  hooks.usdc = 8n;
+  hooks.usdc = 8n; hooks.lots.set(old.id, 2n);
   const deadline = '2026-12-01T12:00:00.000Z';
   const legacy = (await expand(old, { claimDeadline: deadline })).campaigns.find(p => p.id === old.id);
   assert.equal(legacy.extraRewards[0].budgetUnits, '8'); assert.equal(legacy.rewardUnits, '7');
@@ -2676,7 +2710,7 @@ test('a paid, attributed Busking musician can be new to split Canopy, not v1; cu
   const claim = (await f.submit(c)).claims.at(-1);
   f.hooks.verified = false; await assert.rejects(f.approve(claim), /unavailable/); f.hooks.verified = true;
   f.hooks.eth = 6n; await assert.rejects(f.approve(claim), /cannot cover/);
-  f.hooks.eth = 9n; f.hooks.stock = 0n; await assert.rejects(f.approve(claim), /promised Base/);
+  f.hooks.eth = 9n; f.hooks.stock = 0n; f.hooks.lots.set(c.id, 0n); await assert.rejects(f.approve(claim), /promised Base/);
   f.hooks.stock = 2n; const state = await f.approve(claim);
   assert.deepEqual(state.claims[0], initial.claims[0]);
   assert.equal(state.claims.at(-1).status, 'approved');
@@ -2741,16 +2775,18 @@ test('a referrer gift adds one #79 for the referrer, reserved before publication
   assert.throws(() => validatePromotionCheckpoint(bad));
   await g.exec({ action: 'prepare-supporter', campaignId: c.id, wallet: referrer, tokenKey: g.shared.supporterRewardKey(canopyGift) });
   assert.equal(g.stored().campaigns[0].supporterToken.deliveries.find(d => d.wallet === referrer).status, 'transfer-pending');
-  // Two undelivered copies stay promised here, so another gifted offer needs four in the wallet.
+  // The first offer's surplus cannot fund the two recipients on a different offer.
   const next = await g.create(splitInput({ referrerGift: true }));
-  g.hooks.stock = 3n; await assert.rejects(g.publish(next), /cannot cover 4/);
-  g.hooks.stock = 4n; await g.publish(next);
+  g.hooks.lots.set(next.id, 1n); await assert.rejects(g.publish(next), /Escrow 2 copies/);
+  g.hooks.lots.set(next.id, 2n); g.hooks.stock = 0n; await g.publish(next);
 });
 
 test('anyone on the Canopy refers a canopyReferrers offer without signing; opening a curated offer enrols its unsigned referrer', async () => {
   const { supporterReferralSplitTerms } = await import('../js/canopy-referral-split.mjs');
   const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
-  const f = await splitFixture(), lower = w => w.address.toLowerCase(), erin = Wallet.createRandom(), fay = Wallet.createRandom();
+  const lot = await escrowInfo();
+  const f = await splitFixture(undefined, { readEscrowInfo: async () => lot });
+  const lower = w => w.address.toLowerCase(), erin = Wallet.createRandom(), fay = Wallet.createRandom();
   assert.equal((await f.view()).features.canopyReferrers, 'canopy-referrers-v1');
   await assert.rejects(f.create(splitInput({ canopyReferrers: 'yes' })), /true or false/);
   const curated = await f.create(splitInput({ curatedReferrers: [lower(dave)] }));
@@ -2789,6 +2825,8 @@ test('anyone on the Canopy refers a canopyReferrers offer without signing; openi
   await assert.rejects(open({ canopyReferrers: false }), /cannot be undone/);
   await assert.rejects(open({ canopyReferrers: true }, bob), /Only the configured admin/);
   const endsAt = '2027-10-30T18:00:00.000Z', claimDeadline = '2027-11-13T18:00:00.000Z';
+  await assert.rejects(open({ canopyReferrers: true, endsAt, claimDeadline }), /through the claim deadline/);
+  lot.claimDeadline = Date.parse(claimDeadline) / 1000;
   const opened = (await open({ canopyReferrers: true, endsAt, claimDeadline })).campaigns.find(p => p.id === curated.id);
   assert.deepEqual([opened.canopyReferrers, opened.maxAwards, opened.version, opened.endsAt], [true, 1, 1, endsAt]);
   assert.equal(opened.referralExpansions[0].originalTerms, curated.terms);
@@ -2917,6 +2955,25 @@ test('three split deliveries require independent preparations, exact receipts an
   assert.equal((await createPromotions(f.cfg).publicState()).campaigns[0].status, 'archived');
 });
 
+test('split referral escrow delivery proves the campaign, work reference and exact Released event', async () => {
+  const { NFT_ESCROW, NFT_ESCROW_ABI, nftEscrowLabel, supporterWorkLabel } = await import('../js/nft-escrow.mjs');
+  const { f, c, nft, receipt } = await earnedSplit();
+  await f.exec({ action: 'prepare-supporter', ...nft });
+  const iface = new Interface(NFT_ESCROW_ABI), from = NFT_ESCROW.address, hash = id('split release');
+  const args = [id(nftEscrowLabel('campaign', c.id)), canopyGift.contract, 79, nft.wallet, 1, id(supporterWorkLabel(c.id, nft.wallet, nft.tokenKey))];
+  f.setTransaction({ hash, from: owner.address, to: from, value: 0n, data: iface.encodeFunctionData('release', args) });
+  const logs = [{ address: canopyGift.contract, ...new Interface(f.shared.SUPPORTER_REWARD_ABI)
+    .encodeEventLog('TransferSingle', [from, from, nft.wallet, 79, 1]) }];
+  const reconcile = () => f.exec({ action: 'reconcile-supporter', ...nft, txHash: hash });
+  receipt(hash, from, logs);
+  await assert.rejects(reconcile(), /exactly 1 Supporter/);
+  receipt(hash, from, [...logs, { address: from, ...iface.encodeEventLog('Released', args) }]);
+  await reconcile();
+  assert.equal(f.stored().campaigns[0].supporterToken.deliveries[0].status, 'delivered');
+  f.hooks.lots.set(c.id, 1n);
+  await f.exec({ action: 'expand-canopy-referral', campaignId: c.id, addSlots: 1 });
+});
+
 test('creator-first split payment frees only its own ETH; expansion retains pending primary and earned gift', async () => {
   const { f, c, primary, gift, nft, award, creatorRef, payment } = await earnedSplit();
   await f.exec({ action: 'prepare-gift', ...gift });
@@ -2927,8 +2984,8 @@ test('creator-first split payment frees only its own ETH; expansion retains pend
   await f.exec({ action: 'prepare-payment', ...primary }); await f.exec({ action: 'prepare-supporter', ...nft });
   const before = f.stored(), expand = () => f.exec({ action: 'expand-canopy-referral', campaignId: c.id, addSlots: 1 });
   f.hooks.eth = 10n; await assert.rejects(expand(), /cannot cover/); // primary 3 unpaid + new slot 8
-  f.hooks.eth = 11n; f.hooks.stock = 1n; await assert.rejects(expand(), /2 promised/);
-  f.hooks.stock = 2n; await expand();
+  f.hooks.eth = 11n; f.hooks.lots.set(c.id, 1n); await assert.rejects(expand(), /Escrow 2 copies/);
+  f.hooks.lots.set(c.id, 2n); await expand();
   const after = f.stored();
   for (const k of ['bonusAwards', 'supporterToken', 'curatedReferrers']) assert.deepEqual(after.campaigns[0][k], before.campaigns[0][k]);
   assert.deepEqual(after.claims, before.claims); assert.deepEqual(after.members, before.members);

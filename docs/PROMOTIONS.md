@@ -56,9 +56,15 @@ closed. If proof is unavailable, do not promise an award or retry by substitutin
 
 **Reservations and settlement.** Publication, expansion and v2 approval check both ETH
 budgets together against the fund's other earmarks, subtracting only separately proven
-payments. Check free admin #79 inventory for *all* undelivered slots across non-escrow-only
-campaigns, including earned, undelivered gifts on archived older campaigns. Do not count a sale
-listing or an unverified escrow as free inventory. This is earmarking, not custody.
+payments. For **all Canopy campaigns with NFT gifts**, deploy the worker advertising
+`features.canopyGiftEscrow === "before-publish-v1"` before enabling client deposits.
+Save a draft first. Publication, resume and referral expansion require each ERC-1155 in
+that campaign's Base RewardNftEscrow lot, deposited by the admin through the proposed
+claim deadline. Reserve the award cap (twice the cap for a split with referrer gifts)
+less confirmed deliveries of that token. A surplus never covers a different campaign.
+Only uncovered older commitments, including earned, undelivered archived gifts, count
+against free wallet inventory. Cash remains earmarked, not escrowed. A rejected final
+signature leaves confirmed deposits locked; retry the same ID, or reclaim after expiry.
 
 | Obligation | Existing journal and exact work reference |
 |---|---|
