@@ -73,18 +73,38 @@ The poster title opens a large-print edition with the exact terms and both links
 The pinning rabbit visits DCal and **My node**; its final button leaves My node
 open for you. Neither guide connects a wallet, claims an invitation or enrolls a node.
 
-### Shop the holiday Supporter poster
+### Visit Squash Hall and shop both Supporter posters
 
 Next door to the concert poster, [’Tis the Season to Be Decent](https://thejollylama.github.io/DecentBusking/?ispy=2026-11-28&poster=supporters)
 hangs all fifteen Agency Supporter tokens (#70–84) on Bob the elephant alongside
 [withinthevacuum’s W8W Mandala Algorithm](https://thejollylama.github.io/DecentCanopy/?canopy=creators&view=1&entity=decent-project%3A0x405bb3cdf23833bb27bad6629b7cd4f01688235f%3Ac3ca1e7b-28e0-4a72-be70-10e04a5354ec&focus=1&details=1)
-(#85) and **Into Decent Canopy** (#250), a DVert featuring “Wonderful”. Tap an
-ornament to drop it in the basket, tap it again to take it out, and press **Pay**.
-Prices and stock are read from Base when the poster opens and again before paying.
+(#85) and **Into Decent Canopy** (#250), a DVert featuring “Wonderful”.
 
-W8W uses the artist’s own listing, not a resale. The DVert’s proceeds go to
-TheJollyLaMa and withinthevacuum equally. You can gift any of the editions.
-Of these 17, only W8W is currently eligible for resale on DecentMarket.
+Walk right to [Squash Hall](https://thejollylama.github.io/DecentBusking/?ispy=2026-11-28&poster=issues).
+Tap the ladybug marquee to zoom in. Each lit window opens one of the 18 issues
+completed since the November 28 archive, through December 29, 2026. Six came
+from the old scaffolding; their checkmarked bricks still lead to them and your
+I Spy progress carries over.
+
+Next door, [A Decent New Year](https://thejollylama.github.io/DecentBusking/?ispy=2026-11-28&poster=new-year)
+features Joseph Goats’ **Impact Concerts** (#86), bertux’s **Good Name Service**
+(#87) and withinthevacuum’s **W8W Mandala** (#85). The **Regen Good Roots**
+logo visits Gustavito’s project on DecentCanopy; it isn’t a sale. The lower row
+holds DecentCanopy (#79), DecentBusking (#75), DVert (#73), DReach (#83 and #84)
+and **Into Decent Canopy** (#250).
+
+The creator editions and the collaboration show their original token covers,
+uncropped, on the posters and in the basket. The Agency’s own ornaments use
+project emblems. If a cover can’t load, you’ll see “No preview” and the basket
+will show the edition number instead of another image. If the token’s metadata
+link changes on Base, the poster stops selling it under the old cover.
+
+Tap a token on either poster to add it to the same basket. Tap again to remove
+it, or adjust the quantity and press **Pay**. Prices and stock are read from
+Base when you arrive and again before paying. Dimmed tokens aren’t available.
+The three creator editions use their verified original sellers, not resales.
+The DVert collaboration splits proceeds equally between TheJollyLaMa and
+withinthevacuum. You can keep or gift any of the editions.
 
 MetaMask can confirm a mixed basket together. Each batch takes up to ten calls:
 one exact USDC approval per sale contract plus one purchase per different token.

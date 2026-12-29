@@ -6,10 +6,10 @@
 export const HIDDEN_STARS = Object.freeze([
   Object.freeze({
     id: '2026-11-28',
-    title: 'I Spy · Decent Town Square · week of Nov 21–28, 2026',
-    src: './hype/2026-11-28/scene.html?embed=1&v=20261224-supporter-poster',
+    title: 'I Spy · Decent Town Square · Squash Hall and the New Year sale',
+    src: './hype/2026-11-28/scene.html?embed=1&v=20261229-new-year',
     // Close-ups a link can arrive at; the first is what a plain ?ispy= link has always opened.
-    posters: Object.freeze(['psyche', 'supporters']),
+    posters: Object.freeze(['psyche', 'supporters', 'issues', 'new-year']),
     position: Object.freeze([-70, 46, 105]),
     look: Object.freeze([0, 0, -20]),
     // Where the cluster should appear in the artwork, in artwork coordinates
@@ -266,7 +266,7 @@ export function createHiddenStar({ THREE, scene, camera, controls, renderer, sta
         iframe.contentWindow?.addEventListener('keydown', event => { if (event.key === 'Escape') flyOut(); });
         // The shopping close-up fills the top of the screen, so the way back moves to its curb.
         iframe.contentDocument?.addEventListener('dbusk:square-closeup', event => {
-          button.classList.toggle('is-low', event.detail.view === 'supporters');
+          button.classList.toggle('is-low', ['supporters', 'new-year', 'issues'].includes(event.detail.view));
           document.dispatchEvent(new CustomEvent('dbusk:star-closeup', { detail: event.detail }));
         });
         // Stay in the listening session on an ordinary click. The anchors also

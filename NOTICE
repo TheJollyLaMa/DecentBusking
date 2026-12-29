@@ -59,11 +59,20 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-hype/2026-12-supporters/ is original A Decent Agency artwork (CC BY 4.0): an
-AI-assisted painting made from the Agency's own cartoons and concert posters,
-with project art from its ENS records and the DMTv television. The W8W ornament
-is an original ENS mandala for withinthevacuum's W8W Mandala Algorithm; the
-Into Decent Canopy ornament uses the Agency's studio forest art. Its two adverts
-are smaller copies of minted DVerts #251 and #250; "Wonderful" is by
+The Holiday and New Year paintings and animation masks in hype/2026-12-supporters/
+are original AI-assisted A Decent Agency artwork (CC BY 4.0), with the Agency's
+own project ornaments and the DMTv television. Its two adverts are smaller
+copies of minted DVerts #251 and #250; "Wonderful" is by
 withinthevacuum. lettering.woff2 is a renamed subset of Chicle, copyright
 Sudtipos, under the SIL Open Font License 1.1 (lettering-OFL.txt).
+
+The posters and basket reference the original IPFS covers of W8W Mandala
+Algorithm #85 (withinthevacuum), Impact Concerts #86 (Joseph Goats), Good
+Name Service #87 (bertux) and Into Decent Canopy #250 (TheJollyLaMa and
+withinthevacuum). Regen Good Roots uses Gustavito's published Canopy project
+artwork. Creators retain their rights; their work is not part of the Agency's
+CC BY grant.
+
+The Supporter basket adapts the primary listing checks from DecentCanopy's
+scripts/vendor/market/supporter-listings.mjs (30dbf10b), Apache-2.0.
+Project: https://github.com/TheJollyLaMa/DecentCanopy

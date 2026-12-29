@@ -1,5 +1,17 @@
-// Holiday editions on Base, with project art rather than NFT thumbnails.
+// Primary offers from Canopy's signed public project records. No holder resales.
+export const CREATOR_OFFERS = Object.freeze({
+  85: { by: 'withinthevacuum', wallet: '0x405bb3cdf23833bb27bad6629b7cd4f01688235f', project: 'c3ca1e7b-28e0-4a72-be70-10e04a5354ec', listingId: 0 },
+  86: { by: 'Joseph Goats', wallet: '0xe4fa0660aa101c000afd65fec97aa7ec7a544533', project: '2a3501b7-4f19-4b34-8442-73dfd1e952ee', listingId: 3 },
+  87: { by: 'bertux', wallet: '0x476e2651bf97de8a26e4a05a9c8e00a6efa1390c', project: 'aebefcea-6bfd-41b1-8d8e-6c0a033f0c23', listingId: 4 },
+});
+
+export const canopyEntity = ({ wallet, project }) => `decent-project:${wallet.toLowerCase()}:${project}`;
+export const canopyProjectUrl = offer => 'https://thejollylama.github.io/DecentCanopy/?' +
+  new URLSearchParams({ canopy: 'creators', view: '1', entity: canopyEntity(offer), focus: '1', details: '1' });
+
 const token = (id, name, art, blurb, opens = '') => Object.freeze({ id, name, art, blurb, opens });
+// Pair the Base edition URI with its metadata.image, not a project avatar.
+const cover = (id, name, coverRatio, metadataUri, art, blurb) => Object.freeze({ id, name, coverRatio, metadataUri, art, blurb });
 
 export const SUPPORTER_TOKENS = Object.freeze([
   token(70, 'DecentHead', 'head', 'The web3 head every Decent dapp wears'),
@@ -15,11 +27,28 @@ export const SUPPORTER_TOKENS = Object.freeze([
   token(80, 'DecentVoyager', 'voyager', 'Fly the Galactic Gauntlet'),
   token(81, 'DHearse', 'dhearse', 'A private rehearsal room for musicians'),
   token(82, 'DMTv', 'dmtv', 'Music videos from DBusk radio, on any page'),
-  token(83, 'OutReach #83', 'outreach-83', 'A small bridge from creators to people', 'A key to the OutReach studio'),
-  token(84, 'OutReach #84', 'outreach-84', 'Bring good ideas into reach', 'A key to OutReach campaigns'),
-  token(85, 'W8W Mandala', 'w8w', 'withinthevacuum’s W8W Mandala Algorithm turns words, drawings and photos into patterns.'),
-  token(250, 'Into Decent Canopy', 'into-canopy', 'TheJollyLaMa × withinthevacuum · “Wonderful” · The collaborators split each sale equally.'),
+  token(83, 'DReach #83', 'outreach-83', 'Decent OutReach · A small bridge from creators to people', 'A key to the OutReach studio'),
+  token(84, 'DReach #84', 'outreach-84', 'Decent OutReach · Bring good ideas into reach', 'A key to OutReach campaigns'),
+  cover(85, 'W8W Mandala', 1,
+    'ipfs://bafkreigayqgjgyccxwc4w4sbcupxazeqdofp7375y2uef5n7rtdtrgtnye',
+    'ipfs://bafkreidnftk6k43uhi6cjlmjukgpqdswpuqpoj633g6ax4d6cmukp57lxq',
+    'withinthevacuum’s W8W Mandala Algorithm turns words, drawings and photos into patterns.'),
+  cover(86, 'Impact Concerts', 848 / 1200,
+    'ipfs://bafkreifgwnfuob5eewm2hskosjetbky56qdsuoyhskckmuabdhub7k5mna',
+    'ipfs://bafkreiaxa5gm2enlcs2tczxwid6onhbxdhx23ow27ldvd2oaap4374cunu',
+    'Joseph Goats brings musicians and communities together for concerts and crowdfunding.'),
+  cover(87, 'Good Name Service', 4 / 3,
+    'ipfs://bafkreieij5zjs3f4khg7kxqyoj5jvicd4uce2vqnrnh4m5ozxn7epp3pqe',
+    'ipfs://bafkreidgq2ven4k6lg7rcfgff5inprjhdbijbbr75gphnsev7i47bt36x4',
+    'bertux’s independent naming project gives people a .good name.'),
+  cover(250, 'Into Decent Canopy', 16 / 9,
+    'ipfs://bafkreihttjt2xnhiiwddjkwvfa5ufyik5nxfyhrta3mgh64byb2tjcock4',
+    'ipfs://bafkreibffrrdxnayiabej6e4jibymr2wddyvzlyev5lp3ulwhlyrusw5ji',
+    'TheJollyLaMa × withinthevacuum · “Wonderful” · The collaborators split each sale equally.'),
 ]);
 
 export const editionLabel = entry => entry.id === 250 ? 'DVert collaboration' : 'Supporter token';
-export const supporterArtUrl = entry => new URL(`../img/supporters/art/${entry.art}.webp`, import.meta.url).href;
+export const ART_GATEWAYS = ['https://ipfs.filebase.io/ipfs/', 'https://gateway.pinata.cloud/ipfs/', 'https://ipfs.io/ipfs/'];
+export const supporterArtUrl = entry => entry.art.startsWith('ipfs://')
+  ? entry.art.replace('ipfs://', ART_GATEWAYS[0])
+  : new URL(`../img/supporters/art/${entry.art}.webp`, import.meta.url).href;

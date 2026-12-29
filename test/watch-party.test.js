@@ -62,13 +62,13 @@ test('watch party follows the radio: coming up, lead-in, shared video with the r
   assert.deepEqual(h.holds, [true, false]);
 });
 
-test('shopping the town square poster folds the party to its title bar without stopping it', () => {
+for (const poster of ['supporters', 'new-year']) test(`shopping ${poster} folds the party to its title bar without stopping it`, () => {
   const h = harness();
   h.emit({ serverTime: h.clock.now, activeShow: { type: 'watch_party', watchParty: { ...video, phase: 'video', videoStartedAt: h.clock.now } } });
   const playing = h.frame();
   h.closeup('psyche');
   assert.equal(h.card.classList.set.has('is-collapsed'), false);
-  h.closeup('supporters');
+  h.closeup(poster);
   assert.equal(h.card.classList.set.has('is-collapsed'), true);
   assert.equal(h.frame(), playing);
   assert.deepEqual(h.holds, [true]);
