@@ -155,10 +155,13 @@ const PINNING_STEPS = [
   {
     title: 'Find the offer in DCal',
     prop: '🗓️', propName: 'calendar',
-    body: 'Find Primordial Pins in December 2026 on DCal. Its first three qualifying finishers can each earn 0.012 ETH and a DecentCalendar Supporter #77 after review. Campaign bonuses are separate from regular weekly USDC pinning rewards.',
-    target: '#radio-schedule-dialog [data-event-id="promotion:8ba2a584-c375-4a43-be7c-ab7a68d099a2"]',
+    body: 'Here is DCal. When a pinning campaign is open, the bunny points at it. Select it to check its dates, required qualifying days, winners, exact rewards and claim deadline. Campaign bonuses are separate from regular weekly USDC pinning rewards.',
+    target: [
+      '#radio-schedule-dialog .dbcal-event[data-event-id^="promotion:"][data-template~="pinner"]',
+      '#radio-schedule-dialog .dbcal-event[data-template~="pinner"]',
+    ].join(' || '),
     fallback: '#dbusk-public-calendar',
-    missing: ' Use the calendar arrows if the offer is outside the visible dates.',
+    missing: ' No pinning campaign is showing in this view yet. Use Today or the arrows to find one.',
     surface: 'dcal',
   },
   {

@@ -1,6 +1,6 @@
 # Earn by pinning: keep the music, share the rewards
 
-[📡 Open My node](https://thejollylama.github.io/DecentBusking/?pinning=mine) · [Wiki home](Home.md) · [Technical design](../docs/PINNER-NETWORK.md)
+[📡 Open My node](https://thejollylama.github.io/DecentBusking/?pinning=mine) · [📌 Pinner's guide (all programs)](https://github.com/TheJollyLaMa/DecentCanopy/blob/main/wiki/Pinners-Guide.md) · [Wiki home](Home.md) · [Technical design](../docs/PINNER-NETWORK.md)
 
 DecentBusking publishes a list of music to keep on IPFS, a network where a
 content ID identifies an exact file or folder. **Each new pinner gives the songs
@@ -27,7 +27,7 @@ flowchart LR
 | --- | --- |
 | **What you keep** | Songs, albums and the public playlist record. **My node → Pin the music** shows the current number of content IDs (CIDs), not a download size. Leave room for new releases. |
 | **What you need** | An awake computer running reachable IPFS Desktop or Kubo, disk space for the catalogue and growth, internet, and a Base wallet linked to Discord in **Profile**. The browser and wallet can close after setup; the node must keep running. |
-| **What you earn** | A share of the weekly `dbusk-pinners` fund. It receives 8% of every song payment and a quarter of each radio fee. Each week, 100% of the fund's unreserved closing balance is split between qualified pinners, weighted by passed checks. |
+| **What you earn** | A share of the weekly `dbusk-pinners` fund. It receives 8% of every song payment and an equal fifth of each DMTv radio fee after the creator's share. Each week, 100% of the fund's unreserved closing balance is split between qualified pinners, weighted by passed checks. |
 | **Who can join** | Musicians and listeners. One Discord member = one wallet = one node. An admin approves every node. |
 | **What it costs** | No fees and no gas. Joining is a free signature. You supply electricity, disk space and bandwidth. |
 
@@ -53,13 +53,12 @@ do not count; the days need not be consecutive. Each campaign shows a **join-by*
 approved and pinning by then, or the campaign may end before you can count
 enough days. Joining later can still qualify you for weekly USDC.
 
-**December 2026 example — [Primordial Pins](https://thejollylama.github.io/DecentBusking/?promotion=8ba2a584-c375-4a43-be7c-ab7a68d099a2).**
-The offer runs **Dec 6 noon to Dec 21 noon, New York time**. Be approved and
-pinning by the **end of Dec 10**: Dec 11–20 are the last ten full days. The
-first **three** to finish ten qualifying days can each earn **0.012 ETH + one
-DecentCalendar Supporter #77**, after review, once per Discord-linked identity.
-Finishing a day is not a payout. Qualifying claims file automatically for
-review; the claim deadline is **Dec 28 at noon New York time**.
+**Worked example.** An offer that runs from the 6th at noon to the 21st at
+noon, New York time, and needs ten qualifying days: be approved and pinning by
+the **end of the 10th**, because the 11th–20th are its last ten full days.
+Its card also shows how many finishers can win, the reward per winner and the
+claim deadline. Finishing a day is not a payout. Qualifying claims file
+automatically for review, once per Discord-linked identity.
 
 These optional promotional ETH payments (and NFT gifts only when explicitly
 offered) are **in addition to**, not a replacement for, ordinary weekly USDC
@@ -73,6 +72,8 @@ admin review/signing are still required.
 | **1. Your everyday computer** | Most people. IPFS Desktop on Mac, Windows or Linux. | Yes |
 | **2. An always-on box** | An old laptop, mini PC, Raspberry Pi 4/5 with an SSD, or a home server. The best uptime. | Yes |
 | **3. Help without rewards** | Pin a copy to your own Pinata account from the IPFS button. It's a welcome backup, but we can't independently check that it's yours. | No |
+
+🌳 The same node can also hold the Canopy: creator records, Supporter DNFTs and project sites. Canopy creators can join its program too; see the [Pinner's guide](https://github.com/TheJollyLaMa/DecentCanopy/blob/main/wiki/Pinners-Guide.md).
 
 ## Path 1: step by step
 

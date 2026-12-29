@@ -97,7 +97,7 @@ test('the DBusker landing link avoids the tour, and the in-tour shortcut leaves 
 
 test('a linked pinning tour visits the offer and My node; only finishing hands off to the real node panel', () => {
   for (const finish of [false, true]) {
-    const { context, storage, timerQueue, targets, dispatched, clicks } = createTutorialContext();
+    const { context, storage, timerQueue, targets, intervals, dispatched, clicks } = createTutorialContext();
     storage.setItem('decentbusking:tutorial:completed:v1', '1');
     context.window.location = { search: '?tutorial=pinning' };
     const nodeDialog = targets['#community-pin-dialog'];
@@ -112,6 +112,12 @@ test('a linked pinning tour visits the offer and My node; only finishing hands o
     assert.match(vm.runInContext('_titleEl.textContent', context), /another home/);
     vm.runInContext('nextTutorialStep()', context);
     assert.equal(targets['#radio-schedule-dialog'].open, true);
+    if (finish) {
+      const offer = makeNode('button');
+      targets['#radio-schedule-dialog .dbcal-event[data-event-id^="promotion:"][data-template~="pinner"]'] = offer;
+      intervals.find(Boolean)();
+      assert.equal(vm.runInContext('_currentTarget', context), offer);
+    }
     vm.runInContext('nextTutorialStep()', context);
     assert.equal(targets['#radio-schedule-dialog'].open, false);
     assert.equal(vm.runInContext('_overlay.parentNode', context), nodeDialog);
