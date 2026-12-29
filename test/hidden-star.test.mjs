@@ -48,3 +48,56 @@ test('a link can land on a sale or Squash Hall; older links keep opening the con
   assert.equal(hiddenStarPoster('?ispy=2026-11-28&poster=nope'), 'psyche');
   assert.equal(hiddenStarPoster('?poster=supporters'), null);
 });
+
+test('inside the star the radio picture is a sky screen behind the square, never over it', async t => {
+  const { readFile, access } = await import('node:fs/promises');
+  const { createRequire } = await import('node:module');
+  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || (process.platform === 'darwin'
+    ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome');
+  if (!await access(executablePath).then(() => true, () => false)) return t.skip('A Chromium executable is needed for this browser test');
+  const { chromium } = createRequire(import.meta.url)('../discord-bot/node_modules/playwright-core');
+  const css = await readFile(new URL('../css/styles.css', import.meta.url), 'utf8');
+  const browser = await chromium.launch({ executablePath, headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  await page.setContent(`<style>${css}</style>
+    <section id="radio-video-stage"><video id="radio-video-player"></video></section>
+    <div id="radio-ad-transition"><video></video></div>
+    <nav id="radio-ad-links" class="ad-playback-links"><a href="#">D</a></nav>`, { waitUntil: 'domcontentloaded' });
+  const look = () => page.evaluate(() => {
+    const box = id => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+    return {
+      // Hit testing follows paint order once every layer accepts the pointer.
+      order: document.elementsFromPoint(800, 300).map(el => el.id)
+        .filter(id => ['square', 'radio-video-stage', 'radio-ad-transition', 'space-canvas'].includes(id)),
+      stage: box('radio-video-stage'), snow: box('radio-ad-transition'),
+      picture: document.getElementById('radio-video-player').getBoundingClientRect().width,
+      chips: getComputedStyle(document.getElementById('radio-ad-links')).visibility,
+    };
+  });
+  await page.evaluate(() => {
+    // Same order as the site: the space canvas is prepended and the star layer follows it.
+    const canvas = Object.assign(document.createElement('canvas'), { id: 'space-canvas' });
+    canvas.style.cssText = 'width:100vw;height:100vh'; // as the WebGL renderer sizes it
+    const layer = Object.assign(document.createElement('div'), { className: 'hidden-star-layer' });
+    layer.innerHTML = '<div id="square" style="position:absolute;inset:0"></div>';
+    document.body.prepend(canvas, layer);
+    for (const el of [layer, document.getElementById('radio-video-stage'), document.getElementById('radio-ad-transition')]) el.style.pointerEvents = 'auto';
+  });
+
+  assert.deepEqual((await look()).order, ['radio-ad-transition', 'radio-video-stage', 'square', 'space-canvas'], 'out in space the video plays in front');
+
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--star-top', '120px');
+    document.documentElement.style.setProperty('--star-bottom', '100px');
+    document.body.classList.add('hidden-star-visiting');
+  });
+  const inside = await look();
+  assert.deepEqual(inside.order, ['square', 'radio-ad-transition', 'radio-video-stage', 'space-canvas'], 'the square covers the video, which covers space');
+  assert.deepEqual([inside.stage, inside.snow], [[0, 120, 1600, 800], [0, 120, 1600, 800]], 'the screen fills the sky band between header and player');
+  assert.equal(inside.picture, 1600, 'the picture is not capped at its front-of-screen width');
+  assert.equal(inside.chips, 'hidden', 'advert chips cannot be clicked behind the square, so they wait outside');
+
+  await page.evaluate(() => document.body.classList.remove('hidden-star-visiting'));
+  assert.deepEqual((await look()).order[0], 'radio-ad-transition', 'leaving the star brings the video forward again');
+});
