@@ -275,7 +275,7 @@ export function mountWatchParty({ hold = setWatchPartyHold, now = () => Date.now
   const onState = event => update(event.detail);
   document.addEventListener('dbusk-radio-state', onState);
   // Someone who came to shop from the town square's poster sees the poster; the party plays on from its title bar.
-  const onCloseup = event => { if (event.detail.view === 'supporters') { setCollapsed(true); place(); } };
+  const onCloseup = event => { if (['supporters', 'new-year'].includes(event.detail.view)) { setCollapsed(true); place(); } };
   document.addEventListener('dbusk:star-closeup', onCloseup);
   if (initialState) update(initialState);
   return {

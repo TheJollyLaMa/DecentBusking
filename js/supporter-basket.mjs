@@ -3,7 +3,7 @@
 // Each sale takes one exact USDC approval per contract plus one purchase per
 // token. Wallets that can batch (EIP-5792, MetaMask on Base) confirm all of it once, all or nothing;
 // other wallets are walked through it one confirmation at a time. Prices and stock are always read live.
-import { SUPPORTER_TOKENS } from './supporter-tokens.mjs';
+import { CREATOR_OFFERS, SUPPORTER_TOKENS, canopyEntity } from './supporter-tokens.mjs?v=20261229-new-year';
 import { BASE_CHAIN_HEX, BASE_CHAIN_ID, ensureBaseNetwork, getBaseReadProvider } from './base-chain.mjs';
 import { announcePaymentCelebration } from './payment-celebration.mjs';
 import { POOLED_SALE } from './ad-sale.mjs';
@@ -21,21 +21,36 @@ const ESCROW_ABI = [
 ];
 const TOKEN_ABI = [
   'function balanceOf(address,uint256) view returns(uint256)',
+  'function uri(uint256) view returns(string)',
 ];
 const CREATOR_ABI = [
   'function getListing(uint256) view returns(tuple(address seller,address creator,address collection,uint256 tokenId,address payToken,uint256 unitPrice,uint256 quantity,uint16 feeBps,uint16 royaltyBps,bool active))',
   'function allowedCollection(address) view returns(bool)',
   'function allowedPayToken(address) view returns(bool)',
+  'function useProductCreator(address) view returns(bool)',
+  'function feesConfigured() view returns(bool)',
+  'function creatorSaleFeeBps() view returns(uint16)',
+  'function feeRecipient() view returns(address)',
+  'function creatorSource(address) view returns(address)',
+  'function custodied(address,uint256) view returns(uint256)',
+  'function quote(uint256,uint256) view returns(uint256 total,uint256 sellerProceeds,address royaltyReceiver,uint256 royaltyAmount,uint256 platformFee)',
   'function paused() view returns(bool)',
   'function purchaseWithToken(uint256,uint256,uint256)',
   'event Purchased(uint256 indexed listingId,address indexed buyer,address indexed seller,uint256 amount,address paymentToken,uint256 totalPaid)',
 ];
+const MINTER = '0x3E62Ef3E204799fFD658B37b32Ff8A359c0AF4aD';
+const MINTER_ABI = [
+  'function collection() view returns(address)',
+  'function productCreator(uint256) view returns(address)',
+  'function productProject(uint256) view returns(bytes32)',
+  'function hasRole(bytes32,address) view returns(bool)',
+  'function isCreatorProjectApproved(address,bytes32) view returns(bool)',
+];
 const POOL_ABI = [...POOLED_SALE_ABI, 'function paused() view returns(bool)',
   'event Purchased(uint256 indexed listingId,address indexed buyer,uint256 amount,uint256 totalPaid)'];
-// Pin the artist's primary listing (not someone's resale) and the original collaboration split.
-const ARTIST = '0x405Bb3Cdf23833bb27BAD6629b7cd4f01688235f';
 const FEATURED = new Map([
-  [85, { address: '0x77a4D39E1926dB9870De6172aB8079c2CfA68946', abi: CREATOR_ABI, listingId: 0, read: 'getListing', buy: 'purchaseWithToken' }],
+  ...Object.entries(CREATOR_OFFERS).map(([id, offer]) => [Number(id), { ...offer,
+    address: '0x77a4D39E1926dB9870De6172aB8079c2CfA68946', abi: CREATOR_ABI, read: 'getListing', buy: 'purchaseWithToken' }]),
   [250, { address: POOLED_SALE.sale, abi: POOL_ABI, listingId: 0, read: 'getSale', buy: 'buy',
     collection: '0x64D5aDc50E5513975EfF7e9ba366B7eE58586fa3', split: '0x56dc806791bD8b2970b6942115fBEdC444e81FC2' }],
 ]);
@@ -76,7 +91,7 @@ function purchaseMatch(log, line, from, terms, abi) {
   if (event?.name !== 'Purchased') return false;
   const { listingId, buyer, seller, amount, paymentToken, totalPaid } = event.args;
   return Number(listingId) === line.listingId && same(buyer, from) && amount === BigInt(line.quantity) &&
-    (!seller || same(seller, ARTIST)) && (!paymentToken || same(paymentToken, terms.paymentToken)) &&
+    (!CREATOR_OFFERS[line.id] || same(seller, CREATOR_OFFERS[line.id].wallet)) && (!paymentToken || same(paymentToken, terms.paymentToken)) &&
     totalPaid === BigInt(line.unitPrice) * amount;
 }
 
@@ -85,10 +100,27 @@ export function dollars(units) {
   return `$${cents / 100n}${cents % 100n ? `.${String(cents % 100n).padStart(2, '0')}` : ''}`;
 }
 
+// Canopy's primary-sale checks, read once for the shared creator market in the same Multicall3 snapshot.
+function creatorMarketCheck(read, terms, minter, zeroAddress) {
+  const paused = read('paused');
+  const enabled = [read('allowedCollection', [terms.contract]), read('allowedPayToken', [terms.paymentToken]),
+    read('useProductCreator', [terms.contract]), read('feesConfigured')];
+  const source = read('creatorSource', [terms.contract]);
+  const collection = read('collection', [], MINTER, minter);
+  const fee = read('creatorSaleFeeBps');
+  const recipient = read('feeRecipient');
+  return results => {
+    const to = recipient(results);
+    return paused(results) === false && enabled.every(check => check(results)) && same(source(results), MINTER) &&
+      same(collection(results), terms.contract) && fee(results) === 1000n && to && !same(to, zeroAddress);
+  };
+}
+
 /** Live price, stock and listing number per token id. Tokens with nothing on sale are left out. */
 export async function readSupporterShelf({ ethers, provider, terms, tokens = SUPPORTER_TOKENS }) {
   const escrow = new ethers.Interface(ESCROW_ABI);
   const nft = new ethers.Interface(TOKEN_ABI);
+  const minter = new ethers.Interface(MINTER_ABI);
   const agency = tokens.filter(entry => !FEATURED.has(entry.id));
   const count = Number(await new ethers.Contract(terms.escrowAddress, ESCROW_ABI, provider).nextListingId());
   const calls = [
@@ -97,7 +129,8 @@ export async function readSupporterShelf({ ethers, provider, terms, tokens = SUP
     { target: terms.escrowAddress, allowFailure: true, callData: escrow.encodeFunctionData('paused') },
   ];
   const pausedIndex = calls.length - 1;
-  const featured = tokens.filter(entry => FEATURED.has(entry.id)).map(({ id }) => {
+  let marketReady;
+  const featured = tokens.filter(entry => FEATURED.has(entry.id)).map(({ id, metadataUri }) => {
     const sale = FEATURED.get(id);
     const abi = new ethers.Interface(sale.abi);
     const collection = sale.collection || terms.contract;
@@ -108,16 +141,34 @@ export async function readSupporterShelf({ ethers, provider, terms, tokens = SUP
     };
     const listing = read(sale.read, [sale.listingId]);
     const stock = read('balanceOf', [sale.address, id], collection, nft);
-    const paused = read('paused');
-    const allowed = sale.split ? [] : [read('allowedCollection', [collection]), read('allowedPayToken', [terms.paymentToken])];
+    const uri = read('uri', [id], collection, nft);
+    let verified;
+    if (sale.split) {
+      const paused = read('paused');
+      verified = (results, row) => paused(results) === false && row.open && same(row.proceeds, sale.split);
+    } else {
+      marketReady ??= creatorMarketCheck(read, terms, minter, ethers.ZeroAddress);
+      const project = ethers.id(canopyEntity(sale));
+      const issuer = read('productCreator', [id], MINTER, minter);
+      const key = read('productProject', [id], MINTER, minter);
+      const role = read('hasRole', [ethers.id('CREATOR_ROLE'), sale.wallet], MINTER, minter);
+      const approved = read('isCreatorProjectApproved', [sale.wallet, project], MINTER, minter);
+      const reserved = read('custodied', [collection, id]);
+      const quote = read('quote', [sale.listingId, 1]);
+      verified = (results, row, held) => {
+        const custody = reserved(results);
+        return marketReady(results) && row.active && same(row.seller, sale.wallet) && same(row.creator, sale.wallet) &&
+          same(issuer(results), sale.wallet) && key(results) === project && role(results) && approved(results) &&
+          quote(results) === row.unitPrice && custody >= row.quantity && held >= custody;
+      };
+    }
     return (results, shelf) => {
       const row = listing(results);
-      if (!row || paused(results) !== false || allowed.some(check => !check(results)) ||
-          !same(row.collection, collection) || row.tokenId !== BigInt(id) || !same(row.payToken, terms.paymentToken) || row.unitPrice <= 0n) return;
-      if (sale.split ? !row.open || !same(row.proceeds, sale.split)
-        : !row.active || !same(row.seller, ARTIST) || !same(row.creator, ARTIST)) return;
+      const held = stock(results);
+      if (!row || !same(row.collection, collection) || row.tokenId !== BigInt(id) || uri(results) !== metadataUri || !same(row.payToken, terms.paymentToken) ||
+          row.unitPrice <= 0n || !verified(results, row, held)) return;
       const available = row.remaining ?? row.quantity;
-      if (available > 0n && stock(results) >= available) {
+      if (available > 0n && held >= available) {
         shelf.set(id, { listingId: sale.listingId, unitPrice: row.unitPrice, price: dollars(row.unitPrice), available: Number(available) });
       }
     };

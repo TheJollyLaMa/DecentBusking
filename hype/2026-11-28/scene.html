@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Decent Town Square · somewhere north of South America · Nov 21–28, 2026</title>
-<meta property="og:title" content="Decent Town Square: the week of Nov 21–28">
-<meta property="og:description" content="63 merges, 6 bugs squashed and 14 new ideas hidden around DecentBusking’s town square. Can you find them all?">
+<title>Decent Town Square · somewhere north of South America</title>
+<meta property="og:title" content="Decent Town Square · A Decent New Year">
+<meta property="og:description" content="Find the issues squashed in Squash Hall and collect a creator’s Supporter token at the New Year sale.">
 <script>if(new URLSearchParams(location.search).get('embed')==='1')document.documentElement.classList.add('embed')</script>
 <style>
 :root{--ink:#f3ecd8;--dim:#9a937f;--gold:#e8b74a}
@@ -24,8 +24,16 @@ svg a:focus{outline:none}
 .walk:is(:hover,:focus-visible){border-color:var(--gold);background:#1b1f38}
 #walk-left{left:10px}#walk-right{right:10px}
 .walk[hidden]{display:none}
-#hud #poster-toggle{min-height:36px;color:#ffe4a6}
-@media(pointer:coarse){#hud #poster-toggle{min-height:44px}}
+#hud :is(#poster-toggle,#year-toggle){min-height:36px;color:#ffe4a6}
+#hud #year-toggle{border-color:#70eac1;color:#91ffdd}
+#hud button:is(:hover,:focus-visible){border-color:currentColor;background:#352547}
+@media(pointer:coarse){#hud :is(#poster-toggle,#year-toggle){min-height:44px}}
+@media(max-width:480px){#hud{max-width:calc(100vw - 28px);text-align:right;padding:6px}#hunt{display:block;margin-bottom:4px}}
+#b-fixes .hit{filter:drop-shadow(0 0 4px #ffbc5940)}
+#b-fixes .found .window{fill:#89efbc}
+#b-fixes a:is(:hover,:focus-visible) .window{fill:#fff8cb;stroke:white}
+#hall-zoom{cursor:zoom-in}
+#hall-zoom:is(:hover,:focus-visible) .sign{stroke:#fff6b1;stroke-width:5}
 .tw{animation:tw 3s ease-in-out infinite}@keyframes tw{50%{opacity:.25}}
 .blink{animation:tw 1.4s steps(2) infinite}
 .sway{animation:sway 5s ease-in-out infinite;transform-box:fill-box;transform-origin:top center}@keyframes sway{50%{transform:rotate(3deg)}}
@@ -55,13 +63,13 @@ html.embed #tilt{width:min(100vw,calc(var(--band) * 1.88))}
 /* The close-up uses the entire available viewport, including on portrait phones. */
 body:not(.static) #tilt{width:100%;height:100%;min-height:0;aspect-ratio:auto}
 body.poster-closeup #hud{top:auto;bottom:calc(var(--safe-bottom,0px) + 4px);right:6px;padding:2px}
-body.poster-closeup #hunt{display:none}
+body.poster-closeup :is(#hunt,#year-toggle){display:none}
 body.poster-closeup #poster-toggle{margin:0}
 html.embed body::before{content:"";position:fixed;left:0;right:0;bottom:0;top:calc(var(--safe-top,0px) + (var(--band) - var(--art-h)) / 2 + var(--art-h) * .6);background:linear-gradient(#2a2433,#14111b)}
 body.static #hud,body.static #tip,body.static .walk{display:none}body.static #tilt{filter:none;width:1880px}body.static svg{border-radius:0}
 </style></head><body>
 <div id="stage"><div id="tilt"><svg id="scene" viewBox="0 0 1880 1000" role="group" aria-labelledby="t d" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<title id="t">Decent Town Square, somewhere north of South America</title><desc id="d">An illustrated night town square where each issue and pull request from DecentBusking’s week of Nov 21–28, 2026 is a hidden object linked to GitHub. Psyche’s concert poster opens two White Rabbit guides: bring a musician or pin the music. Next door, a holiday poster sells the Agency’s Supporter tokens beside a television playing its newest adverts.</desc>
+<title id="t">Decent Town Square, somewhere north of South America</title><desc id="d">Hunt for DecentBusking issues and pull requests linked to GitHub. Walk right past Psyche’s concert poster and the Holiday sale to Squash Hall, then shop the New Year poster for creator and Agency editions.</desc>
 <defs>
 <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#090b1f"/><stop offset=".55" stop-color="#1c1840"/><stop offset="1" stop-color="#3d2348"/></linearGradient>
 <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2433"/><stop offset="1" stop-color="#14111b"/></linearGradient>
@@ -79,14 +87,14 @@ body.static #hud,body.static #tip,body.static .walk{display:none}body.static #ti
 </defs>
 
 <g id="L-sky" data-depth="6">
-<rect width="3900" height="1000" fill="url(#sky)"/>
+<rect width="5600" height="1000" fill="url(#sky)"/>
 <g id="stars" fill="#fff"></g>
 <circle cx="1440" cy="110" r="100" fill="url(#moonglow)"/>
 </g>
 
 <g id="L-far" data-depth="12">
-<path d="M0 600 L0 470 L60 470 L60 430 L120 430 L120 480 L210 480 L210 440 L260 400 L310 440 L310 470 L420 470 L420 420 L470 420 L470 470 L1960 470 L1960 440 L2030 440 L2030 480 L2140 480 L2140 430 L2190 390 L2240 430 L2240 470 L2420 470 L2420 410 L2500 410 L2500 460 L2640 460 L2640 430 L2760 430 L2760 480 L2930 480 L2930 446 L3010 446 L3010 470 L3180 470 L3180 436 L3230 400 L3280 436 L3280 474 L3460 474 L3460 440 L3560 440 L3560 480 L3900 480 L3900 600Z" fill="#14122a" opacity=".85"/>
-<path d="M600 470 L600 410 L700 410 L700 380 L760 380 L760 430 L880 430 L880 400 L1000 400 L1000 450 L1180 450 L1180 420 L1260 420 L1260 460 L2060 460 L2060 420 L2120 420 L2120 470 L2560 470 L2560 440 L2680 440 L2680 470 L3080 470 L3080 424 L3150 424 L3150 468 L3380 468 L3380 446 L3430 446 L3430 470 L3900 470 L3900 600 L600 600Z" fill="#191634" opacity=".9"/>
+<path d="M0 600 L0 470 L60 470 L60 430 L120 430 L120 480 L210 480 L210 440 L260 400 L310 440 L310 470 L420 470 L420 420 L470 420 L470 470 L1960 470 L1960 440 L2030 440 L2030 480 L2140 480 L2140 430 L2190 390 L2240 430 L2240 470 L2420 470 L2420 410 L2500 410 L2500 460 L2640 460 L2640 430 L2760 430 L2760 480 L2930 480 L2930 446 L3010 446 L3010 470 L3180 470 L3180 436 L3230 400 L3280 436 L3280 474 L3460 474 L3460 440 L3560 440 L3560 480 L5600 480 L5600 600Z" fill="#14122a" opacity=".85"/>
+<path d="M600 470 L600 410 L700 410 L700 380 L760 380 L760 430 L880 430 L880 400 L1000 400 L1000 450 L1180 450 L1180 420 L1260 420 L1260 460 L2060 460 L2060 420 L2120 420 L2120 470 L2560 470 L2560 440 L2680 440 L2680 470 L3080 470 L3080 424 L3150 424 L3150 468 L3380 468 L3380 446 L3430 446 L3430 470 L5600 470 L5600 600 L600 600Z" fill="#191634" opacity=".9"/>
 <g id="crit-sky" class="critters" aria-hidden="true"></g>
 </g>
 
@@ -162,20 +170,53 @@ body.static #hud,body.static #tip,body.static .walk{display:none}body.static #ti
 </g>
 <!-- Holiday billboard: ../2026-12-supporters/corner.mjs hangs the living poster in this frame -->
 <g id="b-supporters" transform="translate(1916 152)">
+<g id="billboard">
 <rect x="40" y="440" width="16" height="30" fill="#46334b"/><rect x="604" y="440" width="16" height="30" fill="#46334b"/>
 <rect x="-11" y="-11" width="682" height="462" rx="12" fill="#392340" stroke="#ffca78" stroke-width="4"/>
 <g id="marquee"></g>
 </g>
 </g>
+<!-- Squash Hall: the windows are the completed issues. -->
+<g id="b-fixes" transform="translate(2640 88)">
+<a href="#b-fixes" id="hall-zoom" aria-label="Zoom in on Squash Hall and its completed issues">
+  <title>Squash Hall · zoom in to explore the windows</title>
+  <path d="M0 512V60H18V31H44V12H112V-9H142V-30H218V-9H248V12H316V31H342V60H360V512Z" fill="#154757" stroke="#0b253c" stroke-width="6"/>
+  <path d="M9 510V72H29V39H54V20H122V-1H238V20H306V39H331V72H351V510M18 510V72M342 510V72" fill="none" stroke="#e79d53" stroke-width="4"/>
+  <path d="M30 44H330V490H30Z" fill="#102437"/>
+  <g stroke="#6edcc4" fill="none" stroke-width="3" filter="url(#glow)">
+    <path d="M49 32H113L146 8M311 32H247L214 8M65 22H108L133 4M295 22H252L227 4"/>
+    <circle cx="180" cy="2" r="33"/>
+  </g>
+  <g transform="translate(180 2)" fill="#15112f" stroke="#ffc054" stroke-linecap="round" stroke-width="3">
+    <path d="M-15-6L-23-13M15-6L23-13M-15 4H-25M15 4H25M-14 14L-21 21M14 14L21 21M-5-15L-11-24M5-15L11-24"/>
+    <circle cy="-11" r="10"/><ellipse cy="5" rx="17" ry="18" fill="#ff6465"/><path d="M0-12V22"/>
+    <g stroke="none"><circle cx="-8" cy="-1" r="4"/><circle cx="8" cy="-1" r="4"/><circle cx="-7" cy="11" r="3"/><circle cx="7" cy="11" r="3"/></g>
+  </g>
+  <path class="sign" d="M-9 45H369L350 102H10Z" fill="#922f54" stroke="#ffc56f" stroke-width="3"/>
+  <text x="180" y="81" font-size="32" letter-spacing="4" font-weight="900" text-anchor="middle" fill="#fff4c1">SQUASH HALL</text>
+  <text id="hall-count" x="180" y="122" font-size="14" letter-spacing="2" font-weight="800" text-anchor="middle" fill="#8af7d5"></text>
+  <path d="M18 457H342V473H18Z" fill="#b44757" stroke="#efbe67" stroke-width="3"/>
+  <text x="180" y="469" font-size="11" letter-spacing="2" font-weight="800" text-anchor="middle" fill="#fff4c1">NOV 29 – DEC 29 · 2026</text>
+  <path d="M40 474H320V512H40Z" fill="#44253a"/>
+  <path d="M55 480H115V506H55ZM245 480H305V506H245ZM145 480H215V512H145Z" fill="#ffac61" stroke="#edce83" stroke-width="3"/>
+  <path d="M85 480V506M275 480V506M180 480V512" stroke="#432b3f" stroke-width="5"/>
+</a>
+<g id="hall-windows"></g>
+</g>
+<g id="b-new-year" transform="translate(3040 152)"><use href="#billboard"/></g>
+</g>
 
 <g id="L-plaza" data-depth="34">
-<path d="M0 600 H3900 V1000 H0Z" fill="url(#ground)"/><path d="M0 600 H3900 V1000 H0Z" fill="url(#cobble)"/>
+<path d="M0 600 H5600 V1000 H0Z" fill="url(#ground)"/><path d="M0 600 H5600 V1000 H0Z" fill="url(#cobble)"/>
 <g stroke="#ffffff0a" stroke-width="2"><line x1="800" y1="600" x2="-200" y2="1000"/><line x1="800" y1="600" x2="300" y2="1000"/><line x1="800" y1="600" x2="800" y2="1000"/><line x1="800" y1="600" x2="1300" y2="1000"/><line x1="800" y1="600" x2="1800" y2="1000"/></g>
 <!-- sidewalk at the new end of the street; the DMTv stands on its curb. The scenery runs on past where you can walk, for wide screens. -->
-<g id="b-curb"><path d="M1886 604 H3900 V622 H1898 q-12 0 -12 -10z" fill="#4d4559"/><path d="M1888 612 q0 10 10 10 H3900 V636 H1900 q-12 0 -12 -12z" fill="#2c2637"/><path d="M1898 622.5 H3900" stroke="#ffffff2e" stroke-width="1.5"/>
+<g id="b-curb"><path d="M1886 604 H5600 V622 H1898 q-12 0 -12 -10z" fill="#4d4559"/><path d="M1888 612 q0 10 10 10 H5600 V636 H1900 q-12 0 -12 -12z" fill="#2c2637"/><path d="M1898 622.5 H5600" stroke="#ffffff2e" stroke-width="1.5"/>
 <path d="M1980 604v18M2080 604v18M2180 604v18M2280 604v18M2380 604v18M2480 604v18M2580 604v18M2680 604v18M2780 604v18M2880 604v18M2980 604v18M3080 604v18M3180 604v18M3280 604v18M3380 604v18M3480 604v18" stroke="#0003" stroke-width="2"/>
-<circle cx="2868" cy="392" r="96" fill="url(#lamp)"/><rect x="2864" y="392" width="8" height="226" fill="#1b1622"/><path d="M2852 378 h32 l-6 22 h-20z" fill="#ffd98a" filter="url(#glow)"/>
-<ellipse cx="2716" cy="619" rx="112" ry="9" fill="#0007"/>
+<circle cx="2612" cy="392" r="96" fill="url(#lamp)"/><rect x="2608" y="392" width="8" height="226" fill="#1b1622"/><path d="M2596 378 h32 l-6 22 h-20z" fill="#ffd98a" filter="url(#glow)"/>
+<ellipse cx="2448" cy="845" rx="112" ry="9" fill="#0007"/>
+<path d="M2768 600H2872L2888 620H2752Z" fill="#a28683"/><path d="M2764 607H2876M2758 614H2882" stroke="#56445a" stroke-width="3"/>
+<path d="M2786 601H2854L2942 912H2698Z" fill="url(#cone)" opacity=".3"/>
+<g class="critters" aria-hidden="true"><text x="3230" y="716" font-size="48" class="sway">🦚</text><text x="3290" y="720" font-size="34" class="bob">🎷</text><text x="3350" y="714" font-size="38" class="bob" style="animation-delay:1s">🐇</text></g>
 <g class="critters" aria-hidden="true"><text x="2612" y="690" font-size="44" text-anchor="middle">🐘</text><text x="2672" y="680" font-size="26" text-anchor="middle" class="bob">🐿️</text><text x="2768" y="684" font-size="26" text-anchor="middle" class="bob" style="animation-delay:1.2s">🐿️</text></g></g>
 <g id="crit-back" class="critters" aria-hidden="true"></g>
 <!-- lamps -->
@@ -223,7 +264,7 @@ body.static #hud,body.static #tip,body.static .walk{display:none}body.static #ti
 <g id="checklist"></g>
 </g>
 </svg></div></div>
-<div id="hud"><span id="hunt">Found <b id="fc">0</b> / <span id="ft">0</span><button id="reset" type="button">reset</button></span><button id="poster-toggle" type="button" aria-controls="scene">🎄 Supporter poster</button></div>
+<div id="hud"><span id="hunt">Found <b id="fc">0</b> / <span id="ft">0</span><button id="reset" type="button">reset</button></span><button id="poster-toggle" type="button" aria-controls="scene">🎄 Holiday sale</button><button id="year-toggle" type="button" aria-controls="scene">🎆 New Year sale</button></div>
 <button class="walk" id="walk-left" type="button" aria-label="Walk left along the street" hidden>‹</button><button class="walk" id="walk-right" type="button" aria-label="Walk right along the street">›</button>
 <div id="tip" role="status"></div>
 <script>
@@ -267,8 +308,54 @@ G.pin.items.forEach((it,i)=>{const x=920+(i%4)*60+(Math.floor(i/4)%2?20:0),y=428
 // PO boxes
 G.post.items.forEach((it,i)=>{const x=1222+(i%3)*48+(i>2?24:0),y=418+Math.floor(i/3)*64;link(document.getElementById('b-post'),it,G.post,g=>{el('rect',{x,y,width:42,height:56,rx:3,fill:'#c99a3a',stroke:'#6f4f14','stroke-width':2},g);el('rect',{x:x+8,y:y+30,width:26,height:5,rx:2,fill:'#3a2a0a'},g);tx(g,x+21,y+20,'#'+it[1],{'font-size':10,'font-family':'ui-monospace,Menlo,monospace','font-weight':700,fill:'#2a1d05'});tx(g,x+21,y+51,'📮',{'font-size':11})})});
 
-// bricks for next week
-G.new.items.forEach((it,i)=>{const x=1408+(i%2)*86,y=262+Math.floor(i/2)*46;link(document.getElementById('b-new'),it,G.new,g=>{el('rect',{x,y,width:80,height:36,rx:3,fill:'#8a4a32',stroke:'#f4c54288','stroke-width':1.5,'stroke-dasharray':'4 3'},g);tx(g,x+40,y+16,'#'+it[1],{'font-size':12,'font-family':'ui-monospace,Menlo,monospace','font-weight':700,fill:'#ffe9c2'});tx(g,x+40,y+30,'🌱 open',{'font-size':9,fill:'#ffd98a'})})});
+// Completed DecentBusking issues after the original square's last entry (#523), through Dec 29, 2026. Dates UTC.
+const fixes=[
+  [530,'Escrow Supporter NFT campaign gifts','11/29'],
+  [546,'Fetch locally pinned IPFS blocks in the pinner verifier','11/30'],
+  [567,'Gift newcomers a year of their own .eth name','12/01'],
+  [497,'Community pinner rewards and checkpoint mirrors','12/07'],
+  [422,'Paid listening transaction timeouts','12/12'],
+  [426,'Song uploads could not reach the upload service','12/12'],
+  [600,'Unblock voting and animate the stage equalizer','12/12'],
+  [405,'DMTv video panel alongside the play queue','12/12'],
+  [507,'Batch song and album submissions from Discord and the briefcase','12/12'],
+  [441,'One room for rehearsal, soundcheck and live performance','12/12'],
+  [348,'First live night review and growth rehearsal','12/12'],
+  [442,'Missing Weekly Top 10 and choppy Friday Hype playback','12/12'],
+  [445,'Wait for acceptance and soundcheck before announcing shows','12/12'],
+  [573,'Race IPFS gateways when a pin manifest stalls','12/12'],
+  [499,'Checkpoint retention and safe IPFS node cleanup','12/12'],
+  [409,'Repository payroll: review unpaid work','12/13'],
+  [711,'Show everyone the Ad Studio and offer one-press passes','12/19'],
+  [716,'Remix existing ads and design a voice in Ad Studio','12/19'],
+];
+const windows=document.getElementById('hall-windows');
+document.getElementById('hall-count').textContent=`${fixes.length} ISSUES SQUASHED`;
+fixes.forEach(([n,title,date],i)=>{
+  const x=34+i%3*99,y=132+Math.floor(i/3)*54;
+  const a=link(windows,['i',n,title,date],{k:'Squash Hall'},g=>{
+    el('path',{class:'window',d:`M${x} ${y+44}v-31q0-13 14-13h63q14 0 14 13v31Z`,fill:['#ffe7a1','#ffbd83','#ffda6b'][i%3],stroke:'#bd734e','stroke-width':2},g);
+    el('path',{d:`M${x-3} ${y+45}h97`,stroke:'#7199a3','stroke-width':4},g);
+    tx(g,x+20,y+30,'🐞',{'font-size':20});
+    tx(g,x+60,y+29,'#'+n,{'font-size':18,'font-weight':900,fill:'#351733'});
+  });
+  a.setAttribute('aria-label',`Issue #${n} closed ${date}: ${title}`);
+});
+
+// Move the hunt credit with the issue. Its old scaffold brick leads to the lit window.
+G.new.items.forEach((it,i)=>{
+  const x=1408+(i%2)*86,y=262+Math.floor(i/2)*46,parent=document.getElementById('b-new');
+  const done=windows.querySelector(`[data-id="i${it[1]}"]`);
+  const draw=g=>{
+    el('rect',{x,y,width:80,height:36,rx:3,fill:done?'#145049':'#8a4a32',stroke:'#f4c54288','stroke-width':1.5,'stroke-dasharray':done?'none':'4 3'},g);
+    tx(g,x+40,y+16,'#'+it[1],{'font-size':12,'font-family':'ui-monospace,Menlo,monospace','font-weight':700,fill:'#ffe9c2'});
+    tx(g,x+40,y+30,done?'✓ Squash Hall':'🌱 open',{'font-size':9,fill:done?'#b1ffdb':'#ffd98a'});
+  };
+  if(!done){link(parent,it,G.new,draw);return}
+  const a=el('a',{href:'#b-fixes','aria-label':`Visit closed issue #${it[1]} in Squash Hall`},parent);
+  draw(el('g',{class:'hit'},a));
+  a.addEventListener('click',e=>{e.preventDefault();showPoster('issues');done.focus({preventScroll:true})});
+});
 
 // stage lights on the truss
 const cones=document.getElementById('cones');
@@ -281,7 +368,7 @@ G.tip.items.forEach((it,i)=>{const x=846+i*30+(i%2?0:0),y=868+((i%3)-1)*8;link(d
 // bugs in the jar
 G.bug.items.forEach((it,i)=>{const x=1252+(i%3)*28,y=722+Math.floor(i/3)*40+(i%2)*8;link(document.getElementById('b-bug'),it,G.bug,g=>{tx(g,x,y,'🐞',{'font-size':24,transform:`rotate(${jit(i)*25} ${x} ${y-8})`});})});
 
-// marquee bulbs around the holiday billboard
+// Both billboards share the same marquee.
 const mq=document.getElementById('marquee');for(let i=0;i<58;i++){const d=i*39.3,[x,y]=d<682?[d-11,-11]:d<1144?[671,d-693]:d<1826?[1815-d,451]:[-11,2277-d];el('circle',{cx:x,cy:y,r:4,fill:['#ffd34d','#ff5f8f','#7ef0e6','#a6d93b'][i%4],class:'tw',style:`animation-delay:${(i%4)*.75}s`},mq)}
 
 // newspaper on the bench
@@ -320,10 +407,12 @@ el('circle',{cx:1440,cy:196,r:0},sp);tx(sp,1440,200,'SUPPORTER MOON',{'font-size
 const ens=el('image',{href:'art/ens-sm.png',x:1356,y:58,width:30,height:30,opacity:.85},sp);
 
 // checklist ribbon
-const cl=document.getElementById('checklist');el('rect',{x:0,y:948,width:3900,height:52,fill:'#0b0a12e6'},cl);
+const cl=document.getElementById('checklist');el('rect',{x:0,y:948,width:5600,height:52,fill:'#0b0a12e6'},cl);
 tx(cl,2246,981,'🎄 Tap an ornament to fill your basket   ·   📺 DMTv plays on the curb',{'font-size':15,fill:'#f3ecd8'});
+tx(cl,2820,981,`🐞 ${fixes.length} issues squashed · Tap the marquee`,{'font-size':15,fill:'#91ffdd'});
+tx(cl,3370,981,'🎆 New Year sale · Meet the creators and collect their tokens',{'font-size':15,fill:'#ffe4a6'});
 tx(cl,140,980,'CAN YOU SPY…',{'font-size':15,'font-weight':800,'font-family':'Georgia',fill:'#e8b74a','letter-spacing':2});
-const spy=[['🐞',6,'squashed bugs'],['💡',9,'stage lights'],['🪙',8,'tip coins'],['🗄️',16,'vault drawers'],['📅',7,'calendar pages'],['💿',7,'records'],['📌',11,'pinned notes'],['📮',5,'P.O. boxes'],['🧱',14,'new bricks'],['🌕',8,'Supporter tokens'],['📰',1,'Gazette']];
+const spy=[['🐞',6,'squashed bugs'],['💡',9,'stage lights'],['🪙',8,'tip coins'],['🗄️',16,'vault drawers'],['📅',7,'calendar pages'],['💿',7,'records'],['📌',11,'pinned notes'],['📮',5,'P.O. boxes'],['🧱',document.querySelectorAll('#b-new a[data-id]').length,'open bricks'],['🌕',8,'Supporter tokens'],['📰',1,'Gazette']];
 spy.forEach(([e,n,l],i)=>{const x=282+i*119;tx(cl,x,981,`${e} ${n} ${l}`,{'font-size':12,fill:'#f3ecd8'})});
 
 // the living square: townsfolk wander in perspective, slipping behind and in front of things
@@ -378,11 +467,12 @@ a.addEventListener('click',()=>{found.add(key(a));localStorage.setItem(store,JSO
 const tilt=document.getElementById('tilt'),layers=[...document.querySelectorAll('[data-depth]')];
 const scene=document.getElementById('scene'),toggle=document.getElementById('poster-toggle');
 const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const STREET=2900,[,,WIDTH,HEIGHT]=scene.getAttribute('viewBox').split(' ').map(Number);
+const STREET=3750,[,,WIDTH,HEIGHT]=scene.getAttribute('viewBox').split(' ').map(Number);
+const holidayStop=1020,endStop=STREET-WIDTH;
 const walkLeft=document.getElementById('walk-left'),walkRight=document.getElementById('walk-right');
 // The street is wider than the screen: `walk` is how far along it you stand. `views` are the close-ups.
 let view='square',walk=0,glide=0,lean=[0,0],box=[0,0,WIDTH,HEIGHT];
-const views={psyche:()=>[1575,130,316,518]},watchers=new Set();
+const views={psyche:()=>[1575,130,316,518],issues:()=>[2608,0,424,710]},watchers=new Set();
 const scale=()=>Math.min(tilt.clientWidth/box[2],tilt.clientHeight/box[3]);
 const place=(x,y,depth)=>{const k=scale();return{scale:k,left:(tilt.clientWidth-box[2]*k)/2+(x-box[0]-lean[0]*depth)*k,top:(tilt.clientHeight-box[3]*k)/2+(y-box[1]-lean[1]*depth*.5)*k}};
 function draw(next){box=next;scene.setAttribute('viewBox',box.map(v=>v.toFixed(2)).join(' '));watchers.forEach(w=>w())}
@@ -394,8 +484,8 @@ function glideTo(to){
     draw(from.map((v,i)=>v+(to[i]-v)*k));if(t<1)glide=requestAnimationFrame(move)});
 }
 function stroll(to,smooth){
-  walk=Math.max(0,Math.min(STREET-WIDTH,to));
-  walkLeft.hidden=view!=='square'||walk<4;walkRight.hidden=view!=='square'||walk>STREET-WIDTH-4;
+  walk=Math.max(0,Math.min(endStop,to));
+  walkLeft.hidden=view!=='square'||walk<4;walkRight.hidden=view!=='square'||walk>endStop-4;
   if(view==='square')smooth?glideTo([walk,0,WIDTH,HEIGHT]):(cancelAnimationFrame(glide),draw([walk,0,WIDTH,HEIGHT]));
 }
 function showPoster(name){
@@ -403,11 +493,15 @@ function showPoster(name){
   if(next===view)return;
   view=next;const on=view!=='square';
   document.body.classList.toggle('poster-closeup',on);document.body.dataset.view=view;
-  toggle.textContent=on?'Explore Town Square':'🎄 Supporter poster';
+  toggle.textContent=on?'Explore Town Square':'🎄 Holiday sale';
   lean=[0,0];tilt.style.transform='';layers.forEach(l=>l.removeAttribute('transform'));
-  links.forEach(a=>{if(on)a.setAttribute('tabindex','-1');else a.removeAttribute('tabindex')});
+  tip.style.opacity=0;
+  scene.querySelectorAll('a').forEach(a=>{
+    const active=!on||(view==='issues'&&windows.contains(a))||(view==='psyche'&&a.hasAttribute('data-campaign-tour'));
+    a.setAttribute('tabindex',active?'0':'-1');
+  });
   // Stepping back from a poster leaves you standing in front of it.
-  if(on)walk=view==='supporters'?STREET-WIDTH:0;
+  if(on)walk=view==='psyche'?0:view==='supporters'?holidayStop:endStop;
   stroll(walk,true);
   if(on)glideTo(views[view]());
   document.dispatchEvent(new CustomEvent('dbusk:square-closeup',{detail:{view}}));
@@ -416,8 +510,10 @@ window.townSquare={tilt,views,watchers,place,show:showPoster,width:WIDTH,get vie
 document.body.dataset.view=view;
 document.addEventListener('dbusk:square-view',e=>showPoster(e.detail.poster===true?'psyche':e.detail.poster));
 toggle.addEventListener('click',()=>showPoster(view==='square'?'supporters':'square'));
-walkLeft.addEventListener('click',()=>stroll(walk-(STREET-WIDTH),true));
-walkRight.addEventListener('click',()=>stroll(walk+(STREET-WIDTH),true));
+document.getElementById('year-toggle').addEventListener('click',()=>showPoster('new-year'));
+walkLeft.addEventListener('click',()=>stroll(walk>holidayStop+4?holidayStop:0,true));
+walkRight.addEventListener('click',()=>stroll(walk<holidayStop-4?holidayStop:endStop,true));
+document.getElementById('hall-zoom').addEventListener('click',e=>{e.preventDefault();showPoster('issues')});
 document.getElementById('poster-zoom').addEventListener('click',e=>{e.preventDefault();showPoster('psyche');document.querySelector('[data-campaign-tour="referrals"]').focus({preventScroll:true})});
 // The app's header and player can change height without the window resizing.
 new ResizeObserver(()=>view==='square'?stroll(walk):(cancelAnimationFrame(glide),draw(views[view]()))).observe(tilt);
@@ -435,4 +531,4 @@ stroll(0);
 if(!calm&&!location.search.includes('static'))addEventListener('pointermove',e=>{if(view!=='square'||grab?.moved)return;const dx=e.clientX/innerWidth-.5,dy=e.clientY/innerHeight-.5;lean=[dx,dy];tilt.style.transform=`rotateY(${dx*7}deg) rotateX(${-dy*5}deg)`;layers.forEach(l=>l.setAttribute('transform',`translate(${-dx*l.dataset.depth} ${-dy*l.dataset.depth*.5})`));watchers.forEach(w=>w())});
 if(location.search.includes('static'))document.body.classList.add('static');
 </script>
-<script type="module">import{mountCorner}from'../2026-12-supporters/corner.mjs?v=20261224';mountCorner().catch(error=>console.warn('[town-square] holiday corner unavailable:',error))</script></body></html>
+<script type="module">import{mountCorner}from'../2026-12-supporters/corner.mjs?v=20261229-new-year';mountCorner().catch(error=>console.warn('[town-square] Supporter posters unavailable:',error))</script></body></html>

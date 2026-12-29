@@ -40,8 +40,10 @@ test('only a known hidden star id opens the deep link', () => {
   assert.equal(hiddenStarFromSearch('?ref=0xabc'), null);
 });
 
-test('a link can land on either poster; older links keep opening the first one', () => {
+test('a link can land on a sale or Squash Hall; older links keep opening the concert poster', () => {
   assert.equal(hiddenStarPoster('?ispy=2026-11-28&poster=supporters'), 'supporters');
+  assert.equal(hiddenStarPoster('?ispy=2026-11-28&poster=issues'), 'issues');
+  assert.equal(hiddenStarPoster('?ispy=2026-11-28&poster=new-year&basket=86,87'), 'new-year');
   assert.equal(hiddenStarPoster('?ispy=2026-11-28'), 'psyche');
   assert.equal(hiddenStarPoster('?ispy=2026-11-28&poster=nope'), 'psyche');
   assert.equal(hiddenStarPoster('?poster=supporters'), null);
