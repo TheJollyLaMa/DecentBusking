@@ -841,7 +841,8 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     supporterReferralSplit: readSupporterMint?.verifyNewcomer ? CANOPY_REFERRAL_SPLIT : null,
     canopyReferrers: readSupporterMint?.verifyNewcomer && readSupporterMint.verifyCreator ? 'canopy-referrers-v1' : null,
     canopyReferralExpansion: 'canopy-referral-expansion-v1',
-    ...(escrowAddress ? { nftEscrow: nftEscrow.version, nftEscrowAddress: escrowAddress } : {}) });
+    ...(escrowAddress ? { nftEscrow: nftEscrow.version, nftEscrowAddress: escrowAddress,
+      canopyGiftEscrow: 'before-publish-v1' } : {}) });
   // Supporter copies already locked for this campaign in the shared RewardNftEscrow sidecar.
   // Money and escrow gates read one pinned recent block: the shared read router caches `latest` eth_calls for up to a
   // minute, which once refused an activation seconds after its USDC deposit had confirmed.
@@ -859,29 +860,38 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
   // The production activation reader bypasses both provider caches. A recent historical
   // block can still precede the just-confirmed deposit.
   const activationRead = read => activationProvider ? read(activationProvider, 'latest') : pinned(tag => read(provider, tag));
-  const escrowHeld = async (campaignId, reward) => {
+  const escrowHeld = async (campaignId, reward, required = false) => {
     if (!escrowAddress) return 0n;
     const escrowId = id(nftEscrowLabel('campaign', campaignId));
     if (readEscrowHeld) return BigInt(await readEscrowHeld({ escrowId, campaignId, reward }));
     // An unreadable escrow counts as empty so the wallet-inventory check stays strict.
     try { return BigInt(await activationRead((reader, blockTag) =>
       new Contract(escrowAddress, NFT_ESCROW_ABI, reader).held(escrowId, reward.contract, reward.tokenId, { blockTag }))); }
-    catch { return 0n; }
+    catch (error) {
+      if (required) throw error;
+      return 0n;
+    }
   };
-  async function requireReferralEscrow(campaign, reward) {
-    if (!escrowAddress) throw new Error('Campaign NFT escrow is not configured');
+  async function verifiedEscrow(campaign, reward, required = 0n) {
+    if (!escrowAddress && required) throw new Error('Campaign NFT escrow is not configured');
+    const held = await escrowHeld(campaign.id, reward, Boolean(required));
+    if (!held && !required) return 0n;
+    const shortage = `Escrow ${required} copies of Supporter #${reward.tokenId} from the admin through the claim deadline before activation`;
+    if (held < required) throw new Error(shortage);
     const escrowId = id(nftEscrowLabel('campaign', campaign.id));
     const escrow = new Contract(escrowAddress, NFT_ESCROW_ABI, activationProvider || provider);
     const info = readEscrowInfo ? await readEscrowInfo({ campaignId: campaign.id, escrowId, reward }) :
       await activationRead((_, blockTag) => escrow.escrows(escrowId, { blockTag }));
-    const held = readEscrowHeld ? BigInt(await readEscrowHeld({ campaignId: campaign.id, escrowId, reward })) :
-      BigInt(await activationRead((_, blockTag) => escrow.held(escrowId, reward.contract, reward.tokenId, { blockTag })));
     const kind = info.tokenKind ?? await escrow.tokenKind(reward.contract);
     if (Number(kind) !== 1 || lower(info.depositor) !== owner ||
-        Number(info.claimDeadline) * 1000 < Date.parse(campaign.claimDeadline) ||
-        held < BigInt(referralSupporterOutstanding(campaign, reward))) {
-      throw new Error(`Escrow ${referralSupporterOutstanding(campaign, reward)} copies of Supporter #${reward.tokenId} from the admin through the claim deadline before activation`);
+        !(Number(info.claimDeadline) * 1000 >= Date.parse(campaign.claimDeadline))) {
+      if (required) throw new Error(shortage);
+      return 0n;
     }
+    return held;
+  }
+  function requireReferralEscrow(campaign, reward) {
+    return verifiedEscrow(campaign, reward, BigInt(referralSupporterOutstanding(campaign, reward)));
   }
   const router = new Contract(routerAddress, PROMOTIONS_ROUTER_ABI, provider);
   const ommmAsset = ommmAddress ? configuredOmmmAsset(ommmAddress) : null;
@@ -1177,7 +1187,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
       }
     }
     if (['pinner', 'first-project', 'referral', 'supporter-referral'].includes(campaign.template) ||
-        campaignSharesSplitGift(next, campaign)) await assertSupporterCoverage(next, campaign);
+        campaignSharesSplitGift(next, campaign)) await assertSupporterCoverage(next, campaign, { activation: true });
     if (campaign.template === 'sponsor-match') throw new Error('Sponsor matching is draft-only until fund-to-fund settlement is implemented and verified');
     if (now() >= Date.parse(campaign.endsAt)) throw new Error('Offer has expired');
     await assertFundCoverage(next, campaign);
@@ -1186,7 +1196,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
     return campaignSupporterBasket(campaign)?.some(reward => next.campaigns.some(c => isSplitReferral(c) &&
       ['published', 'paused', 'closed'].includes(c.status) && supporterRewardKey(c.supporterRewards[0]) === supporterRewardKey(reward)));
   }
-  async function assertSupporterCoverage(next, campaign, fullCoverage = false) {
+  async function assertSupporterCoverage(next, campaign, { activation = false, fullCoverage = false } = {}) {
     for (const reward of campaignSupporterBasket(campaign) || []) {
       const key = supporterRewardKey(reward);
       const strict = fullCoverage || next.campaigns.some(c => isSplitReferral(c) &&
@@ -1205,9 +1215,10 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
         const count = c.status !== 'archived' && (strict || ['pinner', 'first-project', 'referral', 'supporter-referral'].includes(c.template))
           ? (isSplitReferral(c) ? splitGiftCopies(c) : c.maxAwards) : supporterEarners(next, c).length;
         const unpaid = BigInt(Math.max(0, count - delivered));
-        // For a split promise count actual free wallet inventory, not an escrow whose
-        // depositor, deadline or release authority is unknown or a free balance of one.
-        const locked = strict ? 0n : await escrowHeld(c.id, reward);
+        // A lot only backs its own offer. Existing wallet-backed offers can still settle.
+        const canopy = c.application === CANOPY_APPLICATION;
+        const locked = canopy ? await verifiedEscrow(c, reward, activation && c.id === campaign.id ? unpaid : 0n)
+          : strict ? 0n : await escrowHeld(c.id, reward);
         obligations += unpaid > locked ? unpaid - locked : 0n;
       }
       if (!stock.erc1155 || BigInt(stock.balanceUnits) < obligations) {
@@ -2318,6 +2329,18 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             template: input.template, criteria: text(input.criteria, 'Qualification terms'), terms: text(input.terms, 'Limits, privacy, disputes and refund terms'),
             rewardUnits, budgetUnits, maxAwards: input.maxAwards, startsAt, endsAt, claimDeadline,
             fund, ...qualification, createdAt: campaign?.createdAt || at, updatedAt: at };
+          if (canopy && saved.supporterRewards?.length) saved.giftEscrow = true;
+          if (canopy && campaign) {
+            // A cancelled publish can leave real copies in a draft. Keep their reclaim route.
+            for (const token of campaign.supporterRewards || []) {
+              if (!saved.supporterRewards?.some(t => supporterRewardKey(t) === supporterRewardKey(token)) &&
+                  await escrowHeld(campaign.id, token, true) > 0n) {
+                throw new Error('This draft has locked gifts. Keep the token or archive the draft and reclaim after the deadline');
+              }
+            }
+            delete campaign.giftEscrow;
+            delete campaign.supporterRewards;
+          }
           if (isMixedAssetReferral(saved)) saved.terms = referralSettlementTerms(saved);
           if (saved.qualificationVersion === PINNER_CAMPAIGN_VERSION) saved.terms = pinnerCampaignTerms(saved);
           if (saved.template === 'supporter-referral') saved.terms = referralTerms(saved);
@@ -2381,7 +2404,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           const originalTerms = campaign.terms;
           Object.assign(campaign, sizeCanopyReferral(campaign, after.maxAwards, after.endsAt, after.claimDeadline, after.canopyReferrers));
           await assertFundCoverage(next, campaign);
-          await assertSupporterCoverage(next, campaign, true);
+          await assertSupporterCoverage(next, campaign, { activation: true, fullCoverage: true });
           (campaign.referralExpansions ||= []).push({ id: randomUUID(), at, reviewer: owner, before, after, originalTerms });
           campaign.terms = referralTerms(campaign);
           campaign.updatedAt = at;
