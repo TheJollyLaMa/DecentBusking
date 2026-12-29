@@ -75,18 +75,18 @@ open for you. Neither guide connects a wallet, claims an invitation or enrolls a
 
 ### Visit Squash Hall and shop both Supporter posters
 
-Next door to the concert poster, [’Tis the Season to Be Decent](https://thejollylama.github.io/DecentBusking/?ispy=2026-11-28&poster=supporters)
+Next door to the concert poster, [’Tis the Season to Be Decent](https://thejollylama.github.io/DecentBusking/hype/2026-11-28/supporters/)
 hangs all fifteen Agency Supporter tokens (#70–84) on Bob the elephant alongside
 [withinthevacuum’s W8W Mandala Algorithm](https://thejollylama.github.io/DecentCanopy/?canopy=creators&view=1&entity=decent-project%3A0x405bb3cdf23833bb27bad6629b7cd4f01688235f%3Ac3ca1e7b-28e0-4a72-be70-10e04a5354ec&focus=1&details=1)
 (#85) and **Into Decent Canopy** (#250), a DVert featuring “Wonderful”.
 
-Walk right to [Squash Hall](https://thejollylama.github.io/DecentBusking/?ispy=2026-11-28&poster=issues).
+Walk right to [Squash Hall](https://thejollylama.github.io/DecentBusking/hype/2026-11-28/issues/).
 Tap the ladybug marquee to zoom in. Each lit window opens one of the 18 issues
 completed since the November 28 archive, through December 29, 2026. Six came
 from the old scaffolding; their checkmarked bricks still lead to them and your
 I Spy progress carries over.
 
-Next door, [A Decent New Year](https://thejollylama.github.io/DecentBusking/?ispy=2026-11-28&poster=new-year)
+Next door, [A Decent New Year](https://thejollylama.github.io/DecentBusking/hype/2026-11-28/new-year/)
 features Joseph Goats’ **Impact Concerts** (#86), bertux’s **Good Name Service**
 (#87) and withinthevacuum’s **W8W Mandala** (#85). The **Regen Good Roots**
 logo visits Gustavito’s project on DecentCanopy; it isn’t a sale. The lower row
