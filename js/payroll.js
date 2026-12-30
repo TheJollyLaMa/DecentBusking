@@ -38,6 +38,7 @@ import { loadCampaignHistory } from './payroll-campaign-history.mjs?v=20261213-c
 import { loadPinnerPayroll } from './pinner-rewards-ui.mjs?v=20261213-payroll-polish';
 import { setPayrollBadge } from './payroll-badges.mjs';
 import { FUND_ADMIN_ABI, SETTLEMENT_ROUTER_ADDRESS, verifyFundAdmin, confirmFundAction, mountFundAdmin } from './fund-admin.mjs?v=20261128-fund-create';
+import { mountSiblingPayroll, siblingSource } from './sibling-payroll.mjs?v=20261229-sibling-payroll';
 
 function _displayTokenAmount(units, currency, decimals) {
   return currency === 'USDC' ? formatUsdcUnits(units) : ethers.formatUnits(units, decimals);
@@ -518,6 +519,7 @@ export async function loadPayrollQueue() {
     _payrollAssetConfig = null;
     if (statusEl) statusEl.textContent = `⚠️ Payroll asset configuration unavailable; Base-token settlements are disabled: ${_esc(err.message)}`;
   }
+  void _refreshSiblingPayroll();
 
   try {
     const queue = await _fetchJSON(PAYROLL_QUEUE_URL);
@@ -615,6 +617,34 @@ export async function loadPayrollQueue() {
     settleBtn.textContent = `💸 Settle All (${payableCount} payable)`;
     setPayrollBadge(settleBtn, payableCount, `${payableCount} repository payouts awaiting settlement`);
   }
+}
+
+// DecentCanopy's repo payroll, paid from its own allocation on the shared router (js/sibling-payroll.mjs).
+let _siblingPayroll = null;
+
+function _refreshSiblingPayroll() {
+  const root = document.getElementById('payroll-sibling-queues');
+  if (!root || !window.ethers) return undefined;
+  _siblingPayroll ||= mountSiblingPayroll({
+    root,
+    ethers,
+    sources: [siblingSource('TheJollyLaMa/DecentCanopy')],
+    readProvider: () => (_payrollAssetConfig ? _payrollReadProvider() : getBaseReadProvider({ ethers })),
+    getSigner: () => _getSigner(BASE_CHAIN_ID),
+    canPay: () => isAdminWallet() && Boolean(_ownerAddress && window._wallet?.address &&
+      _ownerAddress.toLowerCase() === window._wallet.address.toLowerCase()),
+    isBusy: () => _settling,
+    setBusy: value => { _settling = value; },
+    onPaid: (payment, source) => announcePaymentCelebration({
+      chainId: BASE_CHAIN_ID,
+      txHash: payment.txHash,
+      amountText: payment.amount,
+      assetText: payment.currency,
+      summary: `${source.label} repository payout confirmed`,
+      txLabel: `Paid ${payment.rows[0].entry.contributorGithub}`,
+    }),
+  });
+  return _siblingPayroll.refresh();
 }
 
 function isValidEthAddress(addr) {

@@ -3080,6 +3080,38 @@ decent-foot {
 .supporter-payroll-status { margin: 0.45rem 0 0; }
 .supporter-payroll-status.is-error { color: #ff9999; }
 
+/* Sibling repo payroll (js/sibling-payroll.mjs): another repo's queue, paid from its own router fund */
+.sibling-payroll { margin-top: 1.1rem; padding: 0.8rem 0.9rem; border-radius: 18px;
+  background: radial-gradient(circle at 12% 0%, rgba(80, 220, 140, 0.12), transparent 60%), rgba(255,255,255,0.03);
+  border: 1px solid rgba(80, 220, 140, 0.25); }
+.sibling-payroll-head { display: flex; align-items: center; gap: 0.5rem; }
+.sibling-payroll-head h4 { margin: 0; font-family: var(--font-display); color: #9ff0c0; font-size: 0.95rem; }
+.sibling-payroll .pin-tip { position: relative; display: inline-grid; place-items: center; width: 24px; height: 24px; min-height: 0;
+  margin: 0 0 0 auto; padding: 0; border: 1px solid #ffffff30; border-radius: 50%; color: #bfeede; background: #ffffff10; font-size: .82rem; line-height: 1; }
+.sibling-payroll .pin-tip-body { position: fixed; z-index: 60; top: auto; right: auto; }
+.sibling-payroll-fund { margin: 0.5rem 0; font-size: 0.88rem; color: var(--text-primary); }
+.sibling-payroll-short { color: #ffd27a; font-weight: 600; }
+.sibling-payroll-rows { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.4rem; }
+.sibling-payroll-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; padding: 0.45rem 0.7rem;
+  border-radius: 999px; background: rgba(255,255,255,0.04); }
+.sibling-payroll-who { font-weight: 600; }
+.sibling-payroll-amount { font-family: 'Courier New', monospace; color: var(--gold); }
+.sibling-payroll-row > :last-child { margin-left: auto; }
+.sibling-payroll-link { color: #8ae8d0; font-weight: 600; text-decoration: none; border-bottom: 1px dashed rgba(138, 232, 208, 0.6); }
+.sibling-payroll-link:hover, .sibling-payroll-link:focus-visible { color: #fff; border-bottom-style: solid; }
+.sibling-payroll-btn { margin: 0.4rem 0.4rem 0 0; padding: 0.35rem 0.9rem; border-radius: 999px; cursor: pointer; font-size: 0.85rem;
+  color: #0b1d16; font-weight: 700; background: linear-gradient(135deg, #7af0b8, var(--teal)); border: none; }
+.sibling-payroll-row .sibling-payroll-btn { margin: 0; }
+.sibling-payroll-btn:hover { filter: brightness(1.1); }
+.sibling-payroll-note, .sibling-payroll-empty { font-size: 0.82rem; color: var(--text-dim); }
+.sibling-payroll-status { min-height: 1.2em; margin: 0.45rem 0 0; font-size: 0.85rem; }
+.sibling-payroll-status[data-kind="error"] { color: #ff9999; }
+.sibling-payroll-status[data-kind="success"] { color: #9ff0c0; }
+.sibling-payroll-settle { margin-top: 0.5rem; padding: 0.55rem 0.8rem; border-radius: 12px; font-size: 0.82rem; line-height: 1.5;
+  color: var(--text-dim); background: rgba(0, 212, 170, 0.07); border: 1px solid rgba(0, 212, 170, 0.2); overflow-wrap: anywhere; }
+.sibling-payroll-settle ul { margin: 0.3rem 0; padding-left: 1.1rem; }
+.sibling-payroll-settle code { font-size: 0.75rem; }
+
 /* Campaign payouts: one glanceable card per claim */
 .campaign-payouts { border-color: rgba(176, 124, 255, 0.3);
   background: radial-gradient(circle at 88% 0%, rgba(176, 124, 255, 0.12), transparent 60%), rgba(255,255,255,0.03); }
