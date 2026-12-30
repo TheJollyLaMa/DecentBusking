@@ -25,23 +25,44 @@ const SHARED_REGISTRIES = [
 const DEFAULT_ACCOUNTS_PATH = path.join(__dirname, '..', 'contributor-accounts.json');
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 const GITHUB_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
+const BOT_LOGINS = new Set(['copilot', 'copilot-swe-agent', 'github-actions', 'dependabot']);
+const IDENTITY_FIELDS = new Set(['github', 'displayName', 'role', 'walletAddress', 'previousWalletAddresses', 'payoutMode',
+  'whitelisted', 'registeredAt', 'notes', 'referredBy', 'referredByName', 'sharedFrom', 'reviewedPayrollRoutes']);
 
 const loginKey = value => String(value || '').trim().toLowerCase();
 const walletKey = value => String(value || '').trim().toLowerCase();
 
 function shareableAccounts(registry) {
   return (registry && Array.isArray(registry.contributors) ? registry.contributors : []).filter(account =>
-    account && GITHUB_RE.test(String(account.github || '').trim()) &&
+    account && GITHUB_RE.test(String(account.github || '').trim()) && !BOT_LOGINS.has(loginKey(account.github)) &&
     ADDRESS_RE.test(String(account.walletAddress || '').trim()) &&
     account.whitelisted !== false && account.payoutMode === undefined);
 }
 
-function planSharedImports(local, sources, now = new Date().toISOString()) {
+// Imported accounts start with the zeroed counters this registry's validators and bots expect.
+function zeroCounters(contributors) {
+  const counters = {};
+  for (const account of contributors) {
+    if (!account || !account.walletAddress) continue;
+    for (const [field, value] of Object.entries(account)) {
+      if (IDENTITY_FIELDS.has(field) || field in counters) continue;
+      if (Array.isArray(value)) counters[field] = [];
+      else if (typeof value === 'number') counters[field] = 0;
+      else if (typeof value === 'string' && /^\d+(\.\d+)?$/.test(value)) counters[field] = '0';
+      else if (value && typeof value === 'object') counters[field] = {};
+    }
+  }
+  return counters;
+}
+
+function planSharedImports(local, sources, now = new Date().toISOString(), blockedWallets = []) {
   const contributors = Array.isArray(local && local.contributors) ? local.contributors : [];
   const localLogins = new Set(contributors.map(account => loginKey(account && account.github)));
   const localWallets = new Map(contributors.filter(account => account && account.walletAddress)
     .map(account => [walletKey(account.walletAddress), account.github]));
+  const blocked = new Set(blockedWallets.map(walletKey));
   const usesWhitelistFlag = contributors.some(account => account && typeof account.whitelisted === 'boolean');
+  const counters = zeroCounters(contributors);
 
   const candidates = new Map();
   for (const source of sources) {
@@ -70,12 +91,17 @@ function planSharedImports(local, sources, now = new Date().toISOString()) {
       conflicts.push({ github, reason: `wallet already registered here to ${owner}`, repos: found.map(item => item.repo) });
       continue;
     }
+    if (blocked.has(current[0])) {
+      conflicts.push({ github, reason: 'wallet is in this repo\'s blockedPayoutAddresses', repos: found.map(item => item.repo) });
+      continue;
+    }
     const { repo, account } = found.find(item => walletKey(item.account.walletAddress) === current[0]);
     const entry = {
       github: account.github.trim(),
       displayName: String(account.displayName || account.github).trim(),
       role: 'contributor',
       walletAddress: account.walletAddress.trim(),
+      ...counters,
       issuesClosed: [],
       registeredAt: now,
       sharedFrom: repo,
@@ -85,6 +111,12 @@ function planSharedImports(local, sources, now = new Date().toISOString()) {
     imports.push(entry);
   }
   return { imports, conflicts };
+}
+
+function readBlockedWallets(assetsPath) {
+  if (!fs.existsSync(assetsPath)) return [];
+  const list = JSON.parse(fs.readFileSync(assetsPath, 'utf8')).blockedPayoutAddresses;
+  return (Array.isArray(list) ? list : []).map(item => (item && typeof item === 'object' ? item.address : item)).filter(Boolean);
 }
 
 async function fetchRegistry(source, { fetchImpl = globalThis.fetch, token = '', timeoutMs = 15000 } = {}) {
@@ -119,7 +151,7 @@ async function syncSharedContributors({
   if (failures.length) throw new Error(`Shared contributor registries unavailable; nothing imported.\n  ${failures.join('\n  ')}`);
 
   const sources = remote.map((source, index) => ({ repo: source.repo, registry: results[index].value }));
-  const plan = planSharedImports(local, sources, now);
+  const plan = planSharedImports(local, sources, now, readBlockedWallets(path.join(path.dirname(accountsPath), 'payroll-assets.json')));
   if (plan.imports.length && !dryRun) {
     local.contributors.push(...plan.imports);
     fs.writeFileSync(accountsPath, JSON.stringify(local, null, 2) + (raw.endsWith('\n') ? '\n' : ''));

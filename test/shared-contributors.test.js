@@ -10,13 +10,17 @@ const wallet = digit => `0x${String(digit).repeat(40)}`;
 const NOW = '2026-12-29T00:00:00.000Z';
 
 test('imports a contributor registered in a sibling repo without touching local entries', () => {
-  const local = { contributors: [{ github: 'TheJollyLaMa', role: 'owner', walletAddress: wallet(1), whitelisted: true, issuesClosed: ['x#1'] }] };
+  const local = { contributors: [{
+    github: 'TheJollyLaMa', role: 'owner', walletAddress: wallet(1), whitelisted: true, issuesClosed: ['x#1'],
+    usdcPending: '1.5', artEarned: 3, ideasCredited: ['x#2'], totalEarnedByCurrency: { USDC: '1' }, notes: 'owner',
+  }] };
   const sources = [{
     repo: 'TheJollyLaMa/DecentBusking',
     registry: { contributors: [
       { github: 'thejollylama', role: 'owner', walletAddress: wallet(9) },
-      { github: 'bertux', displayName: 'Bertux', role: 'tester', walletAddress: wallet(2), issuesClosed: ['y#2'] },
+      { github: 'bertux', displayName: 'Bertux', role: 'tester', walletAddress: wallet(2), issuesClosed: ['y#2'], usdcEarned: 4 },
       { github: 'copilot', payoutMode: 'retain-in-fund' },
+      { github: 'Copilot', walletAddress: wallet(4) },
       { github: 'paused', walletAddress: wallet(3), whitelisted: false },
     ] },
   }];
@@ -26,26 +30,28 @@ test('imports a contributor registered in a sibling repo without touching local 
   assert.deepEqual(conflicts, []);
   assert.deepEqual(imports, [{
     github: 'bertux', displayName: 'Bertux', role: 'contributor', walletAddress: wallet(2), issuesClosed: [],
+    usdcPending: '0', artEarned: 0, ideasCredited: [], totalEarnedByCurrency: {},
     registeredAt: NOW, sharedFrom: 'TheJollyLaMa/DecentBusking', notes: 'Shared registration imported from TheJollyLaMa/DecentBusking.', whitelisted: true,
   }]);
 });
 
-test('uses the migrated wallet and skips unresolved or already-claimed wallets', () => {
+test('uses the migrated wallet and skips unresolved, claimed or blocked wallets', () => {
   const local = { contributors: [{ github: 'owner', walletAddress: wallet(5) }] };
   const sources = [
     { repo: 'a/one', registry: { contributors: [
       { github: 'jose', walletAddress: wallet(2), previousWalletAddresses: [wallet(3)] },
       { github: 'split', walletAddress: wallet(6) },
       { github: 'reuser', walletAddress: wallet(5) },
+      { github: 'escrow', walletAddress: wallet(8) },
     ] } },
     { repo: 'a/two', registry: { contributors: [{ github: 'Jose', walletAddress: wallet(3) }, { github: 'split', walletAddress: wallet(7) }] } },
   ];
 
-  const { imports, conflicts } = planSharedImports(local, sources, NOW);
+  const { imports, conflicts } = planSharedImports(local, sources, NOW, [wallet(8)]);
 
   assert.deepEqual(imports.map(entry => [entry.github, entry.walletAddress, entry.sharedFrom]), [['jose', wallet(2), 'a/one']]);
   assert.equal('whitelisted' in imports[0], false);
-  assert.deepEqual(conflicts.map(conflict => conflict.github).sort(), ['reuser', 'split']);
+  assert.deepEqual(conflicts.map(conflict => conflict.github).sort(), ['escrow', 'reuser', 'split']);
 });
 
 test('writes nothing when any shared registry is unavailable', async () => {
