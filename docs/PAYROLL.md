@@ -124,6 +124,30 @@ ETH commitments immediately; only both verified stages mark the fund leg paid.
 Pending source payments also block rejection, amendments and archiving.
 The queue and Supporter transfers share Payroll's wallet-write lock.
 
+### Sibling repo payroll (DecentCanopy)
+
+Beneath **Settle All**, **🌳 DecentCanopy repo payroll** lists Canopy's pending
+GitHub payouts so one Monday session covers both repos. It reads Canopy's
+`payroll-queue.json`, `contributor-accounts.json` and `payroll-assets.json`
+from `main` and pays from Canopy's own `decentcanopy-repo-dev` allocation on the
+same shared router, never from `dbusk-repo-dev`. The fund line shows the
+balance and any shortfall; **➕ Add X USDC** (or **🌱 Open fund + add X USDC**
+when the allocation is missing) deposits exactly the shortfall in one press.
+Opening needs the router admin wallet.
+
+Only exactly registered contributors are payable here: one registry row whose
+wallet equals the queued wallet, no shared or blocked wallet, no retained
+credit, and a contributor, implementer, idea-originator, bug-catcher or tester
+role. Pinner, airdrop and moved-wallet entries say **Pay from the DecentCanopy
+panel**. Each Pay re-reads Canopy's files and refuses if anything changed. After
+paying, run Canopy's **Settle Payroll** workflow with the per-entry inputs shown
+beneath the receipt. Work references match Canopy's own formula, so neither
+panel can pay the same entry twice.
+
+The logic lives in `js/sibling-payroll.mjs`; DecentCanopy vendors it unchanged
+as `scripts/vendor/busking/sibling-payroll.mjs` and shows this repo's queue the
+same way. Change it here first, then refresh the Canopy copy.
+
 ### USDC Deposits
 
 The public fund pills open immediately; wallet names enhance the rows after
