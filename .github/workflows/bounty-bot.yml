@@ -40,6 +40,12 @@ jobs:
           git fetch --depth=1 origin main
           git checkout -B main FETCH_HEAD
 
+      - name: Import shared contributor registrations
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/syncSharedContributors.js
+
       - name: Queue token payout
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
