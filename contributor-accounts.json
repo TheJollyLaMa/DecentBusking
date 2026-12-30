@@ -160,6 +160,19 @@
       "issuesClosed": [],
       "registeredAt": "2026-10-15T19:01:59.000Z",
       "notes": "Musician with two minted Dbusk songs; interested in helping shape the dapp."
+    },
+    {
+      "github": "bertux",
+      "displayName": "Bertux",
+      "role": "contributor",
+      "walletAddress": "0x476E2651BF97dE8a26e4A05a9c8e00A6EFa1390c",
+      "ethEarned": 0,
+      "ethPending": 0,
+      "usdcEarned": 0,
+      "usdcPending": 0,
+      "issuesClosed": [],
+      "registeredAt": "2026-12-30T01:06:18.999Z",
+      "notes": "Registered by the maintainer from Contributor Request #702. Idea credit on TheJollyLaMa/DecentCanopy#223. Shared to every Decent payroll repo."
     }
   ]
 }
