@@ -175,6 +175,11 @@ test('split verifier proves absence at join, signed CID ancestry and the first s
   await assert.rejects(evidence(), /Conflicting or unavailable/); publications = [];
   await assert.rejects(verify({ wallet, mintTxHash, campaign, joinedAt, newcomer: { ...newcomer, nextTokenId: '7' } }), /does not match Base at join/);
   current = await entry(1, ['first'], null, 0); await assert.rejects(evidence(), /after the attributed join/);
+  // Canopy stamps publishedAt; a creator device clock up to 10 minutes fast still qualifies, beyond that it does not.
+  current = await entry(1, ['first'], null, 3); current.publishedAt = '2026-12-01T00:01:00.000Z';
+  assert.equal((await evidence()).projectKey, 'first');
+  current = await entry(1, ['first'], null, 12); current.publishedAt = '2026-12-01T00:01:00.000Z';
+  await assert.rejects(evidence(), /after the attributed join/);
   current = await entry(1, ['first'], null, 21); await assert.rejects(evidence(), /after first-project publication/);
   current = await entry(1, ['second'], null); await assert.rejects(evidence(), /does not register and mint/);
   current = await entry(1, ['first'], null, 1, Wallet.createRandom()); await assert.rejects(evidence(), /Signature/);
