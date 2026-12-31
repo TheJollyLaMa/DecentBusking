@@ -67,6 +67,8 @@ export function loadConfig() {
     radioAllowedOrigins: [...new Set([
       'https://thejollylama.github.io',
       'https://a-decent-agency.github.io',
+      'https://decentagency.space',
+      'https://www.decentagency.space',
       'https://decentcanopy.eth.limo',
       'https://dbusk.decentagency.eth.limo',
       ...(process.env.RADIO_ALLOWED_ORIGINS || '').split(',').map(value => value.trim()).filter(Boolean),
