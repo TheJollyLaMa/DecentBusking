@@ -3,7 +3,7 @@
     {
       "id": "dmtv",
       "name": "DMTv",
-      "url": "https://a-decent-agency.github.io/DMTv/",
+      "url": "https://decentagency.space/DMTv/",
       "copy": {
         "en": { "label": "Explore DMTv", "reason": "Since you mentioned watch parties, DMTv is where the shared music-video experience lives." },
         "fr": { "label": "Découvrir DMTv", "reason": "Puisque vous avez parlé de soirées vidéo, DMTv propose cette expérience de vidéos musicales partagées." },
@@ -13,7 +13,7 @@
     {
       "id": "dvert",
       "name": "DVert",
-      "url": "https://a-decent-agency.github.io/DVert/",
+      "url": "https://decentagency.space/DVert/",
       "copy": {
         "en": { "label": "Explore DVert", "reason": "If you want to help a project reach people, DVert is the Agency's live advertising workspace." },
         "fr": { "label": "Découvrir DVert", "reason": "Pour aider un projet à toucher son public, DVert est l'espace publicitaire actif de l'Agence." },
@@ -23,7 +23,7 @@
     {
       "id": "djuke",
       "name": "DJuke",
-      "url": "https://a-decent-agency.github.io/DecentJukebox/",
+      "url": "https://decentagency.space/DecentJukebox/",
       "copy": {
         "en": { "label": "Explore DJuke", "reason": "Since you're talking about playlists, DJuke is the standalone place to explore and shape personal listening." },
         "fr": { "label": "Découvrir DJuke", "reason": "Puisque vous parlez de listes de lecture, DJuke permet d'explorer et de façonner son écoute personnelle." },
@@ -43,7 +43,7 @@
     {
       "id": "dbusk-radio",
       "name": "DBusk Radio",
-      "url": "https://a-decent-agency.github.io/DBuskRadio/",
+      "url": "https://decentagency.space/DBuskRadio/",
       "copy": {
         "en": { "label": "Listen to DBusk Radio", "reason": "If you want to hear the community signal, this radio landing page is wallet-free to explore and explains how to take the player to your own site." },
         "fr": { "label": "Écouter DBusk Radio", "reason": "Pour découvrir le signal de la communauté, cette radio se visite sans portefeuille et explique comment intégrer le lecteur à votre site." },
@@ -63,7 +63,7 @@
     {
       "id": "planning-office",
       "name": "A Decent Agency Planning Office",
-      "url": "https://a-decent-agency.github.io/",
+      "url": "https://decentagency.space/",
       "copy": {
         "en": { "label": "Explore the Planning Office", "reason": "For a broader view, the Planning Office maps what the Agency is building and links to its public project sites." },
         "fr": { "label": "Découvrir le Planning Office", "reason": "Pour une vue d'ensemble, le Planning Office présente les projets de l'Agence et renvoie vers leurs sites publics." },

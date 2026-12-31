@@ -1,13 +1,13 @@
 const DISMISSED = 'decentbusking:dbusker:dismissed:v1';
 
 const PROJECT_URLS = Object.freeze({
-  dmtv: 'https://a-decent-agency.github.io/DMTv/',
-  dvert: 'https://a-decent-agency.github.io/DVert/',
-  djuke: 'https://a-decent-agency.github.io/DecentJukebox/',
+  dmtv: 'https://decentagency.space/DMTv/',
+  dvert: 'https://decentagency.space/DVert/',
+  djuke: 'https://decentagency.space/DecentJukebox/',
   'decent-calendar': 'https://thejollylama.github.io/DecentCalendar/',
-  'dbusk-radio': 'https://a-decent-agency.github.io/DBuskRadio/',
+  'dbusk-radio': 'https://decentagency.space/DBuskRadio/',
   'decent-canopy': 'https://thejollylama.github.io/DecentCanopy/',
-  'planning-office': 'https://a-decent-agency.github.io/',
+  'planning-office': 'https://decentagency.space/',
 });
 
 const PATHS = [

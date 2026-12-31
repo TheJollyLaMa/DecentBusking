@@ -1,11 +1,11 @@
 const allowedUrls = new Set([
   'https://thejollylama.github.io/DecentCanopy/',
-  'https://a-decent-agency.github.io/DecentJukebox/',
-  'https://a-decent-agency.github.io/DVert/',
-  'https://a-decent-agency.github.io/DBuskRadio/',
-  'https://a-decent-agency.github.io/DMTv/',
+  'https://decentagency.space/DecentJukebox/',
+  'https://decentagency.space/DVert/',
+  'https://decentagency.space/DBuskRadio/',
+  'https://decentagency.space/DMTv/',
   'https://thejollylama.github.io/DecentCalendar/',
-  'https://a-decent-agency.github.io/',
+  'https://decentagency.space/',
 ]);
 
 const languages = ['en', 'fr', 'es'];

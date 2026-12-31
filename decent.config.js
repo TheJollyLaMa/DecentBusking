@@ -72,12 +72,12 @@ window.DecentConfig = {
   // DCal listing 23 (12 editions) was opened that day; DMTv token 82 /
   // listing 24 (1,000 editions) was minted and listed on 2026-11-30.
   supporterListings: [
-    { project: "DMTv", image: "img/supporters/art/dmtv.webp", name: "DMTv v0.1.0 Supporter DNFT", tokenId: "82", listingId: "24", expectedPriceAmount: "10000000", repo: "https://github.com/A-Decent-Agency/DMTv", site: "https://a-decent-agency.github.io/DMTv/" },
+    { project: "DMTv", image: "img/supporters/art/dmtv.webp", name: "DMTv v0.1.0 Supporter DNFT", tokenId: "82", listingId: "24", expectedPriceAmount: "10000000", repo: "https://github.com/A-Decent-Agency/DMTv", site: "https://decentagency.space/DMTv/" },
     { project: "DVert", image: "img/supporters/art/dvert.webp", name: "DVert v0.2.1 Supporter DNFT", tokenId: "73", listingId: "3", expectedPriceAmount: "10000000", repo: "https://github.com/TheJollyLaMa/DecentMarket", site: "https://thejollylama.github.io/DecentMarket/" },
-    { project: "DJuke", image: "img/supporters/art/djuke.webp", name: "DecentJukebox v0.2.0 Supporter DNFT", tokenId: "72", listingId: "2", expectedPriceAmount: "10000000", repo: "https://github.com/A-Decent-Agency/DecentJukebox", site: "https://a-decent-agency.github.io/DecentJukebox/" },
+    { project: "DJuke", image: "img/supporters/art/djuke.webp", name: "DecentJukebox v0.2.0 Supporter DNFT", tokenId: "72", listingId: "2", expectedPriceAmount: "10000000", repo: "https://github.com/A-Decent-Agency/DecentJukebox", site: "https://decentagency.space/DecentJukebox/" },
     { project: "DecentCanopy", image: "img/supporters/art/canopy.webp", name: "DecentCanopy v0.1.0 Supporter DNFT", tokenId: "79", listingId: "25", expectedPriceAmount: "10000000", repo: "https://github.com/TheJollyLaMa/DecentCanopy", site: "https://thejollylama.github.io/DecentCanopy/" },
     { project: "BigNuten", image: "img/supporters/art/bignuten.webp", name: "BigNuten_Vanilla v3.3.0 Supporter DNFT", tokenId: "76", listingId: "14", expectedPriceAmount: "10000000", repo: "https://github.com/TheJollyLaMa/BigNuten_Vanilla", site: "https://thejollylama.github.io/BigNuten_Vanilla/" },
-    { project: "DHearse", image: "img/supporters/art/dhearse.webp", name: "DHearse v0.1.1 Supporter DNFT", tokenId: "81", listingId: "21", expectedPriceAmount: "10000000", repo: "https://github.com/A-Decent-Agency/DHearse", site: "https://a-decent-agency.github.io/DHearse/" },
+    { project: "DHearse", image: "img/supporters/art/dhearse.webp", name: "DHearse v0.1.1 Supporter DNFT", tokenId: "81", listingId: "21", expectedPriceAmount: "10000000", repo: "https://github.com/A-Decent-Agency/DHearse", site: "https://decentagency.space/DHearse/" },
     { project: "DCal", image: "img/supporters/art/calendar.webp", name: "DecentCalendar v0.1.0 Supporter DNFT", tokenId: "77", listingId: "23", expectedPriceAmount: "10000000", repo: "https://github.com/TheJollyLaMa/DecentCalendar", site: "https://thejollylama.github.io/DecentCalendar/" }
   ],
 
