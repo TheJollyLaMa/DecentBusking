@@ -13,3 +13,14 @@ test('project recommendations accept only the reviewed landing page for each pro
     { id: 'dmtv', url: 'https://user:pass@decentagency.space/DMTv/' },
   ]) assert.throws(() => projectRecommendationUrl(project), /unexpected project URL/);
 });
+
+test('a reviewed page on the old Agency Pages host opens on decentagency.space', () => {
+  assert.equal(projectRecommendationUrl({
+    id: 'dvert', url: 'https://a-decent-agency.github.io/DVert/',
+  }), 'https://decentagency.space/DVert/');
+  for (const project of [
+    { id: 'dvert', url: 'https://a-decent-agency.github.io/DMTv/' },
+    { id: 'decent-canopy', url: 'https://a-decent-agency.github.io/DecentCanopy/' },
+    { id: 'dvert', url: 'https://a-decent-agency.github.io/DVert/?next=https://attacker.example/' },
+  ]) assert.throws(() => projectRecommendationUrl(project), /unexpected project URL/);
+});

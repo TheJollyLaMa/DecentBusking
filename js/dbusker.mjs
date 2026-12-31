@@ -52,12 +52,17 @@ export function validServiceUrl(value) {
   return url.href.replace(/\/$/, '');
 }
 
+// A service still running an older approved pack names the pre-domain Pages host; map it to the reviewed page.
+const legacyAgencyUrl = href => href.replace(/^https:\/\/decentagency\.space\//, 'https://a-decent-agency.github.io/');
+
 export function projectRecommendationUrl(project) {
   const url = new URL(project?.url);
-  if (PROJECT_URLS[project.id] !== url.href || url.protocol !== 'https:' || url.username || url.password) {
+  const reviewed = PROJECT_URLS[project.id];
+  if (!reviewed || ![reviewed, legacyAgencyUrl(reviewed)].includes(url.href) || url.protocol !== 'https:' ||
+      url.username || url.password) {
     throw new Error('DBusker returned an unexpected project URL.');
   }
-  return url.href;
+  return reviewed;
 }
 
 export function companionBlocked(document) {
