@@ -7,6 +7,9 @@ export const FIRST_PROJECT_VERSION = 'canopy-first-project-v1';
 export const FIRST_PROJECT_FUND = 'decentcanopy-promotionals';
 export const FIRST_PROJECT_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const REPOSITORY = 'TheJollyLaMa/DecentCanopy';
+// `updatedAt` comes from the creator's device clock; `publishedAt` is stamped by Canopy's publisher, which accepts
+// signatures up to 10 minutes ahead of its clock (scripts/publishCreator.js). Allow the same drift here.
+const SIGNING_CLOCK_SKEW_MS = 10 * 60 * 1000;
 const transactionHash = /^0x[0-9a-f]{64}$/i;
 const validAddress = value => isAddress(value) && !/^0x0{40}$/i.test(value);
 const equal = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
@@ -120,7 +123,7 @@ export async function firstPublishedCanopyProject({ sha, index, wallet, joinedAt
   let first, lastPublished = Date.parse(joinedAt);
   for (const { entry, record } of history) {
     const signed = Date.parse(record.updatedAt), published = Date.parse(entry.publishedAt);
-    if (!(signed > Date.parse(joinedAt) && published > lastPublished && signed <= published)) {
+    if (!(signed > Date.parse(joinedAt) && published > lastPublished && signed <= published + SIGNING_CLOCK_SKEW_MS)) {
       throw new Error('Profile and first project must be newly signed and published after the attributed join');
     }
     lastPublished = published;
