@@ -1077,7 +1077,8 @@ Public radio/media/history reads already support cross-origin requests.
 `RADIO_ALLOWED_ORIGINS` adds **exact origins for `/api/radio/vote` only**;
 it does not grant signed upload, admin, schedule, or transaction permissions.
 Defaults cover `https://thejollylama.github.io` (Busking and Canopy),
-`https://a-decent-agency.github.io`, `https://decentcanopy.eth.limo`, and
+`https://a-decent-agency.github.io`, `https://decentagency.space` (plus
+`www`), `https://decentcanopy.eth.limo`, and
 `https://dbusk.decentagency.eth.limo`. Add the actual IPFS subdomain gateway
 origin or custom ENS gateway hostname explicitly; do not wildcard gateways,
 authenticated APIs, or `null` origins. Local vote demos likewise need an
