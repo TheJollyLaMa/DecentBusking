@@ -40,9 +40,10 @@ test('public queue follows shared scheduling priority, not API or wallet order, 
   assert.deepEqual(state.campaigns.map(ad => ad.campaignId), ['1', '2', '3', '4', '5']);
 });
 
-async function panelFixture({ wallet = null } = {}) {
+async function panelFixture({ wallet = null, loop = { ready: true } } = {}) {
   const scheduler = await import('../js/devert-scheduler.mjs');
   const { formatUsdcUnits } = await import('../js/usdc-format.mjs');
+  const { radioEndpoint, radioMediaUrl } = await import('../js/radio-client.mjs');
   const nodes = new Map();
   const documentListeners = new Map();
   let focused;
@@ -80,7 +81,7 @@ async function panelFixture({ wallet = null } = {}) {
   const requests = [];
   let read = async () => snapshot();
   let readAds = async () => ({ ads: [{ title: 'Ready ad', ipfsCid: 'ready', state: 'ready' }] });
-  const context = vm.createContext({ ...scheduler, document, formatUsdcUnits, ethers: {},
+  const context = vm.createContext({ ...scheduler, document, formatUsdcUnits, radioEndpoint, radioMediaUrl, performance, ethers: {},
     window: { DecentConfig: { ipfsUploadServiceUrl: 'https://service.example',
       devertContractAddress: snapshot().contractAddress }, _wallet: wallet },
     canSetDevertListenMode: () => true,
@@ -103,7 +104,7 @@ async function panelFixture({ wallet = null } = {}) {
     fetch: async url => {
       requests.push(url);
       const body = url.includes('/ads?') ? await readAds()
-        : url.endsWith('/loop') ? { ready: true } : await read();
+        : url.endsWith('/loop') ? loop : await read();
       return { ok: true, status: 200, json: async () => body };
     },
   });
@@ -418,6 +419,22 @@ test('machine layout orders LCD, paid queue, search and controls with secondary 
   assert.match(html, /aria-label="DVert campaign instructions" aria-haspopup="dialog"/);
   for (const step of ['Upload your audio or MP4 ad for review', 'Approved NFT sent to your wallet',
     'Select the minted NFT, choose weeks, and purchase the campaign']) assert.ok(html.includes(step));
+});
+
+test('VertLoop videos stream through the fast worker media proxy and fall back to the public gateway', async () => {
+  const cid = 'bafybeigj4w3zhuvprjzxuvcnatzznwrwdb3kkp7jbo27i6ngxcbjxesvle';
+  const ui = await panelFixture({ loop: { ready: true, nowPlaying: { radioPlayId: 'devert-loop:11:1', title: 'Spanish DMTv',
+    ipfsCid: cid, mediaType: 'video/mp4', audible: true, positionMs: 0 } } });
+  await ui.click('devert-tab');
+  await ui.settle();
+  await ui.click('devert-audio-mode');
+  await ui.settle();
+  const player = ui.element('devert-ad-preview');
+  assert.equal(player.src, `https://service.example/api/radio/media?cid=${cid}`);
+  assert.equal(player.crossOrigin, 'anonymous');
+  player.listeners.get('error')();
+  assert.equal(player.src, `https://gateway.pinata.cloud/ipfs/${cid}`);
+  assert.equal(player.crossOrigin, null);
 });
 
 test('live icon preserves its artwork, hushes radio, and returns on toggle or panel close', async () => {

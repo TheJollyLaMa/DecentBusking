@@ -59,6 +59,7 @@ export function broadcastProgram(track, at) {
     ...(track.mediaType === 'video/mp4' && !track.live && /^[a-z0-9]{20,120}$/i.test(track.ipfsCid || '')
       ? { mediaType: 'video/mp4' } : {}),
     isDevert: track.isDevert === true,
+    ...(track.isDevert === true && /^\d{1,40}$/.test(String(track.campaignId ?? '')) ? { campaignId: String(track.campaignId) } : {}),
     ...(track.performer ? { performer: { wallet: track.performer.wallet,
       artist: String(track.performer.artist || '').slice(0, 100),
       title: String(track.performer.title || '').slice(0, 200) } } : {}),

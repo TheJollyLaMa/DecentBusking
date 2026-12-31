@@ -1904,11 +1904,41 @@ test('anonymous site votes are idempotent per browser and only accepted for the 
   assert.equal((await submitJukeLoopVote({ ...ballot, voterId: 'buffered-listener-1234' },
     saveVote, broadcast)).duplicate, true);
   await assert.rejects(submitJukeLoopVote({ ...ballot, voterId: 'expired-listener-12345' }, saveVote, {
-    selected: true, programHistory: [{ ...broadcast.programHistory[0], at: Date.now() - 120001 }],
+    selected: true, programHistory: [{ ...broadcast.programHistory[0], at: Date.now() - 300000 },
+      { playId: 'gap:1', title: 'Gentle inter-song gong', at: Date.now() - 120001, live: false, isDevert: false }],
   }), /ended/);
   await assert.rejects(submitJukeLoopVote({ ...ballot, voterId: 'live-listener-123456' }, saveVote, {
     selected: true, programHistory: [{ ...broadcast.programHistory[0], live: true }],
   }), /ended/);
+});
+
+test('buffered listeners can vote through the end of a long song or advert they are still hearing', async (t) => {
+  const { createJukeLoopSession, submitJukeLoopVote } = await import(pathToFileURL(path.join(__dirname, '..', 'discord-bot', 'jukeloop.js')).href);
+  const { broadcastProgram } = await import(pathToFileURL(path.join(__dirname, '..', 'discord-bot', 'public-broadcast.js')).href);
+  const session = createJukeLoopSession('buffered-vote-end-test', { websitePlayback: true,
+    voiceChannel: { guild: { id: 'buffered-vote-end-test' } }, textChannel: {}, client: {} });
+  t.after(() => session.destroy());
+  const adVotes = [];
+  session.devertPlayback = { recordMainRadioAdVote: async vote => { adVotes.push(vote); return { duplicate: false } } };
+  session._nowPlaying = { playId: 'next:1', trackId: 'next', audible: true };
+  const now = Date.now();
+  const calls = [];
+  const history = [
+    broadcastProgram({ playId: 'long:1', trackId: 'long', title: 'Three-minute song' }, now - 200000),
+    broadcastProgram({ playId: 'devert:11:1', trackId: 'devert:11', title: 'DMTv advert', isDevert: true,
+      campaignId: 11 }, now - 20000),
+    broadcastProgram({ playId: 'next:1', trackId: 'next', title: 'Next song' }, now - 5000),
+  ];
+  const vote = (playId, voterId) => submitJukeLoopVote({ playId, voterId, vote: 1 }, (...args) => calls.push(args),
+    { selected: true, programHistory: history });
+  assert.equal((await vote('long:1', 'still-hearing-the-end-1')).duplicate, false,
+    'a song that started over two minutes ago but ended moments ago is still audible to delayed listeners');
+  assert.deepEqual(calls, [['long', 1]]);
+  assert.equal((await vote('devert:11:1', 'still-watching-the-ad-1')).duplicate, false);
+  assert.deepEqual(adVotes, [{ campaignId: '11', radioPlayId: 'devert:11:1', voterId: 'still-watching-the-ad-1', vote: 1 }]);
+  history[1] = broadcastProgram({ playId: 'devert:12:1', title: 'Advert without a campaign', isDevert: true }, now - 20000);
+  await assert.rejects(vote('devert:12:1', 'unknown-campaign-voter'), /not audible yet/);
+  assert.equal(adVotes.length, 1);
 });
 
 test('Discord reaction synchronization preserves the event timestamp for payroll-week attribution', async () => {
