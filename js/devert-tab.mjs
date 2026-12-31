@@ -1,6 +1,7 @@
 import { canSetDevertListenMode, formatMainRadioAdCountdown, getRadioStateSnapshot, setDevertListenMode } from './devert-radio-adapter.mjs';
 import { createBrowserIpfsUploader } from './ipfs-upload.js?v=20261015-mime-sniff';
 import { buildIpfsGatewayUrls } from './ipfs-gateway.js';
+import { radioEndpoint, radioMediaUrl } from './radio-client.mjs?v=20261123-wallet-votes';
 import { submitMediaForApproval } from './mint-submission.js?v=20261017-mercury-release';
 import { approvalNotice, ensureBaseNetwork, retryMissingRevertData, waitForAllowance } from './base-chain.mjs';
 import { planDevertQueues, quoteDevertCampaign, DEVERT_SONGS_PER_MAIN_AD } from './devert-scheduler.mjs';
@@ -250,6 +251,7 @@ export function initDevertTab(environment = {}) {
   let adLoopPlayId = null;
   let adLoopPositionReceivedAt = 0;
   let previewToken = 0;
+  let adLoopFallback = null;
   let audioModeBusy = false;
   let snapshot = null;
   let selectedAd = null;
@@ -347,8 +349,14 @@ export function initDevertTab(environment = {}) {
       const token = ++previewToken;
       adLoopPlayId = item.playId;
       previewPlayer.pause();
-      previewPlayer.src = `${gateway}${item.ipfsCid}`;
+      // The worker media proxy answers far sooner than the public gateway, so less of the ad is missed.
+      const service = (window.DecentConfig?.ipfsUploadServiceUrl || '').replace(/\/$/, '');
+      const proxied = service ? radioMediaUrl(radioEndpoint(service), item.ipfsCid) : null;
+      const direct = `${gateway}${item.ipfsCid}`;
+      previewPlayer.crossOrigin = proxied ? 'anonymous' : null;
+      previewPlayer.src = proxied || direct;
       previewPlayer.load();
+      adLoopFallback = proxied ? { token, direct } : null;
       const syncAndPlay = () => {
         if (token !== previewToken || previewPlayer.dataset.listenMode !== 'ads-only') return;
         if (Number.isFinite(previewPlayer.duration) && expectedPosition() < previewPlayer.duration - 1) {
@@ -698,7 +706,17 @@ export function initDevertTab(environment = {}) {
     }
     syncListenControls();
   });
-  listen(previewPlayer, 'error', () => listenStatus.textContent = 'Could not mirror the current AdLoop stream. Retrying shortly.');
+  listen(previewPlayer, 'error', () => {
+    const fallback = adLoopFallback;
+    adLoopFallback = null;
+    if (fallback?.token === previewToken) {
+      previewPlayer.crossOrigin = null;
+      previewPlayer.src = fallback.direct;
+      previewPlayer.load();
+      return;
+    }
+    listenStatus.textContent = 'Could not mirror the current AdLoop stream. Retrying shortly.';
+  });
   syncListenControls();
 
   async function refresh() {

@@ -12,7 +12,7 @@ import { DEVERT_MAX_AD_SECONDS } from './devert-scheduler.mjs';
 import { createLiveAudioListener, createLiveAudioFaultSlate } from './live-audio-client.mjs';
 import { createLivePublisherPresence } from './live-publisher-presence.mjs?v=20261114-monitor-mix';
 import { createPublicBroadcastListener, getAudibleBroadcast } from './public-broadcast-client.mjs?v=20261125-song-tail';
-import { createPublicRadioVideo } from './public-radio-video.mjs';
+import { createPublicRadioVideo } from './public-radio-video.mjs?v=20261231-video-preload';
 import { renderWalletAddress } from './fund-display.mjs?v=20261024-djuke-labels';
 import { LONG_FORM_SLOT_SECONDS, LONG_FORM_FADE_SECONDS } from './djuke-longform.mjs';
 
@@ -41,6 +41,8 @@ const CONTINUOUS_START_MAX_S = 45;
 // One upcoming file is buffered in memory; larger files stream normally.
 const PRELOAD_MAX_BYTES = 80 * 1024 * 1024;
 const PRELOAD_WAIT_MS = 10_000;
+// A broadcast video waits this long for its almost-finished download before streaming instead.
+const PUBLIC_VIDEO_PRELOAD_WAIT_MS = 3_000;
 
 let _audio, _labelEl, _sponsorEl, _titleEl, _artistEl, _activityEl, _adCountdownEl, _playBtn, _radioBtn;
 let _audioPlayer, _videoPlayer, _videoStage, _videoToggle;
@@ -214,6 +216,8 @@ let _upNext = null;
 let _radioHandoff = null;
 /** The single in-memory preload of the published next radio item. */
 let _preload = null;
+/** The audible broadcast video waiting for its preload to finish: { cid, since }. */
+let _publicVideoWait = null;
 let _activeBlobUrl = null;
 const _transitionLog = [];
 let _radioAd = null;
@@ -623,7 +627,8 @@ export function initRadioSync() {
   let publicVideoNotice = '';
   if (_videoPlayer) {
     _publicRadioVideo = createPublicRadioVideo({
-      video: _videoPlayer, mediaUrl: _gatewayUrl,
+      video: _videoPlayer, mediaUrl: _publicVideoUrl,
+      releaseMediaUrl: url => { if (url.startsWith('blob:')) URL.revokeObjectURL(url); },
       onActive: active => {
         _publicRadioVideoActive = active;
         if (active) publicVideoNotice = '';
@@ -1557,20 +1562,63 @@ function _preloadAllowed() {
 }
 
 function _maybePreload() {
-  if (_publicBroadcastActive) { _discardPreload(); return; }
   if (_liveAudioActive) { _discardPreload(); return; }
   if (!_preloadAllowed()) {
     _discardPreload();
     return;
   }
-  // A live item this browser has not started yet (still finishing the previous song) is needed first.
-  const pendingLive = _radio?.ipfsCid && _radio.playId !== _loadedPlayId &&
-    _radioLoadFailure?.playId !== _radio.playId ? _radio : null;
-  const target = pendingLive || _upNext;
+  let target;
+  if (_publicBroadcastActive) {
+    // Broadcast audio arrives by HLS, so only videos need their file ahead of time.
+    target = _nextPublicVideo();
+    if (target === undefined) return;
+  } else {
+    // A live item this browser has not started yet (still finishing the previous song) is needed first.
+    const pendingLive = _radio?.ipfsCid && _radio.playId !== _loadedPlayId &&
+      _radioLoadFailure?.playId !== _radio.playId ? _radio : null;
+    target = pendingLive || _upNext;
+  }
   const cid = target?.ipfsCid || null;
   if (_preload && _preload.cid !== cid) _discardPreload();
   if (!cid || _preload) return;
   _startPreload(target);
+}
+
+function _isBroadcastVideo(program) {
+  return !!program && !program.live && program.mediaType === 'video/mp4' && /^[a-z0-9]{20,120}$/i.test(program.ipfsCid || '');
+}
+
+/**
+ * The next broadcast video this listener has not reached: one the server already started that is still inside
+ * this listener's delay, else the published next item. Undefined while nothing is audible (keep any download).
+ */
+function _nextPublicVideo() {
+  const audible = getAudibleBroadcast();
+  if (!audible) return undefined;
+  // Keep the audible video's download until its player takes it.
+  if (_isBroadcastVideo(audible.program) && _preload?.cid === audible.program.ipfsCid) return audible.program;
+  const history = _radioState?.publicBroadcast?.programHistory;
+  const ahead = Array.isArray(history) ? history.find(program => program?.at > audible.at && _isBroadcastVideo(program)) : null;
+  return ahead || (_isBroadcastVideo(_upNext) ? _upNext : null);
+}
+
+/** Source for the audible broadcast video: its preloaded file, null while that file is about to finish, else the network. */
+function _publicVideoUrl(cid) {
+  const entry = _preload?.cid === cid ? _preload : null;
+  if (entry?.status === 'ready') {
+    // The video element owns this blob now; releaseMediaUrl revokes it when the video stops.
+    _preload = null;
+    _publicVideoWait = null;
+    return entry.blobUrl;
+  }
+  if (entry?.status === 'loading') {
+    if (_publicVideoWait?.cid !== cid) _publicVideoWait = { cid, since: performance.now() };
+    if (performance.now() - _publicVideoWait.since < PUBLIC_VIDEO_PRELOAD_WAIT_MS) return null;
+    console.warn(`[radio] Preload of video "${entry.title}" was not ready in time; streaming it instead`);
+  }
+  _discardPreload(entry);
+  _publicVideoWait = null;
+  return _gatewayUrl(cid);
 }
 
 function _startPreload(track) {

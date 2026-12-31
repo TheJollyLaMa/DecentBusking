@@ -417,6 +417,29 @@ test('buffered radio displays queued MP4s on the audible clock without duplicati
   controller.stop();
 });
 
+test('buffered radio video waits for its preloaded copy, then releases it when the video ends', async () => {
+  const { broadcastProgram } = await import('../discord-bot/public-broadcast.js');
+  const { createPublicRadioVideo } = await import('../js/public-radio-video.mjs');
+  const cid = 'bafybeih44q5ybakgee2gcvdexmh34tesnjjjlb5hf2f77ytlzd5h5xmvui';
+  const video = { muted: false, paused: true, readyState: 4, currentTime: 0, duration: 100,
+    async play() { this.paused = false; }, pause() { this.paused = true; },
+    removeAttribute(name) { delete this[name]; }, load() {} };
+  let ready = null;
+  const released = [];
+  const controller = createPublicRadioVideo({ video, mediaUrl: () => ready, releaseMediaUrl: url => released.push(url),
+    onActive() {}, onError() {} });
+  const program = broadcastProgram({ playId: 'advert', ipfsCid: cid, mediaType: 'video/mp4' }, 10000);
+  controller.update({ program, at: 10200 });
+  assert.equal(video.src, undefined, 'no network stream starts while the in-memory copy finishes');
+  assert.equal(video.muted, true);
+  ready = 'blob:advert';
+  controller.update({ program, at: 11200 });
+  assert.equal(video.src, 'blob:advert');
+  assert.equal(video.currentTime, 1.2);
+  controller.update({ program: broadcastProgram({ playId: 'music', mediaType: 'audio/mpeg' }, 40000), at: 40100 });
+  assert.deepEqual(released, ['blob:advert']);
+});
+
 test('failed or late HLS attachment cannot take over an archive, and never silently falls back', async () => {
   const { createPublicBroadcastListener } = await import('../js/public-broadcast-client.mjs');
   let resolveSdk, attached = 0;

@@ -1,5 +1,7 @@
-export function createPublicRadioVideo({ video, mediaUrl, onActive, onError }) {
+// mediaUrl(cid) may return null while a preloaded file is finishing; it is asked again on the next update.
+export function createPublicRadioVideo({ video, mediaUrl, onActive, onError, releaseMediaUrl = () => {} }) {
   let playId = null;
+  let source = null;
   let pending = false;
   let failed = false;
   let generation = 0;
@@ -13,6 +15,8 @@ export function createPublicRadioVideo({ video, mediaUrl, onActive, onError }) {
     video.pause();
     video.removeAttribute('src');
     video.load();
+    if (source) releaseMediaUrl(source);
+    source = null;
     video.muted = previousMuted;
     onActive(false);
   }
@@ -31,9 +35,13 @@ export function createPublicRadioVideo({ video, mediaUrl, onActive, onError }) {
       playId = program.playId;
       previousMuted = video.muted;
       video.muted = true;
+    }
+    if (!source) {
+      source = mediaUrl(program.ipfsCid) || null;
+      if (!source) return;
       // CORS mode: Chrome's ORB blocks no-cors mid-file range responses labelled application/octet-stream.
       video.crossOrigin = 'anonymous';
-      video.src = mediaUrl(program.ipfsCid);
+      video.src = source;
     }
     if (video.error && !failed) {
       failed = true;

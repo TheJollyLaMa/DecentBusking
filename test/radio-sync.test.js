@@ -18,7 +18,7 @@ test('cached radio importers resolve to one cache-busted live-audio controller',
     assert.ok(references.length, file);
     for (const [, reference] of references) {
       const url = new URL(reference, `https://radio.example/js/${file}`).href;
-      assert.equal(imports.get(url) || url, 'https://radio.example/js/radio-sync.js?v=20261224-supporter-poster');
+      assert.equal(imports.get(url) || url, 'https://radio.example/js/radio-sync.js?v=20261231-video-preload');
     }
   }
 });
@@ -1759,6 +1759,35 @@ test('radio keeps the live item preloaded while this browser is still finishing 
   assert.equal(entry.blobUrl, 'blob:preload-1');
   vm.runInContext(`_loadedPlayId = 'play-b'; _maybePreload();`, context);
   assert.equal(vm.runInContext('_preload.cid', context), 'bafy-c');
+});
+
+test('broadcast listeners preload the next video ahead of their delay and play it from memory', async () => {
+  const { context, fetches, revoked } = preloadHarness();
+  context.audibleBroadcast = { at: 100_000, program: { playId: 'song-1', at: 40_000 } };
+  vm.runInContext(`_mode = 'radio'; _publicBroadcastActive = true;
+    _radioState = { publicBroadcast: { programHistory: [
+      { playId: 'song-1', at: 40_000, live: false, ipfsCid: 'bafysongaaaaaaaaaaaaaaaaaaaa' },
+      { playId: 'song-2', at: 110_000, live: false, ipfsCid: 'bafysongbbbbbbbbbbbbbbbbbbbb' },
+      { playId: 'ad-1', at: 125_000, live: false, mediaType: 'video/mp4', ipfsCid: 'bafyadvertaaaaaaaaaaaaaaaaaa' },
+    ] } };
+    _upNext = { title: 'Later video', mediaType: 'video/mp4', ipfsCid: 'bafylatervideoaaaaaaaaaaaaaa' };
+    _maybePreload();`, context);
+  assert.equal(fetches.length, 1, 'audio arrives by HLS; only the upcoming video is fetched');
+  assert.match(fetches[0].url, /bafyadvertaaaaaaaaaaaaaaaaaa$/);
+  assert.equal(vm.runInContext(`_publicVideoUrl('bafyadvertaaaaaaaaaaaaaaaaaa')`, context), null,
+    'the video waits briefly for its nearly finished download');
+  await vm.runInContext('_preload.done', context);
+  assert.equal(vm.runInContext(`_publicVideoUrl('bafyadvertaaaaaaaaaaaaaaaaaa')`, context), 'blob:preload-1');
+  assert.equal(vm.runInContext('_preload', context), null, 'the video element now owns the blob');
+
+  context.audibleBroadcast = { at: 130_000, program: { playId: 'ad-1', at: 125_000 } };
+  vm.runInContext('_maybePreload()', context);
+  assert.match(fetches[1].url, /bafylatervideoaaaaaaaaaaaaaa$/, 'then the published next video');
+  vm.runInContext('_publicVideoWait = { cid: _preload.cid, since: performance.now() - 3_001 }', context);
+  assert.match(vm.runInContext(`_publicVideoUrl('bafylatervideoaaaaaaaaaaaaaa')`, context), /^https:\/\/gateway\.example\/ipfs\/bafylatervideo/,
+    'a download that is still not ready after the short wait gives way to streaming');
+  assert.equal(fetches[1].signal.aborted, true);
+  assert.deepEqual(revoked, [], 'the blob handed to the video is released by the video, not the preloader');
 });
 
 test('radio cancels an in-flight preload when the listener stops being eligible', () => {
