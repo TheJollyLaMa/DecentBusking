@@ -582,7 +582,7 @@ test('project cards appear once after grounded answers and never after an absten
     message: 'I want to make a playlist for the radio.', consent: true,
   }, session.token);
   assert.equal(first.body.projectRecommendation.id, 'djuke');
-  assert.equal(first.body.projectRecommendation.url, 'https://a-decent-agency.github.io/DecentJukebox/');
+  assert.equal(first.body.projectRecommendation.url, 'https://decentagency.space/DecentJukebox/');
 
   const later = await f.request('/chat', {
     message: 'What other projects are being built?', consent: true,
