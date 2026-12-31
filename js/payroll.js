@@ -38,7 +38,7 @@ import { loadCampaignHistory } from './payroll-campaign-history.mjs?v=20261213-c
 import { loadPinnerPayroll } from './pinner-rewards-ui.mjs?v=20261213-payroll-polish';
 import { setPayrollBadge } from './payroll-badges.mjs';
 import { FUND_ADMIN_ABI, SETTLEMENT_ROUTER_ADDRESS, verifyFundAdmin, confirmFundAction, mountFundAdmin } from './fund-admin.mjs?v=20261128-fund-create';
-import { mountSiblingPayroll, siblingSource } from './sibling-payroll.mjs?v=20261229-sibling-payroll';
+import { mountSiblingPayroll, siblingSource } from './sibling-payroll.mjs?v=20261231-tx-settle';
 
 function _displayTokenAmount(units, currency, decimals) {
   return currency === 'USDC' ? formatUsdcUnits(units) : ethers.formatUnits(units, decimals);

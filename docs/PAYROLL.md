@@ -140,8 +140,10 @@ wallet equals the queued wallet, no shared or blocked wallet, no retained
 credit, and a contributor, implementer, idea-originator, bug-catcher or tester
 role. Pinner, airdrop and moved-wallet entries say **Pay from the DecentCanopy
 panel**. Each Pay re-reads Canopy's files and refuses if anything changed. After
-paying, run Canopy's **Settle Payroll** workflow with the per-entry inputs shown
-beneath the receipt. Work references match Canopy's own formula, so neither
+paying, copy the transaction hash under the receipt (📋) and run Canopy's
+**Settle Payroll** workflow with it; one run records every entry that
+transaction paid, after checking each one against the router's `PayrollPaid`
+log on Base. Work references match Canopy's own formula, so neither
 panel can pay the same entry twice.
 
 The logic lives in `js/sibling-payroll.mjs`; DecentCanopy vendors it unchanged

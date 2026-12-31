@@ -3109,8 +3109,10 @@ decent-foot {
 .sibling-payroll-status[data-kind="success"] { color: #9ff0c0; }
 .sibling-payroll-settle { margin-top: 0.5rem; padding: 0.55rem 0.8rem; border-radius: 12px; font-size: 0.82rem; line-height: 1.5;
   color: var(--text-dim); background: rgba(0, 212, 170, 0.07); border: 1px solid rgba(0, 212, 170, 0.2); overflow-wrap: anywhere; }
-.sibling-payroll-settle ul { margin: 0.3rem 0; padding-left: 1.1rem; }
 .sibling-payroll-settle code { font-size: 0.75rem; }
+.sibling-payroll-copy { padding: 0.05rem 0.4rem; border-radius: 8px; border: 1px solid rgba(0, 212, 170, 0.35);
+  background: rgba(0, 212, 170, 0.12); color: inherit; font-size: 0.8rem; cursor: pointer; vertical-align: baseline; }
+.sibling-payroll-copy:hover, .sibling-payroll-copy:focus-visible { background: rgba(0, 212, 170, 0.25); }
 
 /* Campaign payouts: one glanceable card per claim */
 .campaign-payouts { border-color: rgba(176, 124, 255, 0.3);
