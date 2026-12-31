@@ -2745,6 +2745,49 @@ test('a newcomer saved under a migrated inviter joins a split Canopy offer throu
   assert.equal((await f.submit(c, current, newcomer)).claims.at(-1).wallet, current.address.toLowerCase());
 });
 
+test('one person, one referral: invite names, shared-browser hints, linked aliases and same-person links stop a second paid join', async () => {
+  const { validatePromotionCheckpoint } = await import('../discord-bot/promotions.js');
+  const m = migrationFixture(), alias = Wallet.createRandom(), lower = w => w.address.toLowerCase();
+  const f = await splitFixture(undefined, { profileIdentity: m.profileIdentity }), c = await f.create(splitInput());
+  await f.publish(c); await f.join(c, alice);
+  const joinAs = (who, extra = {}) => f.exec({ action: 'join', campaignId: c.id, referrer: alice.address, acceptTerms: true,
+    termsVersion: c.version, ...extra }, who);
+  const row = who => f.stored().members.find(x => x.wallet === lower(who));
+  await assert.rejects(joinAs(bob, { invitedAs: 'x'.repeat(61) }), /Invited-as name/);
+  await assert.rejects(joinAs(bob, { invitedAs: 'Ni<a' }), /Invited-as name/);
+  await assert.rejects(joinAs(bob, { sharedBrowser: false }), /sharedBrowser/);
+  await joinAs(bob, { invitedAs: '  Nia  ', sharedBrowser: true });
+  assert.deepEqual([row(bob).invitedAs, row(bob).sharedBrowser], ['Nia', true]);
+  m.link(bob, alias);
+  await assert.rejects(joinAs(alias), /^Error: A Canopy referral is already recorded for your linked wallet$/);
+  await joinAs(carol);
+  const answer = (value, other = bob) => f.exec({ action: 'same-person', campaignId: c.id, other: other.address, answer: value }, carol);
+  const ask = who => f.exec({ action: 'same-person-ask', campaignId: c.id, wallet: carol.address, other: bob.address }, who);
+  await assert.rejects(ask(carol), /Only the configured admin/);
+  await assert.rejects(answer('no'), /Answer no only to a steward question/);
+  await ask(owner);
+  assert.equal(row(carol).sameAsk.wallet, lower(bob));
+  await assert.rejects(answer('no', alice), /Answer no only/);
+  await answer('no');
+  assert.deepEqual([row(carol).sameAsk, row(carol).sameAnswer.answer], [undefined, 'no']);
+  await answer('yes');
+  assert.deepEqual([row(carol).sameAs.wallet, row(carol).sameAnswer], [lower(bob), undefined]);
+  await assert.rejects(answer('yes'), /already counted/);
+  f.setTime(epoch + 3000);
+  await assert.rejects(f.submit(c, alice, carol), /^Error: Counted with the first join: one person, one referral$/);
+  const saved = f.stored();
+  assert.doesNotThrow(() => validatePromotionCheckpoint(saved));
+  const at = saved.members[0].joinedAt;
+  for (const [who, patch] of [[bob, { invitedAs: 'x'.repeat(61) }], [bob, { invitedAs: '<b>' }], [bob, { invitedAs: ' Nia' }],
+    [bob, { sharedBrowser: 'true' }], [alice, { invitedAs: 'Nia' }], [carol, { sameAs: { wallet: lower(carol), at } }],
+    [carol, { sameAs: { wallet: lower(bob), at: 'later' } }], [carol, { sameAs: { wallet: lower(bob), at, note: 'x' } }],
+    [carol, { sameAsk: { wallet: lower(bob), at } }], [carol, { sameAs: undefined, sameAnswer: { wallet: lower(bob), answer: 'yes', at } }]]) {
+    const bad = structuredClone(saved);
+    Object.assign(bad.members.find(x => x.wallet === lower(who)), patch);
+    assert.throws(() => validatePromotionCheckpoint(bad), /Invalid promotions checkpoint/, JSON.stringify(patch));
+  }
+});
+
 async function earnedSplit(patch, options) {
   const f = await splitFixture(undefined, options), c = await f.create(splitInput(patch));
   await f.publish(c); await f.join(c, alice); await f.join(c, bob, alice.address); f.setTime(epoch + 3000);

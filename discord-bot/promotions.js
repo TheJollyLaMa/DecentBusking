@@ -34,6 +34,12 @@ const text = (value, label, max = 2000) => {
   if (typeof value !== 'string' || !value.trim() || value.length > max) throw new Error(`${label} is required (max ${max} characters)`);
   return value.trim();
 };
+// The name a referred newcomer was invited as is public member state: short, trimmed and inert.
+const validInvitedAs = value => typeof value === 'string' && value === value.trim() && value.length >= 1 && value.length <= 60 &&
+  !/[\p{Cc}<>]/u.test(value);
+const ONE_PERSON_ONE_REFERRAL = 'Counted with the first join: one person, one referral';
+const countedWithFirstJoin = (state, claim) =>
+  !!state.members.find(m => m.campaignId === claim.campaignId && m.wallet === claim.subjectWallet)?.sameAs;
 const units = value => {
   if (!/^[1-9]\d{0,29}$/.test(String(value))) throw new Error('Invalid positive reward units');
   return String(value);
@@ -544,6 +550,15 @@ export function validatePromotionCheckpoint(value) {
       if (referredIn.has(m.wallet) && (isSplitReferral(c) || referredIn.get(m.wallet))) fail();
       referredIn.set(m.wallet, isSplitReferral(c));
     }
+    const sameLink = (link, keys) => !!link && typeof link === 'object' && !Array.isArray(link) &&
+      Object.keys(link).sort().join() === keys && validWallet(link.wallet) && link.wallet !== m.wallet && validDate(link.at) &&
+      members.has(`${m.campaignId}:${link.wallet}`);
+    const links = ['sameAsk', 'sameAs', 'sameAnswer'].filter(key => m[key] !== undefined);
+    if ((m.invitedAs !== undefined || m.sharedBrowser !== undefined || links.length) && (!isSplitReferral(c) || !m.referrer) ||
+        m.invitedAs !== undefined && !validInvitedAs(m.invitedAs) || m.sharedBrowser !== undefined && m.sharedBrowser !== true ||
+        links.length > 1 || m.sameAsk !== undefined && !sameLink(m.sameAsk, 'at,wallet') ||
+        m.sameAs !== undefined && !sameLink(m.sameAs, 'at,wallet') ||
+        m.sameAnswer !== undefined && (!sameLink(m.sameAnswer, 'answer,at,wallet') || m.sameAnswer.answer !== 'no')) fail();
   }
   const referralMints = new Map(), revertedHashes = new Set();
   const participantClaims = new Set(), heldWallets = new Set(), heldSubjects = new Set();
@@ -584,6 +599,7 @@ export function validatePromotionCheckpoint(value) {
       const split = isSplitReferral(campaign);
       const reviewed = c.history.at(-1)?.action;
       if (split && (c.legs !== undefined || !validSplitQualification(c, referee) || !validSplitJournal(c) ||
+          referee.sameAs && c.status !== 'rejected' ||
           Date.parse(members.get(participant).acceptedAt) > Date.parse(c.createdAt) ||
           held(c) !== (reviewed === 'approved') || (c.status === 'rejected') !== (reviewed === 'rejected') ||
           c.status === 'needs-evidence' && reviewed !== 'needs-evidence')) fail();
@@ -2498,6 +2514,11 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           const referrer = command.referrer ? recordKey(command.referrer) : '';
           const recordedInviter = next.inviters?.find(item => item.wallet === wallet);
           const split = isSplitReferral(campaign);
+          const invitedAs = typeof command.invitedAs === 'string' ? command.invitedAs.trim() : command.invitedAs;
+          if (invitedAs !== undefined && !validInvitedAs(invitedAs)) {
+            throw new Error('Invited-as name must be 1–60 characters without control characters, < or >');
+          }
+          if (command.sharedBrowser !== undefined && command.sharedBrowser !== true) throw new Error('sharedBrowser must be true when present');
           // The shared journal keeps a migrated inviter under their historical record wallet, while a
           // split Canopy offer names wallets literally. Accept only that same profile's current wallet.
           const sameInviter = recorded => recorded === referrer || split && external && !!referrer &&
@@ -2518,6 +2539,10 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
           if (referrer && (split ? next.members.some(m => m.wallet === wallet && m.referrer &&
               next.campaigns.some(c => c.id === m.campaignId && c.template === 'supporter-referral')) : next.members.some(m => m.wallet === wallet))) {
             throw new Error(split ? 'A Canopy referral is already recorded for this creator' : 'Only new promotion participants can be referrals');
+          }
+          if (referrer && split && next.members.some(m => m.wallet !== wallet && identities.get(wallet).wallets.includes(m.wallet) &&
+              m.referrer && next.campaigns.some(c => c.id === m.campaignId && c.template === 'supporter-referral'))) {
+            throw new Error('A Canopy referral is already recorded for your linked wallet');
           }
           const curated = (isMusicianReferralCampaign(campaign) || split) && campaign.curatedReferrers?.includes(referrer);
           // On a canopyReferrers offer anyone with a published Canopy profile refers; the newcomer's join enrols them unsigned.
@@ -2554,7 +2579,9 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
               acceptedAt: joinedAt, attributionHistory: [], uploadTrackIds: [], enrollment: 'canopy-referrer', ...(canopyCreator && { canopyCreator }) });
           }
           next.members.push({ wallet, campaignId: campaign.id, referrer, joinedAt, ...(newcomer && { newcomer }),
-            termsVersion: campaign.version, acceptedAt: joinedAt, attributionHistory: [], uploadTrackIds });
+            termsVersion: campaign.version, acceptedAt: joinedAt, attributionHistory: [], uploadTrackIds,
+            ...(split && referrer && invitedAs !== undefined && { invitedAs }),
+            ...(split && referrer && command.sharedBrowser === true && { sharedBrowser: true }) });
           if (referrer && !next.inviters?.some(i => i.wallet === wallet) &&
               (!external || [wallet, referrer].every(w => identities.get(w).wallets.length === 1))) {
             recordInviter(next, wallet, referrer, at, 'join');
@@ -2575,6 +2602,35 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             if (inviterCycle(invited, member)) throw new Error('That would make an invitation loop');
             current.history.push({ at, reviewer: owner, from: current.referrer, to: referrer, reason });
             current.referrer = referrer;
+          }
+        } else if (command.action === 'same-person-ask' || command.action === 'same-person') {
+          // A referred join the steward asks about, or its own signer declares, as the same person as another member.
+          const asking = command.action === 'same-person-ask';
+          if (asking && !admin) throw new Error('Only the configured admin may manage promotions');
+          if (asking && command.revision !== undefined && command.revision !== state.revision) throw new Error('Promotions changed; refresh before retrying');
+          if (!asking && !['yes', 'no'].includes(command.answer)) throw new Error("Answer 'yes' or 'no'");
+          if (!isSplitReferral(campaign)) throw new Error('Same-person links are only for split Canopy referral offers');
+          const subject = asking ? recordKey(command.wallet) : wallet, other = recordKey(command.other);
+          const member = next.members.find(m => m.campaignId === campaign.id && m.wallet === subject);
+          if (!member || other === subject || !next.members.some(m => m.campaignId === campaign.id && m.wallet === other)) {
+            throw new Error('Both wallets must be different members of this Canopy referral offer');
+          }
+          if (!member.referrer) throw new Error('Only a referred join can be counted with another join');
+          if (member.sameAs) throw new Error('This join is already counted with another join');
+          if (next.claims.some(c => c.campaignId === campaign.id && c.subjectWallet === subject && c.status !== 'rejected')) {
+            throw new Error('This referred join already has a referral claim');
+          }
+          if (asking) {
+            member.sameAsk = { wallet: other, at };
+            delete member.sameAnswer;
+          } else if (command.answer === 'yes') {
+            member.sameAs = { wallet: other, at };
+            delete member.sameAsk;
+            delete member.sameAnswer;
+          } else {
+            if (member.sameAsk?.wallet !== other) throw new Error('Answer no only to a steward question about that wallet');
+            member.sameAnswer = { wallet: other, answer: 'no', at };
+            delete member.sameAsk;
           }
         } else if (command.action === 'vote') {
           if (next.votes.length >= 30000) throw new Error('Promotion activity capacity reached');
@@ -2604,6 +2660,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
             const subject = command.subjectWallet ? address(command.subjectWallet) : wallet;
             const referee = next.members.find(m => m.wallet === subject && m.campaignId === campaign.id);
             if (!referee?.referrer) throw new Error('This creator did not join this offer through a referral link');
+            if (referee.sameAs) throw new Error(ONE_PERSON_ONE_REFERRAL);
             if (wallet !== subject && wallet !== referee.referrer) throw new Error('Only the referred creator or their referrer can submit this referral');
             if (next.claims.some(c => c.campaignId === campaign.id && c.subjectWallet === subject)) throw new Error('This referred creator is already recorded');
             if (next.claims.filter(c => c.campaignId === campaign.id && c.status !== 'rejected').length >= campaign.maxAwards) {
@@ -2835,6 +2892,7 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
                   campaign, joinedAt: member.joinedAt });
               }
               if (campaign.template === 'supporter-referral') {
+                if (countedWithFirstJoin(next, claim)) throw new Error(ONE_PERSON_ONE_REFERRAL);
                 if (command.confirmParticipantReview !== true) throw new Error('Review the referrer and referred creator before approving; wallets do not prove unique people');
                 claim.qualification = await recheckSupporterMint(next, claim, campaign);
               }
@@ -2917,7 +2975,10 @@ export function createPromotions({ restore, save, getCheckpointUri = () => '', p
               claim.qualification = await readFirstProject({ ...claim.qualification, wallet: claim.wallet,
                 campaign, joinedAt: member.joinedAt });
             }
-            if (campaign.template === 'supporter-referral') claim.qualification = await recheckSupporterMint(next, claim, campaign);
+            if (campaign.template === 'supporter-referral') {
+              if (countedWithFirstJoin(next, claim)) throw new Error(ONE_PERSON_ONE_REFERRAL);
+              claim.qualification = await recheckSupporterMint(next, claim, campaign);
+            }
             const leg = isMusicianReferralCampaign(campaign)
               ? claim.legs.find(item => item.id === command.legId && item.kind === 'wallet')
               : null;
