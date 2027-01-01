@@ -25,7 +25,7 @@ const abi = new Interface([
   'function listings(uint256) view returns(address,uint256,uint256,address,uint256,uint256,bool,string)',
 ]);
 
-async function fixture() {
+async function fixture(options = {announcements:[]}) {
   const { createPurana } = await import('../discord-bot/purana.js');
   const signer = Wallet.createRandom(), wallet = signer.address.toLowerCase();
   const project = id(`decent-project:${wallet}:rain`), updatedAt = '2026-12-01T00:00:00.000Z';
@@ -68,7 +68,7 @@ async function fixture() {
       return abi.encodeFunctionResult(name,result[name]);
     },
   };
-  const guild = {id:'943117480883265536',channels:{fetch:async()=>new Map([[lobby.id,lobby]])}};
+  const guild = {id:'943117480883265536',channels:{fetch:async()=>new Map([[lobby.id,lobby],[canopy.id,canopy]])}};
   const channel = (name,id) => ({guild,name,id,type:ChannelType.GuildText,isTextBased:()=>true,
     permissionsFor:()=>({has:()=>!state.denied}),messages:{fetch:async()=>state.sent.filter(m=>m.channelId===id)},
     async send(body) {
@@ -79,13 +79,14 @@ async function fixture() {
       return sent;
     }});
   const box = channel('themessagebox','943117480883265539'), lobby = channel('🦜・lobby','123456789012345679');
+  const canopy = channel('🌱decentcanopy','123456789012345680');
   const client = {user:{id:'bot'},isReady:()=>true,channels:{fetch:async key=>key===box.id?box:null}};
   const store = {restore:async()=>structuredClone(state.saved),save:async next=>{
     if (state.noStorage) throw Error('storage offline');
     state.saved=structuredClone(next);return 'ipfs://receipt';
   }};
   state.restart = () => createPurana({getClient:()=>client,canAnnounce:()=>true,store,provider,
-    creators:async()=>({index:{version:1,creators:[entry]}})});
+    creators:async()=>({index:{version:1,creators:[entry]}}),...options});
   state.bot=state.restart();
   await state.bot.tick();
   return state;
@@ -125,4 +126,23 @@ test('no history flood, fake project, missing delivery or reorganized checkpoint
   f.logs=[];f.mint();f.entry.signature='0x';await assert.rejects(f.bot.tick(),/signature/i);
   f.saved.hash=id('reorg');await assert.rejects(f.restart().tick(),/reorganized/);
   assert.equal(f.sent.length,0);
+});
+
+test('a one-time announcement posts once to its named channel; expired or unroutable notes never block Supporter posts', async t => {
+  const note = {id:'brand-folders',channel:'decentcanopy',expires:'2027-01-08T00:00:00Z',title:'🎨 Brand folders',
+    url:'https://decentagency.space/go/brand/',description:'Every creator has a branding folder.'};
+  const options = {announcements:[{...note,id:'old-news',expires:'2026-12-01T00:00:00Z'},{...note,id:'elsewhere',channel:'nowhere'},note],
+    now:()=>Date.parse('2027-01-01T12:00:00Z')};
+  const errors = t.mock.method(console,'error',()=>{});
+  const f=await fixture(options);assert.equal(f.sent.length,0);
+  f.mint();f.head=110;await f.bot.tick();await f.bot.tick();
+  assert.deepEqual(f.sent.map(m=>m.where),['🌱decentcanopy','🦜・lobby']);
+  assert.equal(f.sent[0].embeds[0].footer.text,'purana:announce:brand-folders');
+  assert.deepEqual(f.sent[0].allowedMentions.parse,[]);
+  assert.deepEqual(f.saved.announced,['brand-folders']);
+  assert.equal(errors.mock.callCount(),1);assert.match(errors.mock.calls[0].arguments[0],/elsewhere waiting/);
+  await f.restart().tick();assert.equal(f.sent.length,2);
+  const lost=await fixture(options);lost.timeout=true;
+  await assert.rejects(lost.bot.tick(),/timeout/);assert.equal(lost.saved.pending.key,'purana:announce:brand-folders');
+  await lost.restart().tick();assert.equal(lost.sent.length,1);assert.deepEqual(lost.saved.announced,['brand-folders']);
 });

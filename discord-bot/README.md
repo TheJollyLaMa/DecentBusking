@@ -1168,6 +1168,17 @@ it stops rather than sending twice. Disable the flag and reconcile the latest
 checkpoint against the channel history and Base receipt before restarting.
 Never clear the checkpoint to retry. A changed canonical block also stops delivery.
 
+**One-time community notes.** `purana-announcements.json` lists short Purana
+notes (`id`, channel name such as `decentcanopy`, `expires`, `title`, `url`,
+`description`, optional `image`). Each id posts once, no pings, before the next
+Supporter scan. It uses the same pending marker (`purana:announce:<id>`) and
+footer recovery, and records posted ids in the checkpoint's `announced` list.
+The first poll after activation only records the tip; notes post on the next
+poll. DBusker needs the same five permissions in the note's channel. A missing
+channel or permission logs once and skips only that note. Expired notes never
+post, so a lost checkpoint cannot replay old news. Add a note with a new id and
+a near expiry; never reuse an id.
+
 ### Manual calendar announcements
 
 **Operator workflow:** open the site's owner-only **Admin → Radio Programming**,

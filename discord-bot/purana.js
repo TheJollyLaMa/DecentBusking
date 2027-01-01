@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Contract, Interface, ZeroAddress, formatUnits, id } from 'ethers';
 import { ChannelType, PermissionFlagsBits, escapeMarkdown } from 'discord.js';
@@ -37,6 +38,28 @@ const topics = Object.fromEntries(Object.entries(sources).map(([address, abi]) =
 const lower = value => value.toLowerCase();
 const hash = value => /^0x[0-9a-f]{64}$/i.test(value);
 const keyOf = log => `purana:8453:${log.transactionHash}:${log.index}`;
+const slug = value => typeof value === 'string' && /^[a-z0-9-]{1,64}$/.test(value);
+const https = value => { try { return new URL(value).protocol === 'https:'; } catch { return false; } };
+
+// One-time community notes. Each id posts once; the expiry stops a lost checkpoint from replaying old news.
+export function puranaAnnouncements(list) {
+  if (!Array.isArray(list) || new Set(list.map(n => n?.id)).size !== list.length || !list.every(n =>
+    slug(n.id) && slug(n.channel) && Number.isFinite(Date.parse(n.expires)) && https(n.url) &&
+    (n.image === undefined || https(n.image)) && typeof n.title === 'string' && n.title.length <= 256 &&
+    typeof n.description === 'string' && n.description.length <= 4096)) throw Error('Invalid Purana announcements');
+  return list;
+}
+const ANNOUNCEMENTS = puranaAnnouncements(JSON.parse(readFileSync(new URL('./purana-announcements.json', import.meta.url), 'utf8')));
+
+export function puranaAnnouncement(note) {
+  return {
+    allowedMentions:{parse:[]},
+    files:[{attachment:portrait,name:'purana.png',description:'Purana, the Canopy parrot'}],
+    embeds:[{ color:0x31d6a3, author:{name:'Purana · DecentCanopy',icon_url:'attachment://purana.png'},
+      url:note.url, title:note.title, description:note.description,
+      ...(note.image ? {image:{url:note.image}} : {}), footer:{text:`purana:announce:${note.id}`} }],
+  };
+}
 
 // Adapted from Canopy's purchaseProofs: one real ERC-1155 delivery per purchase,
 // including when a smart account bundles several events in one receipt.
@@ -135,14 +158,15 @@ export function puranaMessage(row) {
   };
 }
 
-async function destination(client, mint) {
+// `to` is null for #themessagebox, or the name of one DecentAgency text channel (decorative prefixes allowed).
+async function destination(client, to) {
   const box = await client.channels.fetch(COMMUNITY_CHANNEL_ID);
   if (box?.guild?.id !== COMMUNITY_GUILD_ID) throw Error('Unverified DecentAgency server');
   let channel = box;
-  if (mint) {
+  if (to) {
     const matches = [...(await box.guild.channels.fetch()).values()].filter(c =>
-      c?.type === ChannelType.GuildText && c.name.toLowerCase().replace(/^[^a-z0-9]+/,'') === 'lobby');
-    if (matches.length !== 1) throw Error('Expected one DecentAgency lobby');
+      c?.type === ChannelType.GuildText && c.name.toLowerCase().replace(/^[^a-z0-9]+/,'') === to);
+    if (matches.length !== 1) throw Error(`Expected one DecentAgency ${to} channel`);
     channel = matches[0];
   }
   if (channel.guild.id !== COMMUNITY_GUILD_ID || !channel.isTextBased() || typeof channel.send !== 'function') {
@@ -157,16 +181,20 @@ async function destination(client, mint) {
 
 export function puranaCheckpoint(value) {
   const marker = key => /^purana:8453:0x[a-f0-9]{64}:\d+$/i.test(key);
+  const note = key => /^purana:announce:[a-z0-9-]{1,64}$/.test(key);
   if (value?.version !== 1 || !Number.isSafeInteger(value.through) || value.through < 1 || !hash(value.hash) ||
-      !Array.isArray(value.sent) || !value.sent.every(marker) || (value.pending !== null &&
-        (!marker(value.pending?.key) || !/^\d{17,20}$/.test(value.pending.channel) || typeof value.pending.mint !== 'boolean'))) {
+      !Array.isArray(value.sent) || !value.sent.every(marker) ||
+      !Array.isArray(value.announced) || !value.announced.every(slug) || (value.pending !== null &&
+        (!(marker(value.pending?.key) || note(value.pending?.key)) || !/^\d{17,20}$/.test(value.pending.channel) ||
+          !(value.pending.to === null || slug(value.pending.to))))) {
     throw Error('Invalid Purana checkpoint');
   }
   return value;
 }
 
-export function createPurana({provider,store,getClient,canAnnounce,creators}) {
+export function createPurana({provider,store,getClient,canAnnounce,creators,announcements = ANNOUNCEMENTS,now = Date.now}) {
   let state, savedThrough, running = false;
+  const notes = puranaAnnouncements(announcements), skipped = new Set();
   async function save(next) {
     const uri = await store.save(puranaCheckpoint(next));
     if (!uri?.startsWith('ipfs://')) throw Error('Purana checkpoint not confirmed');
@@ -184,37 +212,54 @@ export function createPurana({provider,store,getClient,canAnnounce,creators}) {
         const restored = await store.restore();
         if (restored === null) {
           // Activation starts at the current tip. Never replay the entire market.
-          return await save({version:1,through:head,hash:(await provider.getBlock(head)).hash,sent:[],pending:null});
+          return await save({version:1,through:head,hash:(await provider.getBlock(head)).hash,sent:[],announced:[],pending:null});
         }
         state = puranaCheckpoint(restored);
         savedThrough = state.through;
       }
       if ((await provider.getBlock(state.through))?.hash !== state.hash) throw Error('Purana checkpoint reorganized; review before resuming');
       if (state.pending) {
-        const {key,mint,channel} = state.pending;
-        const dest = await destination(client,mint);
+        const {key,to,channel} = state.pending;
+        const dest = await destination(client,to);
         if (dest.id !== channel) throw Error('Purana destination changed during recovery');
         const messages = await dest.messages.fetch({limit:100});
         if (![...messages.values()].some(m => m.author.id === client.user.id && m.embeds.some(e => e.footer?.text === key))) {
           throw Error('Uncertain Purana delivery; check Discord before retrying');
         }
-        await save({...state,sent:[...state.sent,key],pending:null});
+        const announced = key.startsWith('purana:announce:') ? [...state.announced,key.slice(16)] : state.announced;
+        await save({...state,announced,sent:key.startsWith('purana:announce:') ? state.sent : [...state.sent,key],pending:null});
+      }
+      let count = 0;
+      for (const note of notes) {
+        if (state.announced.includes(note.id) || now() >= Date.parse(note.expires)) continue;
+        if (count >= 5 || !canAnnounce() || !client.isReady()) return;
+        let channel;
+        try { channel = await destination(client,note.channel); } catch (error) {
+          // A missing channel or permission skips only this note; Supporter mints and sales keep flowing.
+          if (!skipped.has(note.id)) console.error(`[purana] Announcement ${note.id} waiting: ${error.message}`);
+          skipped.add(note.id);
+          continue;
+        }
+        await save({...state,pending:{key:`purana:announce:${note.id}`,channel:channel.id,to:note.channel}});
+        const posted = await channel.send(puranaAnnouncement(note));
+        if (!posted?.id || posted.channelId !== channel.id) throw Error('No matching Discord receipt');
+        await save({...state,pending:null,announced:[...state.announced,note.id]});
+        count++;
       }
       const through = Math.min(head - 11,state.through + 1000);
       if (through <= state.through) return;
       const anchor = await provider.getBlock(through);
       const logs = await provider.getLogs({address:Object.keys(sources),topics:[Object.values(topics)],fromBlock:state.through+1,toBlock:through});
       const seen = new Set();
-      let count = 0;
       for (const log of logs) {
         if (log.removed || topics[lower(log.address)] !== log.topics[0] || seen.has(log.transactionHash)) continue;
         seen.add(log.transactionHash);
         for (const row of await puranaEvents(provider,log,creators)) {
           if (state.sent.includes(row.key)) continue;
           if (count >= 5 || !canAnnounce() || !client.isReady()) return;
-          const mint = row.kind === 'mint', channel = await destination(client,mint);
+          const to = row.kind === 'mint' ? 'lobby' : null, channel = await destination(client,to);
           const message = puranaMessage(row);
-          await save({...state,pending:{key:row.key,channel:channel.id,mint}});
+          await save({...state,pending:{key:row.key,channel:channel.id,to}});
           const posted = await channel.send(message);
           if (!posted?.id || posted.channelId !== channel.id) throw Error('No matching Discord receipt');
           await save({...state,pending:null,sent:[...state.sent,row.key]});
@@ -222,7 +267,7 @@ export function createPurana({provider,store,getClient,canAnnounce,creators}) {
         }
       }
       if (!anchor || (await provider.getBlock(through))?.hash !== anchor.hash) throw Error('Base changed during Purana scan');
-      const next = {version:1,through,hash:anchor.hash,sent:[],pending:null};
+      const next = {version:1,through,hash:anchor.hash,sent:[],announced:state.announced,pending:null};
       if (state.sent.length || through - savedThrough >= 1800) await save(next);
       else state = next;
     } finally { running = false; }
