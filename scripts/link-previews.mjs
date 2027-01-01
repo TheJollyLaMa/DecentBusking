@@ -40,9 +40,9 @@ export const POSTER_PREVIEWS = Object.freeze({
     alt: 'Squash Hall in Decent Town Square, one window per squashed issue',
   },
   'new-year': {
-    version: '20261231',
+    version: '20270101',
     title: 'A Decent New Year · 2027 Supporter Token Sale',
-    description: 'Coi’s growecosystems and GreenPill Brasil join Impact Concerts, Good Name Service and W8W Mandala. Fill one basket and check out on Base.',
+    description: 'qArt-code joins growecosystems, GreenPill Brasil, Impact Concerts, Good Name Service and W8W Mandala. Shop live offers on Base.',
     alt: 'The A Decent New Year poster decorated with creators’ Supporter tokens',
   },
 });

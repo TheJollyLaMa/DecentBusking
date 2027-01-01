@@ -7,7 +7,7 @@ export const HIDDEN_STARS = Object.freeze([
   Object.freeze({
     id: '2026-11-28',
     title: 'I Spy · Decent Town Square · Squash Hall and the New Year sale',
-    src: './hype/2026-11-28/scene.html?embed=1&v=20261231-coi',
+    src: './hype/2026-11-28/scene.html?embed=1&v=20270101-qart',
     // Close-ups a link can arrive at; the first is what a plain ?ispy= link has always opened.
     posters: Object.freeze(['psyche', 'supporters', 'issues', 'new-year']),
     position: Object.freeze([-70, 46, 105]),

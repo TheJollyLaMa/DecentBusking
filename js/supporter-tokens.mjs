@@ -5,6 +5,7 @@ export const CREATOR_OFFERS = Object.freeze({
   87: { by: 'bertux', wallet: '0x476e2651bf97de8a26e4a05a9c8e00a6efa1390c', project: 'aebefcea-6bfd-41b1-8d8e-6c0a033f0c23', listingId: 4 },
   88: { by: 'Coi', wallet: '0xacd59e854adf632d2322404198624f757c868c97', project: '56212490-7750-4e24-b4e2-183b2eff4541', listingId: 5 },
   89: { by: 'Coi', wallet: '0xacd59e854adf632d2322404198624f757c868c97', project: '4e9fc44a-4d12-4149-ab78-9da01d8d7f63', listingId: 6 },
+  90: { by: 'TheJollyLaMa', wallet: '0x807061df657a7697c04045da7d16d941861caabc', project: '606f2aed-eb5b-40bb-841f-1abadca8f811' },
 });
 
 export const canopyEntity = ({ wallet, project }) => `decent-project:${wallet.toLowerCase()}:${project}`;
@@ -51,6 +52,9 @@ export const SUPPORTER_TOKENS = Object.freeze([
     'ipfs://bafkreih3dyh4pawakk7cijehrswouwmh2pqcscbvdkv7yp35w5dldohlgy',
     'ipfs://bafkreihl7io6gy4worxn2kryda4n5my4zwxzoazbn65jwlqqze3jceanq4',
     'Coi’s GreenPill Brasil connects farmers, researchers, developers and community organizers working on regenerative economies.'),
+  cover(90, 'qArt-code', 1,
+    'ipfs://bafkreif3f5phhxr46nrfivux6vknvpnvfoeq63b6xheivchmsyiiukidem',
+    'qart-code', 'TheJollyLaMa’s qArt-code turns a link into a personalized, scannable work of art.'),
   cover(250, 'Into Decent Canopy', 16 / 9,
     'ipfs://bafkreihttjt2xnhiiwddjkwvfa5ufyik5nxfyhrta3mgh64byb2tjcock4',
     'ipfs://bafkreibffrrdxnayiabej6e4jibymr2wddyvzlyev5lp3ulwhlyrusw5ji',
