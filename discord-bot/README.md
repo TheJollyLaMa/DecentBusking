@@ -1139,6 +1139,35 @@ Rescheduling to a different start permits one reminder for that new start.
 An uncertain delivery is reconciled, never blindly retried. A missed window
 does not imply a successful announcement.
 
+### Purana · Canopy Supporters
+
+Purana is a colorful parrot in the existing DBusker bot's Discord embeds, not
+a second bot login. **Disabled by default.** On one service only, after approval,
+verify that DBusker can view, read history, send, embed and attach files in
+DecentAgency's unique `lobby` text channel and `#themessagebox`
+(`943117480883265539`). Enable with `PURANA_ENABLED=true` and the existing
+durable Pinata checkpoint storage. No new webhook or wallet key is needed.
+Use one active poller, not overlapping deployments. Disable the flag to stop.
+
+The first successful poll starts at the Base tip without a backlog. After
+12 confirmations, new creator-minter series go to the lobby once, including
+any Agency gift in the same quantity. Confirmed seller-market sales and
+resales and official escrow sales of the catalog's #70–84 go to the message
+box. No pings. The portrait identifies Purana; known editions can also show
+their catalog art. The edition link opens Canopy's current offers, not a
+promise of stock. Wallet approvals, listings and browser requests never trigger posts.
+
+The worker uses `first-project.js` signed creator validation, the receipt and
+delivery rules of Canopy `scripts/supporter-connections.mjs` (`6a61930d`),
+and the pending-before-send pattern from `community-reminder.js`. It checks
+up to 1,000 blocks and posts up to five messages per poll. The public
+`decentbusking-purana.json` checkpoint contains only chain positions, event
+markers and a pending channel ID. If delivery is uncertain, the worker looks
+for its own matching embed footer in the last 100 channel messages. If missing,
+it stops rather than sending twice. Disable the flag and reconcile the latest
+checkpoint against the channel history and Base receipt before restarting.
+Never clear the checkpoint to retry. A changed canonical block also stops delivery.
+
 ### Manual calendar announcements
 
 **Operator workflow:** open the site's owner-only **Admin → Radio Programming**,

@@ -4,7 +4,7 @@ import { PermissionFlagsBits } from 'discord.js';
 import { utcToNewYorkInput, newYorkInputToUtc } from '../js/radio-calendar.mjs';
 
 export const COMMUNITY_CHANNEL_ID = '943117480883265539';
-const guildId = '943117480883265536';
+export const COMMUNITY_GUILD_ID = '943117480883265536';
 const poster = fileURLToPath(new URL('../img/community-monday.png', import.meta.url));
 const windowMs = 60 * 60_000;
 const markerFor = date => `decent-community-monday:${date}`;
@@ -119,7 +119,7 @@ export function createCommunityReminder({ store, getClient, canAnnounce, siteUrl
     if (!available()) throw new Error('Discord unavailable or in cooldown');
     const client = getClient();
     const channel = await client.channels.fetch(COMMUNITY_CHANNEL_ID);
-    if (channel?.guild?.id !== guildId || !channel.isTextBased() || typeof channel.send !== 'function') {
+    if (channel?.guild?.id !== COMMUNITY_GUILD_ID || !channel.isTextBased() || typeof channel.send !== 'function') {
       throw new Error('Community reminder destination is not the verified DecentAgency message channel');
     }
     const permissions = channel.permissionsFor(client.user);

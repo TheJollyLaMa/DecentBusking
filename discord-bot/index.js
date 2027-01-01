@@ -1,5 +1,6 @@
 import { createRadioAnnouncements, deserializeAnnouncements } from './radio-announcements.js';
 import { createCommunityReminder, deserializeCommunityReminders } from './community-reminder.js';
+import { createPurana, puranaCheckpoint } from './purana.js';
 import { collectPosterDigest, createCommunityPoster, posterWeek } from './community-poster.js';
 import { AD_STUDIO_PASS, createAdStudio, createStudioPass, pinQueuedAdMint } from './ad-studio.js';
 import { setAdIpfsGateways } from './ad-render.js';
@@ -2205,6 +2206,27 @@ async function main() {
     canAnnounce: () => discordDiagnostics.bot('dbusker').notBefore() <= Date.now(),
   });
   setInterval(() => { void communityReminder.tick(); }, 60_000).unref();
+  if (process.env.PURANA_ENABLED === 'true') {
+    if (!config.pinataJwt) console.error('[purana] Disabled: durable checkpoint storage required');
+    else {
+      const store = createPinataStateStore({
+        ...config.checkpointStorage, pinataJwt: config.pinataJwt, uploadUrl: config.pinataApiUrl,
+        filesApiUrl: config.pinataFilesApiUrl, gateway: config.ipfsGateway,
+        name: 'decentbusking-purana.json', restoreLatestOnly: true, rejectAmbiguousLatest: true,
+        tags: { app: 'decentbusking', kind: 'purana', schema: '1' },
+        serialize: value => value, deserialize: puranaCheckpoint,
+        beforeUpload: checkpointMirror ? (bytes, options) => checkpointMirror.mirror(bytes, options) : undefined,
+      });
+      const purana = createPurana({
+        store, getClient: config.getDiscordClient, provider: getRpcRouter().provider('logs', 'purana'),
+        canAnnounce: () => !discordAbort.signal.aborted && discordDiagnostics.bot('dbusker').notBefore() <= Date.now(),
+      });
+      const poll = budgetPaced(() => purana.tick().catch(error => {
+        console.error('[purana]', error.message.startsWith('Purana') ? error.message : 'Delivery paused; check Base, checkpoint and Discord receipts');
+      }));
+      setInterval(poll, 60_000).unref();
+    }
+  }
   const liveBookingStore = config.pinataJwt ? createPinataStateStore({ ...config.checkpointStorage,
     pinataJwt: config.pinataJwt, uploadUrl: config.pinataApiUrl, filesApiUrl: config.pinataFilesApiUrl,
     gateway: config.ipfsGateway, name: 'decentbusking-live-bookings.json',
