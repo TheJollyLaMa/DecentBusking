@@ -87,9 +87,9 @@ from the old scaffolding; their checkmarked bricks still lead to them and your
 I Spy progress carries over.
 
 Next door, [A Decent New Year](https://thejollylama.github.io/DecentBusking/hype/2026-11-28/new-year/)
-features Joseph Goats’ **Impact Concerts** (#86), bertux’s **Good Name Service**
-(#87) and withinthevacuum’s **W8W Mandala** (#85). The **Regen Good Roots**
-logo visits Gustavito’s project on DecentCanopy; it isn’t a sale. The lower row
+features Coi’s **growecosystems** (#88) and **GreenPill Brasil** (#89),
+Joseph Goats’ **Impact Concerts** (#86), bertux’s **Good Name Service** (#87)
+and withinthevacuum’s **W8W Mandala** (#85). The lower row
 holds DecentCanopy (#79), DecentBusking (#75), DVert (#73), DReach (#83 and #84)
 and **Into Decent Canopy** (#250).
 
@@ -102,7 +102,7 @@ link changes on Base, the poster stops selling it under the old cover.
 Tap a token on either poster to add it to the same basket. Tap again to remove
 it, or adjust the quantity and press **Pay**. Prices and stock are read from
 Base when you arrive and again before paying. Dimmed tokens aren’t available.
-The three creator editions use their verified original sellers, not resales.
+The five creator editions use their verified original sellers, not resales.
 The DVert collaboration splits proceeds equally between TheJollyLaMa and
 withinthevacuum. You can keep or gift any of the editions.
 

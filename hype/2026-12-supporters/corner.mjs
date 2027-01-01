@@ -1,6 +1,6 @@
 // Both shop windows borrow the same curbside DMTv and the listening session's basket.
-import { mountPoster, POSTER, HOLIDAY_TOKENS, NEW_YEAR_TOKENS } from './poster.mjs?v=20261229-new-year';
-import { ART_GATEWAYS, CREATOR_OFFERS, SUPPORTER_TOKENS, canopyProjectUrl, supporterArtUrl, editionLabel } from '../../js/supporter-tokens.mjs?v=20261229-new-year';
+import { mountPoster, POSTER, HOLIDAY_TOKENS, NEW_YEAR_TOKENS } from './poster.mjs?v=20261231-coi';
+import { ART_GATEWAYS, CREATOR_OFFERS, SUPPORTER_TOKENS, canopyProjectUrl, supporterArtUrl, editionLabel } from '../../js/supporter-tokens.mjs?v=20261231-coi';
 
 const BOARDS = [
   { name: 'supporters', label: 'holiday', x: 1916, tokens: HOLIDAY_TOKENS },

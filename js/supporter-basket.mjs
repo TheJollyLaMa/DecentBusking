@@ -3,7 +3,7 @@
 // Each sale takes one exact USDC approval per contract plus one purchase per
 // token. Wallets that can batch (EIP-5792, MetaMask on Base) confirm all of it once, all or nothing;
 // other wallets are walked through it one confirmation at a time. Prices and stock are always read live.
-import { CREATOR_OFFERS, SUPPORTER_TOKENS, canopyEntity } from './supporter-tokens.mjs?v=20261229-new-year';
+import { CREATOR_OFFERS, SUPPORTER_TOKENS, canopyEntity } from './supporter-tokens.mjs?v=20261231-coi';
 import { BASE_CHAIN_HEX, BASE_CHAIN_ID, ensureBaseNetwork, getBaseReadProvider } from './base-chain.mjs';
 import { announcePaymentCelebration } from './payment-celebration.mjs';
 import { POOLED_SALE } from './ad-sale.mjs';

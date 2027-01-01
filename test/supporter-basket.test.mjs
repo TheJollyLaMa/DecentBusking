@@ -15,6 +15,8 @@ const mints = {
   85: [artist, 'c3ca1e7b-28e0-4a72-be70-10e04a5354ec'],
   86: ['0xe4fa0660aa101c000afd65fec97aa7ec7a544533', '2a3501b7-4f19-4b34-8442-73dfd1e952ee'],
   87: ['0x476e2651bf97de8a26e4a05a9c8e00a6efa1390c', 'aebefcea-6bfd-41b1-8d8e-6c0a033f0c23'],
+  88: ['0xacd59e854adf632d2322404198624f757c868c97', '56212490-7750-4e24-b4e2-183b2eff4541'],
+  89: ['0xacd59e854adf632d2322404198624f757c868c97', '4e9fc44a-4d12-4149-ab78-9da01d8d7f63'],
 };
 const issuerReads = new ethers.Interface([
   'function collection()', 'function productCreator(uint256)', 'function productProject(uint256)',
@@ -69,7 +71,7 @@ function fakeBase(listings, { usdc = 1000, stock = {}, paused = false, guest = n
       if (name === 'feeRecipient') return coder.encode(['address'], [creator]);
       if (name === 'custodied') return coder.encode(['uint256'], [guest?.custody ?? 12]);
       if (name === 'getListing' || name === 'quote') {
-        const id = { 0: 85, 3: 86, 4: 87 }[args[0]];
+        const id = { 0: 85, 3: 86, 4: 87, 5: 88, 6: 89 }[args[0]];
         const [wallet] = mints[id];
         const price = usd(id === 87 ? 1 : 10);
         if (name === 'quote') return coder.encode(['uint256','uint256','address','uint256','uint256'],
@@ -156,7 +158,7 @@ test('a basket is one confirmation: the exact USDC approval and every purchase, 
 test('the spotlight excludes resellers, a different split, missing stock and lookalikes in the Agency escrow', async () => {
   const base = fakeBase([listing(85, 1), listing(86, 1), listing(87, 1), listing(250, 1)], { guest: { seller: buyer, split: buyer } });
   assert.equal((await readSupporterShelf({ ethers, provider: base.provider, terms })).size, 0);
-  const low = fakeBase([], { guest: {}, stock: { 85: 11, 86: 0, 87: 1, 250: 0 } });
+  const low = fakeBase([], { guest: {}, stock: { 85: 11, 86: 0, 87: 1, 88: 0, 89: 11, 250: 0 } });
   assert.equal((await readSupporterShelf({ ethers, provider: low.provider, terms })).size, 0);
 });
 
@@ -190,23 +192,26 @@ test('a New Year order shares one exact creator allowance and settles only again
   const wallet = fakeWallet({ status: () => null });
   const basket = open(base, wallet, { now: () => clock, sleep: async ms => { clock += ms; } });
   await basket.load();
-  basket.prefill([86, 87, 79]);
+  basket.prefill([86, 87, 88, 89, 79]);
   basket.setQuantity(87, 2);
   await basket.checkout();
   assert.deepEqual(wallet.batches[0].calls.map(decode), [
-    [creator, '12000000'], [terms.escrowAddress, '10000000'],
-    ['3', '1', '10000000'], ['4', '2', '2000000'], ['0', '1'],
+    [creator, '32000000'], [terms.escrowAddress, '10000000'],
+    ['3', '1', '10000000'], ['4', '2', '2000000'], ['5', '1', '10000000'], ['6', '1', '10000000'], ['0', '1'],
   ]);
   const agency = purchased(0, 1, 10);
   const sold = (id, seller, amount, total) => ({ address: creator, transactionHash: agency.transactionHash,
     ...featured.encodeEventLog('Purchased(uint256,address,address,uint256,address,uint256)', [id, buyer, seller, amount, terms.paymentToken, usd(total)]) });
-  base.logs = [agency, sold(3, mints[86][0], 1, 10), sold(4, artist, 2, 2)];
+  base.logs = [agency, sold(3, mints[86][0], 1, 10), sold(4, mints[87][0], 2, 2), sold(5, mints[88][0], 1, 10)];
   await basket.checkout();
-  assert.equal(basket.snapshot().phase, 'unsure');
-  base.logs[2] = sold(4, mints[87][0], 2, 2);
+  assert.equal(basket.snapshot().phase, 'unsure', 'one Coi sale cannot settle both listings');
+  base.logs.push(sold(6, artist, 1, 10));
+  await basket.checkout();
+  assert.equal(basket.snapshot().phase, 'unsure', 'a different seller cannot settle the second listing');
+  base.logs[4] = sold(6, mints[89][0], 1, 10);
   await basket.checkout();
   assert.equal(basket.snapshot().phase, 'done');
-  assert.deepEqual(basket.snapshot().receipt.names, ['Impact Concerts', 'Good Name Service ×2', 'DecentCanopy']);
+  assert.deepEqual(basket.snapshot().receipt.names, ['Impact Concerts', 'Good Name Service ×2', 'growecosystems', 'GreenPill Brasil', 'DecentCanopy']);
   assert.equal(wallet.batches.length, 1);
 });
 
