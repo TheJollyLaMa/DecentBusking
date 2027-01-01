@@ -1119,9 +1119,10 @@ such as `?basket=86,87` included:
 | Squash Hall | `https://thejollylama.github.io/DecentBusking/hype/2026-11-28/issues/` |
 | A Decent New Year | `https://thejollylama.github.io/DecentBusking/hype/2026-11-28/new-year/` |
 
-When a poster changes, run `node scripts/link-previews.mjs render` (Chrome plus
-`discord-bot` dev dependencies) to re-render the pictures and rewrite the pages,
-and bump `PREVIEW_VERSION` so Discord fetches the new picture. After deploying,
+When a poster changes, bump its `version` in `POSTER_PREVIEWS` (defaults to
+`PREVIEW_VERSION`) so Discord fetches the new picture. Run
+`node scripts/link-previews.mjs render new-year` to refresh just that poster
+or omit the poster name to refresh all (Chrome plus `discord-bot` dev dependencies). After deploying,
 `node scripts/link-previews.mjs verify` checks the live pages as Discord’s crawler.
 # Watch-party billing and fund attribution
 

@@ -3,6 +3,8 @@ export const CREATOR_OFFERS = Object.freeze({
   85: { by: 'withinthevacuum', wallet: '0x405bb3cdf23833bb27bad6629b7cd4f01688235f', project: 'c3ca1e7b-28e0-4a72-be70-10e04a5354ec', listingId: 0 },
   86: { by: 'Joseph Goats', wallet: '0xe4fa0660aa101c000afd65fec97aa7ec7a544533', project: '2a3501b7-4f19-4b34-8442-73dfd1e952ee', listingId: 3 },
   87: { by: 'bertux', wallet: '0x476e2651bf97de8a26e4a05a9c8e00a6efa1390c', project: 'aebefcea-6bfd-41b1-8d8e-6c0a033f0c23', listingId: 4 },
+  88: { by: 'Coi', wallet: '0xacd59e854adf632d2322404198624f757c868c97', project: '56212490-7750-4e24-b4e2-183b2eff4541', listingId: 5 },
+  89: { by: 'Coi', wallet: '0xacd59e854adf632d2322404198624f757c868c97', project: '4e9fc44a-4d12-4149-ab78-9da01d8d7f63', listingId: 6 },
 });
 
 export const canopyEntity = ({ wallet, project }) => `decent-project:${wallet.toLowerCase()}:${project}`;
@@ -41,6 +43,14 @@ export const SUPPORTER_TOKENS = Object.freeze([
     'ipfs://bafkreieij5zjs3f4khg7kxqyoj5jvicd4uce2vqnrnh4m5ozxn7epp3pqe',
     'ipfs://bafkreidgq2ven4k6lg7rcfgff5inprjhdbijbbr75gphnsev7i47bt36x4',
     'bertux’s independent naming project gives people a .good name.'),
+  cover(88, 'growecosystems', 1,
+    'ipfs://bafkreid5lbazhhhlfudcunaaybxzvu4kwwihotise4kbvijdnslw62gszm',
+    'ipfs://bafkreicbgh3g2o2tt55rrtc4difp5hfohn7nvefbns6egyjtpf2k5kp76y',
+    'Coi’s growecosystems builds tools and economies to sustain the people doing the work in between.'),
+  cover(89, 'GreenPill Brasil', 1,
+    'ipfs://bafkreih3dyh4pawakk7cijehrswouwmh2pqcscbvdkv7yp35w5dldohlgy',
+    'ipfs://bafkreihl7io6gy4worxn2kryda4n5my4zwxzoazbn65jwlqqze3jceanq4',
+    'Coi’s GreenPill Brasil connects farmers, researchers, developers and community organizers working on regenerative economies.'),
   cover(250, 'Into Decent Canopy', 16 / 9,
     'ipfs://bafkreihttjt2xnhiiwddjkwvfa5ufyik5nxfyhrta3mgh64byb2tjcock4',
     'ipfs://bafkreibffrrdxnayiabej6e4jibymr2wddyvzlyev5lp3ulwhlyrusw5ji',

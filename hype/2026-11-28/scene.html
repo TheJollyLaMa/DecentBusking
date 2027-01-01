@@ -531,4 +531,4 @@ stroll(0);
 if(!calm&&!location.search.includes('static'))addEventListener('pointermove',e=>{if(view!=='square'||grab?.moved)return;const dx=e.clientX/innerWidth-.5,dy=e.clientY/innerHeight-.5;lean=[dx,dy];tilt.style.transform=`rotateY(${dx*7}deg) rotateX(${-dy*5}deg)`;layers.forEach(l=>l.setAttribute('transform',`translate(${-dx*l.dataset.depth} ${-dy*l.dataset.depth*.5})`));watchers.forEach(w=>w())});
 if(location.search.includes('static'))document.body.classList.add('static');
 </script>
-<script type="module">import{mountCorner}from'../2026-12-supporters/corner.mjs?v=20261229-new-year';mountCorner().catch(error=>console.warn('[town-square] Supporter posters unavailable:',error))</script></body></html>
+<script type="module">import{mountCorner}from'../2026-12-supporters/corner.mjs?v=20261231-coi';mountCorner().catch(error=>console.warn('[town-square] Supporter posters unavailable:',error))</script></body></html>

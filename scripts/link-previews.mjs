@@ -6,7 +6,7 @@
 // Each poster therefore gets a tiny share page with its own picture that sends
 // visitors straight on to the close-up.
 //
-//   node scripts/link-previews.mjs render   re-render the poster pictures and rewrite the share pages
+//   node scripts/link-previews.mjs render [poster]   re-render one poster or all and rewrite its share pages
 //   node scripts/link-previews.mjs verify   fetch the live pages and pictures as Discord's crawler
 //
 // Rendering needs Chrome and discord-bot's dev dependencies (playwright-core).
@@ -40,8 +40,9 @@ export const POSTER_PREVIEWS = Object.freeze({
     alt: 'Squash Hall in Decent Town Square, one window per squashed issue',
   },
   'new-year': {
+    version: '20261231',
     title: 'A Decent New Year · 2027 Supporter Token Sale',
-    description: 'New creators’ Supporter tokens beside DecentBusking, DecentCanopy, DVert and DReach. Fill one basket and check out on Base.',
+    description: 'Coi’s growecosystems and GreenPill Brasil join Impact Concerts, Good Name Service and W8W Mandala. Fill one basket and check out on Base.',
     alt: 'The A Decent New Year poster decorated with creators’ Supporter tokens',
   },
 });
@@ -56,9 +57,9 @@ export const SHARE_PAGES = Object.freeze([
 const escape = text => text.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 export function sharePageHtml({ path, poster }) {
-  const { title, description, alt } = POSTER_PREVIEWS[poster];
+  const { title, description, alt, version = PREVIEW_VERSION } = POSTER_PREVIEWS[poster];
   const url = SITE + path;
-  const image = `${SITE}${sharePath(poster)}preview.jpg?v=${PREVIEW_VERSION}`;
+  const image = `${SITE}${sharePath(poster)}preview.jpg?v=${version}`;
   const app = '../'.repeat(path.split('/').filter(Boolean).length);
   const landing = `${app}?ispy=${STAR.id}&poster=${poster}`;
   const meta = [
@@ -153,7 +154,8 @@ export async function verifyPage(url, { fetcher = fetch } = {}) {
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.woff2': 'font/woff2' };
 
-async function render() {
+async function render(selected) {
+  if (selected && !STAR.posters.includes(selected)) throw new Error(`Unknown poster: ${selected}`);
   const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || (process.platform === 'darwin'
     ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome');
   const { chromium } = createRequire(import.meta.url)('../discord-bot/node_modules/playwright-core');
@@ -169,7 +171,7 @@ async function render() {
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   const browser = await chromium.launch({ executablePath, headless: true });
   try {
-    for (const poster of STAR.posters) {
+    for (const poster of selected ? [selected] : STAR.posters) {
       const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, reducedMotion: 'reduce' });
       await page.goto(`http://127.0.0.1:${server.address().port}/hype/${STAR.id}/scene.html`, { waitUntil: 'load' });
       await page.waitForFunction(name => window.townSquare?.views[name], poster, { timeout: 60000 });
@@ -191,11 +193,12 @@ async function render() {
     server.close();
   }
   for (const share of SHARE_PAGES) {
+    if (selected && share.poster !== selected) continue;
     await mkdir(join(ROOT, share.path), { recursive: true });
     await writeFile(join(ROOT, share.path, 'index.html'), sharePageHtml(share));
     console.log(`wrote ${share.path}index.html`);
   }
-  console.log(`Remember to bump PREVIEW_VERSION (now ${PREVIEW_VERSION}) when a picture changes.`);
+  console.log('Remember to bump the poster version when a picture changes.');
 }
 
 async function verify() {
@@ -215,7 +218,7 @@ async function verify() {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const command = process.argv[2];
-  if (command === 'render') await render();
+  if (command === 'render') await render(process.argv[3]);
   else if (command === 'verify') await verify();
-  else console.log('Usage: node scripts/link-previews.mjs render|verify');
+  else console.log('Usage: node scripts/link-previews.mjs render [poster] | verify');
 }

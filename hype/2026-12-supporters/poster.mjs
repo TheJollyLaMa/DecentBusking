@@ -1,5 +1,5 @@
 // Each painting has its own motion mask. The ornaments stay sharp, tappable and priced from the live basket.
-import { ART_GATEWAYS, CREATOR_OFFERS, SUPPORTER_TOKENS, canopyProjectUrl, supporterArtUrl, editionLabel } from '../../js/supporter-tokens.mjs?v=20261229-new-year';
+import { CREATOR_OFFERS, SUPPORTER_TOKENS, supporterArtUrl, editionLabel } from '../../js/supporter-tokens.mjs?v=20261231-coi';
 
 export const POSTER = Object.freeze({ width: 1536, height: 1024 });
 const here = path => new URL(path, import.meta.url).href;
@@ -29,14 +29,16 @@ const HANG = Object.freeze({
 // The peacock's fan leaves the clock, the bird and the gramophone clear down the middle.
 const FAN = new Map([
   [86, { x: 220, y: 466, r: 111 }],
-  [87, { x: 1316, y: 466, r: 111 }],
+  [87, { x: 1340, y: 466, r: 111 }],
   [85, { x: 498, y: 544, r: 101 }],
+  [88, { x: 1035, y: 344, r: 84, stacked: true }],
+  [89, { x: 1035, y: 599, r: 84, stacked: true }],
   [250, { x: 566, y: 837, r: 81 }],
   [79, { x: 354, y: 809, r: 81 }],
   [75, { x: 146, y: 763, r: 81 }],
   [73, { x: 1390, y: 763, r: 81 }],
   [83, { x: 1182, y: 809, r: 81 }],
-  [84, { x: 970, y: 837, r: 81 }],
+  [84, { x: 970, y: 862, r: 81 }],
 ]);
 export const HOLIDAY_TOKENS = SUPPORTER_TOKENS.filter(entry => HANG[entry.id]);
 export const NEW_YEAR_TOKENS = [...FAN.keys()].map(id => SUPPORTER_TOKENS.find(entry => entry.id === id));
@@ -49,39 +51,28 @@ const burstPath = (outer, inner, points) => Array.from({ length: points * 2 }, (
 
 const escape = value => String(value).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-function framedArt(src, w, h, border = '#ffe197') {
-  return `<rect x="${-w - 3}" y="${-h - 3}" width="${2 * w + 6}" height="${2 * h + 6}" rx="4" fill="#141038" stroke="${border}" stroke-width="3"/>
+function framedArt(src, w, h) {
+  return `<rect x="${-w - 3}" y="${-h - 3}" width="${2 * w + 6}" height="${2 * h + 6}" rx="4" fill="#141038" stroke="#ffe197" stroke-width="3"/>
     <image x="${-w}" y="${-h}" width="${2 * w}" height="${2 * h}" preserveAspectRatio="xMidYMid meet" referrerpolicy="no-referrer" href="${src}"/>
     <text class="art-missing" hidden text-anchor="middle" fill="#ffe197" font-size="${w / 3}" y="${w / 10}">No preview</text>`;
 }
 
-function projectSpotlight() {
-  const url = canopyProjectUrl({ wallet: '0x6543c99d0e073c140fd08a741c6cfdcd1449da94', project: '6053e615-2080-4a85-bd96-1c03735d1844' });
-  return `<a class="year-project" data-canopy-project="roots" href="${escape(url)}" target="_blank" rel="noopener noreferrer"
-    aria-label="Visit Gustavito’s Regen Good Roots project on DecentCanopy">
-    <title>Gustavito · Regen Good Roots · Visit the project on DecentCanopy</title>
-    <g transform="translate(1038 522)"><g class="orn-body">
-      ${framedArt(ART_GATEWAYS[0] + 'bafkreib5li4kn27so5dyhsjwxfxwsqm3g36l6pz2qnq3skwkvllizip4bq', 88, 88, '#91ffcb')}
-      <rect x="-126" y="98" width="252" height="73" rx="20" fill="#124633" stroke="#9affe2" stroke-width="4"/>
-      <text y="130">Regen Good Roots</text><text y="157" class="by">Gustavito · Canopy ↗</text>
-    </g></g></a>`;
-}
-
 function ornament(entry, index, href, newYear) {
-  const { x, y, from = y, r } = newYear ? FAN.get(entry.id) : HANG[entry.id];
+  const { x, y, from = y, r, stacked } = newYear ? FAN.get(entry.id) : HANG[entry.id];
   const drop = y - from;
   const tag = Math.round(entry.name.length * 9.6 + 22);
   const by = newYear && CREATOR_OFFERS[entry.id]?.by;
+  const creditWidth = stacked ? 112 : 220;
   const big = by ? 1.34 : newYear ? 1.1 : entry.id === 75 ? 1.18 : 1;
   const clip = `${newYear ? 'fan' : 'orn'}-${entry.id}`;
   const ratio = entry.coverRatio;
   const w = ratio ? Math.round(r * Math.min(0.94, 0.84 * ratio)) : r - 3;
   const h = ratio ? Math.round(w / ratio) : w;
-  // Keep the price burst beside portrait covers and above square or landscape covers.
+  // Portrait and stacked covers need the price at the side.
   const priceScale = newYear ? 1.48 : ratio ? 0.84 : 1;
   const priceGap = Math.ceil(29 * priceScale) + 6;
-  const priceX = ratio && ratio < 1 ? w + priceGap : r * 0.88;
-  const priceY = ratio && ratio >= 1 ? -h - priceGap : -r * 0.8;
+  const priceX = stacked || (ratio && ratio < 1) ? w + priceGap : r * 0.88;
+  const priceY = stacked ? -h * 0.5 : ratio && ratio >= 1 ? -h - priceGap : -r * 0.8;
   const tickX = ratio ? -w - 25 : -r * 0.84;
   const tickY = ratio ? -h * 0.5 : -r * 0.76;
   const label = `${entry.name}${by ? ` by ${by}` : ''} ${editionLabel(entry)}`;
@@ -99,7 +90,7 @@ function ornament(entry, index, href, newYear) {
       <clipPath id="${clip}"><circle r="${w}"/></clipPath>
       <image href="${supporterArtUrl(entry)}" x="${-w}" y="${-h}" width="${2 * w}" height="${2 * h}" clip-path="url(#${clip})" preserveAspectRatio="xMidYMid slice"/>
       <path class="orn-gloss" d="M${-r * 0.68} ${-r * 0.3}A${r * 0.76} ${r * 0.76} 0 0 1 ${-r * 0.12} ${-r * 0.74}"/>`}
-      ${by ? `<g class="year-by" transform="translate(0 ${r + 41})"><rect x="-110" y="-21" width="220" height="39" rx="14"/><text y="8">${escape(by)}</text></g>` : ''}
+      ${by ? `<g class="year-by" transform="translate(0 ${r + 41})"><rect x="${-creditWidth / 2}" y="-21" width="${creditWidth}" height="39" rx="14"/><text y="8">${escape(by)}</text></g>` : ''}
       <g class="orn-tag" transform="translate(0 ${r + 9}) scale(${big})"><rect x="${-tag / 2}" y="-15" width="${tag}" height="31" rx="9"/><text y="8">${escape(entry.name)}</text></g>
       <g class="orn-price" transform="translate(${priceX.toFixed(1)} ${priceY.toFixed(1)}) scale(${priceScale})" hidden><path d="${burstPath(29, 23, 12)}"/><text y="7"></text></g>
       <g class="orn-tick" transform="translate(${tickX.toFixed(1)} ${tickY.toFixed(1)})"><circle r="19"/><text y="8">✓</text></g>
@@ -116,9 +107,7 @@ const CSS = `
 .year-rays{animation:year-rays 42s linear infinite;animation-delay:calc(var(--lag) * 1s)}
 @keyframes year-rays{to{transform:rotate(360deg)}}
 .year-by rect{fill:#161038;stroke:#ffcc61;stroke-width:3}
-.year-by text,.year-project text{text-anchor:middle;fill:#ffebc4;font:24px "Tis Season Lettering","Trebuchet MS",sans-serif}
-.year-project text:not(.by){font-size:30px}
-.year-project:is(:hover,:focus-visible) .orn-body{transform:scale(1.1);filter:drop-shadow(0 0 8px #fff5bb)}
+.year-by text{text-anchor:middle;fill:#ffebc4;font:24px "Tis Season Lettering","Trebuchet MS",sans-serif}
 .year-medallion .orn-ring{stroke:#fec84a}
 .year-medallion .orn-gloss{opacity:.35}
 .orn{cursor:pointer;outline:none;-webkit-tap-highlight-color:transparent}
@@ -240,7 +229,7 @@ export async function mountPoster(host, { href = () => '#', onPick = () => {}, l
   host.innerHTML = `<img src="${here(newYear ? './new-year.webp' : './base.webp')}" alt="${alt}" draggable="false">
     <canvas width="${POSTER.width}" height="${POSTER.height}" aria-hidden="true" hidden></canvas>
     <svg viewBox="0 0 ${POSTER.width} ${POSTER.height}" role="group" aria-label="${newYear ? 'New Year' : 'Holiday'} Supporter tokens for sale">
-      ${newYear ? projectSpotlight() : `
+      ${newYear ? '' : `
       <image class="tis-star" href="${here('../2026-11-28/art/ens-sm.png')}" x="191" y="246" width="70" height="78"/>
       <g class="tis-says" aria-hidden="true" transform="translate(17 -9)"><path d="M429 536h118a15 15 0 0 1 15 15v32a15 15 0 0 1-15 15h-118a15 15 0 0 1-15-15v-32a15 15 0 0 1 15-15h62l22-34 4 34z"/><text x="488" y="562">I’ve never felt</text><text x="488" y="585">so supported!</text></g>`}
       ${tokens.map((entry, i) => ornament(entry, i, href, newYear)).join('')}</svg>`;
