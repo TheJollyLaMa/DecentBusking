@@ -66,6 +66,7 @@ test('gateway restrictions retain scope, edge correlation and format, and persis
   diagnostics.bot('dbusker').attach(bot);
   diagnostics.bot('dbusker').setState('connecting');
   diagnostics.bot('devert-loop').setState('connecting');
+  diagnostics.bot('purana').setState('connecting');
   bot.rest.emit('response', { method: 'GET', path: '/gateway/bot' }, {
     status: 429, headers: new Headers({ 'retry-after': '66000', 'content-type': 'text/html',
       'cf-ray': 'abcdef0123456789-EWR' }),
@@ -73,7 +74,7 @@ test('gateway restrictions retain scope, edge correlation and format, and persis
   await diagnostics.flush();
   assert.equal(saved.networkCooldownUntil, 66_001_000);
   assert.equal(diagnostics.bot('devert-loop').notBefore(), 66_001_000);
-  for (const name of ['dbusker', 'devert-loop']) {
+  for (const name of ['dbusker', 'devert-loop', 'purana']) {
     assert.equal(diagnostics.report().bots[name].phase, 'cooldown');
     assert.equal(diagnostics.report().bots[name].retryAt, 66_001_000);
   }

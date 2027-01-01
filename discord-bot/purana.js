@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Contract, Interface, ZeroAddress, formatUnits, id } from 'ethers';
-import { ChannelType, PermissionFlagsBits, escapeMarkdown } from 'discord.js';
+import { ActivityType, ChannelType, Client, Events, GatewayIntentBits, PermissionFlagsBits, escapeMarkdown } from 'discord.js';
+import { DISCORD_REST_OPTIONS, loginDiscordClient, watchDiscordSession } from './discord-login.js';
 import { COMMUNITY_CHANNEL_ID, COMMUNITY_GUILD_ID } from './community-reminder.js';
 import { CANOPY_CREATOR_MINTER as MINTER } from './canopy-campaigns.js';
 import { CANOPY_REFERRAL_GIFT } from '../js/canopy-referral-split.mjs';
@@ -54,11 +55,27 @@ const ANNOUNCEMENTS = puranaAnnouncements(JSON.parse(readFileSync(new URL('./pur
 export function puranaAnnouncement(note) {
   return {
     allowedMentions:{parse:[]},
-    files:[{attachment:portrait,name:'purana.png',description:'Purana, the Canopy parrot'}],
-    embeds:[{ color:0x31d6a3, author:{name:'Purana · DecentCanopy',icon_url:'attachment://purana.png'},
-      url:note.url, title:note.title, description:note.description,
+    embeds:[{ color:0x31d6a3, url:note.url, title:note.title, description:note.description,
       ...(note.image ? {image:{url:note.image}} : {}), footer:{text:`purana:announce:${note.id}`} }],
   };
+}
+
+// Purana has his own Discord login, so every post carries his name and parrot avatar, never DBusker's.
+export async function startPuranaClient({token, diagnostics, signal, log = console}) {
+  if (!token) throw Error('Purana requires his own Discord token');
+  const client = new Client({ rest:DISCORD_REST_OPTIONS, intents:[GatewayIntentBits.Guilds],
+    presence:{activities:[{name:'the Canopy grow 🌱',type:ActivityType.Watching}]} });
+  const detach = diagnostics?.attach(client), session = watchDiscordSession(client);
+  client.on(Events.Error, error => log.error('[purana] Discord client:', error.message));
+  try {
+    await loginDiscordClient(client, token, { log, signal, notBefore:null });
+    if (!client.user.avatar) await client.user.setAvatar(portrait).catch(error => log.warn('[purana] Avatar not set:', error.message));
+    log.log(`[purana] Logged in as ${client.user.tag}`);
+  } catch (error) {
+    await client.destroy(); session.dispose(); detach?.();
+    throw error;
+  }
+  return { client, closed:session.closed, stop() { client.destroy(); session.dispose(); detach?.(); } };
 }
 
 // Adapted from Canopy's purchaseProofs: one real ERC-1155 delivery per purchase,
@@ -149,8 +166,7 @@ export function puranaMessage(row) {
   const action = row.kind === 'mint' ? 'minted' : 'sold';
   return {
     allowedMentions:{parse:[]},
-    files:[{attachment:portrait,name:'purana.png',description:'Purana, the Canopy parrot'}],
-    embeds:[{ color, author:{name:'Purana · DecentCanopy',icon_url:'attachment://purana.png'}, url,
+    embeds:[{ color, url,
       title:`${headline} · #${row.tokenId}`,
       description:`**${escapeMarkdown(row.name.slice(0,100))}** · ${row.quantity} ${action}${row.amount ? ` for ${row.amount}` : ''}\n` +
         `[View edition & check offers in Canopy](${url}) · [Base receipt](https://basescan.org/tx/${row.tx})`,
@@ -173,7 +189,7 @@ async function destination(client, to) {
     throw Error('Invalid Purana destination');
   }
   const permissions = channel.permissionsFor(client.user);
-  for (const name of ['ViewChannel','ReadMessageHistory','SendMessages','EmbedLinks','AttachFiles']) {
+  for (const name of ['ViewChannel','ReadMessageHistory','SendMessages','EmbedLinks']) {
     if (!permissions?.has(PermissionFlagsBits[name])) throw Error(`Purana requires ${name}`);
   }
   return channel;

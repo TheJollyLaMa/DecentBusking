@@ -1141,19 +1141,24 @@ does not imply a successful announcement.
 
 ### Purana · Canopy Supporters
 
-Purana is a colorful parrot in the existing DBusker bot's Discord embeds, not
-a second bot login. **Disabled by default.** On one service only, after approval,
-verify that DBusker can view, read history, send, embed and attach files in
-DecentAgency's unique `lobby` text channel and `#themessagebox`
-(`943117480883265539`). Enable with `PURANA_ENABLED=true` and the existing
-durable Pinata checkpoint storage. No new webhook or wallet key is needed.
-Use one active poller, not overlapping deployments. Disable the flag to stop.
+Purana is a colorful parrot with **his own Discord bot login**, name and avatar,
+so his posts never appear as DBusker. **Disabled by default.** Create a Discord
+application named Purana, reset its bot token and save it only as
+`PURANA_DISCORD_TOKEN` on the one active service. He needs no privileged
+intents. Invite him to DecentAgency with View Channel, Send Messages, Embed
+Links and Read History (`permissions=84992`) in the unique `lobby` and
+`decentcanopy` text channels and `#themessagebox` (`943117480883265539`). On
+first login he sets his avatar to `img/purana.png` if none is set. Enable with
+`PURANA_ENABLED=true` and the existing durable Pinata checkpoint storage.
+Without his token he logs `Not started` and never falls back to DBusker. No
+webhook or wallet key is needed. Use one active poller, not overlapping
+deployments. Disable the flag to stop.
 
 The first successful poll starts at the Base tip without a backlog. After
 12 confirmations, new creator-minter series go to the lobby once, including
 any Agency gift in the same quantity. Confirmed seller-market sales and
 resales and official escrow sales of the catalog's #70–84 go to the message
-box. No pings. The portrait identifies Purana; known editions can also show
+box. No pings. His bot avatar identifies Purana; known editions can also show
 their catalog art. The edition link opens Canopy's current offers, not a
 promise of stock. Wallet approvals, listings and browser requests never trigger posts.
 
@@ -1174,7 +1179,7 @@ notes (`id`, channel name such as `decentcanopy`, `expires`, `title`, `url`,
 Supporter scan. It uses the same pending marker (`purana:announce:<id>`) and
 footer recovery, and records posted ids in the checkpoint's `announced` list.
 The first poll after activation only records the tip; notes post on the next
-poll. DBusker needs the same five permissions in the note's channel. A missing
+poll. Purana needs the same four permissions in the note's channel. A missing
 channel or permission logs once and skips only that note. Expired notes never
 post, so a lost checkpoint cannot replay old news. Add a note with a new id and
 a near expiry; never reuse an id.

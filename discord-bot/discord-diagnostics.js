@@ -5,7 +5,7 @@ const MAX_EVENTS = 30;
 const MAX_RESTRICTIONS = 10;
 const SNAPSHOT_INTERVAL_MS = 5 * 60_000;
 const MAX_OBSERVATIONS = 6;
-const BOTS = ['dbusker', 'devert-loop'];
+const BOTS = ['dbusker', 'devert-loop', 'purana'];
 const ROUTE_PARTS = new Set([
   'gateway', 'bot', 'channels', 'messages', 'reactions', 'users', '@me',
   'guilds', 'members', 'roles', 'applications', 'commands', 'permissions',
