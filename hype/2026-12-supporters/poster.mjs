@@ -1,5 +1,5 @@
 // Each painting has its own motion mask. The ornaments stay sharp, tappable and priced from the live basket.
-import { CREATOR_OFFERS, SUPPORTER_TOKENS, supporterArtUrl, editionLabel } from '../../js/supporter-tokens.mjs?v=20261231-coi';
+import { CREATOR_OFFERS, SUPPORTER_TOKENS, supporterArtUrl, editionLabel } from '../../js/supporter-tokens.mjs?v=20270101-qart';
 
 export const POSTER = Object.freeze({ width: 1536, height: 1024 });
 const here = path => new URL(path, import.meta.url).href;
@@ -30,7 +30,7 @@ const HANG = Object.freeze({
 const FAN = new Map([
   [86, { x: 220, y: 466, r: 111 }],
   [87, { x: 1340, y: 466, r: 111 }],
-  [85, { x: 498, y: 544, r: 101 }],
+  [85, { x: 498, y: 588, r: 87 }],
   [88, { x: 1035, y: 344, r: 84, stacked: true }],
   [89, { x: 1035, y: 599, r: 84, stacked: true }],
   [250, { x: 566, y: 837, r: 81 }],
@@ -39,6 +39,7 @@ const FAN = new Map([
   [73, { x: 1390, y: 763, r: 81 }],
   [83, { x: 1182, y: 809, r: 81 }],
   [84, { x: 970, y: 862, r: 81 }],
+  [90, { x: 480, y: 328, r: 82, stacked: true }],
 ]);
 export const HOLIDAY_TOKENS = SUPPORTER_TOKENS.filter(entry => HANG[entry.id]);
 export const NEW_YEAR_TOKENS = [...FAN.keys()].map(id => SUPPORTER_TOKENS.find(entry => entry.id === id));

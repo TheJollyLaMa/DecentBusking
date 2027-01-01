@@ -131,7 +131,9 @@ test('Squash Hall sits between two posters sharing one basket and one curbside T
   await year.locator('.corner-zoom').click();
   assert.equal(await square.evaluate(() => townSquare.view), 'new-year');
   assert.deepEqual(await year.locator('.orn').evaluateAll(nodes => nodes.map(n => Number(n.dataset.supporter)).sort((a, b) => a - b)),
-    [73, 75, 79, 83, 84, 85, 86, 87, 88, 89, 250]);
+    [73, 75, 79, 83, 84, 85, 86, 87, 88, 89, 90, 250]);
+  assert.match(await year.locator('[data-supporter="90"] image').getAttribute('href'), /qart-code\.webp$/);
+  await year.locator('[data-supporter="90"]').press('Enter');
   assert.equal(await year.locator('[data-canopy-project]').count(), 0, 'only sale editions on the New Year poster');
   assert.equal(await year.locator('.orn.is-picked').count(), 2, 'the shared W8W and collaboration picks are already lit');
   assert.match(await year.locator('[data-supporter="86"]').getAttribute('href'), /poster=new-year&basket=86$/);
@@ -167,7 +169,7 @@ test('Squash Hall sits between two posters sharing one basket and one curbside T
     assert.ok(title.y > card.y && card.y >= top && card.y + card.height <= height - bottom, 'the basket and title fit between the header and radio');
   };
   await resize(390, 844, 64, 108);
-  assert.equal(await square.locator('.tray button').count(), 11);
+  assert.equal(await square.locator('.tray button').count(), 12);
   for (const id of [85, 86, 87, 88, 89, 250]) {
     const thumbs = await square.locator(`[data-pick="${id}"] img,.row:has([data-less="${id}"]) img`).evaluateAll(images =>
       images.map(img => [new URL(img.src).pathname, getComputedStyle(img).objectFit, getComputedStyle(img).borderRadius]));

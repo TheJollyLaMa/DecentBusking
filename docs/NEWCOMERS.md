@@ -87,7 +87,7 @@ from the old scaffolding; their checkmarked bricks still lead to them and your
 I Spy progress carries over.
 
 Next door, [A Decent New Year](https://thejollylama.github.io/DecentBusking/hype/2026-11-28/new-year/)
-features Coi’s **growecosystems** (#88) and **GreenPill Brasil** (#89),
+features TheJollyLaMa’s **qArt-code** (#90), Coi’s **growecosystems** (#88) and **GreenPill Brasil** (#89),
 Joseph Goats’ **Impact Concerts** (#86), bertux’s **Good Name Service** (#87)
 and withinthevacuum’s **W8W Mandala** (#85). The lower row
 holds DecentCanopy (#79), DecentBusking (#75), DVert (#73), DReach (#83 and #84)

@@ -3,7 +3,7 @@
 // Each sale takes one exact USDC approval per contract plus one purchase per
 // token. Wallets that can batch (EIP-5792, MetaMask on Base) confirm all of it once, all or nothing;
 // other wallets are walked through it one confirmation at a time. Prices and stock are always read live.
-import { CREATOR_OFFERS, SUPPORTER_TOKENS, canopyEntity } from './supporter-tokens.mjs?v=20261231-coi';
+import { CREATOR_OFFERS, SUPPORTER_TOKENS, canopyEntity } from './supporter-tokens.mjs?v=20270101-qart';
 import { BASE_CHAIN_HEX, BASE_CHAIN_ID, ensureBaseNetwork, getBaseReadProvider } from './base-chain.mjs';
 import { announcePaymentCelebration } from './payment-celebration.mjs';
 import { POOLED_SALE } from './ad-sale.mjs';
@@ -24,6 +24,7 @@ const TOKEN_ABI = [
   'function uri(uint256) view returns(string)',
 ];
 const CREATOR_ABI = [
+  'function sellerListingIds(address) view returns(uint256[])',
   'function getListing(uint256) view returns(tuple(address seller,address creator,address collection,uint256 tokenId,address payToken,uint256 unitPrice,uint256 quantity,uint16 feeBps,uint16 royaltyBps,bool active))',
   'function allowedCollection(address) view returns(bool)',
   'function allowedPayToken(address) view returns(bool)',
@@ -130,16 +131,28 @@ export async function readSupporterShelf({ ethers, provider, terms, tokens = SUP
   ];
   const pausedIndex = calls.length - 1;
   let marketReady;
-  const featured = tokens.filter(entry => FEATURED.has(entry.id)).map(({ id, metadataUri }) => {
+  const featured = await Promise.all(tokens.filter(entry => FEATURED.has(entry.id)).map(async ({ id, metadataUri }) => {
     const sale = FEATURED.get(id);
     const abi = new ethers.Interface(sale.abi);
+    let ids = [sale.listingId];
+    // A mint can precede its listing. Discover the maker's offers, never guess the next ID.
+    if (sale.listingId == null) {
+      try {
+        const rows = await new ethers.Contract(sale.address, sale.abi, provider).sellerListingIds(sale.wallet);
+        ids = rows.slice(-24).map(Number).filter(Number.isSafeInteger);
+      } catch (error) {
+        console.warn(`Cannot read primary offers for #${id}`, error);
+        return () => {};
+      }
+    }
     const collection = sale.collection || terms.contract;
     const read = (method, args = [], target = sale.address, source = abi) => {
       const index = calls.length;
       calls.push({ target, allowFailure: true, callData: source.encodeFunctionData(method, args) });
       return results => results[index]?.success ? source.decodeFunctionResult(method, results[index].returnData)[0] : null;
     };
-    const listing = read(sale.read, [sale.listingId]);
+    const listings = ids.map(listingId => ({ listingId, listing: read(sale.read, [listingId]),
+      quote: sale.split ? null : read('quote', [listingId, 1]) }));
     const stock = read('balanceOf', [sale.address, id], collection, nft);
     const uri = read('uri', [id], collection, nft);
     let verified;
@@ -154,25 +167,24 @@ export async function readSupporterShelf({ ethers, provider, terms, tokens = SUP
       const role = read('hasRole', [ethers.id('CREATOR_ROLE'), sale.wallet], MINTER, minter);
       const approved = read('isCreatorProjectApproved', [sale.wallet, project], MINTER, minter);
       const reserved = read('custodied', [collection, id]);
-      const quote = read('quote', [sale.listingId, 1]);
       verified = (results, row, held) => {
         const custody = reserved(results);
         return marketReady(results) && row.active && same(row.seller, sale.wallet) && same(row.creator, sale.wallet) &&
           same(issuer(results), sale.wallet) && key(results) === project && role(results) && approved(results) &&
-          quote(results) === row.unitPrice && custody >= row.quantity && held >= custody;
+          custody >= row.quantity && held >= custody;
       };
     }
-    return (results, shelf) => {
+    return (results, shelf) => listings.forEach(({ listingId, listing, quote }) => {
       const row = listing(results);
       const held = stock(results);
       if (!row || !same(row.collection, collection) || row.tokenId !== BigInt(id) || uri(results) !== metadataUri || !same(row.payToken, terms.paymentToken) ||
-          row.unitPrice <= 0n || !verified(results, row, held)) return;
+          row.unitPrice <= 0n || (quote && quote(results) !== row.unitPrice) || !verified(results, row, held)) return;
       const available = row.remaining ?? row.quantity;
-      if (available > 0n && held >= available) {
-        shelf.set(id, { listingId: sale.listingId, unitPrice: row.unitPrice, price: dollars(row.unitPrice), available: Number(available) });
+      if (available > 0n && held >= available && (!shelf.has(id) || row.unitPrice < shelf.get(id).unitPrice)) {
+        shelf.set(id, { listingId, unitPrice: row.unitPrice, price: dollars(row.unitPrice), available: Number(available) });
       }
-    };
-  });
+    });
+  }));
   const results = await new ethers.Contract(MULTICALL3, MULTICALL_ABI, provider).aggregate3(calls);
   const stock = new Map(agency.map((entry, i) => {
     const row = results[count + i];

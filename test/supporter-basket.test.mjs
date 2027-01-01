@@ -17,8 +17,10 @@ const mints = {
   87: ['0x476e2651bf97de8a26e4a05a9c8e00a6efa1390c', 'aebefcea-6bfd-41b1-8d8e-6c0a033f0c23'],
   88: ['0xacd59e854adf632d2322404198624f757c868c97', '56212490-7750-4e24-b4e2-183b2eff4541'],
   89: ['0xacd59e854adf632d2322404198624f757c868c97', '4e9fc44a-4d12-4149-ab78-9da01d8d7f63'],
+  90: ['0x807061df657a7697c04045da7d16d941861caabc', '606f2aed-eb5b-40bb-841f-1abadca8f811'],
 };
 const issuerReads = new ethers.Interface([
+  'function sellerListingIds(address)',
   'function collection()', 'function productCreator(uint256)', 'function productProject(uint256)',
   'function hasRole(bytes32,address)', 'function isCreatorProjectApproved(address,bytes32)',
   'function getListing(uint256)', 'function quote(uint256,uint256)', 'function custodied(address,uint256)',
@@ -66,12 +68,13 @@ function fakeBase(listings, { usdc = 1000, stock = {}, paused = false, guest = n
           [ad, 250, terms.paymentToken, usd(10), 20, guest?.split || split, true]);
       }
       const { name, args } = issuerReads.parseTransaction({ data });
+      if (name === 'sellerListingIds') return coder.encode(['uint256[]'], [guest?.offers || []]);
       if (name === 'creatorSource') return coder.encode(['address'], [guest?.source || minter]);
       if (name === 'creatorSaleFeeBps') return coder.encode(['uint16'], [1000]);
       if (name === 'feeRecipient') return coder.encode(['address'], [creator]);
       if (name === 'custodied') return coder.encode(['uint256'], [guest?.custody ?? 12]);
       if (name === 'getListing' || name === 'quote') {
-        const id = { 0: 85, 3: 86, 4: 87, 5: 88, 6: 89 }[args[0]];
+        const id = { 0: 85, 3: 86, 4: 87, 5: 88, 6: 89, 12: 90 }[args[0]];
         const [wallet] = mints[id];
         const price = usd(id === 87 ? 1 : 10);
         if (name === 'quote') return coder.encode(['uint256','uint256','address','uint256','uint256'],
@@ -168,6 +171,14 @@ test('a changed Canopy issuer, project, approval, quote or custody hides the cre
     const base = fakeBase([listing(79, 10)], { guest });
     const shelf = await readSupporterShelf({ ethers, provider: base.provider, terms });
     assert.deepEqual([...shelf.keys()].sort((a, b) => a - b), [79, 250], Object.keys(guest)[0]);
+  }
+});
+
+test('qArt-code has no price until a matching creator offer exists, even with other listings', async () => {
+  for (const [guest, expected] of [[{offers:[6]},undefined], [{offers:[6,12]},12],
+    [{offers:[12],changedCover:90},undefined], [{offers:[12],seller:buyer},undefined]]) {
+    const {provider} = fakeBase([], {guest});
+    assert.equal((await readSupporterShelf({ethers,provider,terms})).get(90)?.listingId,expected);
   }
 });
 
