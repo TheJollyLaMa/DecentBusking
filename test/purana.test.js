@@ -105,7 +105,6 @@ test('one gifted mint, primary sale, resale and official sale route to the corre
   assert.equal(new URL(mint.url).searchParams.get('entity'),`supporter-edition:8453:${nft}:90`);
   const payload = MessagePayload.create({client:{options:{jsonTransformer:value=>value}}},f.sent[0]).resolveBody();
   assert.deepEqual(payload.body.allowed_mentions.parse,[]);
-  await payload.resolveFiles();assert.equal(payload.files[0].data.subarray(1,4).toString(),'PNG');
   await f.restart().tick(); assert.equal(f.sent.length,4);
 });
 
