@@ -33,9 +33,9 @@ async function fixture(options = {announcements:[]}) {
     projects:[{key:'rain',name:'Rain gardens',status:'active'}], revision:1,previousCid:null,updatedAt,journey:[],funding:[]});
   const message = Records.message(record), entry = {record,message,signature:await signer.signMessage(message),
     publishedAt:updatedAt,cid:'baf'+'a'.repeat(50)};
-  const state = {head:90,logs:[],sent:[],saved:null,entry};
+  const state = {head:90,block:91,logs:[],sent:[],saved:null,entry};
   function emit(address,name,values) {
-    state.logs.push({address,index:state.logs.length,blockNumber:91,blockHash:id('91'),transactionHash:id('tx'),
+    state.logs.push({address,index:state.logs.length,blockNumber:state.block,blockHash:id(String(state.block)),transactionHash:id('tx'),
       ...abi.encodeEventLog(abi.getEvent(name),values)});
   }
   state.mint = () => {
@@ -59,7 +59,7 @@ async function fixture(options = {announcements:[]}) {
     getBlock:async n=>({hash:id(String(n))}),
     getLogs:async f=>state.logs.filter(l=>l.blockNumber>f.fromBlock-1 && l.blockNumber<=f.toBlock &&
       f.address.includes(l.address) && f.topics[0].includes(l.topics[0])),
-    getTransactionReceipt:async()=>({status:1,hash:id('tx'),blockNumber:91,blockHash:id('91'),logs:state.logs}),
+    getTransactionReceipt:async()=>({status:1,hash:id('tx'),blockNumber:state.block,blockHash:id(String(state.block)),logs:state.logs}),
     async call({data}) {
       const {name,args} = abi.parseTransaction({data});
       const result = {uri:['ipfs://example'],productCreator:[wallet],productProject:[project],creatorSource:[minter],
@@ -106,6 +106,13 @@ test('one gifted mint, primary sale, resale and official sale route to the corre
   const payload = MessagePayload.create({client:{options:{jsonTransformer:value=>value}}},f.sent[0]).resolveBody();
   assert.deepEqual(payload.body.allowed_mentions.parse,[]);
   await f.restart().tick(); assert.equal(f.sent.length,4);
+});
+
+test('a backlog several thousand blocks deep is announced in one tick, not one 1000-block window per poll', async () => {
+  const f=await fixture();f.block=3091;f.mint();f.head=3102;
+  await f.bot.tick();
+  assert.deepEqual(f.sent.map(m=>m.where),['🦜・lobby']);
+  assert.equal(f.saved.through,3091);
 });
 
 test('failed storage or permission checks cannot send; a lost Discord acknowledgement recovers without a duplicate', async () => {
