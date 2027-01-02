@@ -38,6 +38,7 @@ const topics = Object.fromEntries(Object.entries(sources).map(([address, abi]) =
   [address, abi.getEvent(address === MINTER ? 'CreatorProjectLinked' : 'Purchased').topicHash]));
 const lower = value => value.toLowerCase();
 const hash = value => /^0x[0-9a-f]{64}$/i.test(value);
+const CATCH_UP_WINDOWS = 10;
 const keyOf = log => `purana:8453:${log.transactionHash}:${log.index}`;
 const slug = value => typeof value === 'string' && /^[a-z0-9-]{1,64}$/.test(value);
 const https = value => { try { return new URL(value).protocol === 'https:'; } catch { return false; } };
@@ -262,30 +263,33 @@ export function createPurana({provider,store,getClient,canAnnounce,creators,anno
         await save({...state,pending:null,announced:[...state.announced,note.id]});
         count++;
       }
-      const through = Math.min(head - 11,state.through + 1000);
-      if (through <= state.through) return;
-      const anchor = await provider.getBlock(through);
-      const logs = await provider.getLogs({address:Object.keys(sources),topics:[Object.values(topics)],fromBlock:state.through+1,toBlock:through});
-      const seen = new Set();
-      for (const log of logs) {
-        if (log.removed || topics[lower(log.address)] !== log.topics[0] || seen.has(log.transactionHash)) continue;
-        seen.add(log.transactionHash);
-        for (const row of await puranaEvents(provider,log,creators)) {
-          if (state.sent.includes(row.key)) continue;
-          if (count >= 5 || !canAnnounce() || !client.isReady()) return;
-          const to = row.kind === 'mint' ? 'lobby' : null, channel = await destination(client,to);
-          const message = puranaMessage(row);
-          await save({...state,pending:{key:row.key,channel:channel.id,to}});
-          const posted = await channel.send(message);
-          if (!posted?.id || posted.channelId !== channel.id) throw Error('No matching Discord receipt');
-          await save({...state,pending:null,sent:[...state.sent,row.key]});
-          count++;
+      // A backlog (after a pause or restart) drains up to ten 1000-block windows per tick instead of one.
+      for (let pass = 0; pass < CATCH_UP_WINDOWS; pass++) {
+        const through = Math.min(head - 11,state.through + 1000);
+        if (through <= state.through) return;
+        const anchor = await provider.getBlock(through);
+        const logs = await provider.getLogs({address:Object.keys(sources),topics:[Object.values(topics)],fromBlock:state.through+1,toBlock:through});
+        const seen = new Set();
+        for (const log of logs) {
+          if (log.removed || topics[lower(log.address)] !== log.topics[0] || seen.has(log.transactionHash)) continue;
+          seen.add(log.transactionHash);
+          for (const row of await puranaEvents(provider,log,creators)) {
+            if (state.sent.includes(row.key)) continue;
+            if (count >= 5 || !canAnnounce() || !client.isReady()) return;
+            const to = row.kind === 'mint' ? 'lobby' : null, channel = await destination(client,to);
+            const message = puranaMessage(row);
+            await save({...state,pending:{key:row.key,channel:channel.id,to}});
+            const posted = await channel.send(message);
+            if (!posted?.id || posted.channelId !== channel.id) throw Error('No matching Discord receipt');
+            await save({...state,pending:null,sent:[...state.sent,row.key]});
+            count++;
+          }
         }
+        if (!anchor || (await provider.getBlock(through))?.hash !== anchor.hash) throw Error('Base changed during Purana scan');
+        const next = {version:1,through,hash:anchor.hash,sent:[],announced:state.announced,pending:null};
+        if (state.sent.length || through - savedThrough >= 1800) await save(next);
+        else state = next;
       }
-      if (!anchor || (await provider.getBlock(through))?.hash !== anchor.hash) throw Error('Base changed during Purana scan');
-      const next = {version:1,through,hash:anchor.hash,sent:[],announced:state.announced,pending:null};
-      if (state.sent.length || through - savedThrough >= 1800) await save(next);
-      else state = next;
     } finally { running = false; }
   }
   return {tick};
